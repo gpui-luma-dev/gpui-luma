@@ -12,6 +12,10 @@ pub const TINT_RANGE: (f32, f32) = (-150.0, 150.0);
 pub const EXPOSURE_RANGE: (f32, f32) = (-5.0, 5.0);
 pub const CONTRAST_RANGE: (f32, f32) = (-1.0, 1.0);
 pub const SATURATION_RANGE: (f32, f32) = (-1.0, 1.0);
+/// How far a full Blacks or Whites slider moves its point, in displayed (encoded) value: 0.12 is
+/// about 30 of 255 levels, and 0.15 about 38.
+pub const BLACK_POINT_SPAN: f32 = 0.12;
+pub const WHITE_POINT_SPAN: f32 = 0.15;
 /// The tone zones, texture and clarity all run -1..1.
 pub const UNIT_RANGE: (f32, f32) = (-1.0, 1.0);
 
@@ -30,11 +34,13 @@ pub struct Adjustments {
     pub contrast: f32,
     /// -1..1; the chroma gain is 1 + saturation, so -1 is monochrome and 1 doubles the chroma.
     pub saturation: f32,
-    /// Tone zones, each -1..1 and one stop of gain at most, on scene luminance: the darkest tones,
-    /// the lower tones, the upper tones and the brightest tones. None touches mid gray.
-    pub blacks: f32,
+    /// Shadows and highlights, each -1..1: a gain of up to 1.3 stops on the lower and the upper scene
+    /// tones. Neither touches mid gray.
     pub shadows: f32,
     pub highlights: f32,
+    /// The black and white points, each -1..1: where pure black and pure white land on the displayed
+    /// image. Positive blacks lift the blacks; positive whites push the top to clip.
+    pub blacks: f32,
     pub whites: f32,
     /// Local contrast, each -1..1: texture on 1 to 4 pixel detail, clarity on 8 to 64 pixel detail.
     /// Negative values smooth that detail away.
@@ -79,6 +85,16 @@ impl Adjustments {
 
     pub fn contrast_exponent(self) -> f32 {
         1.0 + 0.5 * self.contrast
+    }
+
+    /// The black point as a displayed (sRGB-encoded) value: 0 is no change, below 0 lifts the blacks.
+    pub fn black_point(self) -> f32 {
+        -BLACK_POINT_SPAN * self.blacks
+    }
+
+    /// The white point as a displayed value: 1 is no change, below 1 pushes the top to clip.
+    pub fn white_point(self) -> f32 {
+        1.0 - WHITE_POINT_SPAN * self.whites
     }
 
     pub fn saturation_gain(self) -> f32 {

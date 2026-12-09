@@ -91,7 +91,7 @@ struct ViewParams {
     luma_saturation: [f32; 4],
     /// Display-space (linear Display P3) luma weights in xyz.
     display_luma: [f32; 4],
-    /// Blacks, shadows, highlights, whites.
+    /// Shadows, highlights, black point, white point.
     tone_zones: [f32; 4],
     /// Texture, clarity.
     presence: [f32; 4],
@@ -724,7 +724,7 @@ impl Develop {
                 let [r, g, b] = color::display_luma();
                 [r as f32, g as f32, b as f32, 0.0]
             },
-            tone_zones: [adjust.blacks, adjust.shadows, adjust.highlights, adjust.whites],
+            tone_zones: [adjust.shadows, adjust.highlights, adjust.black_point(), adjust.white_point()],
             presence: [adjust.texture, adjust.clarity, 0.0, 0.0],
             camera_luma: {
                 // Y = luma_working . (M_camera_to_working . c), so the weights on c are the row vector

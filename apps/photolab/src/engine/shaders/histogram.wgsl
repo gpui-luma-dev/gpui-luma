@@ -4,12 +4,6 @@
 // block of image pixels, so every adjustment, local ones included, is in the counts.
 @group(0) @binding(3) var<storage, read_write> bins: array<atomic<u32>, 1024>;
 
-fn srgb_encode(x: f32) -> f32 {
-    let c = clamp(x, 0.0, 1.0);
-    if (c <= 0.0031308) { return 12.92 * c; }
-    return 1.055 * pow(c, 1.0 / 2.4) - 0.055;
-}
-
 fn bin_of(x: f32) -> u32 {
     return u32(round(srgb_encode(x) * 255.0));
 }

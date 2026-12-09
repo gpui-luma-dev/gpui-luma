@@ -12,7 +12,9 @@ struct View {
     wb: mat3x3<f32>,       // white balance correction, working to working
     luma_saturation: vec4<f32>, // working-space luma weights; w is the saturation gain
     display_luma: vec4<f32>,    // display-space (linear Display P3) luma weights
-    tone_zones: vec4<f32>,      // blacks, shadows, highlights, whites; each -1..1
+    // Shadows and highlights (-1..1 gain amounts), then the black and white points as displayed
+    // (sRGB-encoded) values: 0 and 1 leave the image alone.
+    tone_zones: vec4<f32>,
     presence: vec4<f32>,        // texture, clarity; each -1..1 (zw unused)
     camera_luma: vec4<f32>,     // luma of a camera-RGB pixel: weights for camera RGB
     contrast: f32,         // power around mid gray; 1 is no change
@@ -26,9 +28,9 @@ struct View {
 }
 
 const MID_GRAY: f32 = 0.18;
-// Stops of gain at a full tone-zone slider. Fixed by the zone spacing below: with these anchors a
+// Stops of gain at a full tone-zone slider. Tied to the zone spacing below: with these anchors a
 // gain this size cannot invert the tone order (see the monotonicity test).
-const ZONE_STOPS: f32 = 1.0;
+const ZONE_STOPS: f32 = 1.3;
 
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var working: texture_2d<f32>;
@@ -47,21 +49,47 @@ fn smooth_between(a: f32, b: f32, x: f32) -> f32 {
     return t * t * (3.0 - 2.0 * t);
 }
 
-// The gain, in stops, the tone zones give a scene luminance `y`. The four sliders are amounts at
-// four anchor luminances (in stops from mid gray), with none at mid gray itself, joined by smooth
-// steps. Adjacent anchors are far enough apart that the gain's slope never falls below -1 stop per
-// stop, so the curve stays monotonic: no tone is ever inverted.
+// The gain, in stops, the shadows and highlights sliders give a scene luminance `y`. Each is an
+// amount at an anchor luminance (in stops from mid gray), with none at mid gray itself, joined by
+// smooth steps and held beyond the outer anchors. Adjacent anchors are far enough apart that the
+// gain's slope never falls below -1 stop per stop, so the curve stays monotonic: no tone is ever
+// inverted.
 fn zone_gain_stops(y: f32) -> f32 {
     let s = log2(max(y, 1e-6) / MID_GRAY);
-    var anchor = array<f32, 5>(-7.0, -4.0, 0.0, 2.0, 5.0);
-    var amount = array<f32, 5>(view.tone_zones.x, view.tone_zones.y, 0.0, view.tone_zones.z, view.tone_zones.w);
+    var anchor = array<f32, 3>(-4.0, 0.0, 2.0);
+    var amount = array<f32, 3>(view.tone_zones.x, 0.0, view.tone_zones.y);
     if (s <= anchor[0]) { return ZONE_STOPS * amount[0]; }
-    for (var i = 0; i < 4; i++) {
+    for (var i = 0; i < 2; i++) {
         if (s <= anchor[i + 1]) {
             return ZONE_STOPS * mix(amount[i], amount[i + 1], smooth_between(anchor[i], anchor[i + 1], s));
         }
     }
-    return ZONE_STOPS * amount[4];
+    return ZONE_STOPS * amount[2];
+}
+
+fn srgb_encode(x: f32) -> f32 {
+    let c = clamp(x, 0.0, 1.0);
+    if (c <= 0.0031308) { return 12.92 * c; }
+    return 1.055 * pow(c, 1.0 / 2.4) - 0.055;
+}
+
+fn srgb_decode(e: f32) -> f32 {
+    let c = clamp(e, 0.0, 1.0);
+    if (c <= 0.04045) { return c / 12.92; }
+    return pow((c + 0.055) / 1.055, 2.4);
+}
+
+// Levels on the displayed image: the black point is where pure black lands and the white point
+// where pure white lands, in sRGB-encoded values. A black point below 0 lifts the blacks; above 0
+// it crushes them. A white point below 1 pushes the top to clip; above 1 pulls it back. Per
+// channel, like a levels adjustment, so a clipped end can shift hue.
+fn apply_points(color: vec3<f32>) -> vec3<f32> {
+    let black = view.tone_zones.z;
+    let white = view.tone_zones.w;
+    if (black == 0.0 && white == 1.0) { return color; }
+    let encoded = vec3<f32>(srgb_encode(color.x), srgb_encode(color.y), srgb_encode(color.z));
+    let leveled = (encoded - vec3<f32>(black)) / (white - black);
+    return vec3<f32>(srgb_decode(leveled.x), srgb_decode(leveled.y), srgb_decode(leveled.z));
 }
 
 // Where the corrected image takes its pixel from, for one color plane: the DNG WarpRectilinear
@@ -125,37 +153,38 @@ fn luma_at(p: vec2<f32>, level: f32) -> f32 {
 }
 
 // Local contrast at two scales: the gain that scales a pixel by (fine / coarse)^amount, where fine and
-// coarse are the luma at two mip levels, so the amount multiplies the band between them. Levels are
-// in source pixels (level k is 2^k pixels), so the scale of a band does not change with zoom; a
-// band finer than the displayed pixel does not exist at that zoom, and fades out as its levels
-// meet the display's own level.
+// coarse are the luma at two mip levels, so the amount multiplies the band between them. At 1:1 the
+// bands are fixed in source pixels (level k is 2^k pixels): texture 1 to 4 pixel detail, clarity 8 to
+// 64. Zoomed out, a band that would sit below the displayed pixel moves up with it, keeping its
+// width, so each slider always acts on the finest detail of its kind that the view can show.
 fn detail_gain(p: vec2<f32>, footprint: f32) -> f32 {
     let display = log2(max(footprint, 1.0));
     var gain = 1.0;
-    // Texture: 1 to 4 pixel detail. Clarity: 8 to 64 pixel detail.
     for (var band = 0; band < 2; band++) {
         let amount = view.presence[band];
         if (amount == 0.0) { continue; }
         let fine = select(3.0, 0.0, band == 0);
         let coarse = select(6.0, 2.0, band == 0);
-        let ratio = luma_at(p, max(fine, display)) / luma_at(p, max(coarse, display));
+        let fine_level = max(fine, display);
+        let coarse_level = max(coarse, fine_level + (coarse - fine));
+        let ratio = luma_at(p, fine_level) / luma_at(p, coarse_level);
         gain *= pow(clamp(ratio, 0.25, 4.0), amount);
     }
     return gain;
 }
 
-// A scene-referred working-space pixel to the displayed color (linear Display P3): the tone zones,
-// then saturation, contrast and the display transform.
+// A scene-referred working-space pixel to the displayed color (linear Display P3): shadows and
+// highlights, then saturation, contrast, the display transform and the black and white points.
 fn finish(pixel: vec3<f32>) -> vec3<f32> {
     var scene = pixel;
     let y = dot(scene, view.luma_saturation.xyz);
-    if (y > 1e-6 && any(view.tone_zones != vec4<f32>(0.0))) {
+    if (y > 1e-6 && (view.tone_zones.x != 0.0 || view.tone_zones.y != 0.0)) {
         scene *= exp2(zone_gain_stops(y));
     }
     let luma = dot(scene, view.luma_saturation.xyz);
     scene = vec3<f32>(luma) + (scene - vec3<f32>(luma)) * view.luma_saturation.w;
     scene = sign(scene) * MID_GRAY * pow(abs(scene) / MID_GRAY, vec3<f32>(view.contrast));
-    return tone(view.to_display * scene);
+    return apply_points(tone(view.to_display * scene));
 }
 
 // The displayed color at working-image position `p`, for a pixel covering `footprint` image pixels.

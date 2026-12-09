@@ -783,95 +783,162 @@ fn the_histogram_follows_the_lens_correction() {
     assert_ne!(on, off, "the counted pixels change with the correction, as the viewport's do");
 }
 
-/// The CPU statement of the tone-zone gain, in stops, for scene luminance `y`: amounts at five
-/// anchors (stops from mid gray) joined by smooth steps, none at mid gray.
-fn zone_gain(y: f64, zones: [f64; 4]) -> f64 {
+/// Stops of gain at a full shadows or highlights slider: `ZONE_STOPS` in the shader.
+const ZONE_STOPS: f64 = 1.3;
+
+/// The CPU statement of the shadows and highlights gain, in stops, for scene luminance `y`: amounts
+/// at three anchors (stops from mid gray), none at mid gray, joined by smooth steps and held outside.
+fn zone_gain(y: f64, shadows: f64, highlights: f64) -> f64 {
     let s = (y.max(1e-6) / 0.18).log2();
-    let anchors = [-7.0, -4.0, 0.0, 2.0, 5.0];
-    let amounts = [zones[0], zones[1], 0.0, zones[2], zones[3]];
+    let anchors = [-4.0, 0.0, 2.0];
+    let amounts = [shadows, 0.0, highlights];
     if s <= anchors[0] {
-        return amounts[0];
+        return ZONE_STOPS * amounts[0];
     }
-    for i in 0..4 {
+    for i in 0..2 {
         if s <= anchors[i + 1] {
             let t = ((s - anchors[i]) / (anchors[i + 1] - anchors[i])).clamp(0.0, 1.0);
             let t = t * t * (3.0 - 2.0 * t);
-            return amounts[i] + (amounts[i + 1] - amounts[i]) * t;
+            return ZONE_STOPS * (amounts[i] + (amounts[i + 1] - amounts[i]) * t);
         }
     }
-    amounts[4]
+    ZONE_STOPS * amounts[2]
 }
 
 #[test]
-fn no_combination_of_tone_zones_inverts_the_tone_order() {
-    // Output luminance y * 2^gain must rise with y for every corner of the four sliders, so that
+fn no_combination_of_shadows_and_highlights_inverts_the_tone_order() {
+    // Output luminance y * 2^gain must rise with y for every combination of the two sliders, so that
     // brighter scene tones are never made darker than dimmer ones.
-    let levels = [-1.0, -0.5, 0.0, 0.5, 1.0];
-    for blacks in levels {
-        for shadows in levels {
-            for highlights in levels {
-                for whites in levels {
-                    let zones = [blacks, shadows, highlights, whites];
-                    let mut last = f64::MIN;
-                    for i in 0..=4000 {
-                        let y = 0.18 * (-12.0 + f64::from(i) * 0.005).exp2();
-                        let out = (y * zone_gain(y, zones).exp2()).log2();
-                        assert!(out >= last - 1e-9, "zones {zones:?} invert the order near y = {y}");
-                        last = out;
-                    }
-                }
+    let levels: Vec<f64> = (-10..=10).map(|i| f64::from(i) / 10.0).collect();
+    for &shadows in &levels {
+        for &highlights in &levels {
+            let mut last = f64::MIN;
+            for i in 0..=4000 {
+                let y = 0.18 * (-12.0 + f64::from(i) * 0.005).exp2();
+                let out = (y * zone_gain(y, shadows, highlights).exp2()).log2();
+                assert!(out >= last - 1e-9, "shadows {shadows} highlights {highlights} invert the order near y = {y}");
+                last = out;
             }
         }
     }
 }
 
 #[test]
-fn zones_leave_mid_gray_alone_and_each_slider_owns_its_range() {
-    for zones in [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]] {
-        assert_eq!(zone_gain(0.18, zones), 0.0, "{zones:?} must not move mid gray");
+fn zones_leave_mid_gray_alone_and_each_slider_owns_its_side() {
+    for (shadows, highlights) in [(1.0, 0.0), (0.0, 1.0), (-1.0, 1.0)] {
+        assert_eq!(zone_gain(0.18, shadows, highlights), 0.0, "mid gray must not move");
     }
-    // Each slider's full effect (one stop) is reached at its own end of the range, and is small at
-    // the other end.
-    assert!((zone_gain(0.18 * (-8.0_f64).exp2(), [1.0, 0.0, 0.0, 0.0]) - 1.0).abs() < 1e-9);
-    assert!((zone_gain(0.18 * (-4.0_f64).exp2(), [0.0, 1.0, 0.0, 0.0]) - 1.0).abs() < 1e-9);
-    assert!((zone_gain(0.18 * 2.0_f64.exp2(), [0.0, 0.0, 1.0, 0.0]) - 1.0).abs() < 1e-9);
-    assert!((zone_gain(0.18 * 6.0_f64.exp2(), [0.0, 0.0, 0.0, 1.0]) - 1.0).abs() < 1e-9);
-    assert!(zone_gain(0.18 * 2.0_f64.exp2(), [0.0, 1.0, 0.0, 0.0]) == 0.0, "shadows do not reach the highlights");
+    // The full effect is reached at each slider's own end, and held beyond it.
+    assert!((zone_gain(0.18 * (-4.0_f64).exp2(), 1.0, 0.0) - ZONE_STOPS).abs() < 1e-9);
+    assert!((zone_gain(0.18 * (-9.0_f64).exp2(), 1.0, 0.0) - ZONE_STOPS).abs() < 1e-9);
+    assert!((zone_gain(0.18 * 2.0_f64.exp2(), 0.0, 1.0) - ZONE_STOPS).abs() < 1e-9);
+    assert!((zone_gain(0.18 * 8.0_f64.exp2(), 0.0, 1.0) - ZONE_STOPS).abs() < 1e-9);
+    assert_eq!(zone_gain(0.18 * 2.0_f64.exp2(), 1.0, 0.0), 0.0, "shadows do not reach the highlights");
+    assert_eq!(zone_gain(0.18 * (-4.0_f64).exp2(), 0.0, 1.0), 0.0, "highlights do not reach the shadows");
+}
+
+/// The CPU statement of the black and white points on one displayed (linear) value: sRGB-encode,
+/// stretch `[black, white]` to `[0, 1]`, clip, and decode.
+fn levels(linear: f32, black: f32, white: f32) -> f32 {
+    let encode = |x: f32| {
+        let c = x.clamp(0.0, 1.0);
+        if c <= 0.003_130_8 {
+            12.92 * c
+        } else {
+            1.055 * c.powf(1.0 / 2.4) - 0.055
+        }
+    };
+    let decode = |e: f32| {
+        let c = e.clamp(0.0, 1.0);
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    decode((encode(linear) - black) / (white - black))
+}
+
+#[test]
+fn black_and_white_points_are_levels_that_stay_ordered_and_invertible() {
+    use super::adjust::Adjustments;
+    let neutral = Adjustments::default();
+    assert_eq!((neutral.black_point(), neutral.white_point()), (0.0, 1.0), "defaults change nothing");
+    let (lift, crush) = (Adjustments { blacks: 1.0, ..neutral }, Adjustments { blacks: -1.0, ..neutral });
+    assert!(lift.black_point() < 0.0 && crush.black_point() > 0.0, "positive blacks lift, negative crush");
+    let (clip, relax) = (Adjustments { whites: 1.0, ..neutral }, Adjustments { whites: -1.0, ..neutral });
     assert!(
-        zone_gain(0.18 * (-4.0_f64).exp2(), [0.0, 0.0, 1.0, 0.0]) == 0.0,
-        "highlights do not reach the shadows"
+        clip.white_point() < 1.0 && relax.white_point() > 1.0,
+        "positive whites push to clip, negative pull back"
     );
+    // The span between the points never collapses, so the stretch is always defined and ordered.
+    for blacks in [-1.0, 0.0, 1.0] {
+        for whites in [-1.0, 0.0, 1.0] {
+            let a = Adjustments { blacks, whites, ..neutral };
+            assert!(a.white_point() - a.black_point() > 0.7);
+            let mut last = -1.0;
+            for i in 0..=1000 {
+                let out = levels(i as f32 / 1000.0, a.black_point(), a.white_point());
+                assert!(out >= last, "levels must not invert order");
+                last = out;
+            }
+        }
+    }
+    // Where the points land: the black point maps to 0 and the white point to 1.
+    assert!(levels(0.0, 0.1, 0.9) == 0.0 && (levels(1.0, 0.0, 0.8) - 1.0).abs() < 1e-6);
 }
 
 #[test]
 #[ignore = "requires a GPU, no GUI or window"]
-fn tone_zones_match_the_cpu_curve_on_neutral_patches() {
+fn shadows_and_highlights_match_the_cpu_curve_on_neutral_patches() {
     let mut develop = Develop::new().unwrap();
-    for zones in [
-        [0.0, 1.0, 0.0, 0.0],
-        [1.0, 0.0, 0.0, 0.0],
-        [0.0, 0.0, -1.0, 0.0],
-        [0.0, 0.0, 0.0, -1.0],
-        [0.5, -0.5, 0.7, -0.3],
-    ] {
+    for (shadows, highlights) in [(1.0, 0.0), (-1.0, 0.0), (0.0, -1.0), (0.0, 1.0), (0.6, -0.7)] {
         for scene in [0.002_f32, 0.01, 0.05, 0.18, 0.5, 1.2, 3.0] {
             let pixel = neutral_view(&mut develop, scene, |shot| Adjustments {
-                blacks: zones[0] as f32,
-                shadows: zones[1] as f32,
-                highlights: zones[2] as f32,
-                whites: zones[3] as f32,
+                shadows: shadows as f32,
+                highlights: highlights as f32,
                 ..Adjustments::as_shot(Some(shot))
             });
-            let expected = tone(scene * zone_gain(f64::from(scene), zones).exp2() as f32);
+            let expected = tone(scene * zone_gain(f64::from(scene), shadows, highlights).exp2() as f32);
             for channel in pixel {
                 // Half-float storage: about 3 significant digits, so allow a relative error.
                 assert!(
                     (channel - expected).abs() < 1e-3 + 0.02 * expected,
-                    "zones {zones:?} scene {scene}: {pixel:?} != {expected}"
+                    "shadows {shadows} highlights {highlights} scene {scene}: {pixel:?} != {expected}"
                 );
             }
         }
     }
+}
+
+#[test]
+#[ignore = "requires a GPU, no GUI or window"]
+fn black_and_white_points_match_levels_on_neutral_patches() {
+    let mut develop = Develop::new().unwrap();
+    for (blacks, whites) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0), (-0.5, 0.5)] {
+        for scene in [0.003_f32, 0.02, 0.18, 1.0, 3.5] {
+            let adjust = |shot| Adjustments { blacks, whites, ..Adjustments::as_shot(Some(shot)) };
+            let pixel = neutral_view(&mut develop, scene, adjust);
+            let a = Adjustments { blacks, whites, ..Adjustments::default() };
+            let expected = levels(tone(scene), a.black_point(), a.white_point());
+            for channel in pixel {
+                assert!(
+                    (channel - expected).abs() < 1e-3 + 0.02 * expected,
+                    "blacks {blacks} whites {whites} scene {scene}: {pixel:?} != {expected}"
+                );
+            }
+        }
+    }
+    // The ends really clip: a dark patch crushed to 0, a bright one pushed to 1.
+    let dark =
+        neutral_view(&mut develop, 0.01, |shot| Adjustments { blacks: -1.0, ..Adjustments::as_shot(Some(shot)) });
+    assert!(dark.iter().all(|&c| c == 0.0), "{dark:?}");
+    let bright =
+        neutral_view(&mut develop, 3.8, |shot| Adjustments { whites: 1.0, ..Adjustments::as_shot(Some(shot)) });
+    assert!(bright.iter().all(|&c| (c - 1.0).abs() < 2e-3), "{bright:?}");
+    // And lifting the blacks lifts black itself: a black patch becomes visibly grey.
+    let black = neutral_view(&mut develop, 0.0, |shot| Adjustments { blacks: 1.0, ..Adjustments::as_shot(Some(shot)) });
+    assert!(black.iter().all(|&c| c > 0.005), "{black:?}");
 }
 
 /// The standard deviation of the displayed green over a view: how much local contrast it holds.
@@ -908,12 +975,13 @@ fn texture_and_clarity_act_on_their_own_scales_and_leave_other_scales_alone() {
         (up - base).abs() < base * 0.05 && (down - base).abs() < base * 0.05,
         "clarity must not touch 6 px detail"
     );
-    // Zoomed out to a quarter, 6 px detail is within one displayed pixel's worth: texture has no effect.
-    let (base4, more4) = (with(&develop, 0.0, 0.0, 0.25), with(&develop, 1.0, 0.0, 0.25));
-    assert!(
-        (more4 - base4).abs() < 3e-3,
-        "texture must fade out when its detail is not resolved: {more4} vs {base4}"
-    );
+    // Zoomed out to a quarter, texture moves up with the display and acts on what is now the finest
+    // detail the view can show: a 16 px grating, which is 4 displayed pixels.
+    develop.load(&grating(16.0)).unwrap();
+    let (base4, more4, less4) =
+        (with(&develop, 0.0, 0.0, 0.25), with(&develop, 1.0, 0.0, 0.25), with(&develop, -1.0, 0.0, 0.25));
+    assert!(more4 > base4 * 1.15, "texture must still raise fine contrast when zoomed out: {more4} vs {base4}");
+    assert!(less4 < base4 * 0.95, "and smooth it: {less4} vs {base4}");
 
     // A 48 px grating is clarity-scale detail.
     develop.load(&grating(48.0)).unwrap();
