@@ -12,6 +12,7 @@ use super::{
     adjust::{Adjustments, WhiteBalance, tint_from_duv},
     color,
     decode::RawFrame,
+    histogram::{BINS, CHANNELS, Histogram},
 };
 
 #[cfg(target_os = "macos")]
@@ -27,8 +28,14 @@ pub fn demosaic_shader() -> &'static str {
     include_str!("shaders/demosaic.wgsl")
 }
 
-pub fn display_shader() -> &'static str {
-    include_str!("shaders/display.wgsl")
+/// The display pass: the shared grade, then the viewport pass.
+pub fn display_shader() -> String {
+    format!("{}\n{}", include_str!("shaders/common.wgsl"), include_str!("shaders/display.wgsl"))
+}
+
+/// The histogram pass: the same shared grade, then 256-bin counting.
+pub fn histogram_shader() -> String {
+    format!("{}\n{}", include_str!("shaders/common.wgsl"), include_str!("shaders/histogram.wgsl"))
 }
 
 pub fn mip_shader() -> &'static str {
@@ -81,6 +88,8 @@ struct ViewParams {
     wb: [[f32; 4]; 3],
     /// Working-space luma weights in xyz; w is the saturation gain.
     luma_saturation: [f32; 4],
+    /// Display-space (linear Display P3) luma weights in xyz.
+    display_luma: [f32; 4],
     contrast: f32,
     pad: [f32; 3],
 }
@@ -108,10 +117,47 @@ struct Loaded {
     mip_binds: Vec<wgpu::BindGroup>,
     method: DemosaicMethod,
     display_bind: wgpu::BindGroup,
+    histogram_bind: wgpu::BindGroup,
+    /// The mip level the histogram counts, about one megapixel.
+    histogram_size: [u32; 2],
     size: [u32; 2],
     xyz_to_cam: color::Matrix,
     neutral: [f64; 3],
     as_shot: Option<(Cct, WhiteBalance)>,
+}
+
+/// The histogram pass's own pipeline and buffers: its grade parameters must not share the display
+/// pass's uniform buffer, since both are written before one submission.
+struct HistogramPass {
+    pipeline: wgpu::ComputePipeline,
+    layout: wgpu::BindGroupLayout,
+    params: wgpu::Buffer,
+    bins: wgpu::Buffer,
+}
+
+/// A histogram on its way back from the GPU. `wait` blocks, so call it off the UI thread.
+pub struct HistogramJob {
+    device: wgpu::Device,
+    staging: wgpu::Buffer,
+    submission: wgpu::SubmissionIndex,
+}
+
+impl HistogramJob {
+    pub fn wait(self) -> Result<Histogram> {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        self.staging.slice(..).map_async(wgpu::MapMode::Read, move |result| {
+            let _ = sender.send(result);
+        });
+        self.device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(self.submission),
+                timeout: Some(std::time::Duration::from_secs(30)),
+            })
+            .context("waiting for the histogram")?;
+        receiver.recv().context("the histogram readback was dropped")?.context("mapping the histogram")?;
+        let counts: Vec<u32> = bytemuck::cast_slice(&self.staging.slice(..).get_mapped_range()?).to_vec();
+        Histogram::from_flat(&counts).context("unexpected histogram size")
+    }
 }
 
 pub struct Develop {
@@ -125,6 +171,7 @@ pub struct Develop {
     display: wgpu::RenderPipeline,
     display_layout: wgpu::BindGroupLayout,
     view_buffer: wgpu::Buffer,
+    histogram: HistogramPass,
     loaded: Option<Loaded>,
     lost: Arc<AtomicBool>,
 }
@@ -313,6 +360,66 @@ impl Develop {
             multiview_mask: None,
             cache: None,
         });
+        let histogram = {
+            let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("photolab histogram"),
+                entries: &[
+                    uniform_entry(0, wgpu::ShaderStages::COMPUTE),
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::COMPUTE,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 2,
+                        visibility: wgpu::ShaderStages::COMPUTE,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Storage { read_only: false },
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
+                    },
+                ],
+            });
+            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("photolab histogram"),
+                source: wgpu::ShaderSource::Wgsl(histogram_shader().into()),
+            });
+            let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("photolab histogram"),
+                layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("photolab histogram"),
+                    bind_group_layouts: &[Some(&layout)],
+                    immediate_size: 0,
+                })),
+                module: &module,
+                entry_point: Some("main"),
+                compilation_options: Default::default(),
+                cache: None,
+            });
+            HistogramPass {
+                pipeline,
+                layout,
+                params: device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("photolab histogram params"),
+                    size: std::mem::size_of::<ViewParams>() as u64,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                }),
+                bins: device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("photolab histogram bins"),
+                    size: (BINS * CHANNELS * 4) as u64,
+                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                }),
+            }
+        };
         let view_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("photolab view"),
             size: std::mem::size_of::<ViewParams>() as u64,
@@ -333,6 +440,7 @@ impl Develop {
             display,
             display_layout,
             view_buffer,
+            histogram,
             loaded: None,
             lost,
         })
@@ -470,6 +578,22 @@ impl Develop {
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
             ],
         });
+        // Count about a megapixel: the coarsest mip level that still has that many pixels or fewer.
+        let histogram_level = (0..levels)
+            .find(|&level| (w >> level).max(1) * (h >> level).max(1) <= 1_500_000)
+            .unwrap_or(levels - 1);
+        let histogram_bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("photolab histogram"),
+            layout: &self.histogram.layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: self.histogram.params.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&level_view(histogram_level)),
+                },
+                wgpu::BindGroupEntry { binding: 2, resource: self.histogram.bins.as_entire_binding() },
+            ],
+        });
         let as_shot = color::as_shot_cct(frame.xyz_to_cam, frame.neutral)
             .ok()
             .map(|cct| (cct, WhiteBalance { temperature: cct.kelvin() as f32, tint: tint_from_duv(cct.duv()) }));
@@ -481,6 +605,8 @@ impl Develop {
             mip_binds,
             method: DemosaicMethod::default(),
             display_bind,
+            histogram_bind,
+            histogram_size: [(w >> histogram_level).max(1), (h >> histogram_level).max(1)],
             size: [w, h],
             xyz_to_cam: frame.xyz_to_cam,
             neutral: frame.neutral,
@@ -531,10 +657,8 @@ impl Develop {
         Ok(())
     }
 
-    /// Encode the display pass into `target`, which must be `Rgba16Float` and render-attachable.
-    pub fn encode(&self, target: &wgpu::Texture, view: &View) -> Result<wgpu::CommandBuffer> {
-        ensure!(!self.lost.load(Ordering::Acquire), "the GPU device was lost; restart photolab");
-        let loaded = self.loaded.as_ref().context("no image loaded")?;
+    /// The uniform for one grade: the display pass's view and the histogram's share this layout.
+    fn view_params(loaded: &Loaded, view: &View) -> Result<ViewParams> {
         let adjust = view.adjust;
         // Rebalance only when the white moved; the as-shot pixels need no correction.
         let correction = match loaded.as_shot {
@@ -546,7 +670,7 @@ impl Develop {
             }
             _ => [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
         };
-        let params = ViewParams {
+        Ok(ViewParams {
             viewport: view.viewport.map(|v| v as f32),
             image: loaded.size.map(|v| v as f32),
             center: view.center,
@@ -560,9 +684,49 @@ impl Develop {
                 let [r, g, b] = color::working_luma();
                 [r as f32, g as f32, b as f32, adjust.saturation_gain()]
             },
+            display_luma: {
+                let [r, g, b] = color::display_luma();
+                [r as f32, g as f32, b as f32, 0.0]
+            },
             contrast: adjust.contrast_exponent(),
             pad: [0.0; 3],
-        };
+        })
+    }
+
+    /// Count the displayed image's histogram on the GPU, for these adjustments. The result arrives
+    /// through the job; the viewport is unaffected and the call does not block.
+    pub fn start_histogram(&self, adjust: Adjustments) -> Result<HistogramJob> {
+        ensure!(!self.lost.load(Ordering::Acquire), "the GPU device was lost; restart photolab");
+        let loaded = self.loaded.as_ref().context("no image loaded")?;
+        let view = View { viewport: [0, 0], center: [0.0; 2], zoom: 1.0, adjust };
+        let params = Self::view_params(loaded, &view)?;
+        self.queue.write_buffer(&self.histogram.params, 0, bytemuck::bytes_of(&params));
+        let size = (BINS * CHANNELS * 4) as u64;
+        let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("photolab histogram readback"),
+            size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        encoder.clear_buffer(&self.histogram.bins, 0, None);
+        {
+            let mut pass = encoder.begin_compute_pass(&Default::default());
+            pass.set_pipeline(&self.histogram.pipeline);
+            pass.set_bind_group(0, &loaded.histogram_bind, &[]);
+            let [w, h] = loaded.histogram_size;
+            pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
+        }
+        encoder.copy_buffer_to_buffer(&self.histogram.bins, 0, &staging, 0, size);
+        let submission = self.queue.submit([encoder.finish()]);
+        Ok(HistogramJob { device: self.device.clone(), staging, submission })
+    }
+
+    /// Encode the display pass into `target`, which must be `Rgba16Float` and render-attachable.
+    pub fn encode(&self, target: &wgpu::Texture, view: &View) -> Result<wgpu::CommandBuffer> {
+        ensure!(!self.lost.load(Ordering::Acquire), "the GPU device was lost; restart photolab");
+        let loaded = self.loaded.as_ref().context("no image loaded")?;
+        let params = Self::view_params(loaded, view)?;
         self.queue.write_buffer(&self.view_buffer, 0, bytemuck::bytes_of(&params));
         let target_view = target.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());

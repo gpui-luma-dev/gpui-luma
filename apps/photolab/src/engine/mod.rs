@@ -11,6 +11,7 @@ pub mod adjust;
 pub mod color;
 pub mod decode;
 pub mod gpu;
+pub mod histogram;
 pub mod present;
 
 #[cfg(test)]

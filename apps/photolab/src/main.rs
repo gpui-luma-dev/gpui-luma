@@ -1,6 +1,7 @@
 mod app;
 mod develop_panel;
 mod engine;
+mod histogram_view;
 #[path = "assets.rs"]
 mod assets;
 #[cfg(target_os = "macos")]

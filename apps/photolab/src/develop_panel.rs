@@ -183,7 +183,10 @@ impl DevelopPanel {
 impl Render for DevelopPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let chrome = self.look.chrome();
-        let adjust = self.viewport.read(cx).adjustments();
+        let (adjust, histogram) = {
+            let viewport = self.viewport.read(cx);
+            (viewport.adjustments(), viewport.histogram().cloned())
+        };
         let row = |param: Param| {
             let enabled = self.enabled[param.index()];
             let value: SharedString = if enabled {
@@ -212,6 +215,7 @@ impl Render for DevelopPanel {
             .flex()
             .flex_col()
             .gap(px(14.0))
+            .child(crate::histogram_view::histogram_view(&self.look, histogram))
             .child(
                 div()
                     .flex()
@@ -288,6 +292,20 @@ mod tests {
         panel.update(&mut cx, |panel, cx| panel.reset(cx));
         cx.run_until_parked();
         cx.update(|_, cx| assert_eq!(viewport.read(cx).adjustments(), Adjustments::as_shot(None)));
+    }
+
+    #[test]
+    fn the_panel_draws_a_histogram_area_above_the_controls() {
+        let mut app = TestAppContext::single();
+        app.update(|cx| xgpui_luma::init(cx).unwrap());
+        let look = crate::theme::default_look();
+        let (_, cx) = app.add_window_view(|_, cx| {
+            let viewport = cx.new(|_| Viewport::new(look.clone()));
+            DevelopPanel::new(&look, viewport, cx)
+        });
+        cx.run_until_parked();
+        let bounds = cx.debug_bounds("photolab-histogram").expect("the histogram area is drawn even before an image");
+        assert_eq!(bounds.size.height, px(96.0));
     }
 
     #[test]

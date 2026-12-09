@@ -20,7 +20,8 @@ use xgpui_luma_look_radix::Look;
 use crate::engine::{
     adjust::{Adjustments, WhiteBalance},
     decode::{self, RawFrame},
-    gpu::{Develop, DemosaicMethod, View},
+    gpu::{DemosaicMethod, Develop, View},
+    histogram::Histogram,
     present::Presenter,
 };
 use crate::theme::PhotolabLookExt;
@@ -79,6 +80,10 @@ pub(crate) struct Viewport {
     image: Option<[u32; 2]>,
     adjust: Adjustments,
     as_shot: Option<WhiteBalance>,
+    histogram: Option<Arc<Histogram>>,
+    histogram_task: Option<Task<()>>,
+    /// The adjustments changed while a histogram was in flight, so another is due.
+    histogram_stale: bool,
     /// The viewport in physical pixels.
     extent: [u32; 2],
     bounds: Bounds<Pixels>,
@@ -101,6 +106,9 @@ impl Viewport {
             image: None,
             adjust: Adjustments::default(),
             as_shot: None,
+            histogram: None,
+            histogram_task: None,
+            histogram_stale: false,
             extent: [0, 0],
             bounds: Bounds::default(),
             scale: 1.0,
@@ -128,7 +136,44 @@ impl Viewport {
         }
         self.adjust = adjust;
         self.render_frame(cx);
+        self.request_histogram(cx);
         cx.notify();
+    }
+
+    /// The histogram of the image as displayed, once one has been counted.
+    pub fn histogram(&self) -> Option<&Arc<Histogram>> {
+        self.histogram.as_ref()
+    }
+
+    /// Count the histogram for the current adjustments. Requests made while one is in flight
+    /// coalesce into a single follow-up, so dragging a slider never queues a backlog.
+    fn request_histogram(&mut self, cx: &mut Context<Self>) {
+        if self.histogram_task.is_some() {
+            self.histogram_stale = true;
+            return;
+        }
+        let Some(develop) = &self.develop else { return };
+        let job = match develop.start_histogram(self.adjust) {
+            Ok(job) => job,
+            Err(error) => {
+                log::warn!("histogram unavailable: {error:#}");
+                return;
+            }
+        };
+        self.histogram_task = Some(cx.spawn(async move |this, cx| {
+            let result = cx.background_executor().spawn(async move { job.wait() }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.histogram_task = None;
+                match result {
+                    Ok(histogram) => this.histogram = Some(Arc::new(histogram)),
+                    Err(error) => log::warn!("histogram readback failed: {error:#}"),
+                }
+                cx.notify();
+                if std::mem::take(&mut this.histogram_stale) {
+                    this.request_histogram(cx);
+                }
+            });
+        }));
     }
 
     /// Back to the file as shot: as-shot white balance, no exposure or contrast.
@@ -151,7 +196,10 @@ impl Viewport {
             let _ = this.update(cx, |this, cx| {
                 this.task = None;
                 match result.and_then(|frame| this.install(frame)) {
-                    Ok(()) => this.render_frame(cx),
+                    Ok(()) => {
+                        this.render_frame(cx);
+                        this.request_histogram(cx);
+                    }
                     Err(error) => this.state = State::Failed(format!("{error:#}").into()),
                 }
                 cx.notify();
