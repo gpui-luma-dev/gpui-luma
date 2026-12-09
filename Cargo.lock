@@ -3383,6 +3383,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "luma-photolab"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "gtk",
+ "log",
+ "lucide-static-svg",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "raw-window-handle",
+ "xgpui",
+ "xgpui-luma",
+ "xgpui-luma-look-radix",
+ "xgpui-platform",
+ "xgpui-shell",
+]
+
+[[package]]
 name = "luma-plot-viz"
 version = "1.1.0"
 dependencies = [

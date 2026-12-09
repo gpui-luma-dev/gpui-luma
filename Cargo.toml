@@ -21,6 +21,7 @@ members = [
   "apps/shells/split-titlebar",
   "apps/shells/vscode",
   "apps/shells/shell-2026",
+  "apps/photolab",
 ]
 default-members = [
   "crates/sdk",
@@ -95,6 +96,9 @@ opt-level = 1
 opt-level = 1
 
 [profile.dev.package.luma-shell-2026]
+opt-level = 1
+
+[profile.dev.package.luma-photolab]
 opt-level = 1
 
 [profile.dev.package.luma-shell-vscode]

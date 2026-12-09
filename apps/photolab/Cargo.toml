@@ -1,0 +1,35 @@
+[package]
+name = "luma-photolab"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[[bin]]
+name = "photolab"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+gpui = { workspace = true }
+gpui_platform = { workspace = true }
+log = "0.4"
+lucide-svg-static.workspace = true
+xgpui-luma.workspace = true
+xgpui-luma-look-radix.workspace = true
+xgpui-shell = "0.6.0"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAppearance", "NSResponder", "NSView", "NSWindow"] }
+raw-window-handle = { version = "0.6", features = ["std"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = { version = "0.18" }
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+xgpui-luma = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true
