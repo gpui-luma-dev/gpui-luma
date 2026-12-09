@@ -20,7 +20,7 @@ use xgpui_luma_look_radix::Look;
 use crate::engine::{
     adjust::{Adjustments, WhiteBalance},
     decode::{self, RawFrame},
-    gpu::{Develop, View},
+    gpu::{Develop, DemosaicMethod, View},
     present::Presenter,
 };
 use crate::theme::PhotolabLookExt;
@@ -165,6 +165,10 @@ impl Viewport {
         }
         let develop = self.develop.as_mut().expect("created above");
         develop.load(&frame)?;
+        // A comparison aid: `PHOTOLAB_DEMOSAIC=bilinear photolab file.dng` shows the simpler method.
+        if std::env::var("PHOTOLAB_DEMOSAIC").is_ok_and(|method| method.eq_ignore_ascii_case("bilinear")) {
+            develop.set_demosaic(DemosaicMethod::Bilinear)?;
+        }
         let size = develop.image_size().expect("loaded above");
         self.image = Some(size);
         self.fitted = true;

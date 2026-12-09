@@ -7,7 +7,7 @@ use xgpui_luma::controls::button_family::ButtonFamilyRole;
 use xgpui_luma::controls::range::slider::Slider;
 use xgpui_luma_look_radix::{self as radix, ButtonSize, Look};
 
-use crate::engine::adjust::{Adjustments, CONTRAST_RANGE, EXPOSURE_RANGE, TEMPERATURE_RANGE, TINT_RANGE};
+use crate::engine::adjust::{Adjustments, CONTRAST_RANGE, EXPOSURE_RANGE, SATURATION_RANGE, TEMPERATURE_RANGE, TINT_RANGE};
 use crate::theme::PhotolabLookExt;
 use crate::viewport::Viewport;
 
@@ -15,12 +15,13 @@ use crate::viewport::Viewport;
 enum Param {
     Exposure,
     Contrast,
+    Saturation,
     Temperature,
     Tint,
 }
 
 impl Param {
-    const ALL: [Param; 4] = [Self::Exposure, Self::Contrast, Self::Temperature, Self::Tint];
+    const ALL: [Param; 5] = [Self::Exposure, Self::Contrast, Self::Saturation, Self::Temperature, Self::Tint];
 
     fn index(self) -> usize {
         self as usize
@@ -30,6 +31,7 @@ impl Param {
         match self {
             Self::Exposure => "photolab-exposure",
             Self::Contrast => "photolab-contrast",
+            Self::Saturation => "photolab-saturation",
             Self::Temperature => "photolab-temperature",
             Self::Tint => "photolab-tint",
         }
@@ -39,6 +41,7 @@ impl Param {
         match self {
             Self::Exposure => "Exposure",
             Self::Contrast => "Contrast",
+            Self::Saturation => "Saturation",
             Self::Temperature => "Temperature",
             Self::Tint => "Tint",
         }
@@ -48,6 +51,7 @@ impl Param {
         match self {
             Self::Exposure => EXPOSURE_RANGE,
             Self::Contrast => CONTRAST_RANGE,
+            Self::Saturation => SATURATION_RANGE,
             Self::Temperature => TEMPERATURE_RANGE,
             Self::Tint => TINT_RANGE,
         }
@@ -57,6 +61,7 @@ impl Param {
         match self {
             Self::Exposure => 0.01,
             Self::Contrast => 0.01,
+            Self::Saturation => 0.01,
             Self::Temperature => 50.0,
             Self::Tint => 1.0,
         }
@@ -66,6 +71,7 @@ impl Param {
         match self {
             Self::Exposure => adjust.exposure,
             Self::Contrast => adjust.contrast,
+            Self::Saturation => adjust.saturation,
             Self::Temperature => adjust.temperature,
             Self::Tint => adjust.tint,
         }
@@ -75,6 +81,7 @@ impl Param {
         match self {
             Self::Exposure => adjust.exposure = value,
             Self::Contrast => adjust.contrast = value,
+            Self::Saturation => adjust.saturation = value,
             Self::Temperature => adjust.temperature = value,
             Self::Tint => adjust.tint = value,
         }
@@ -83,7 +90,7 @@ impl Param {
     fn display(self, value: f32) -> String {
         match self {
             Self::Exposure => format!("{value:+.2} EV"),
-            Self::Contrast => format!("{:+.0}", value * 100.0),
+            Self::Contrast | Self::Saturation => format!("{:+.0}", value * 100.0),
             Self::Temperature => format!("{value:.0} K"),
             Self::Tint => format!("{value:+.0}"),
         }
@@ -97,11 +104,11 @@ impl Param {
 pub(crate) struct DevelopPanel {
     look: Arc<Look>,
     viewport: Entity<Viewport>,
-    sliders: [Slider; 4],
+    sliders: [Slider; 5],
     reset: gpui::Entity<xgpui_luma::controls::button::Button>,
     /// The value each slider last showed, so a viewport change moves a slider only when it differs.
-    synced: [f32; 4],
-    enabled: [bool; 4],
+    synced: [f32; 5],
+    enabled: [bool; 5],
     _observe: Subscription,
 }
 
@@ -131,7 +138,7 @@ impl DevelopPanel {
             sliders,
             reset,
             synced: Param::ALL.map(|param| param.get(&initial)),
-            enabled: [false; 4],
+            enabled: [false; 5],
             _observe: cx.observe(&viewport, |this, _, cx| this.sync(cx)),
             viewport,
         }
@@ -213,7 +220,15 @@ impl Render for DevelopPanel {
                     .child(div().text_size(px(12.0)).text_color(chrome.muted_text).child("DEVELOP"))
                     .child(self.reset.clone()),
             )
-            .child(div().flex().flex_col().gap(px(10.0)).child(row(Param::Exposure)).child(row(Param::Contrast)))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.0))
+                    .child(row(Param::Exposure))
+                    .child(row(Param::Contrast))
+                    .child(row(Param::Saturation)),
+            )
             .child(
                 div()
                     .flex()
@@ -250,7 +265,7 @@ mod tests {
     fn sliders_start_disabled_and_a_viewport_change_moves_the_matching_slider() {
         let mut app = TestAppContext::single();
         let (viewport, panel, mut cx) = open(&mut app);
-        cx.update(|_, cx| assert_eq!(panel.read(cx).enabled, [false; 4], "no image, nothing to adjust"));
+        cx.update(|_, cx| assert_eq!(panel.read(cx).enabled, [false; 5], "no image, nothing to adjust"));
         viewport.update(&mut cx, |viewport, cx| {
             viewport.set_adjustments(Adjustments { exposure: 1.5, contrast: -0.25, ..Default::default() }, cx)
         });

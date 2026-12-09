@@ -11,6 +11,7 @@ pub const TEMPERATURE_RANGE: (f32, f32) = (2000.0, 12000.0);
 pub const TINT_RANGE: (f32, f32) = (-150.0, 150.0);
 pub const EXPOSURE_RANGE: (f32, f32) = (-5.0, 5.0);
 pub const CONTRAST_RANGE: (f32, f32) = (-1.0, 1.0);
+pub const SATURATION_RANGE: (f32, f32) = (-1.0, 1.0);
 
 /// A white balance as the user sees it: the scene illuminant's color temperature (K) and tint.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -25,6 +26,8 @@ pub struct Adjustments {
     pub exposure: f32,
     /// -1..1; the scene-referred power around mid gray is 1 + contrast / 2.
     pub contrast: f32,
+    /// -1..1; the chroma gain is 1 + saturation, so -1 is monochrome and 1 doubles the chroma.
+    pub saturation: f32,
     /// The scene illuminant the image is balanced for. Raising it warms the image.
     pub temperature: f32,
     pub tint: f32,
@@ -32,7 +35,7 @@ pub struct Adjustments {
 
 impl Default for Adjustments {
     fn default() -> Self {
-        Self { exposure: 0.0, contrast: 0.0, temperature: 6500.0, tint: 0.0 }
+        Self { exposure: 0.0, contrast: 0.0, saturation: 0.0, temperature: 6500.0, tint: 0.0 }
     }
 }
 
@@ -49,6 +52,10 @@ impl Adjustments {
 
     pub fn contrast_exponent(self) -> f32 {
         1.0 + 0.5 * self.contrast
+    }
+
+    pub fn saturation_gain(self) -> f32 {
+        1.0 + self.saturation
     }
 
     pub fn duv(self) -> f64 {

@@ -9,6 +9,7 @@ struct View {
     to_display: mat3x3<f32>,
     background: vec4<f32>,
     wb: mat3x3<f32>,       // white balance correction, working to working
+    luma_saturation: vec4<f32>, // working-space luma weights; w is the saturation gain
     contrast: f32,         // power around mid gray; 1 is no change
 }
 
@@ -16,6 +17,7 @@ const MID_GRAY: f32 = 0.18;
 
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var working: texture_2d<f32>;
+@group(0) @binding(2) var working_sampler: sampler;
 
 @vertex
 fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -36,19 +38,12 @@ fn load_image(p: vec2<f32>) -> vec3<f32> {
     return textureLoad(working, q, 0).rgb;
 }
 
-// Minification by supersampling the pixel's footprint. Spike: replace with mips.
+// Magnified and 1:1 views read exact pixels. Minified views read the mip chain trilinearly, at the
+// level whose texels are about one target pixel.
 fn sample_image(p: vec2<f32>) -> vec3<f32> {
     let footprint = 1.0 / view.zoom;
     if (footprint <= 1.0) { return load_image(p); }
-    let n = i32(clamp(ceil(footprint), 1.0, 8.0));
-    var sum = vec3<f32>(0.0);
-    for (var j = 0; j < n; j++) {
-        for (var i = 0; i < n; i++) {
-            let offset = (vec2<f32>(f32(i), f32(j)) + 0.5) / f32(n) - 0.5;
-            sum += load_image(p + offset * footprint);
-        }
-    }
-    return sum / f32(n * n);
+    return textureSampleLevel(working, working_sampler, p / view.image, log2(footprint)).rgb;
 }
 
 @fragment
@@ -57,6 +52,8 @@ fn fragment(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     if (any(p < vec2<f32>(0.0)) || any(p >= view.image)) { return view.background; }
     // Scene-referred adjustments in the working space, before the display transform.
     var scene = view.wb * sample_image(p) * view.exposure;
+    let luma = dot(scene, view.luma_saturation.xyz);
+    scene = vec3<f32>(luma) + (scene - vec3<f32>(luma)) * view.luma_saturation.w;
     scene = sign(scene) * MID_GRAY * pow(abs(scene) / MID_GRAY, vec3<f32>(view.contrast));
     return vec4<f32>(tone(view.to_display * scene), 1.0);
 }

@@ -68,6 +68,11 @@ pub fn working() -> RgbDefinition {
     RgbDefinition::linear_space(RgbSpace::Rec2020)
 }
 
+/// The working space's luma weights: the Y row of its RGB to XYZ matrix.
+pub fn working_luma() -> [f64; 3] {
+    working().linear_to_xyz_d65_matrix()[1]
+}
+
 /// Linear Rec.2020 to linear Display P3, the surface's format.
 pub fn working_to_display() -> Matrix {
     working().linear_to_linear_matrix(&RgbDefinition::linear_space(RgbSpace::DisplayP3))

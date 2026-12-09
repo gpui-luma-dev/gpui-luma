@@ -31,13 +31,37 @@ pub fn display_shader() -> &'static str {
     include_str!("shaders/display.wgsl")
 }
 
+pub fn mip_shader() -> &'static str {
+    include_str!("shaders/mip.wgsl")
+}
+
+/// How the Bayer mosaic becomes RGB.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DemosaicMethod {
+    /// Average of the nearest samples of each color. Soft, with color fringes at edges.
+    Bilinear,
+    /// Malvar-He-Cutler gradient-corrected linear interpolation (5x5 filters).
+    #[default]
+    Mhc,
+}
+
+impl DemosaicMethod {
+    fn code(self) -> u32 {
+        match self {
+            Self::Bilinear => 0,
+            Self::Mhc => 1,
+        }
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct DemosaicParams {
     origin: [u32; 2],
     size: [u32; 2],
     sensor: [u32; 2],
-    pad: [u32; 2],
+    method: u32,
+    pad: u32,
     cfa: [u32; 4],
     black: [f32; 4],
     range: [f32; 4],
@@ -55,6 +79,8 @@ struct ViewParams {
     to_display: [[f32; 4]; 3],
     background: [f32; 4],
     wb: [[f32; 4]; 3],
+    /// Working-space luma weights in xyz; w is the saturation gain.
+    luma_saturation: [f32; 4],
     contrast: f32,
     pad: [f32; 3],
 }
@@ -72,8 +98,15 @@ pub struct View {
 }
 
 struct Loaded {
-    /// Kept alive for the bind groups' views.
-    _working: wgpu::Texture,
+    /// Owns the texture the bind groups' views point into; read directly by tests.
+    #[cfg_attr(not(test), allow(dead_code))]
+    working: wgpu::Texture,
+    params: DemosaicParams,
+    params_buffer: wgpu::Buffer,
+    demosaic_bind: wgpu::BindGroup,
+    /// One bind group per mip step: level `i` to level `i + 1`.
+    mip_binds: Vec<wgpu::BindGroup>,
+    method: DemosaicMethod,
     display_bind: wgpu::BindGroup,
     size: [u32; 2],
     xyz_to_cam: color::Matrix,
@@ -86,6 +119,9 @@ pub struct Develop {
     queue: wgpu::Queue,
     demosaic: wgpu::ComputePipeline,
     demosaic_layout: wgpu::BindGroupLayout,
+    mip: wgpu::ComputePipeline,
+    mip_layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
     display: wgpu::RenderPipeline,
     display_layout: wgpu::BindGroupLayout,
     view_buffer: wgpu::Buffer,
@@ -179,13 +215,70 @@ impl Develop {
                     binding: 1,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let mip_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("photolab mip"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: false },
                         view_dimension: wgpu::TextureViewDimension::D2,
                         multisampled: false,
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::StorageTexture {
+                        access: wgpu::StorageTextureAccess::WriteOnly,
+                        format: WORKING_FORMAT,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                    },
+                    count: None,
+                },
             ],
+        });
+        let mip_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("photolab mip"),
+            source: wgpu::ShaderSource::Wgsl(mip_shader().into()),
+        });
+        let mip = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("photolab mip"),
+            layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("photolab mip"),
+                bind_group_layouts: &[Some(&mip_layout)],
+                immediate_size: 0,
+            })),
+            module: &mip_module,
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("photolab working"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("photolab display"),
@@ -229,7 +322,20 @@ impl Develop {
         if let Some(error) = pollster::block_on(errors.pop()) {
             anyhow::bail!("photolab pipelines: {error}");
         }
-        Ok(Self { device, queue, demosaic, demosaic_layout, display, display_layout, view_buffer, loaded: None, lost })
+        Ok(Self {
+            device,
+            queue,
+            demosaic,
+            demosaic_layout,
+            mip,
+            mip_layout,
+            sampler,
+            display,
+            display_layout,
+            view_buffer,
+            loaded: None,
+            lost,
+        })
     }
 
     pub fn device(&self) -> &wgpu::Device {
@@ -267,19 +373,20 @@ impl Develop {
             origin: [x, y],
             size: [w, h],
             sensor: [frame.width, frame.height],
-            pad: [0; 2],
+            method: DemosaicMethod::default().code(),
+            pad: 0,
             cfa: frame.cfa,
             black: frame.black,
             range: frame.black.map(|black| (frame.white - black).max(1.0)),
             to_working: color::wgsl_matrix(to_working)?,
         };
-        let uniforms = self.device.create_buffer(&wgpu::BufferDescriptor {
+        let params_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("photolab demosaic params"),
             size: std::mem::size_of::<DemosaicParams>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        self.queue.write_buffer(&uniforms, 0, bytemuck::bytes_of(&params));
+        self.queue.write_buffer(&params_buffer, 0, bytemuck::bytes_of(&params));
 
         let mosaic = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("photolab mosaic"),
@@ -301,10 +408,11 @@ impl Develop {
             },
             mosaic.size(),
         );
+        let levels = w.max(h).ilog2() + 1;
         let working = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("photolab working"),
             size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-            mip_level_count: 1,
+            mip_level_count: levels,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: WORKING_FORMAT,
@@ -313,46 +421,113 @@ impl Develop {
                 | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
-        let working_view = working.create_view(&Default::default());
-        let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let level_view = |level: u32| {
+            working.create_view(&wgpu::TextureViewDescriptor {
+                base_mip_level: level,
+                mip_level_count: Some(1),
+                ..Default::default()
+            })
+        };
+        let demosaic_bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("photolab demosaic"),
             layout: &self.demosaic_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: uniforms.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 0, resource: params_buffer.as_entire_binding() },
                 wgpu::BindGroupEntry {
                     binding: 1,
                     resource: wgpu::BindingResource::TextureView(&mosaic.create_view(&Default::default())),
                 },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&working_view) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&level_view(0)) },
             ],
         });
-        let mut encoder = self.device.create_command_encoder(&Default::default());
-        {
-            let mut pass = encoder.begin_compute_pass(&Default::default());
-            pass.set_pipeline(&self.demosaic);
-            pass.set_bind_group(0, &bind, &[]);
-            pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
-        }
-        self.queue.submit([encoder.finish()]);
+        let mip_binds = (0..levels - 1)
+            .map(|level| {
+                self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("photolab mip"),
+                    layout: &self.mip_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&level_view(level)),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::TextureView(&level_view(level + 1)),
+                        },
+                    ],
+                })
+            })
+            .collect();
         let display_bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("photolab display"),
             layout: &self.display_layout,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: self.view_buffer.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&working_view) },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&working.create_view(&Default::default())),
+                },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
             ],
         });
         let as_shot = color::as_shot_cct(frame.xyz_to_cam, frame.neutral)
             .ok()
             .map(|cct| (cct, WhiteBalance { temperature: cct.kelvin() as f32, tint: tint_from_duv(cct.duv()) }));
-        self.loaded = Some(Loaded {
-            _working: working,
+        let loaded = Loaded {
+            working,
+            params,
+            params_buffer,
+            demosaic_bind,
+            mip_binds,
+            method: DemosaicMethod::default(),
             display_bind,
             size: [w, h],
             xyz_to_cam: frame.xyz_to_cam,
             neutral: frame.neutral,
             as_shot,
-        });
+        };
+        self.queue.submit([self.encode_develop(&loaded)]);
+        self.loaded = Some(loaded);
+        Ok(())
+    }
+
+    /// Demosaic into the working texture's base level, then rebuild the rest of its mip chain.
+    fn encode_develop(&self, loaded: &Loaded) -> wgpu::CommandBuffer {
+        let [w, h] = loaded.size;
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_compute_pass(&Default::default());
+            pass.set_pipeline(&self.demosaic);
+            pass.set_bind_group(0, &loaded.demosaic_bind, &[]);
+            pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
+        }
+        for (level, bind) in loaded.mip_binds.iter().enumerate() {
+            let (mw, mh) = ((w >> (level + 1)).max(1), (h >> (level + 1)).max(1));
+            let mut pass = encoder.begin_compute_pass(&Default::default());
+            pass.set_pipeline(&self.mip);
+            pass.set_bind_group(0, bind, &[]);
+            pass.dispatch_workgroups(mw.div_ceil(8), mh.div_ceil(8), 1);
+        }
+        encoder.finish()
+    }
+
+    #[cfg(test)]
+    pub fn demosaic_method(&self) -> Option<DemosaicMethod> {
+        self.loaded.as_ref().map(|loaded| loaded.method)
+    }
+
+    /// Change how the loaded frame is demosaiced and develop it again from the retained mosaic.
+    pub fn set_demosaic(&mut self, method: DemosaicMethod) -> Result<()> {
+        ensure!(!self.lost.load(Ordering::Acquire), "the GPU device was lost; restart photolab");
+        let loaded = self.loaded.as_mut().context("no image loaded")?;
+        if loaded.method == method {
+            return Ok(());
+        }
+        loaded.method = method;
+        loaded.params.method = method.code();
+        self.queue.write_buffer(&loaded.params_buffer, 0, bytemuck::bytes_of(&loaded.params));
+        let loaded = self.loaded.as_ref().expect("checked above");
+        self.queue.submit([self.encode_develop(loaded)]);
         Ok(())
     }
 
@@ -381,6 +556,10 @@ impl Develop {
             // The dark surround, linear P3.
             background: [0.012, 0.012, 0.012, 1.0],
             wb: color::wgsl_matrix(correction)?,
+            luma_saturation: {
+                let [r, g, b] = color::working_luma();
+                [r as f32, g as f32, b as f32, adjust.saturation_gain()]
+            },
             contrast: adjust.contrast_exponent(),
             pad: [0.0; 3],
         };
@@ -411,6 +590,6 @@ impl Develop {
     /// The working texture, for readback in tests.
     #[cfg(test)]
     pub fn working_texture(&self) -> Option<&wgpu::Texture> {
-        self.loaded.as_ref().map(|loaded| &loaded._working)
+        self.loaded.as_ref().map(|loaded| &loaded.working)
     }
 }
