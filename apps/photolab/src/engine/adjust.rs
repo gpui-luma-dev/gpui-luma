@@ -28,6 +28,8 @@ pub struct Adjustments {
     pub contrast: f32,
     /// -1..1; the chroma gain is 1 + saturation, so -1 is monochrome and 1 doubles the chroma.
     pub saturation: f32,
+    /// Apply the file's lens correction (distortion and lateral chromatic aberration), if it has one.
+    pub lens_correction: bool,
     /// The scene illuminant the image is balanced for. Raising it warms the image.
     pub temperature: f32,
     pub tint: f32,
@@ -35,7 +37,7 @@ pub struct Adjustments {
 
 impl Default for Adjustments {
     fn default() -> Self {
-        Self { exposure: 0.0, contrast: 0.0, saturation: 0.0, temperature: 6500.0, tint: 0.0 }
+        Self { exposure: 0.0, contrast: 0.0, saturation: 0.0, lens_correction: true, temperature: 6500.0, tint: 0.0 }
     }
 }
 

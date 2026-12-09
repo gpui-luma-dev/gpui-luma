@@ -13,6 +13,7 @@ use super::{
     color,
     decode::RawFrame,
     histogram::{BINS, CHANNELS, Histogram},
+    lens::WarpUniform,
 };
 
 #[cfg(target_os = "macos")]
@@ -72,7 +73,6 @@ struct DemosaicParams {
     cfa: [u32; 4],
     black: [f32; 4],
     range: [f32; 4],
-    to_working: [[f32; 4]; 3],
 }
 
 #[repr(C)]
@@ -85,6 +85,7 @@ struct ViewParams {
     exposure: f32,
     to_display: [[f32; 4]; 3],
     background: [f32; 4],
+    camera_to_working: [[f32; 4]; 3],
     wb: [[f32; 4]; 3],
     /// Working-space luma weights in xyz; w is the saturation gain.
     luma_saturation: [f32; 4],
@@ -92,6 +93,10 @@ struct ViewParams {
     display_luma: [f32; 4],
     contrast: f32,
     pad: [f32; 3],
+    /// The lens correction: see the shader's `View`.
+    warp: [[f32; 4]; 6],
+    warp_geometry: [f32; 4],
+    crop_origin: [f32; 4],
 }
 
 /// What the display pass shows: a window onto the working image.
@@ -123,6 +128,11 @@ struct Loaded {
     size: [u32; 2],
     xyz_to_cam: color::Matrix,
     neutral: [f64; 3],
+    /// Camera RGB to the linear Rec.2020 working space, with the as-shot white balance.
+    camera_to_working: color::Matrix,
+    warp: Option<WarpUniform>,
+    /// The working image's offset inside the active area.
+    crop_origin: [f32; 2],
     as_shot: Option<(Cct, WhiteBalance)>,
 }
 
@@ -465,6 +475,11 @@ impl Develop {
         self.loaded.as_ref()?.as_shot.map(|(_, white)| white)
     }
 
+    /// Whether the loaded file carries a lens correction the pipeline can apply.
+    pub fn has_lens_correction(&self) -> bool {
+        self.loaded.as_ref().is_some_and(|loaded| loaded.warp.is_some())
+    }
+
     /// Upload a frame and demosaic it into the working texture. Replaces any earlier frame.
     pub fn load(&mut self, frame: &RawFrame) -> Result<()> {
         ensure!(!self.lost.load(Ordering::Acquire), "the GPU device was lost; restart photolab");
@@ -476,7 +491,7 @@ impl Develop {
             frame.height
         );
         let [x, y, w, h] = frame.crop;
-        let to_working = color::camera_to_working(frame.xyz_to_cam, frame.neutral)?;
+        let camera_to_working = color::camera_to_working(frame.xyz_to_cam, frame.neutral)?;
         let params = DemosaicParams {
             origin: [x, y],
             size: [w, h],
@@ -486,7 +501,6 @@ impl Develop {
             cfa: frame.cfa,
             black: frame.black,
             range: frame.black.map(|black| (frame.white - black).max(1.0)),
-            to_working: color::wgsl_matrix(to_working)?,
         };
         let params_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("photolab demosaic params"),
@@ -610,6 +624,9 @@ impl Develop {
             size: [w, h],
             xyz_to_cam: frame.xyz_to_cam,
             neutral: frame.neutral,
+            camera_to_working,
+            warp: frame.lens.warp.as_ref().map(|warp| warp.uniform([frame.active[2], frame.active[3]])),
+            crop_origin: [x.saturating_sub(frame.active[0]) as f32, y.saturating_sub(frame.active[1]) as f32],
             as_shot,
         };
         self.queue.submit([self.encode_develop(&loaded)]);
@@ -670,6 +687,8 @@ impl Develop {
             }
             _ => [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
         };
+        // Off, or absent from the file: no warp.
+        let warp = loaded.warp.filter(|_| adjust.lens_correction);
         Ok(ViewParams {
             viewport: view.viewport.map(|v| v as f32),
             image: loaded.size.map(|v| v as f32),
@@ -679,6 +698,7 @@ impl Develop {
             to_display: color::wgsl_matrix(color::working_to_display())?,
             // The dark surround, linear P3.
             background: [0.012, 0.012, 0.012, 1.0],
+            camera_to_working: color::wgsl_matrix(loaded.camera_to_working)?,
             wb: color::wgsl_matrix(correction)?,
             luma_saturation: {
                 let [r, g, b] = color::working_luma();
@@ -690,6 +710,9 @@ impl Develop {
             },
             contrast: adjust.contrast_exponent(),
             pad: [0.0; 3],
+            warp: warp.map_or([[0.0; 4]; 6], |warp| warp.planes),
+            warp_geometry: warp.map_or([0.0; 4], |warp| [warp.geometry[0], warp.geometry[1], warp.geometry[2], 1.0]),
+            crop_origin: [loaded.crop_origin[0], loaded.crop_origin[1], 0.0, 0.0],
         })
     }
 

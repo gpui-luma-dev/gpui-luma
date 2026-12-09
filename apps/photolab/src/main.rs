@@ -1,7 +1,9 @@
 mod app;
+mod cli;
 mod develop_panel;
 mod engine;
 mod histogram_view;
+mod render;
 #[path = "assets.rs"]
 mod assets;
 #[cfg(target_os = "macos")]
@@ -23,8 +25,20 @@ fn quit(_: &Quit, cx: &mut App) {
 }
 
 fn main() {
-    // `photolab [file.dng]`: an optional file to open at launch.
-    let path = std::env::args_os().nth(1).map(std::path::PathBuf::from);
+    let path = match cli::parse(std::env::args_os().skip(1)) {
+        Ok(cli::Command::Window(path)) => path,
+        Ok(cli::Command::Render(options)) => {
+            if let Err(error) = render::run(&options) {
+                eprintln!("photolab --render: {error:#}");
+                std::process::exit(1);
+            }
+            return;
+        }
+        Err(error) => {
+            eprintln!("photolab: {error:#}");
+            std::process::exit(2);
+        }
+    };
     // The first `Look` built in a process pays a one-time setup cost; do it while the platform starts.
     std::thread::spawn(|| drop(theme::default_look()));
     gpui_platform::application().with_assets(Assets).run(move |cx| {

@@ -2,12 +2,15 @@ use std::time::Duration;
 
 use xgpui_gpu_interop::wgpu;
 
+use super::capture::half;
+
 use super::{
     color,
     decode::{self, RawFrame},
     adjust::{Adjustments, WhiteBalance},
     gpu::{DemosaicMethod, Develop, View, demosaic_shader, display_shader, histogram_shader, mip_shader},
     histogram::{BINS, Histogram, bin_of},
+    lens::{LensCorrection, WarpRectilinear},
 };
 
 fn validate(source: &str) {
@@ -42,12 +45,14 @@ fn frame(width: u32, height: u32, value: impl Fn(u32, u32, u32) -> f32) -> RawFr
         width,
         height,
         samples,
+        active: [0, 0, width, height],
         crop: [4, 4, width - 8, height - 8],
         cfa,
         black: [black; 4],
         white,
         xyz_to_cam: [[0.6869, -0.1996, -0.0548], [-0.445, 1.1611, 0.2411], [-0.1223, 0.2018, 0.5204]],
         neutral: [0.4553134727, 1.0, 0.5553145336],
+        lens: Default::default(),
     }
 }
 
@@ -156,23 +161,11 @@ fn mhc_camera(frame: &RawFrame, x: u32, y: u32) -> [f64; 3] {
     rgb
 }
 
+/// What the working texture holds: camera RGB, the color transform comes later at display.
 fn reference(frame: &RawFrame, method: DemosaicMethod, x: u32, y: u32) -> [f64; 3] {
-    let camera = match method {
+    match method {
         DemosaicMethod::Bilinear => bilinear_camera(frame, x, y),
         DemosaicMethod::Mhc => mhc_camera(frame, x, y),
-    };
-    let m = color::camera_to_working(frame.xyz_to_cam, frame.neutral).unwrap();
-    color::mul_vec(m, camera)
-}
-
-fn half(bits: u16) -> f32 {
-    let sign = if bits & 0x8000 == 0 { 1. } else { -1. };
-    let exponent = ((bits >> 10) & 31) as i32;
-    let fraction = (bits & 1023) as f32;
-    sign * if exponent == 0 {
-        fraction * 2f32.powi(-24)
-    } else {
-        (1. + fraction / 1024.) * 2f32.powi(exponent - 15)
     }
 }
 
@@ -366,16 +359,16 @@ fn minified_view_averages_instead_of_aliasing() {
 
 #[test]
 #[ignore = "requires a GPU, no GUI or window"]
-fn gpu_demosaic_reproduces_a_flat_neutral_as_white() {
+fn gpu_demosaic_reproduces_a_flat_field_in_camera_rgb() {
     let mut develop = Develop::new().unwrap();
-    // Camera-space values equal to the as-shot neutral are a neutral patch: working white.
+    // The working texture holds camera RGB, so a flat mosaic comes back as the same flat values.
     let neutral = [0.4553134727_f32, 1.0, 0.5553145336];
     let frame = frame(32, 32, |_, _, color| neutral[color as usize] * 0.5);
     develop.load(&frame).unwrap();
     let (_, _, pixels) = readback(&develop);
     for pixel in pixels {
-        for channel in pixel {
-            assert!((channel - 0.5).abs() < 2e-3, "{pixel:?}");
+        for channel in 0..3 {
+            assert!((pixel[channel] - neutral[channel] * 0.5).abs() < 2e-3, "{pixel:?}");
         }
     }
 }
@@ -572,6 +565,12 @@ fn a_real_dng_decodes_and_develops() {
         "{}: {}x{} crop {:?} cfa {:?} black {:?} white {} neutral {:?}",
         frame.label, frame.width, frame.height, frame.crop, frame.cfa, frame.black, frame.white, frame.neutral
     );
+    eprintln!(
+        "lens: warp {:?}, skipped {:?}, active {:?}",
+        frame.lens.warp.is_some(),
+        frame.lens.skipped,
+        frame.active
+    );
     let m = color::camera_to_working(frame.xyz_to_cam, frame.neutral).unwrap();
     let white = color::mul_vec(m, frame.neutral);
     for channel in white {
@@ -677,4 +676,109 @@ fn histogram_counts_the_pixels_the_display_pass_draws() {
         }
         assert!(worst < 16384 / 50, "channel {channel}: cumulative counts differ by {worst} of 16384");
     }
+}
+
+/// A strong warp with a different radial term per plane (so also lateral chromatic aberration).
+fn test_warp() -> WarpRectilinear {
+    WarpRectilinear {
+        planes: [
+            [0.975, 0.020, -0.050, 0.0, 0.0, 0.0],
+            [0.980, 0.020, -0.050, 0.0, 0.0, 0.0],
+            [0.985, 0.020, -0.050, 0.0, 0.0, 0.0],
+        ],
+        center: [0.5, 0.5],
+    }
+}
+
+fn warped_frame() -> RawFrame {
+    let mut frame = frame(136, 136, |x, y, color| scene(x, y, color));
+    frame.lens = LensCorrection { warp: Some(test_warp()), skipped: Vec::new() };
+    frame
+}
+
+#[test]
+#[ignore = "requires a GPU, no GUI or window"]
+fn lens_correction_reads_each_plane_from_its_warped_position() {
+    let mut develop = Develop::new().unwrap();
+    let frame = warped_frame();
+    develop.load(&frame).unwrap();
+    assert!(develop.has_lens_correction());
+    let (width, height, camera) = readback(&develop);
+    let adjust = Adjustments::as_shot(develop.as_shot_white());
+    let view = View { viewport: [width, height], center: [64.0, 64.0], zoom: 1.0, adjust };
+    let shown = draw(&develop, &view);
+    // The CPU statement: warp each plane's position, read that texel, run the same color chain.
+    let m = color::mul(color::working_to_display(), color::camera_to_working(frame.xyz_to_cam, frame.neutral).unwrap());
+    let warp = test_warp();
+    let active = [frame.active[2], frame.active[3]];
+    let (mut off_by_a_texel, mut changed) = (0, 0);
+    for y in 0..height {
+        for x in 0..width {
+            let mut cam = [0.0; 3];
+            for plane in 0..3 {
+                let at = [f64::from(x) + 0.5 + 4.0, f64::from(y) + 0.5 + 4.0];
+                let source = warp.source(plane, at, active);
+                let (sx, sy) = (
+                    (source[0] - 4.0).floor().clamp(0.0, 127.0) as u32,
+                    (source[1] - 4.0).floor().clamp(0.0, 127.0) as u32,
+                );
+                cam[plane] = f64::from(camera[(sy * width + sx) as usize][plane]);
+            }
+            let linear = color::mul_vec(m, cam);
+            let own = camera[(y * width + x) as usize];
+            let unwarped = color::mul_vec(m, own.map(f64::from));
+            let actual = shown[(y * width + x) as usize];
+            for i in 0..3 {
+                let expected = f64::from(tone(linear[i] as f32));
+                // A source position within float noise of a texel edge may pick the neighbor.
+                if (f64::from(actual[i]) - expected).abs() > 4e-3 {
+                    off_by_a_texel += 1;
+                    assert!(
+                        (f64::from(actual[i]) - expected).abs() < 0.08,
+                        "({x},{y}) channel {i}: {} != {expected}",
+                        actual[i]
+                    );
+                }
+                if (expected - f64::from(tone(unwarped[i] as f32))).abs() > 4e-3 {
+                    changed += 1;
+                }
+            }
+        }
+    }
+    assert!(off_by_a_texel < 3 * 128 * 128 / 100, "{off_by_a_texel} channel values differ from the CPU warp");
+    assert!(changed > 3 * 128 * 128 / 10, "the warp should visibly move content, only {changed} values changed");
+}
+
+#[test]
+#[ignore = "requires a GPU, no GUI or window"]
+fn lens_correction_off_is_the_uncorrected_image() {
+    let mut develop = Develop::new().unwrap();
+    develop.load(&warped_frame()).unwrap();
+    let shot = Adjustments::as_shot(develop.as_shot_white());
+    let view = |adjust| View { viewport: [128, 128], center: [64.0, 64.0], zoom: 1.0, adjust };
+    let off = draw(&develop, &view(Adjustments { lens_correction: false, ..shot }));
+    let on = draw(&develop, &view(shot));
+    // The same file without the opcode, drawn with correction on, is the reference for "off".
+    let mut plain = frame(136, 136, |x, y, color| scene(x, y, color));
+    plain.lens = LensCorrection::default();
+    develop.load(&plain).unwrap();
+    assert!(!develop.has_lens_correction());
+    let reference = draw(&develop, &view(Adjustments::as_shot(develop.as_shot_white())));
+    assert_eq!(off, reference, "correction off must equal an image with no correction at all");
+    assert_ne!(on, off, "correction on must change the image");
+    // The centre barely moves, the corners move most.
+    let moved = |x: usize, y: usize| (on[y * 128 + x][1] - off[y * 128 + x][1]).abs();
+    assert!(moved(64, 64) < 4e-3, "{}", moved(64, 64));
+}
+
+#[test]
+#[ignore = "requires a GPU, no GUI or window"]
+fn the_histogram_follows_the_lens_correction() {
+    let mut develop = Develop::new().unwrap();
+    develop.load(&warped_frame()).unwrap();
+    let shot = Adjustments::as_shot(develop.as_shot_white());
+    let on = histogram(&develop, shot);
+    let off = histogram(&develop, Adjustments { lens_correction: false, ..shot });
+    assert_eq!(on.total(), off.total());
+    assert_ne!(on, off, "the counted pixels change with the correction, as the viewport's do");
 }

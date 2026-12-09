@@ -1,4 +1,4 @@
-// Bayer demosaic with black/white normalization and the camera-to-working transform.
+// Bayer demosaic with black/white normalization, into camera RGB.
 // Two methods: bilinear (0), and Malvar-He-Cutler gradient-corrected linear interpolation (1), the
 // 5x5 filters of Malvar, He and Cutler, "High-quality linear interpolation for demosaicing of
 // Bayer-patterned color images", ICASSP 2004.
@@ -11,7 +11,6 @@ struct Params {
     cfa: vec4<u32>,      // color (0 r, 1 g, 2 b) of sites (row 0, col 0), (0, 1), (1, 0), (1, 1)
     black: vec4<f32>,    // black level per site
     range: vec4<f32>,    // white - black per site
-    to_working: mat3x3<f32>,
 }
 
 @group(0) @binding(0) var<uniform> p: Params;
@@ -98,5 +97,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let s = vec2<i32>(p.origin + id.xy);
     var camera: vec3<f32>;
     if (p.method == 1u) { camera = mhc_pixel(s); } else { camera = demosaic_pixel(s); }
-    textureStore(out_image, id.xy, vec4<f32>(p.to_working * camera, 1.0));
+    // Camera RGB: the color transform happens at display, after lens correction.
+    textureStore(out_image, id.xy, vec4<f32>(camera, 1.0));
 }

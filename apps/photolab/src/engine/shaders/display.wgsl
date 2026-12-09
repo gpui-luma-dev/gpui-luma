@@ -9,17 +9,33 @@ fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
 }
 
-fn load_image(p: vec2<f32>) -> vec3<f32> {
+fn load_plane(p: vec2<f32>, plane: u32) -> f32 {
     let q = clamp(vec2<i32>(floor(p)), vec2<i32>(0), vec2<i32>(view.image) - vec2<i32>(1));
-    return textureLoad(working, q, 0).rgb;
+    return textureLoad(working, q, 0)[plane];
 }
 
-// Magnified and 1:1 views read exact pixels. Minified views read the mip chain trilinearly, at the
-// level whose texels are about one target pixel.
-fn sample_image(p: vec2<f32>) -> vec3<f32> {
+// One color plane at a working-image position. Magnified and 1:1 views read exact pixels;
+// minified views read the mip chain trilinearly, at the level whose texels are about one target
+// pixel.
+fn sample_plane(p: vec2<f32>, plane: u32) -> f32 {
     let footprint = 1.0 / view.zoom;
-    if (footprint <= 1.0) { return load_image(p); }
-    return textureSampleLevel(working, working_sampler, p / view.image, log2(footprint)).rgb;
+    if (footprint <= 1.0) { return load_plane(p, plane); }
+    return textureSampleLevel(working, working_sampler, p / view.image, log2(footprint))[plane];
+}
+
+// The camera-RGB pixel at `p`. With lens correction each plane reads from its own warped position,
+// which also corrects lateral chromatic aberration; without it the three share one.
+fn sample_image(p: vec2<f32>) -> vec3<f32> {
+    if (view.warp_geometry.w == 0.0) {
+        let footprint = 1.0 / view.zoom;
+        if (footprint <= 1.0) { return vec3<f32>(load_plane(p, 0u), load_plane(p, 1u), load_plane(p, 2u)); }
+        return textureSampleLevel(working, working_sampler, p / view.image, log2(footprint)).rgb;
+    }
+    return vec3<f32>(
+        sample_plane(warp_source(p, 0u), 0u),
+        sample_plane(warp_source(p, 1u), 1u),
+        sample_plane(warp_source(p, 2u), 2u),
+    );
 }
 
 @fragment

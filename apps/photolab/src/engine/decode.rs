@@ -8,6 +8,8 @@ use rawler::imgop::xyz::Illuminant;
 use rawler::rawimage::RawImageData;
 use rawler::rawsource::RawSource;
 
+use super::lens::{self, LensCorrection};
+
 /// A decoded sensor frame: the mosaic as stored, plus what the file says about rendering it.
 #[derive(Clone, Debug)]
 pub struct RawFrame {
@@ -16,6 +18,8 @@ pub struct RawFrame {
     pub width: u32,
     pub height: u32,
     pub samples: Vec<u16>,
+    /// The active area (x, y, width, height) in sensor pixels: what opcode lists are relative to.
+    pub active: [u32; 4],
     /// Recommended crop (x, y, width, height) in sensor pixels.
     pub crop: [u32; 4],
     /// Color index (0 red, 1 green, 2 blue) of the sensor sites (0,0), (1,0), (0,1), (1,1).
@@ -27,6 +31,8 @@ pub struct RawFrame {
     pub xyz_to_cam: [[f64; 3]; 3],
     /// As-shot neutral: the camera RGB of the scene's white, scaled so green is 1.
     pub neutral: [f64; 3],
+    /// The lens correction the file asks for, and any opcodes that are not applied.
+    pub lens: LensCorrection,
 }
 
 pub fn decode(path: &Path) -> Result<RawFrame> {
@@ -75,16 +81,48 @@ pub fn decode(path: &Path) -> Result<RawFrame> {
         crop[0] + crop[2] <= width && crop[1] + crop[3] <= height && crop[2] > 0 && crop[3] > 0,
         "crop {crop:?} lies outside the {width}x{height} sensor"
     );
+    let active = image
+        .active_area
+        .map_or([0, 0, width, height], |rect| [rect.p.x as u32, rect.p.y as u32, rect.d.w as u32, rect.d.h as u32]);
+    ensure!(
+        active[0] + active[2] <= width && active[1] + active[3] <= height,
+        "active area {active:?} lies outside the {width}x{height} sensor"
+    );
+    // A malformed or unsupported opcode list costs the correction, not the photo.
+    let lens = read_opcode_lists(path)
+        .and_then(|lists| lens::parse([lists[0].as_deref(), lists[1].as_deref(), lists[2].as_deref()]));
+    let lens = lens.unwrap_or_else(|error| {
+        log::warn!("ignoring the lens correction in {}: {error:#}", path.display());
+        LensCorrection::default()
+    });
     Ok(RawFrame {
         label: format!("{} {}", image.clean_make, image.clean_model),
         width,
         height,
         samples,
+        active,
         crop,
         cfa,
         black,
         white,
         xyz_to_cam,
         neutral,
+        lens,
     })
+}
+
+/// The raw bytes of DNG opcode lists 1, 2 and 3, read from the file's TIFF structure alone: this
+/// walks the directories (under a millisecond), not the image data.
+fn read_opcode_lists(path: &Path) -> Result<[Option<Vec<u8>>; 3]> {
+    use rawler::formats::tiff::{GenericTiffReader, Value, reader::TiffReader};
+    use rawler::tags::{DngTag, TiffCommonTag};
+    let mut file = std::io::BufReader::new(std::fs::File::open(path)?);
+    let reader = GenericTiffReader::new(&mut file, 0, 0, None, &[TiffCommonTag::SubIFDs as u16])?;
+    let read = |tag: DngTag| {
+        reader.find_ifds_with_tag(tag).into_iter().find_map(|ifd| match &ifd.get_entry(tag)?.value {
+            Value::Undefined(bytes) | Value::Byte(bytes) => Some(bytes.clone()),
+            _ => None,
+        })
+    };
+    Ok([read(DngTag::OpcodeList1), read(DngTag::OpcodeList2), read(DngTag::OpcodeList3)])
 }

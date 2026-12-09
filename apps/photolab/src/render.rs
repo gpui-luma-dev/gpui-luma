@@ -1,0 +1,59 @@
+//! `photolab --render`: one frame through the engine, written as a PNG, with no window.
+use std::time::Instant;
+
+use anyhow::{Context as _, Result};
+
+use crate::cli::{RenderOptions, Zoom};
+use crate::engine::{
+    adjust::Adjustments,
+    capture, decode,
+    gpu::{DemosaicMethod, Develop, View},
+};
+use crate::viewport::Camera;
+
+pub fn run(options: &RenderOptions) -> Result<()> {
+    let start = Instant::now();
+    let frame = decode::decode(&options.file)?;
+    eprintln!("decoded {} ({}x{}) in {:.2?}", frame.label, frame.width, frame.height, start.elapsed());
+
+    let mut develop = Develop::new()?;
+    develop.load(&frame)?;
+    if options.bilinear {
+        develop.set_demosaic(DemosaicMethod::Bilinear)?;
+    }
+    let image = develop.image_size().context("nothing loaded")?;
+
+    let mut adjust = Adjustments::as_shot(develop.as_shot_white());
+    adjust.lens_correction = options.lens_correction;
+    adjust.exposure = options.exposure.unwrap_or(adjust.exposure);
+    adjust.contrast = options.contrast.unwrap_or(adjust.contrast);
+    adjust.saturation = options.saturation.unwrap_or(adjust.saturation);
+    adjust.temperature = options.temperature.unwrap_or(adjust.temperature);
+    adjust.tint = options.tint.unwrap_or(adjust.tint);
+
+    let zoom = match options.zoom {
+        Zoom::Fit => Camera::fit(options.size, image).zoom,
+        Zoom::Scale(scale) => scale,
+    };
+    let center = options.center.unwrap_or([image[0] as f32 / 2.0, image[1] as f32 / 2.0]);
+    let view = View { viewport: options.size, center, zoom, adjust };
+    let drawn = Instant::now();
+    let capture = capture::render(&develop, &view)?;
+    image::save_buffer(&options.output, &capture.rgba, capture.width, capture.height, image::ColorType::Rgba8)
+        .with_context(|| format!("write {}", options.output.display()))?;
+    eprintln!(
+        "wrote {} ({}x{}, zoom {zoom:.4}, lens {}, white {:.0} K / tint {:+.0}) in {:.2?}",
+        options.output.display(),
+        capture.width,
+        capture.height,
+        if adjust.lens_correction && develop.has_lens_correction() {
+            "on"
+        } else {
+            "off"
+        },
+        adjust.temperature,
+        adjust.tint,
+        drawn.elapsed()
+    );
+    Ok(())
+}

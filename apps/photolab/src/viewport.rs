@@ -121,6 +121,11 @@ impl Viewport {
         self.image.is_some()
     }
 
+    /// Whether the open file carries a lens correction the pipeline can apply.
+    pub fn has_lens_correction(&self) -> bool {
+        self.develop.as_ref().is_some_and(Develop::has_lens_correction)
+    }
+
     pub fn adjustments(&self) -> Adjustments {
         self.adjust
     }

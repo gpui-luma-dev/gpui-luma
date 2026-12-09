@@ -8,10 +8,12 @@
 //! demosaic (bilinear stays selectable for comparison), box-filtered mips with plain trilinear
 //! minification, per-channel contrast, an extended-Reinhard display transform.
 pub mod adjust;
+pub mod capture;
 pub mod color;
 pub mod decode;
 pub mod gpu;
 pub mod histogram;
+pub mod lens;
 pub mod present;
 
 #[cfg(test)]

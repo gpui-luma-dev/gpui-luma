@@ -4,6 +4,7 @@ use std::sync::Arc;
 use gpui::{Context, Entity, IntoElement, Render, SharedString, Subscription, Window, div, prelude::*, px};
 use lucide_svg_static::Icon;
 use xgpui_luma::controls::button_family::ButtonFamilyRole;
+use xgpui_luma::controls::checkbox::Checkbox;
 use xgpui_luma::controls::range::slider::Slider;
 use xgpui_luma_look_radix::{self as radix, ButtonSize, Look};
 
@@ -106,6 +107,10 @@ pub(crate) struct DevelopPanel {
     viewport: Entity<Viewport>,
     sliders: [Slider; 5],
     reset: gpui::Entity<xgpui_luma::controls::button::Button>,
+    lens: Checkbox,
+    lens_enabled: bool,
+    /// The lens correction state the checkbox last showed.
+    lens_synced: bool,
     /// The value each slider last showed, so a viewport change moves a slider only when it differs.
     synced: [f32; 5],
     enabled: [bool; 5],
@@ -133,10 +138,21 @@ impl DevelopPanel {
             .size(ButtonSize::Two)
             .on_activate(cx, |this: &mut Self, cx| this.reset(cx))
             .spawn(cx);
+        let lens = radix::Checkbox::new("photolab-lens")
+            .look(look)
+            // The label is its own text beside the box; without this the box prints its id.
+            .indicator_only()
+            .checked(true)
+            .enabled(false)
+            .on_value_changed(cx, |this: &mut Self, checked, cx| this.lens_changed(checked, cx))
+            .spawn(cx);
         Self {
             look: look.clone(),
             sliders,
             reset,
+            lens,
+            lens_enabled: false,
+            lens_synced: true,
             synced: Param::ALL.map(|param| param.get(&initial)),
             enabled: [false; 5],
             _observe: cx.observe(&viewport, |this, _, cx| this.sync(cx)),
@@ -152,6 +168,14 @@ impl DevelopPanel {
         cx.notify();
     }
 
+    fn lens_changed(&mut self, checked: bool, cx: &mut Context<Self>) {
+        self.lens_synced = checked;
+        let mut adjust = self.viewport.read(cx).adjustments();
+        adjust.lens_correction = checked;
+        self.viewport.update(cx, |viewport, cx| viewport.set_adjustments(adjust, cx));
+        cx.notify();
+    }
+
     fn reset(&mut self, cx: &mut Context<Self>) {
         self.viewport.update(cx, |viewport, cx| viewport.reset_adjustments(cx));
     }
@@ -159,10 +183,24 @@ impl DevelopPanel {
     /// Follow the viewport: enable the sliders once an image is loaded, and move any slider whose
     /// value changed there (a new file's as-shot white, or a reset).
     fn sync(&mut self, cx: &mut Context<Self>) {
-        let (adjust, has_image, has_white) = {
+        let (adjust, has_image, has_white, has_lens) = {
             let viewport = self.viewport.read(cx);
-            (viewport.adjustments(), viewport.has_image(), viewport.as_shot_white().is_some())
+            (
+                viewport.adjustments(),
+                viewport.has_image(),
+                viewport.as_shot_white().is_some(),
+                viewport.has_lens_correction(),
+            )
         };
+        let lens_enabled = has_image && has_lens;
+        if self.lens_enabled != lens_enabled {
+            self.lens_enabled = lens_enabled;
+            self.lens.update(cx, |checkbox, cx| checkbox.set_enabled(lens_enabled, cx));
+        }
+        if self.lens_synced != adjust.lens_correction {
+            self.lens_synced = adjust.lens_correction;
+            self.lens.update(cx, |checkbox, cx| checkbox.set_data(adjust.lens_correction, cx));
+        }
         for param in Param::ALL {
             let i = param.index();
             let enabled = has_image && (!param.is_white_balance() || has_white);
@@ -186,6 +224,13 @@ impl Render for DevelopPanel {
         let (adjust, histogram) = {
             let viewport = self.viewport.read(cx);
             (viewport.adjustments(), viewport.histogram().cloned())
+        };
+        let (lens_label, lens_text) = if self.lens_enabled {
+            ("Lens correction", chrome.body_text)
+        } else if self.viewport.read(cx).has_image() {
+            ("No lens correction in this file", chrome.muted_text)
+        } else {
+            ("Lens correction", chrome.muted_text)
         };
         let row = |param: Param| {
             let enabled = self.enabled[param.index()];
@@ -241,6 +286,21 @@ impl Render for DevelopPanel {
                     .child(div().text_size(px(12.0)).text_color(chrome.muted_text).child("WHITE BALANCE"))
                     .child(row(Param::Temperature))
                     .child(row(Param::Tint)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.0))
+                    .child(div().text_size(px(12.0)).text_color(chrome.muted_text).child("LENS"))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .child(self.lens.clone())
+                            .child(div().text_size(px(12.0)).text_color(lens_text).child(lens_label)),
+                    ),
             )
     }
 }
