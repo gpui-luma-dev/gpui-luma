@@ -782,3 +782,152 @@ fn the_histogram_follows_the_lens_correction() {
     assert_eq!(on.total(), off.total());
     assert_ne!(on, off, "the counted pixels change with the correction, as the viewport's do");
 }
+
+/// The CPU statement of the tone-zone gain, in stops, for scene luminance `y`: amounts at five
+/// anchors (stops from mid gray) joined by smooth steps, none at mid gray.
+fn zone_gain(y: f64, zones: [f64; 4]) -> f64 {
+    let s = (y.max(1e-6) / 0.18).log2();
+    let anchors = [-7.0, -4.0, 0.0, 2.0, 5.0];
+    let amounts = [zones[0], zones[1], 0.0, zones[2], zones[3]];
+    if s <= anchors[0] {
+        return amounts[0];
+    }
+    for i in 0..4 {
+        if s <= anchors[i + 1] {
+            let t = ((s - anchors[i]) / (anchors[i + 1] - anchors[i])).clamp(0.0, 1.0);
+            let t = t * t * (3.0 - 2.0 * t);
+            return amounts[i] + (amounts[i + 1] - amounts[i]) * t;
+        }
+    }
+    amounts[4]
+}
+
+#[test]
+fn no_combination_of_tone_zones_inverts_the_tone_order() {
+    // Output luminance y * 2^gain must rise with y for every corner of the four sliders, so that
+    // brighter scene tones are never made darker than dimmer ones.
+    let levels = [-1.0, -0.5, 0.0, 0.5, 1.0];
+    for blacks in levels {
+        for shadows in levels {
+            for highlights in levels {
+                for whites in levels {
+                    let zones = [blacks, shadows, highlights, whites];
+                    let mut last = f64::MIN;
+                    for i in 0..=4000 {
+                        let y = 0.18 * (-12.0 + f64::from(i) * 0.005).exp2();
+                        let out = (y * zone_gain(y, zones).exp2()).log2();
+                        assert!(out >= last - 1e-9, "zones {zones:?} invert the order near y = {y}");
+                        last = out;
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn zones_leave_mid_gray_alone_and_each_slider_owns_its_range() {
+    for zones in [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]] {
+        assert_eq!(zone_gain(0.18, zones), 0.0, "{zones:?} must not move mid gray");
+    }
+    // Each slider's full effect (one stop) is reached at its own end of the range, and is small at
+    // the other end.
+    assert!((zone_gain(0.18 * (-8.0_f64).exp2(), [1.0, 0.0, 0.0, 0.0]) - 1.0).abs() < 1e-9);
+    assert!((zone_gain(0.18 * (-4.0_f64).exp2(), [0.0, 1.0, 0.0, 0.0]) - 1.0).abs() < 1e-9);
+    assert!((zone_gain(0.18 * 2.0_f64.exp2(), [0.0, 0.0, 1.0, 0.0]) - 1.0).abs() < 1e-9);
+    assert!((zone_gain(0.18 * 6.0_f64.exp2(), [0.0, 0.0, 0.0, 1.0]) - 1.0).abs() < 1e-9);
+    assert!(zone_gain(0.18 * 2.0_f64.exp2(), [0.0, 1.0, 0.0, 0.0]) == 0.0, "shadows do not reach the highlights");
+    assert!(
+        zone_gain(0.18 * (-4.0_f64).exp2(), [0.0, 0.0, 1.0, 0.0]) == 0.0,
+        "highlights do not reach the shadows"
+    );
+}
+
+#[test]
+#[ignore = "requires a GPU, no GUI or window"]
+fn tone_zones_match_the_cpu_curve_on_neutral_patches() {
+    let mut develop = Develop::new().unwrap();
+    for zones in [
+        [0.0, 1.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, -1.0, 0.0],
+        [0.0, 0.0, 0.0, -1.0],
+        [0.5, -0.5, 0.7, -0.3],
+    ] {
+        for scene in [0.002_f32, 0.01, 0.05, 0.18, 0.5, 1.2, 3.0] {
+            let pixel = neutral_view(&mut develop, scene, |shot| Adjustments {
+                blacks: zones[0] as f32,
+                shadows: zones[1] as f32,
+                highlights: zones[2] as f32,
+                whites: zones[3] as f32,
+                ..Adjustments::as_shot(Some(shot))
+            });
+            let expected = tone(scene * zone_gain(f64::from(scene), zones).exp2() as f32);
+            for channel in pixel {
+                // Half-float storage: about 3 significant digits, so allow a relative error.
+                assert!(
+                    (channel - expected).abs() < 1e-3 + 0.02 * expected,
+                    "zones {zones:?} scene {scene}: {pixel:?} != {expected}"
+                );
+            }
+        }
+    }
+}
+
+/// The standard deviation of the displayed green over a view: how much local contrast it holds.
+fn spread(develop: &Develop, adjust: Adjustments, zoom: f32) -> f32 {
+    let view = View { viewport: [64, 64], center: [64.0, 64.0], zoom, adjust };
+    let values: Vec<f32> = draw(develop, &view).iter().map(|p| p[1]).collect();
+    let mean = values.iter().sum::<f32>() / values.len() as f32;
+    (values.iter().map(|v| (v - mean).powi(2)).sum::<f32>() / values.len() as f32).sqrt()
+}
+
+/// A frame whose luminance is a sine in x of this period (pixels): detail at one scale only.
+fn grating(period: f32) -> RawFrame {
+    frame(200, 200, |x, _, color| {
+        NEUTRAL[color as usize] * (0.2 + 0.1 * (std::f32::consts::TAU * x as f32 / period).sin())
+    })
+}
+
+#[test]
+#[ignore = "requires a GPU, no GUI or window"]
+fn texture_and_clarity_act_on_their_own_scales_and_leave_other_scales_alone() {
+    let mut develop = Develop::new().unwrap();
+    let with = |develop: &Develop, texture: f32, clarity: f32, zoom: f32| {
+        let adjust = Adjustments { texture, clarity, ..Adjustments::as_shot(develop.as_shot_white()) };
+        spread(develop, adjust, zoom)
+    };
+    // A 6 px grating is texture-scale detail.
+    develop.load(&grating(6.0)).unwrap();
+    let base = with(&develop, 0.0, 0.0, 1.0);
+    let (more, less) = (with(&develop, 1.0, 0.0, 1.0), with(&develop, -1.0, 0.0, 1.0));
+    assert!(more > base * 1.5, "texture +1 must raise fine contrast: {more} vs {base}");
+    assert!(less < base * 0.6, "texture -1 must smooth fine detail: {less} vs {base}");
+    let (up, down) = (with(&develop, 0.0, 1.0, 1.0), with(&develop, 0.0, -1.0, 1.0));
+    assert!(
+        (up - base).abs() < base * 0.05 && (down - base).abs() < base * 0.05,
+        "clarity must not touch 6 px detail"
+    );
+    // Zoomed out to a quarter, 6 px detail is within one displayed pixel's worth: texture has no effect.
+    let (base4, more4) = (with(&develop, 0.0, 0.0, 0.25), with(&develop, 1.0, 0.0, 0.25));
+    assert!(
+        (more4 - base4).abs() < 3e-3,
+        "texture must fade out when its detail is not resolved: {more4} vs {base4}"
+    );
+
+    // A 48 px grating is clarity-scale detail.
+    develop.load(&grating(48.0)).unwrap();
+    let base = with(&develop, 0.0, 0.0, 1.0);
+    let (up, down) = (with(&develop, 0.0, 1.0, 1.0), with(&develop, 0.0, -1.0, 1.0));
+    assert!(up > base * 1.4, "clarity +1 must raise local contrast: {up} vs {base}");
+    assert!(down < base * 0.5, "clarity -1 must flatten it: {down} vs {base}");
+    let (tex_up, tex_down) = (with(&develop, 1.0, 0.0, 1.0), with(&develop, -1.0, 0.0, 1.0));
+    assert!(
+        (tex_up - base).abs() < base * 0.1 && (tex_down - base).abs() < base * 0.1,
+        "texture must not touch 48 px detail"
+    );
+    // Flat areas are unchanged by either.
+    develop.load(&frame(136, 136, |_, _, c| NEUTRAL[c as usize] * 0.2)).unwrap();
+    let flat = with(&develop, 0.0, 0.0, 1.0);
+    assert!(with(&develop, 1.0, 1.0, 1.0) <= flat + 1e-3, "detail sliders must not invent detail in a flat area");
+}

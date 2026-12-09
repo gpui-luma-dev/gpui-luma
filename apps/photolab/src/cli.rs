@@ -26,6 +26,12 @@ pub struct RenderOptions {
     pub exposure: Option<f32>,
     pub contrast: Option<f32>,
     pub saturation: Option<f32>,
+    pub highlights: Option<f32>,
+    pub shadows: Option<f32>,
+    pub whites: Option<f32>,
+    pub blacks: Option<f32>,
+    pub texture: Option<f32>,
+    pub clarity: Option<f32>,
     pub temperature: Option<f32>,
     pub tint: Option<f32>,
 }
@@ -36,7 +42,7 @@ pub enum Command {
     Render(RenderOptions),
 }
 
-pub const USAGE: &str = "usage: photolab [file.dng]\n       photolab --render out.png file.dng [--size WxH] [--zoom fit|N] [--center X,Y] [--no-lens]\n                [--bilinear] [--exposure EV] [--contrast C] [--saturation S] [--temperature K] [--tint T]";
+pub const USAGE: &str = "usage: photolab [file.dng]\n       photolab --render out.png file.dng [--size WxH] [--zoom fit|N] [--center X,Y] [--no-lens]\n                [--bilinear] [--exposure EV] [--contrast C] [--saturation S] [--temperature K] [--tint T]\n                [--highlights H] [--shadows S] [--whites W] [--blacks B] [--texture T] [--clarity C]";
 
 fn number(flag: &str, value: Option<OsString>) -> Result<f32> {
     let text = value.and_then(|v| v.into_string().ok());
@@ -72,6 +78,12 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
         exposure: None,
         contrast: None,
         saturation: None,
+        highlights: None,
+        shadows: None,
+        whites: None,
+        blacks: None,
+        texture: None,
+        clarity: None,
         temperature: None,
         tint: None,
     };
@@ -107,6 +119,12 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
             Some("--exposure") => options.exposure = Some(number("--exposure", args.next())?),
             Some("--contrast") => options.contrast = Some(number("--contrast", args.next())?),
             Some("--saturation") => options.saturation = Some(number("--saturation", args.next())?),
+            Some("--highlights") => options.highlights = Some(number("--highlights", args.next())?),
+            Some("--shadows") => options.shadows = Some(number("--shadows", args.next())?),
+            Some("--whites") => options.whites = Some(number("--whites", args.next())?),
+            Some("--blacks") => options.blacks = Some(number("--blacks", args.next())?),
+            Some("--texture") => options.texture = Some(number("--texture", args.next())?),
+            Some("--clarity") => options.clarity = Some(number("--clarity", args.next())?),
             Some("--temperature") => options.temperature = Some(number("--temperature", args.next())?),
             Some("--tint") => options.tint = Some(number("--tint", args.next())?),
             Some(flag) if flag.starts_with("--") => bail!("unknown option {flag}\n{USAGE}"),
@@ -161,6 +179,18 @@ mod tests {
             "5000",
             "--tint",
             "10",
+            "--highlights",
+            "-0.5",
+            "--shadows",
+            "0.4",
+            "--whites",
+            "0.1",
+            "--blacks",
+            "-0.1",
+            "--texture",
+            "0.2",
+            "--clarity",
+            "0.6",
         ])
         .unwrap() else {
             panic!("expected a render")
@@ -174,6 +204,17 @@ mod tests {
         assert_eq!(
             [options.exposure, options.contrast, options.saturation, options.temperature, options.tint],
             [Some(1.5), Some(-0.2), Some(0.3), Some(5000.0), Some(10.0)]
+        );
+        assert_eq!(
+            [
+                options.highlights,
+                options.shadows,
+                options.whites,
+                options.blacks,
+                options.texture,
+                options.clarity
+            ],
+            [Some(-0.5), Some(0.4), Some(0.1), Some(-0.1), Some(0.2), Some(0.6)]
         );
         let Command::Render(defaults) = parse_all(&["--render", "o.png", "a.dng"]).unwrap() else {
             panic!()

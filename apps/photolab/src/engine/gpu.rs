@@ -91,6 +91,12 @@ struct ViewParams {
     luma_saturation: [f32; 4],
     /// Display-space (linear Display P3) luma weights in xyz.
     display_luma: [f32; 4],
+    /// Blacks, shadows, highlights, whites.
+    tone_zones: [f32; 4],
+    /// Texture, clarity.
+    presence: [f32; 4],
+    /// Luma of a camera-RGB pixel, as weights on camera RGB.
+    camera_luma: [f32; 4],
     contrast: f32,
     pad: [f32; 3],
     /// The lens correction: see the shader's `View`.
@@ -125,6 +131,8 @@ struct Loaded {
     histogram_bind: wgpu::BindGroup,
     /// The mip level the histogram counts, about one megapixel.
     histogram_size: [u32; 2],
+    /// Image pixels per counted cell, in each direction.
+    histogram_scale: f32,
     size: [u32; 2],
     xyz_to_cam: color::Matrix,
     neutral: [f64; 3],
@@ -379,7 +387,7 @@ impl Develop {
                         binding: 1,
                         visibility: wgpu::ShaderStages::COMPUTE,
                         ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
                             view_dimension: wgpu::TextureViewDimension::D2,
                             multisampled: false,
                         },
@@ -387,6 +395,12 @@ impl Develop {
                     },
                     wgpu::BindGroupLayoutEntry {
                         binding: 2,
+                        visibility: wgpu::ShaderStages::COMPUTE,
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 3,
                         visibility: wgpu::ShaderStages::COMPUTE,
                         ty: wgpu::BindingType::Buffer {
                             ty: wgpu::BufferBindingType::Storage { read_only: false },
@@ -603,9 +617,10 @@ impl Develop {
                 wgpu::BindGroupEntry { binding: 0, resource: self.histogram.params.as_entire_binding() },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&level_view(histogram_level)),
+                    resource: wgpu::BindingResource::TextureView(&working.create_view(&Default::default())),
                 },
-                wgpu::BindGroupEntry { binding: 2, resource: self.histogram.bins.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                wgpu::BindGroupEntry { binding: 3, resource: self.histogram.bins.as_entire_binding() },
             ],
         });
         let as_shot = color::as_shot_cct(frame.xyz_to_cam, frame.neutral)
@@ -621,6 +636,7 @@ impl Develop {
             display_bind,
             histogram_bind,
             histogram_size: [(w >> histogram_level).max(1), (h >> histogram_level).max(1)],
+            histogram_scale: (1u32 << histogram_level) as f32,
             size: [w, h],
             xyz_to_cam: frame.xyz_to_cam,
             neutral: frame.neutral,
@@ -708,6 +724,16 @@ impl Develop {
                 let [r, g, b] = color::display_luma();
                 [r as f32, g as f32, b as f32, 0.0]
             },
+            tone_zones: [adjust.blacks, adjust.shadows, adjust.highlights, adjust.whites],
+            presence: [adjust.texture, adjust.clarity, 0.0, 0.0],
+            camera_luma: {
+                // Y = luma_working . (M_camera_to_working . c), so the weights on c are the row vector
+                // luma_working . M.
+                let luma = color::working_luma();
+                let m = loaded.camera_to_working;
+                let w: [f64; 3] = std::array::from_fn(|j| (0..3).map(|i| luma[i] * m[i][j]).sum());
+                [w[0] as f32, w[1] as f32, w[2] as f32, 0.0]
+            },
             contrast: adjust.contrast_exponent(),
             pad: [0.0; 3],
             warp: warp.map_or([[0.0; 4]; 6], |warp| warp.planes),
@@ -721,7 +747,9 @@ impl Develop {
     pub fn start_histogram(&self, adjust: Adjustments) -> Result<HistogramJob> {
         ensure!(!self.lost.load(Ordering::Acquire), "the GPU device was lost; restart photolab");
         let loaded = self.loaded.as_ref().context("no image loaded")?;
-        let view = View { viewport: [0, 0], center: [0.0; 2], zoom: 1.0, adjust };
+        // The grid to count is the coarse level; the shader reads `zoom` as 1 / image pixels per cell.
+        let view =
+            View { viewport: loaded.histogram_size, center: [0.0; 2], zoom: 1.0 / loaded.histogram_scale, adjust };
         let params = Self::view_params(loaded, &view)?;
         self.queue.write_buffer(&self.histogram.params, 0, bytemuck::bytes_of(&params));
         let size = (BINS * CHANNELS * 4) as u64;
