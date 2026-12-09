@@ -1,0 +1,90 @@
+//! RAW decode behind a plain struct. The decoder (`rawler`, LGPL-2.1) stays in this file only, so
+//! it can be replaced without touching the pipeline.
+use std::path::Path;
+
+use anyhow::{Context as _, Result, bail, ensure};
+use rawler::decoders::RawDecodeParams;
+use rawler::imgop::xyz::Illuminant;
+use rawler::rawimage::RawImageData;
+use rawler::rawsource::RawSource;
+
+/// A decoded sensor frame: the mosaic as stored, plus what the file says about rendering it.
+#[derive(Clone, Debug)]
+pub struct RawFrame {
+    pub label: String,
+    /// Full sensor size, samples as stored.
+    pub width: u32,
+    pub height: u32,
+    pub samples: Vec<u16>,
+    /// Recommended crop (x, y, width, height) in sensor pixels.
+    pub crop: [u32; 4],
+    /// Color index (0 red, 1 green, 2 blue) of the sensor sites (0,0), (1,0), (0,1), (1,1).
+    pub cfa: [u32; 4],
+    /// Black level per site, in the same order.
+    pub black: [f32; 4],
+    pub white: f32,
+    /// XYZ (D65 calibration) to camera RGB, row-major.
+    pub xyz_to_cam: [[f64; 3]; 3],
+    /// As-shot neutral: the camera RGB of the scene's white, scaled so green is 1.
+    pub neutral: [f64; 3],
+}
+
+pub fn decode(path: &Path) -> Result<RawFrame> {
+    let source = RawSource::new(path).with_context(|| format!("open {}", path.display()))?;
+    let decoder = rawler::get_decoder(&source).context("not a supported raw file")?;
+    let image = decoder.raw_image(&source, &RawDecodeParams::default(), false).context("decode raw data")?;
+    ensure!(image.cpp == 1, "expected a single-channel mosaic, found {} channels per pixel", image.cpp);
+    let RawImageData::Integer(samples) = image.data else {
+        bail!("floating-point raw data is not supported yet");
+    };
+    ensure!(image.camera.cfa.width == 2 && image.camera.cfa.height == 2, "only 2x2 Bayer patterns are supported");
+    let site = |row: usize, col: usize| image.camera.cfa.color_at(row, col) as u32;
+    let cfa = [site(0, 0), site(0, 1), site(1, 0), site(1, 1)];
+    ensure!(cfa.iter().all(|&c| c < 3), "unexpected color filter pattern");
+
+    let levels = &image.blacklevel.levels;
+    let level = |index: usize| -> f32 {
+        let value = levels.get(index % levels.len().max(1)).copied().unwrap_or_default();
+        value.n as f32 / value.d.max(1) as f32
+    };
+    let (bw, bh) = (image.blacklevel.width.max(1), image.blacklevel.height.max(1));
+    let black = std::array::from_fn(|i| level((i / 2 % bh) * bw + (i % 2) % bw));
+    let white = image.whitelevel.0.first().copied().context("no white level")? as f32;
+
+    let wb = image.wb_coeffs;
+    ensure!(wb[0].is_finite() && wb[1].is_finite() && wb[2].is_finite(), "no as-shot white balance in the file");
+    ensure!(wb[0] > 0. && wb[1] > 0. && wb[2] > 0., "invalid as-shot white balance");
+    let neutral = [wb[1] / wb[0], 1.0, wb[1] / wb[2]].map(f64::from);
+
+    // Spike: one calibration. DNG interpolates two by the illuminant's color temperature.
+    let matrix = image
+        .color_matrix
+        .get(&Illuminant::D65)
+        .or_else(|| image.color_matrix.values().next())
+        .context("no color matrix in the file")?;
+    ensure!(matrix.len() >= 9, "color matrix has {} values", matrix.len());
+    let xyz_to_cam = std::array::from_fn(|r| std::array::from_fn(|c| f64::from(matrix[r * 3 + c])));
+
+    let (width, height) = (image.width as u32, image.height as u32);
+    ensure!(samples.len() == (width * height) as usize, "sample count does not match the image size");
+    let crop = match image.crop_area.or(image.active_area) {
+        Some(rect) => [rect.p.x as u32, rect.p.y as u32, rect.d.w as u32, rect.d.h as u32],
+        None => [0, 0, width, height],
+    };
+    ensure!(
+        crop[0] + crop[2] <= width && crop[1] + crop[3] <= height && crop[2] > 0 && crop[3] > 0,
+        "crop {crop:?} lies outside the {width}x{height} sensor"
+    );
+    Ok(RawFrame {
+        label: format!("{} {}", image.clean_make, image.clean_model),
+        width,
+        height,
+        samples,
+        crop,
+        cfa,
+        black,
+        white,
+        xyz_to_cam,
+        neutral,
+    })
+}

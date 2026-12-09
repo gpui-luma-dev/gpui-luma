@@ -1,4 +1,6 @@
 mod app;
+mod develop_panel;
+mod engine;
 #[path = "assets.rs"]
 mod assets;
 #[cfg(target_os = "macos")]
@@ -8,27 +10,30 @@ mod theme;
 #[cfg(test)]
 mod tests;
 mod titlebar;
+mod viewport;
 
 use assets::Assets;
 use gpui::{App, KeyBinding, Menu, MenuItem, actions};
 
-actions!(photolab_app, [Quit]);
+actions!(photolab_app, [Quit, Open]);
 
 fn quit(_: &Quit, cx: &mut App) {
     cx.quit();
 }
 
 fn main() {
+    // `photolab [file.dng]`: an optional file to open at launch.
+    let path = std::env::args_os().nth(1).map(std::path::PathBuf::from);
     // The first `Look` built in a process pays a one-time setup cost; do it while the platform starts.
     std::thread::spawn(|| drop(theme::default_look()));
-    gpui_platform::application().with_assets(Assets).run(|cx| {
+    gpui_platform::application().with_assets(Assets).run(move |cx| {
         cx.on_action(quit);
-        cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
-        cx.set_menus([Menu::new("photolab").items([MenuItem::action("Quit", Quit)])]);
+        cx.bind_keys([KeyBinding::new("cmd-q", Quit, None), KeyBinding::new("cmd-o", Open, None)]);
+        cx.set_menus([Menu::new("photolab").items([MenuItem::action("Open…", Open), MenuItem::action("Quit", Quit)])]);
         if let Err(error) = xgpui_luma::init(cx).and_then(|_| {
             xgpui_luma::focus::bind_default_focus_keys(cx);
             xgpui_luma::key_handling::bind_default_control_keys(cx);
-            titlebar::open(cx).map(|_| ())
+            titlebar::open(cx, path).map(|_| ())
         }) {
             eprintln!("failed to open photolab: {error:?}");
         }

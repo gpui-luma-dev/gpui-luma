@@ -7,7 +7,7 @@ use crate::style::*;
 fn open(app: &mut TestAppContext) -> (gpui::Entity<PhotolabApp>, VisualTestContext) {
     let (window, view) = app.update(|cx| {
         xgpui_luma::init(cx).unwrap();
-        crate::titlebar::open(cx).unwrap()
+        crate::titlebar::open(cx, None).unwrap()
     });
     let visual = VisualTestContext::from_window(window.into(), app);
     visual.run_until_parked();

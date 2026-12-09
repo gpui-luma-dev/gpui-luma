@@ -21,7 +21,10 @@ const WINDOW_TITLE: &str = "photolab";
 /// The title bar compartment never narrows past the sidebar toggle.
 pub(crate) const CLOSED_TITLEBAR_WIDTH: Pixels = px(BUTTON_SIZE + NAVIGATION_LEADING_INSET + 12.0);
 
-pub(crate) fn open(cx: &mut App) -> anyhow::Result<(WindowHandle<ShellWindow>, Entity<PhotolabApp>)> {
+pub(crate) fn open(
+    cx: &mut App,
+    path: Option<std::path::PathBuf>,
+) -> anyhow::Result<(WindowHandle<ShellWindow>, Entity<PhotolabApp>)> {
     let bounds = Bounds::centered(None, size(px(1400.0), px(1000.0)), cx);
     let mut content = None;
     let window = cx.open_shell_window_with_titlebar(
@@ -106,42 +109,53 @@ pub(crate) fn open(cx: &mut App) -> anyhow::Result<(WindowHandle<ShellWindow>, E
                                         .child(window.shell_title()),
                                 ),
                         ))
-                        .child(div().flex_none().flex().items_center().gap(px(BUTTON_GAP)).pr_2().child(
-                            titlebar.button("photolab-theme", cx, |cx| {
-                                icon_button("photolab-theme", Icon::Sun, &app.look)
-                                    .content({
-                                        let look = app.look.clone();
-                                        move |model, _| {
-                                            let icon = if look.mode() == ThemeMode::Dark {
-                                                Icon::Sun
-                                            } else {
-                                                Icon::Moon
+                        .child(
+                            div()
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .gap(px(BUTTON_GAP))
+                                .pr_2()
+                                .child(titlebar.button("photolab-open", cx, |cx| {
+                                    icon_button("photolab-open", Icon::FolderOpen, &app.look)
+                                        .on_activate(cx, |app: &mut PhotolabApp, cx| app.open_file(cx))
+                                        .spawn(cx)
+                                }))
+                                .child(titlebar.button("photolab-theme", cx, |cx| {
+                                    icon_button("photolab-theme", Icon::Sun, &app.look)
+                                        .content({
+                                            let look = app.look.clone();
+                                            move |model, _| {
+                                                let icon = if look.mode() == ThemeMode::Dark {
+                                                    Icon::Sun
+                                                } else {
+                                                    Icon::Moon
+                                                };
+                                                xgpui_luma::infra::icon::lucide_icon(
+                                                    icon,
+                                                    model.foreground(),
+                                                    model.icon_size(),
+                                                )
+                                            }
+                                        })
+                                        .on_activate(cx, move |app: &mut PhotolabApp, cx| {
+                                            let mode = match app.look.mode() {
+                                                ThemeMode::Light => ThemeMode::Dark,
+                                                ThemeMode::Dark => ThemeMode::Light,
                                             };
-                                            xgpui_luma::infra::icon::lucide_icon(
-                                                icon,
-                                                model.foreground(),
-                                                model.icon_size(),
-                                            )
-                                        }
-                                    })
-                                    .on_activate(cx, move |app: &mut PhotolabApp, cx| {
-                                        let mode = match app.look.mode() {
-                                            ThemeMode::Light => ThemeMode::Dark,
-                                            ThemeMode::Dark => ThemeMode::Light,
-                                        };
-                                        app.look.set_mode(mode);
-                                        cx.bump_luma_theme_revision();
-                                        cx.notify();
-                                        // Recolor the shell in this same update; updated after the next render,
-                                        // the traffic-light gutter and right inset change a frame late.
-                                        if let Some(shell) = &shell {
-                                            let colors = shell_colors(&app.look, true, cx.platform_info().os);
-                                            set_shell_colors(shell, colors, cx);
-                                        }
-                                    })
-                                    .spawn(cx)
-                            }),
-                        ))
+                                            app.look.set_mode(mode);
+                                            cx.bump_luma_theme_revision();
+                                            cx.notify();
+                                            // Recolor the shell in this same update; updated after the next render,
+                                            // the traffic-light gutter and right inset change a frame late.
+                                            if let Some(shell) = &shell {
+                                                let colors = shell_colors(&app.look, true, cx.platform_info().os);
+                                                set_shell_colors(shell, colors, cx);
+                                            }
+                                        })
+                                        .spawn(cx)
+                                })),
+                        )
                         .into_any_element()
                 })
             });
@@ -150,6 +164,9 @@ pub(crate) fn open(cx: &mut App) -> anyhow::Result<(WindowHandle<ShellWindow>, E
     )?;
     // The shell invokes its content builder synchronously on successful open.
     let content = content.ok_or_else(|| anyhow::anyhow!("shell did not construct photolab content"))?;
+    if let Some(path) = path {
+        content.update(cx, |app, cx| app.open_path(path, cx));
+    }
     cx.activate(true);
     Ok((window, content))
 }

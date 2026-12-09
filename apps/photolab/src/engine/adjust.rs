@@ -1,0 +1,65 @@
+//! The user's develop adjustments: plain data the display pass reads.
+//!
+//! Every mapping from a slider to a shader value is spelled out here, in one place. The ranges and
+//! scales are spike choices, not a published convention.
+
+/// Duv per unit of tint. Tint 150 is Duv 0.03, inside the locus code's +-0.05 limit. Like the
+/// temperature, the tint is the illuminant the image is balanced for, so a greener illuminant
+/// (above the Planckian locus, positive Duv) makes the image more magenta: positive tint is magenta.
+pub const DUV_PER_TINT: f64 = 0.0002;
+pub const TEMPERATURE_RANGE: (f32, f32) = (2000.0, 12000.0);
+pub const TINT_RANGE: (f32, f32) = (-150.0, 150.0);
+pub const EXPOSURE_RANGE: (f32, f32) = (-5.0, 5.0);
+pub const CONTRAST_RANGE: (f32, f32) = (-1.0, 1.0);
+
+/// A white balance as the user sees it: the scene illuminant's color temperature (K) and tint.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WhiteBalance {
+    pub temperature: f32,
+    pub tint: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Adjustments {
+    /// Stops: the linear gain is 2^exposure.
+    pub exposure: f32,
+    /// -1..1; the scene-referred power around mid gray is 1 + contrast / 2.
+    pub contrast: f32,
+    /// The scene illuminant the image is balanced for. Raising it warms the image.
+    pub temperature: f32,
+    pub tint: f32,
+}
+
+impl Default for Adjustments {
+    fn default() -> Self {
+        Self { exposure: 0.0, contrast: 0.0, temperature: 6500.0, tint: 0.0 }
+    }
+}
+
+impl Adjustments {
+    /// No change from the file: the as-shot white balance and nothing else.
+    pub fn as_shot(white: Option<WhiteBalance>) -> Self {
+        let white = white.unwrap_or(WhiteBalance { temperature: 6500.0, tint: 0.0 });
+        Self { temperature: white.temperature, tint: white.tint, ..Self::default() }
+    }
+
+    pub fn exposure_gain(self) -> f32 {
+        self.exposure.exp2()
+    }
+
+    pub fn contrast_exponent(self) -> f32 {
+        1.0 + 0.5 * self.contrast
+    }
+
+    pub fn duv(self) -> f64 {
+        f64::from(self.tint) * DUV_PER_TINT
+    }
+
+    pub fn white_balance(self) -> WhiteBalance {
+        WhiteBalance { temperature: self.temperature, tint: self.tint }
+    }
+}
+
+pub fn tint_from_duv(duv: f64) -> f32 {
+    (duv / DUV_PER_TINT) as f32
+}

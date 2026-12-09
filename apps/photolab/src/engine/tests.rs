@@ -1,0 +1,382 @@
+use std::time::Duration;
+
+use xgpui_gpu_interop::wgpu;
+
+use super::{
+    color,
+    decode::{self, RawFrame},
+    adjust::{Adjustments, WhiteBalance},
+    gpu::{Develop, View, demosaic_shader, display_shader},
+};
+
+fn validate(source: &str) {
+    let module =
+        naga::front::wgsl::parse_str(source).unwrap_or_else(|error| panic!("{}", error.emit_to_string(source)));
+    naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+        .validate(&module)
+        .unwrap();
+}
+
+#[test]
+fn shaders_parse_and_validate() {
+    validate(demosaic_shader());
+    validate(display_shader());
+}
+
+/// A deterministic mosaic: a smooth gradient, so bilinear interpolation has a known answer scale.
+fn frame(width: u32, height: u32, value: impl Fn(u32, u32, u32) -> f32) -> RawFrame {
+    let (black, white) = (512.0_f32, 16383.0_f32);
+    let cfa = [0, 1, 1, 2]; // RGGB
+    let samples = (0..height)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .map(|(x, y)| {
+            let color = cfa[((y & 1) * 2 + (x & 1)) as usize];
+            (black + value(x, y, color) * (white - black)).round() as u16
+        })
+        .collect();
+    RawFrame {
+        label: "test".into(),
+        width,
+        height,
+        samples,
+        crop: [4, 4, width - 8, height - 8],
+        cfa,
+        black: [black; 4],
+        white,
+        xyz_to_cam: [[0.6869, -0.1996, -0.0548], [-0.445, 1.1611, 0.2411], [-0.1223, 0.2018, 0.5204]],
+        neutral: [0.4553134727, 1.0, 0.5553145336],
+    }
+}
+
+/// The independent CPU statement of the bilinear demosaic, on the normalized mosaic.
+fn reference(frame: &RawFrame, x: u32, y: u32) -> [f64; 3] {
+    let (n, m) = (frame.width as i32, frame.height as i32);
+    let at = |x: i32, y: i32| {
+        let (x, y) = (x.clamp(0, n - 1), y.clamp(0, m - 1));
+        let site = ((y & 1) * 2 + (x & 1)) as usize;
+        let raw = f64::from(frame.samples[(y * n + x) as usize]);
+        (
+            frame.cfa[site] as usize,
+            (raw - f64::from(frame.black[site])) / f64::from(frame.white - frame.black[site]),
+        )
+    };
+    let (sx, sy) = ((frame.crop[0] + x) as i32, (frame.crop[1] + y) as i32);
+    let own = at(sx, sy).0;
+    let (mut sum, mut count) = ([0.0; 3], [0.0; 3]);
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            let (color, value) = at(sx + dx, sy + dy);
+            if color == own && (dx != 0 || dy != 0) {
+                continue;
+            }
+            sum[color] += value;
+            count[color] += 1.0;
+        }
+    }
+    let camera = std::array::from_fn(|i| sum[i] / f64::max(count[i], 1.0));
+    let m = color::camera_to_working(frame.xyz_to_cam, frame.neutral).unwrap();
+    color::mul_vec(m, camera)
+}
+
+fn half(bits: u16) -> f32 {
+    let sign = if bits & 0x8000 == 0 { 1. } else { -1. };
+    let exponent = ((bits >> 10) & 31) as i32;
+    let fraction = (bits & 1023) as f32;
+    sign * if exponent == 0 {
+        fraction * 2f32.powi(-24)
+    } else {
+        (1. + fraction / 1024.) * 2f32.powi(exponent - 15)
+    }
+}
+
+/// Read the working texture back as `[r, g, b]` per pixel.
+fn readback(develop: &Develop) -> (u32, u32, Vec<[f32; 3]>) {
+    let texture = develop.working_texture().expect("a loaded frame");
+    let (width, height) = (texture.width(), texture.height());
+    let row = (width * 8).div_ceil(256) * 256;
+    let buffer = develop.device().create_buffer(&wgpu::BufferDescriptor {
+        label: Some("readback"),
+        size: u64::from(row * height),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = develop.device().create_command_encoder(&Default::default());
+    encoder.copy_texture_to_buffer(
+        texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(height) },
+        },
+        texture.size(),
+    );
+    let submission = develop.queue().submit([encoder.finish()]);
+    let (sender, receiver) = std::sync::mpsc::channel();
+    buffer.slice(..).map_async(wgpu::MapMode::Read, move |result| {
+        let _ = sender.send(result);
+    });
+    develop
+        .device()
+        .poll(wgpu::PollType::Wait { submission_index: Some(submission), timeout: Some(Duration::from_secs(30)) })
+        .unwrap();
+    receiver.recv_timeout(Duration::from_secs(30)).unwrap().unwrap();
+    let data = buffer.slice(..).get_mapped_range().unwrap().to_vec();
+    let pixels = (0..height)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .map(|(x, y)| {
+            let offset = (y * row + x * 8) as usize;
+            std::array::from_fn(|i| half(u16::from_le_bytes([data[offset + i * 2], data[offset + i * 2 + 1]])))
+        })
+        .collect();
+    (width, height, pixels)
+}
+
+#[test]
+#[ignore = "requires a GPU, no GUI or window"]
+fn gpu_demosaic_matches_the_cpu_reference() {
+    let mut develop = Develop::new().unwrap();
+    // A pseudo-random mosaic exercises every neighborhood, including the crop margin.
+    let mut seed = 0x9e3779b9_u32;
+    let noise: Vec<f32> = (0..64 * 48)
+        .map(|_| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 8) as f32 / (1u32 << 24) as f32
+        })
+        .collect();
+    let frame = frame(64, 48, |x, y, _| noise[(y * 64 + x) as usize]);
+    develop.load(&frame).unwrap();
+    let (width, height, pixels) = readback(&develop);
+    assert_eq!([width, height], [56, 40]);
+    let mut worst = 0.0_f64;
+    for y in 0..height {
+        for x in 0..width {
+            let expected = reference(&frame, x, y);
+            let actual = pixels[(y * width + x) as usize];
+            for i in 0..3 {
+                // Half-float storage: about 3 significant digits.
+                let tolerance = 2e-3 * expected[i].abs().max(1.0);
+                let error = (f64::from(actual[i]) - expected[i]).abs();
+                worst = worst.max(error);
+                assert!(error < tolerance, "({x},{y}) channel {i}: {} != {}", actual[i], expected[i]);
+            }
+        }
+    }
+    eprintln!("worst demosaic error {worst:e}");
+}
+
+#[test]
+#[ignore = "requires a GPU, no GUI or window"]
+fn gpu_demosaic_reproduces_a_flat_neutral_as_white() {
+    let mut develop = Develop::new().unwrap();
+    // Camera-space values equal to the as-shot neutral are a neutral patch: working white.
+    let neutral = [0.4553134727_f32, 1.0, 0.5553145336];
+    let frame = frame(32, 32, |_, _, color| neutral[color as usize] * 0.5);
+    develop.load(&frame).unwrap();
+    let (_, _, pixels) = readback(&develop);
+    for pixel in pixels {
+        for channel in pixel {
+            assert!((channel - 0.5).abs() < 2e-3, "{pixel:?}");
+        }
+    }
+}
+
+/// Draw the display pass into a `width` x `height` target and read it back.
+fn draw(develop: &Develop, view: &View) -> Vec<[f32; 3]> {
+    let [width, height] = view.viewport;
+    let texture = develop.device().create_texture(&wgpu::TextureDescriptor {
+        label: Some("target"),
+        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba16Float,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let command = develop.encode(&texture, view).unwrap();
+    let row = (width * 8).div_ceil(256) * 256;
+    let buffer = develop.device().create_buffer(&wgpu::BufferDescriptor {
+        label: Some("readback"),
+        size: u64::from(row * height),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = develop.device().create_command_encoder(&Default::default());
+    encoder.copy_texture_to_buffer(
+        texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(height) },
+        },
+        texture.size(),
+    );
+    let submission = develop.queue().submit([command, encoder.finish()]);
+    let (sender, receiver) = std::sync::mpsc::channel();
+    buffer.slice(..).map_async(wgpu::MapMode::Read, move |result| {
+        let _ = sender.send(result);
+    });
+    develop
+        .device()
+        .poll(wgpu::PollType::Wait { submission_index: Some(submission), timeout: Some(Duration::from_secs(30)) })
+        .unwrap();
+    receiver.recv_timeout(Duration::from_secs(30)).unwrap().unwrap();
+    let data = buffer.slice(..).get_mapped_range().unwrap().to_vec();
+    (0..height)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .map(|(x, y)| {
+            let offset = (y * row + x * 8) as usize;
+            std::array::from_fn(|i| half(u16::from_le_bytes([data[offset + i * 2], data[offset + i * 2 + 1]])))
+        })
+        .collect()
+}
+
+fn tone(x: f32) -> f32 {
+    x * (1.0 + x / 16.0) / (1.0 + x)
+}
+
+const NEUTRAL: [f32; 3] = [0.4553134727, 1.0, 0.5553145336];
+
+/// A 32x32 frame whose center is a neutral patch of this scene value, shown 1:1 in a 16x16 target.
+fn neutral_view(develop: &mut Develop, scene: f32, adjust: impl FnOnce(WhiteBalance) -> Adjustments) -> [f32; 3] {
+    develop.load(&frame(32, 32, |_, _, color| NEUTRAL[color as usize] * scene)).unwrap();
+    let adjust = adjust(develop.as_shot_white().expect("the sample's white is expressible"));
+    let view = View { viewport: [16, 16], center: [12.0, 12.0], zoom: 1.0, adjust };
+    draw(develop, &view)[8 * 16 + 8]
+}
+
+#[test]
+#[ignore = "requires a GPU, no GUI or window"]
+fn exposure_and_contrast_follow_their_formulas() {
+    let mut develop = Develop::new().unwrap();
+    for (exposure, contrast, scene) in
+        [(1.0_f32, 0.0_f32, 0.3_f32), (-2.0, 0.0, 0.5), (0.0, 1.0, 0.36), (0.0, -1.0, 0.09), (1.0, 0.5, 0.2)]
+    {
+        let gained: f32 = scene * exposure.exp2();
+        let expected = tone(0.18 * (gained / 0.18).powf(1.0 + 0.5 * contrast));
+        let pixel = neutral_view(&mut develop, scene, |shot| Adjustments {
+            exposure,
+            contrast,
+            ..Adjustments::as_shot(Some(shot))
+        });
+        for channel in pixel {
+            assert!((channel - expected).abs() < 4e-3, "ev {exposure} contrast {contrast}: {pixel:?} != {expected}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a GPU, no GUI or window"]
+fn white_balance_warms_cools_and_leaves_the_as_shot_alone() {
+    let mut develop = Develop::new().unwrap();
+    let base = neutral_view(&mut develop, 0.3, |shot| Adjustments::as_shot(Some(shot)));
+    for channel in base {
+        assert!((channel - tone(0.3)).abs() < 4e-3, "as shot stays neutral: {base:?}");
+    }
+    let warm = neutral_view(&mut develop, 0.3, |shot| Adjustments {
+        temperature: shot.temperature + 2000.0,
+        ..Adjustments::as_shot(Some(shot))
+    });
+    assert!(warm[0] > base[0] && warm[2] < base[2], "warmer: {warm:?} vs {base:?}");
+    let cool = neutral_view(&mut develop, 0.3, |shot| Adjustments {
+        temperature: shot.temperature - 1000.0,
+        ..Adjustments::as_shot(Some(shot))
+    });
+    assert!(cool[0] < base[0] && cool[2] > base[2], "cooler: {cool:?} vs {base:?}");
+    let magenta = neutral_view(&mut develop, 0.3, |shot| Adjustments {
+        tint: shot.tint + 60.0,
+        ..Adjustments::as_shot(Some(shot))
+    });
+    assert!(magenta[1] < base[1] && magenta[0] > base[1], "more tint is more magenta: {magenta:?} vs {base:?}");
+    let green = neutral_view(&mut develop, 0.3, |shot| Adjustments {
+        tint: shot.tint - 60.0,
+        ..Adjustments::as_shot(Some(shot))
+    });
+    assert!(green[1] > base[1], "less tint is greener: {green:?} vs {base:?}");
+}
+
+#[test]
+#[ignore = "requires a GPU, no GUI or window"]
+fn display_pass_draws_the_image_and_a_dark_surround() {
+    let mut develop = Develop::new().unwrap();
+    // Camera values proportional to the as-shot neutral are a neutral patch of scene value 0.3.
+    let neutral = [0.4553134727_f32, 1.0, 0.5553145336];
+    let frame = frame(32, 32, |_, _, color| neutral[color as usize] * 0.3);
+    develop.load(&frame).unwrap();
+    let texture = develop.device().create_texture(&wgpu::TextureDescriptor {
+        label: Some("target"),
+        size: wgpu::Extent3d { width: 64, height: 32, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba16Float,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    // The 24x24 image at 1:1 centered in a 64x32 target: surround at the left, image in the middle.
+    let adjust = Adjustments::as_shot(develop.as_shot_white());
+    let view = View { viewport: [64, 32], center: [12.0, 12.0], zoom: 1.0, adjust };
+    let command = develop.encode(&texture, &view).unwrap();
+    let row = (64 * 8_u32).div_ceil(256) * 256;
+    let buffer = develop.device().create_buffer(&wgpu::BufferDescriptor {
+        label: Some("readback"),
+        size: u64::from(row * 32),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = develop.device().create_command_encoder(&Default::default());
+    encoder.copy_texture_to_buffer(
+        texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(32) },
+        },
+        texture.size(),
+    );
+    let submission = develop.queue().submit([command, encoder.finish()]);
+    let (sender, receiver) = std::sync::mpsc::channel();
+    buffer.slice(..).map_async(wgpu::MapMode::Read, move |result| {
+        let _ = sender.send(result);
+    });
+    develop
+        .device()
+        .poll(wgpu::PollType::Wait { submission_index: Some(submission), timeout: Some(Duration::from_secs(30)) })
+        .unwrap();
+    receiver.recv_timeout(Duration::from_secs(30)).unwrap().unwrap();
+    let data = buffer.slice(..).get_mapped_range().unwrap().to_vec();
+    let pixel = |x: u32, y: u32| -> [f32; 3] {
+        let offset = (y * row + x * 8) as usize;
+        std::array::from_fn(|i| half(u16::from_le_bytes([data[offset + i * 2], data[offset + i * 2 + 1]])))
+    };
+    // The surround is the background, flat and dark.
+    for channel in pixel(2, 16) {
+        assert!((channel - 0.012).abs() < 1e-3);
+    }
+    // The image center: scene value 0.3 through the display transform, neutral in P3.
+    let tone = |x: f32| x * (1.0 + x / 16.0) / (1.0 + x);
+    let center = pixel(32, 16);
+    for channel in center {
+        assert!((channel - tone(0.3)).abs() < 3e-3, "{center:?}");
+    }
+}
+
+/// Decode and develop a real file: `PHOTOLAB_DNG=/path/to/file.dng cargo test -- --ignored`.
+#[test]
+#[ignore = "needs PHOTOLAB_DNG and a GPU"]
+fn a_real_dng_decodes_and_develops() {
+    let Some(path) = std::env::var_os("PHOTOLAB_DNG") else {
+        eprintln!("PHOTOLAB_DNG is not set");
+        return;
+    };
+    let frame = decode::decode(std::path::Path::new(&path)).unwrap();
+    eprintln!(
+        "{}: {}x{} crop {:?} cfa {:?} black {:?} white {} neutral {:?}",
+        frame.label, frame.width, frame.height, frame.crop, frame.cfa, frame.black, frame.white, frame.neutral
+    );
+    let m = color::camera_to_working(frame.xyz_to_cam, frame.neutral).unwrap();
+    let white = color::mul_vec(m, frame.neutral);
+    for channel in white {
+        assert!((channel - 1.0).abs() < 1e-5, "{white:?}");
+    }
+    let mut develop = Develop::new().unwrap();
+    develop.load(&frame).unwrap();
+    assert_eq!(develop.image_size(), Some([frame.crop[2], frame.crop[3]]));
+}

@@ -17,6 +17,8 @@ use xgpui_luma_look_radix::{Look, RadixSize};
 
 use crate::style::*;
 use crate::theme::PhotolabLookExt;
+use crate::develop_panel::DevelopPanel;
+use crate::viewport::Viewport;
 
 /// A module of the develop workflow, one rail destination each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +65,7 @@ pub struct PhotolabApp {
     pub(crate) look: Arc<Look>,
     pub(crate) panels: Entity<ResizablePanels>,
     rail: Entity<FrameControl>,
+    pub(crate) viewport: Entity<Viewport>,
     rail_navigation: Entity<SidebarControl>,
     destination: Rc<Cell<Destination>>,
     pub(crate) sidebar_width: Pixels,
@@ -77,7 +80,12 @@ impl PhotolabApp {
         let look = crate::theme::default_look();
         let destination = Rc::new(Cell::new(Destination::Develop));
 
-        let panels = spawn_panels(&look, &destination, cx);
+        // Wide gamut, so the linear Display P3 surface shows its full range where the display allows it.
+        // A window that cannot honor it falls back to sRGB; the status reports what applied.
+        let _ = window.set_color_mode(gpui::WindowColorMode::WideGamutSdr);
+        let viewport = cx.new(|_| Viewport::new(look.clone()));
+        let develop = cx.new(|cx| DevelopPanel::new(&look, viewport.clone(), cx));
+        let panels = spawn_panels(&look, &destination, &viewport, &develop, cx);
         let (rail, rail_navigation) = spawn_rail(&look, cx);
         panels.clone().on_event(cx, |this: &mut Self, event, cx| {
             if let ResizablePanelsEvent::SizesChanged { sizes_px } = event
@@ -92,6 +100,7 @@ impl PhotolabApp {
             look,
             panels,
             rail,
+            viewport,
             rail_navigation,
             destination,
             sidebar_width: INITIAL_SIDEBAR_WIDTH,
@@ -107,6 +116,28 @@ impl PhotolabApp {
     #[cfg(test)]
     pub(crate) fn destination(&self) -> Destination {
         self.destination.get()
+    }
+
+    /// Ask for a file, then open it in the viewport.
+    pub(crate) fn open_file(&mut self, cx: &mut Context<Self>) {
+        let picker = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Open raw photo".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = picker.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                let _ = this.update(cx, |this, cx| this.open_path(path, cx));
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn open_path(&mut self, path: std::path::PathBuf, cx: &mut Context<Self>) {
+        self.viewport.update(cx, |viewport, cx| viewport.open_path(path, cx));
     }
 
     pub(crate) fn switch_destination(&mut self, destination: Destination, cx: &mut Context<Self>) {
@@ -183,6 +214,7 @@ impl Render for PhotolabApp {
             );
         div()
             .luma_focus_scope(&self.focus_scope)
+            .on_action(cx.listener(|this, _: &crate::Open, _, cx| this.open_file(cx)))
             .size_full()
             .flex()
             .flex_col()
@@ -201,10 +233,13 @@ fn placeholder(look: &Look, text: String) -> gpui::Div {
 fn spawn_panels(
     look: &Arc<Look>,
     destination: &Rc<Cell<Destination>>,
+    viewport: &Entity<Viewport>,
+    develop: &Entity<DevelopPanel>,
     cx: &mut Context<PhotolabApp>,
 ) -> Entity<ResizablePanels> {
-    let (sidebar_look, workspace_look) = (look.clone(), look.clone());
-    let (sidebar_destination, workspace_destination) = (destination.clone(), destination.clone());
+    let sidebar_look = look.clone();
+    let sidebar_destination = destination.clone();
+    let (viewport, develop) = (viewport.clone(), develop.clone());
     // Radix size 1: the compact handle.
     xgpui_luma_look_radix::resizable_panels_builder(&look.with_size(RadixSize::One), "photolab-panels")
         .show_border(false)
@@ -216,8 +251,11 @@ fn spawn_panels(
         )))
         .panel(
             ResizablePanelSpec::new_render(move || {
-                placeholder(&sidebar_look, format!("{} controls", sidebar_destination.get().label()))
-                    .debug_selector(|| "photolab-sidebar".into())
+                let content = match sidebar_destination.get() {
+                    Destination::Develop => develop.clone().into_any_element(),
+                    other => placeholder(&sidebar_look, format!("{} controls", other.label())).into_any_element(),
+                };
+                div().debug_selector(|| "photolab-sidebar".into()).size_full().child(content)
             })
             .size(INITIAL_SIDEBAR_WIDTH)
             .min(MIN_SIDEBAR_WIDTH)
@@ -225,10 +263,7 @@ fn spawn_panels(
         )
         .panel(
             ResizablePanelSpec::new_render(move || {
-                placeholder(&workspace_look, format!("Viewport · {}", workspace_destination.get().label()))
-                    .debug_selector(|| "photolab-workspace".into())
-                    .min_w_0()
-                    .bg(workspace_look.chrome().content_background)
+                div().debug_selector(|| "photolab-workspace".into()).size_full().min_w_0().child(viewport.clone())
             })
             .weight(1.0)
             .min(MIN_WORKSPACE_WIDTH),

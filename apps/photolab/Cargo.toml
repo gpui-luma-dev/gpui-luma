@@ -11,9 +11,14 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = { workspace = true }
+bytemuck = { version = "1", features = ["derive"] }
 gpui = { workspace = true }
 gpui_platform = { workspace = true }
 log = "0.4"
+pollster = "0.4"
+rawler = "0.8.0"
+xgpui-color = { workspace = true }
+xgpui-gpu-interop = { version = "0.6.0", features = ["wgpu"] }
 lucide-svg-static.workspace = true
 xgpui-luma.workspace = true
 xgpui-luma-look-radix.workspace = true
@@ -28,6 +33,7 @@ raw-window-handle = { version = "0.6", features = ["std"] }
 gtk = { version = "0.18" }
 
 [dev-dependencies]
+naga = { version = "30.0.1", features = ["wgsl-in"] }
 gpui = { workspace = true, features = ["test-support"] }
 xgpui-luma = { workspace = true, features = ["test-support"] }
 
