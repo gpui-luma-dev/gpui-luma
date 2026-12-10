@@ -26,12 +26,13 @@ enum Param {
     Clarity,
     Dehaze,
     Saturation,
+    Vibrance,
     Temperature,
     Tint,
 }
 
 impl Param {
-    const ALL: [Param; 12] = [
+    const ALL: [Param; 13] = [
         Self::Exposure,
         Self::Contrast,
         Self::Highlights,
@@ -42,6 +43,7 @@ impl Param {
         Self::Clarity,
         Self::Dehaze,
         Self::Saturation,
+        Self::Vibrance,
         Self::Temperature,
         Self::Tint,
     ];
@@ -49,7 +51,7 @@ impl Param {
     const WHITE_BALANCE: [Param; 2] = [Self::Temperature, Self::Tint];
     const TONE: [Param; 6] =
         [Self::Exposure, Self::Contrast, Self::Highlights, Self::Shadows, Self::Whites, Self::Blacks];
-    const PRESENCE: [Param; 4] = [Self::Texture, Self::Clarity, Self::Dehaze, Self::Saturation];
+    const PRESENCE: [Param; 5] = [Self::Texture, Self::Clarity, Self::Dehaze, Self::Saturation, Self::Vibrance];
 
     fn index(self) -> usize {
         self as usize
@@ -67,6 +69,7 @@ impl Param {
             Self::Clarity => "photolab-clarity",
             Self::Dehaze => "photolab-dehaze",
             Self::Saturation => "photolab-saturation",
+            Self::Vibrance => "photolab-vibrance",
             Self::Temperature => "photolab-temperature",
             Self::Tint => "photolab-tint",
         }
@@ -84,6 +87,7 @@ impl Param {
             Self::Clarity => "Clarity",
             Self::Dehaze => "Dehaze",
             Self::Saturation => "Saturation",
+            Self::Vibrance => "Vibrance",
             Self::Temperature => "Temperature",
             Self::Tint => "Tint",
         }
@@ -102,7 +106,8 @@ impl Param {
             | Self::Blacks
             | Self::Texture
             | Self::Clarity
-            | Self::Dehaze => UNIT_RANGE,
+            | Self::Dehaze
+            | Self::Vibrance => UNIT_RANGE,
         }
     }
 
@@ -126,6 +131,7 @@ impl Param {
             Self::Clarity => adjust.clarity,
             Self::Dehaze => adjust.dehaze,
             Self::Saturation => adjust.saturation,
+            Self::Vibrance => adjust.vibrance,
             Self::Temperature => adjust.temperature,
             Self::Tint => adjust.tint,
         }
@@ -143,6 +149,7 @@ impl Param {
             Self::Clarity => adjust.clarity = value,
             Self::Dehaze => adjust.dehaze = value,
             Self::Saturation => adjust.saturation = value,
+            Self::Vibrance => adjust.vibrance = value,
             Self::Temperature => adjust.temperature = value,
             Self::Tint => adjust.tint = value,
         }
@@ -166,15 +173,15 @@ impl Param {
 pub(crate) struct DevelopPanel {
     look: Arc<Look>,
     viewport: Entity<Viewport>,
-    sliders: [Slider; 12],
+    sliders: [Slider; 13],
     reset: gpui::Entity<xgpui_luma::controls::button::Button>,
     lens: Checkbox,
     lens_enabled: bool,
     /// The lens correction state the checkbox last showed.
     lens_synced: bool,
     /// The value each slider last showed, so a viewport change moves a slider only when it differs.
-    synced: [f32; 12],
-    enabled: [bool; 12],
+    synced: [f32; 13],
+    enabled: [bool; 13],
     _observe: Subscription,
 }
 
@@ -215,7 +222,7 @@ impl DevelopPanel {
             lens_enabled: false,
             lens_synced: true,
             synced: Param::ALL.map(|param| param.get(&initial)),
-            enabled: [false; 12],
+            enabled: [false; 13],
             _observe: cx.observe(&viewport, |this, _, cx| this.sync(cx)),
             viewport,
         }
@@ -385,7 +392,7 @@ mod tests {
     fn sliders_start_disabled_and_a_viewport_change_moves_the_matching_slider() {
         let mut app = TestAppContext::single();
         let (viewport, panel, mut cx) = open(&mut app);
-        cx.update(|_, cx| assert_eq!(panel.read(cx).enabled, [false; 12], "no image, nothing to adjust"));
+        cx.update(|_, cx| assert_eq!(panel.read(cx).enabled, [false; 13], "no image, nothing to adjust"));
         viewport.update(&mut cx, |viewport, cx| {
             viewport.set_adjustments(Adjustments { exposure: 1.5, contrast: -0.25, ..Default::default() }, cx)
         });

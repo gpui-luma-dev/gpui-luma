@@ -104,7 +104,8 @@ struct ViewParams {
     /// The haze color in camera RGB; w is its mean, 0 when there is none.
     airlight: [f32; 4],
     contrast: f32,
-    pad: [f32; 3],
+    vibrance: f32,
+    pad: [f32; 2],
     /// The lens correction: see the shader's `View`.
     warp: [[f32; 4]; 6],
     warp_geometry: [f32; 4],
@@ -198,6 +199,7 @@ pub struct Develop {
     demosaic_layout: wgpu::BindGroupLayout,
     mip: wgpu::ComputePipeline,
     dark_init: wgpu::ComputePipeline,
+    dark_init_layout: wgpu::BindGroupLayout,
     min_down: wgpu::ComputePipeline,
     mip_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -375,7 +377,45 @@ impl Develop {
                 cache: None,
             })
         };
-        let dark_init = dark_pipeline("dark_init");
+        // The first step also takes the white balance of the file.
+        let dark_init_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("photolab dark channel start"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::StorageTexture {
+                        access: wgpu::StorageTextureAccess::WriteOnly,
+                        format: WORKING_FORMAT,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                    },
+                    count: None,
+                },
+                uniform_entry(2, wgpu::ShaderStages::COMPUTE),
+            ],
+        });
+        let dark_init = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("dark_init"),
+            layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("photolab dark channel start"),
+                bind_group_layouts: &[Some(&dark_init_layout)],
+                immediate_size: 0,
+            })),
+            module: &mip_module,
+            entry_point: Some("dark_init"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
         let min_down = dark_pipeline("min_down");
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("photolab working"),
@@ -512,6 +552,7 @@ impl Develop {
             demosaic_layout,
             mip,
             dark_init,
+            dark_init_layout,
             min_down,
             mip_layout,
             sampler,
@@ -682,7 +723,23 @@ impl Develop {
                 ],
             })
         };
-        let dark_init_bind = step_bind(&level_view(0), &dark_level(0));
+        let balance = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("photolab dark channel balance"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let gains = [1.0 / frame.neutral[0], 1.0 / frame.neutral[1], 1.0 / frame.neutral[2], 0.0].map(|g| g as f32);
+        self.queue.write_buffer(&balance, 0, bytemuck::cast_slice(&gains));
+        let dark_init_bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("photolab dark channel start"),
+            layout: &self.dark_init_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&level_view(0)) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&dark_level(0)) },
+                wgpu::BindGroupEntry { binding: 2, resource: balance.as_entire_binding() },
+            ],
+        });
         let dark_down_binds: Vec<wgpu::BindGroup> =
             (0..dark_levels - 1).map(|level| step_bind(&dark_level(level), &dark_level(level + 1))).collect();
         let dark_view = dark.create_view(&Default::default());
@@ -836,7 +893,11 @@ impl Develop {
             Ok(dehaze::estimate_airlight(&darks, &colors))
         })();
         match found {
-            Ok(Some(a)) => [a[0], a[1], a[2], (a[0] + a[1] + a[2]) / 3.0],
+            Ok(Some(a)) => {
+                // The mean after white balance: the unit the dark channel is measured in.
+                let balanced: f64 = (0..3).map(|i| f64::from(a[i]) / loaded.neutral[i]).sum();
+                [a[0], a[1], a[2], (balanced / 3.0) as f32]
+            }
             Ok(None) => [0.0; 4],
             Err(error) => {
                 log::warn!("no airlight estimate: {error:#}");
@@ -938,7 +999,8 @@ impl Develop {
                 [w[0] as f32, w[1] as f32, w[2] as f32, 0.0]
             },
             contrast: adjust.contrast_exponent(),
-            pad: [0.0; 3],
+            vibrance: adjust.vibrance,
+            pad: [0.0; 2],
             warp: warp.map_or([[0.0; 4]; 6], |warp| warp.planes),
             warp_geometry: warp.map_or([0.0; 4], |warp| [warp.geometry[0], warp.geometry[1], warp.geometry[2], 1.0]),
             crop_origin: [loaded.crop_origin[0], loaded.crop_origin[1], 0.0, 0.0],

@@ -34,6 +34,8 @@ pub struct Adjustments {
     pub contrast: f32,
     /// -1..1; the chroma gain is 1 + saturation, so -1 is monochrome and 1 doubles the chroma.
     pub saturation: f32,
+    /// -1..1: a chroma gain that favors muted colors and leaves fully saturated ones alone.
+    pub vibrance: f32,
     /// Shadows and highlights, each -1..1: a gain of up to 1.3 stops on the lower and the upper scene
     /// tones. Neither touches mid gray.
     pub shadows: f32,
@@ -62,6 +64,7 @@ impl Default for Adjustments {
             exposure: 0.0,
             contrast: 0.0,
             saturation: 0.0,
+            vibrance: 0.0,
             blacks: 0.0,
             shadows: 0.0,
             highlights: 0.0,

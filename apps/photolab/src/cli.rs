@@ -26,6 +26,7 @@ pub struct RenderOptions {
     pub exposure: Option<f32>,
     pub contrast: Option<f32>,
     pub saturation: Option<f32>,
+    pub vibrance: Option<f32>,
     pub highlights: Option<f32>,
     pub shadows: Option<f32>,
     pub whites: Option<f32>,
@@ -43,7 +44,7 @@ pub enum Command {
     Render(RenderOptions),
 }
 
-pub const USAGE: &str = "usage: photolab [file.dng]\n       photolab --render out.png file.dng [--size WxH] [--zoom fit|N] [--center X,Y] [--no-lens]\n                [--bilinear] [--exposure EV] [--contrast C] [--saturation S] [--temperature K] [--tint T]\n                [--highlights H] [--shadows S] [--whites W] [--blacks B] [--texture T] [--clarity C] [--dehaze D]";
+pub const USAGE: &str = "usage: photolab [file.dng]\n       photolab --render out.png file.dng [--size WxH] [--zoom fit|N] [--center X,Y] [--no-lens]\n                [--bilinear] [--exposure EV] [--contrast C] [--saturation S] [--vibrance V] [--temperature K] [--tint T]\n                [--highlights H] [--shadows S] [--whites W] [--blacks B] [--texture T] [--clarity C] [--dehaze D]";
 
 fn number(flag: &str, value: Option<OsString>) -> Result<f32> {
     let text = value.and_then(|v| v.into_string().ok());
@@ -79,6 +80,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
         exposure: None,
         contrast: None,
         saturation: None,
+        vibrance: None,
         highlights: None,
         shadows: None,
         whites: None,
@@ -121,6 +123,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
             Some("--exposure") => options.exposure = Some(number("--exposure", args.next())?),
             Some("--contrast") => options.contrast = Some(number("--contrast", args.next())?),
             Some("--saturation") => options.saturation = Some(number("--saturation", args.next())?),
+            Some("--vibrance") => options.vibrance = Some(number("--vibrance", args.next())?),
             Some("--highlights") => options.highlights = Some(number("--highlights", args.next())?),
             Some("--shadows") => options.shadows = Some(number("--shadows", args.next())?),
             Some("--whites") => options.whites = Some(number("--whites", args.next())?),
@@ -196,6 +199,8 @@ mod tests {
             "0.6",
             "--dehaze",
             "0.7",
+            "--vibrance",
+            "0.25",
         ])
         .unwrap() else {
             panic!("expected a render")
@@ -206,6 +211,7 @@ mod tests {
         assert_eq!(options.zoom, Zoom::Scale(0.5));
         assert_eq!(options.center, Some([100.0, 200.0]));
         assert_eq!(options.dehaze, Some(0.7));
+        assert_eq!(options.vibrance, Some(0.25));
         assert!(!options.lens_correction && options.bilinear);
         assert_eq!(
             [options.exposure, options.contrast, options.saturation, options.temperature, options.tint],

@@ -670,8 +670,13 @@ fn histogram_of_a_flat_patch_is_one_spike_that_follows_the_adjustments() {
 fn histogram_counts_the_pixels_the_display_pass_draws() {
     let mut develop = Develop::new().unwrap();
     develop.load(&frame(136, 136, |x, y, color| scene(x, y, color))).unwrap();
-    let adjust =
-        Adjustments { exposure: 0.4, contrast: 0.3, saturation: 0.2, ..Adjustments::as_shot(develop.as_shot_white()) };
+    let adjust = Adjustments {
+        exposure: 0.4,
+        contrast: 0.3,
+        saturation: 0.2,
+        vibrance: 0.5,
+        ..Adjustments::as_shot(develop.as_shot_white())
+    };
     let counted = histogram(&develop, adjust);
     // The same 128x128 pixels, drawn 1:1, binned on the CPU.
     let view = View { viewport: [128, 128], center: [64.0, 64.0], zoom: 1.0, adjust };
@@ -1021,8 +1026,10 @@ fn texture_and_clarity_act_on_their_own_scales_and_leave_other_scales_alone() {
     assert!(with(&develop, 1.0, 1.0, 1.0) <= flat + 1e-3, "detail sliders must not invent detail in a flat area");
 }
 
-/// A true haze color, in camera RGB, and its transmission for the synthetic hazy frame.
-const HAZE: [f32; 3] = [0.8, 0.9, 1.0];
+/// The synthetic hazy frame's haze: neutral after white balance (camera values in the as-shot
+/// neutral's proportions), at 0.9, and its transmission.
+const HAZE_BRIGHTNESS: f32 = 0.9;
+const HAZE: [f32; 3] = [NEUTRAL[0] * HAZE_BRIGHTNESS, NEUTRAL[1] * HAZE_BRIGHTNESS, NEUTRAL[2] * HAZE_BRIGHTNESS];
 const TRANSMISSION: f32 = 0.6;
 
 /// Whether a sensor pixel lies in the frame's "sky": a corner of fully opaque haze, where the
@@ -1045,7 +1052,11 @@ fn hazy_frame() -> RawFrame {
         if in_sky(x, y) {
             return haze;
         }
-        let scene = if in_black_square(x, y) { 0.0 } else { 0.35 };
+        let scene = if in_black_square(x, y) {
+            0.0
+        } else {
+            0.35 * NEUTRAL[color as usize]
+        };
         scene * TRANSMISSION + haze * (1.0 - TRANSMISSION)
     })
 }
@@ -1077,17 +1088,22 @@ fn dehaze_inverts_the_haze_model_from_the_estimated_airlight() {
     let m = color::camera_to_working(frame.xyz_to_cam, frame.neutral).unwrap();
     let veil_cam = HAZE.map(|a| f64::from(a * (1.0 - TRANSMISSION)));
     // The dark channel the shader reads under the square: level 3 of the pyramid is 8 x 8 texels of
-    // 64 px, and working pixel 159 is in texel (2, 2). Demosaic ringing at the squares' edges pulls
-    // the minimum below the ideal veil (0.32 for red), so the measured value is the reference.
+    // 64 px, and working pixel 159 is in texel (2, 2). It is white balanced, so a neutral veil reads
+    // 0.36 in every channel; demosaic ringing at the squares' edges pulls the minimum below that, so
+    // the measured value is the reference.
     let dark = f64::from(develop.dark_level(3)[2 * 8 + 2][0]);
-    assert!(dark > 0.1 && dark <= f64::from(HAZE[0] * (1.0 - TRANSMISSION)) + 1e-3, "dark channel {dark}");
+    assert!(
+        dark > 0.1 && dark <= f64::from(HAZE_BRIGHTNESS * (1.0 - TRANSMISSION)) + 1e-3,
+        "dark channel {dark}"
+    );
     let mean = f64::from(airlight[3]);
     let t = (1.0 - f64::from(dehaze_omega()) * (dark / mean).clamp(0.0, 1.0))
         .max(f64::from(super::dehaze::MIN_TRANSMISSION));
-    let (veil, a) = (
-        color::mul_vec(m, veil_cam),
-        color::mul_vec(m, [airlight[0], airlight[1], airlight[2]].map(f64::from)),
-    );
+    let veil = color::mul_vec(m, veil_cam);
+    // Only the airlight's brightness is used: the veil added back is neutral.
+    let light = color::mul_vec(m, [airlight[0], airlight[1], airlight[2]].map(f64::from));
+    let weights = color::working_luma();
+    let a = [(0..3).map(|i| weights[i] * light[i]).sum::<f64>(); 3];
     let scene: [f64; 3] = std::array::from_fn(|i| (veil[i] - a[i]) / t + a[i]);
     let to_display = color::working_to_display();
     let expected = color::mul_vec(to_display, scene).map(|v| tone(v as f32));
@@ -1119,9 +1135,9 @@ fn negative_dehaze_adds_haze_by_mixing_toward_the_airlight() {
             if in_sky(x, y) {
                 0.5 * HAZE[color as usize]
             } else if in_black_square(x, y) {
-                0.02
+                0.02 * NEUTRAL[color as usize]
             } else {
-                0.3
+                0.3 * NEUTRAL[color as usize]
             }
         }))
         .unwrap();
@@ -1144,4 +1160,63 @@ fn dehaze_does_nothing_when_no_airlight_exists() {
     let view = |adjust| View { viewport: [16, 16], center: [64.0, 64.0], zoom: 1.0, adjust };
     assert_eq!(draw(&develop, &view(shot)), draw(&develop, &view(Adjustments { dehaze: 1.0, ..shot })));
     assert_eq!(draw(&develop, &view(shot)), draw(&develop, &view(Adjustments { dehaze: -1.0, ..shot })));
+}
+
+#[test]
+#[ignore = "requires a GPU, no GUI or window"]
+fn vibrance_moves_muted_colors_more_than_vivid_ones_and_leaves_grays() {
+    let mut develop = Develop::new().unwrap();
+    // A neutral patch has no chroma to move.
+    for vibrance in [-1.0, 1.0] {
+        let pixel =
+            neutral_view(&mut develop, 0.3, |shot| Adjustments { vibrance, ..Adjustments::as_shot(Some(shot)) });
+        for channel in pixel {
+            assert!((channel - tone(0.3)).abs() < 4e-3, "vibrance {vibrance}: {pixel:?}");
+        }
+    }
+    // Camera values near the neutral give a muted color; far from it, a vivid one.
+    let spread = |develop: &mut Develop, tint: [f32; 3], vibrance: f32| {
+        develop.load(&frame(32, 32, |_, _, c| NEUTRAL[c as usize] * 0.2 * tint[c as usize])).unwrap();
+        let adjust = Adjustments { vibrance, ..Adjustments::as_shot(develop.as_shot_white()) };
+        let view = View { viewport: [16, 16], center: [12.0, 12.0], zoom: 1.0, adjust };
+        let p = draw(develop, &view)[8 * 16 + 8];
+        p[0].max(p[1]).max(p[2]) - p[0].min(p[1]).min(p[2])
+    };
+    let gain = |develop: &mut Develop, tint: [f32; 3]| spread(develop, tint, 1.0) / spread(develop, tint, 0.0);
+    let (muted, vivid) = (gain(&mut develop, [1.25, 1.0, 0.9]), gain(&mut develop, [2.5, 0.7, 0.2]));
+    eprintln!("vibrance gain: muted {muted} vivid {vivid}");
+    assert!(muted > 1.4, "muted colors gain chroma: {muted}");
+    assert!(vivid < muted - 0.2, "vivid colors gain less: {vivid} vs {muted}");
+    // Negative vibrance mutes the muted color.
+    let base = spread(&mut develop, [1.25, 1.0, 0.9], 0.0);
+    assert!(spread(&mut develop, [1.25, 1.0, 0.9], -1.0) < base * 0.7);
+}
+
+/// A frame with no haze in it: a bright yellow corner, like an umbrella, which is what the airlight
+/// estimate picks up, and neutral gray everywhere else.
+#[test]
+#[ignore = "requires a GPU, no GUI or window"]
+fn dehaze_never_tints_a_gray_even_when_the_airlight_is_a_colored_object() {
+    let mut develop = Develop::new().unwrap();
+    let yellow = [1.6, 1.5, 0.7];
+    develop
+        .load(&frame(520, 520, |x, y, color| {
+            let neutral = NEUTRAL[color as usize];
+            if in_sky(x, y) {
+                0.6 * neutral * yellow[color as usize]
+            } else {
+                0.25 * neutral
+            }
+        }))
+        .unwrap();
+    let airlight = develop.airlight().unwrap();
+    // The estimate really is colored: after white balance its blue is far below its red.
+    assert!(airlight[2] / NEUTRAL[2] < 0.5 * airlight[0] / NEUTRAL[0], "{airlight:?}");
+    let shot = Adjustments::as_shot(develop.as_shot_white());
+    for dehaze in [-1.0, -0.5, 0.5, 1.0] {
+        let pixel = dark_square_color(&develop, Adjustments { dehaze, ..shot });
+        let high = pixel.iter().cloned().fold(f32::MIN, f32::max);
+        let low = pixel.iter().cloned().fold(f32::MAX, f32::min);
+        assert!(high - low < 5e-3, "dehaze {dehaze} tinted a gray: {pixel:?}");
+    }
 }

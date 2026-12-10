@@ -19,6 +19,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 // The dark channel pyramid starts from the full-resolution working image: each texel is the minimum,
 // over a block of source pixels (as many as the source has per texel), of a pixel's three channels.
 // Each coarser level is the minimum of the four below it, so a texel holds the minimum over its patch.
+// The channels are white balanced first (`balance` is 1 / the as-shot neutral): raw camera channels
+// differ by the sensor's sensitivity alone, which would decide the minimum.
+@group(0) @binding(2) var<uniform> balance: vec4<f32>;
+
 @compute @workgroup_size(8, 8)
 fn dark_init(@builtin(global_invocation_id) id: vec3<u32>) {
     let size = textureDimensions(dst);
@@ -30,7 +34,8 @@ fn dark_init(@builtin(global_invocation_id) id: vec3<u32>) {
     for (var y = 0; y < block.y; y++) {
         for (var x = 0; x < block.x; x++) {
             let c = textureLoad(src, min(origin + vec2<i32>(x, y), source - vec2<i32>(1)), 0);
-            darkest = min(darkest, min(c.r, min(c.g, c.b)));
+            let b = c.rgb * balance.rgb;
+            darkest = min(darkest, min(b.r, min(b.g, b.b)));
         }
     }
     textureStore(dst, id.xy, vec4<f32>(darkest, 0.0, 0.0, 1.0));

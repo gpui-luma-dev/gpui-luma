@@ -18,8 +18,11 @@ struct View {
     presence: vec4<f32>,        // texture, clarity, dehaze (each -1..1), and the working mip level
                                 // the dark-channel pyramid starts at
     camera_luma: vec4<f32>,     // luma of a camera-RGB pixel: weights for camera RGB
-    airlight: vec4<f32>,        // the haze color in camera RGB; w is its mean, 0 when there is none
+    // The haziest patches' color in camera RGB (only its brightness is used); w is its white-balanced
+    // mean, the dark channel's unit, and 0 when there is none.
+    airlight: vec4<f32>,
     contrast: f32,         // power around mid gray; 1 is no change
+    vibrance: f32,         // -1..1; chroma gain weighted toward muted colors
     // Lens correction (DNG WarpRectilinear), per color plane. Two vec4 per plane: kr0..kr3, then
     // kt0, kt1. `warp_geometry` is the optical center in active-area pixels, then 1 / the
     // normalizing radius, then 1 when the correction is on. `crop_origin` is the working image's
@@ -198,8 +201,11 @@ const DEHAZE_T0: f32 = 0.15;
 fn dehaze_scene(scene: vec3<f32>, p: vec2<f32>) -> vec3<f32> {
     let amount = view.presence.z;
     if (amount == 0.0 || view.airlight.w <= 0.0) { return scene; }
-    // The airlight goes through the same color chain as the pixel.
-    let a = view.wb * (view.camera_to_working * view.airlight.xyz) * view.exposure;
+    // The veil is neutral: only the airlight's brightness is used. The estimate's color is whatever
+    // the haziest-looking patches happen to be, which on a photo without haze is a bright object, and
+    // using it would tint the whole image.
+    let light = view.wb * (view.camera_to_working * view.airlight.xyz) * view.exposure;
+    let a = vec3<f32>(dot(light, view.luma_saturation.xyz));
     if (amount < 0.0) {
         let t = 1.0 + 0.6 * amount;
         return scene * t + a * (1.0 - t);
@@ -208,6 +214,18 @@ fn dehaze_scene(scene: vec3<f32>, p: vec2<f32>) -> vec3<f32> {
     let d = textureSampleLevel(dark, working_sampler, p / view.image, level).r / view.airlight.w;
     let t = max(1.0 - DEHAZE_OMEGA * amount * clamp(d, 0.0, 1.0), DEHAZE_T0);
     return (scene - a) / t + a;
+}
+
+// Vibrance: a chroma gain that is full for gray-ish colors and fades to none for fully saturated
+// ones, so muted colors move most and vivid ones are protected from clipping. A pixel's saturation
+// is its channel spread relative to its largest channel. Grays have no chroma and do not change.
+fn apply_vibrance(color: vec3<f32>) -> vec3<f32> {
+    if (view.vibrance == 0.0) { return color; }
+    let high = max(color.r, max(color.g, color.b));
+    let low = min(color.r, min(color.g, color.b));
+    let saturation = clamp((high - low) / max(high, 1e-6), 0.0, 1.0);
+    let luma = dot(color, view.luma_saturation.xyz);
+    return vec3<f32>(luma) + (color - vec3<f32>(luma)) * (1.0 + view.vibrance * (1.0 - saturation));
 }
 
 // A scene-referred working-space pixel to the displayed color (linear Display P3): shadows and
@@ -220,6 +238,7 @@ fn finish(pixel: vec3<f32>) -> vec3<f32> {
     }
     let luma = dot(scene, view.luma_saturation.xyz);
     scene = vec3<f32>(luma) + (scene - vec3<f32>(luma)) * view.luma_saturation.w;
+    scene = apply_vibrance(scene);
     scene = sign(scene) * MID_GRAY * pow(abs(scene) / MID_GRAY, vec3<f32>(view.contrast));
     return apply_points(tone(view.to_display * scene));
 }

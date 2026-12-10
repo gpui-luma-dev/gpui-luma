@@ -28,6 +28,7 @@ pub fn run(options: &RenderOptions) -> Result<()> {
     adjust.exposure = options.exposure.unwrap_or(adjust.exposure);
     adjust.contrast = options.contrast.unwrap_or(adjust.contrast);
     adjust.saturation = options.saturation.unwrap_or(adjust.saturation);
+    adjust.vibrance = options.vibrance.unwrap_or(adjust.vibrance);
     adjust.highlights = options.highlights.unwrap_or(adjust.highlights);
     adjust.shadows = options.shadows.unwrap_or(adjust.shadows);
     adjust.whites = options.whites.unwrap_or(adjust.whites);

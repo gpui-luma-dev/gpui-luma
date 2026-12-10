@@ -1,7 +1,8 @@
 //! Dehaze: the CPU side of a dark-channel dehaze. The GPU builds a pyramid of minimum-over-patch
 //! values (the dark channel) beside the mip chain; this picks the airlight from it.
 //!
-//! The dark channel of a block is the minimum over its pixels of each pixel's smallest channel.
+//! The dark channel of a block is the minimum over its pixels of each pixel's smallest
+//! white-balanced channel. Only the airlight's brightness is used: the haze veil is neutral.
 //!
 //! Hazy pixels are modeled as `I = J * t + A * (1 - t)`: scene color `J`, transmission `t`, airlight
 //! `A`. In a patch of an unhazy image some pixel has a near-zero channel (the dark channel prior), so
