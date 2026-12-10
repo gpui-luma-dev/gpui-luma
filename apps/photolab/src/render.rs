@@ -34,6 +34,7 @@ pub fn run(options: &RenderOptions) -> Result<()> {
     adjust.blacks = options.blacks.unwrap_or(adjust.blacks);
     adjust.texture = options.texture.unwrap_or(adjust.texture);
     adjust.clarity = options.clarity.unwrap_or(adjust.clarity);
+    adjust.dehaze = options.dehaze.unwrap_or(adjust.dehaze);
     adjust.temperature = options.temperature.unwrap_or(adjust.temperature);
     adjust.tint = options.tint.unwrap_or(adjust.tint);
 

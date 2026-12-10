@@ -24,13 +24,14 @@ enum Param {
     Blacks,
     Texture,
     Clarity,
+    Dehaze,
     Saturation,
     Temperature,
     Tint,
 }
 
 impl Param {
-    const ALL: [Param; 11] = [
+    const ALL: [Param; 12] = [
         Self::Exposure,
         Self::Contrast,
         Self::Highlights,
@@ -39,6 +40,7 @@ impl Param {
         Self::Blacks,
         Self::Texture,
         Self::Clarity,
+        Self::Dehaze,
         Self::Saturation,
         Self::Temperature,
         Self::Tint,
@@ -47,7 +49,7 @@ impl Param {
     const WHITE_BALANCE: [Param; 2] = [Self::Temperature, Self::Tint];
     const TONE: [Param; 6] =
         [Self::Exposure, Self::Contrast, Self::Highlights, Self::Shadows, Self::Whites, Self::Blacks];
-    const PRESENCE: [Param; 3] = [Self::Texture, Self::Clarity, Self::Saturation];
+    const PRESENCE: [Param; 4] = [Self::Texture, Self::Clarity, Self::Dehaze, Self::Saturation];
 
     fn index(self) -> usize {
         self as usize
@@ -63,6 +65,7 @@ impl Param {
             Self::Blacks => "photolab-blacks",
             Self::Texture => "photolab-texture",
             Self::Clarity => "photolab-clarity",
+            Self::Dehaze => "photolab-dehaze",
             Self::Saturation => "photolab-saturation",
             Self::Temperature => "photolab-temperature",
             Self::Tint => "photolab-tint",
@@ -79,6 +82,7 @@ impl Param {
             Self::Blacks => "Blacks",
             Self::Texture => "Texture",
             Self::Clarity => "Clarity",
+            Self::Dehaze => "Dehaze",
             Self::Saturation => "Saturation",
             Self::Temperature => "Temperature",
             Self::Tint => "Tint",
@@ -92,9 +96,13 @@ impl Param {
             Self::Saturation => SATURATION_RANGE,
             Self::Temperature => TEMPERATURE_RANGE,
             Self::Tint => TINT_RANGE,
-            Self::Highlights | Self::Shadows | Self::Whites | Self::Blacks | Self::Texture | Self::Clarity => {
-                UNIT_RANGE
-            }
+            Self::Highlights
+            | Self::Shadows
+            | Self::Whites
+            | Self::Blacks
+            | Self::Texture
+            | Self::Clarity
+            | Self::Dehaze => UNIT_RANGE,
         }
     }
 
@@ -116,6 +124,7 @@ impl Param {
             Self::Blacks => adjust.blacks,
             Self::Texture => adjust.texture,
             Self::Clarity => adjust.clarity,
+            Self::Dehaze => adjust.dehaze,
             Self::Saturation => adjust.saturation,
             Self::Temperature => adjust.temperature,
             Self::Tint => adjust.tint,
@@ -132,6 +141,7 @@ impl Param {
             Self::Blacks => adjust.blacks = value,
             Self::Texture => adjust.texture = value,
             Self::Clarity => adjust.clarity = value,
+            Self::Dehaze => adjust.dehaze = value,
             Self::Saturation => adjust.saturation = value,
             Self::Temperature => adjust.temperature = value,
             Self::Tint => adjust.tint = value,
@@ -156,15 +166,15 @@ impl Param {
 pub(crate) struct DevelopPanel {
     look: Arc<Look>,
     viewport: Entity<Viewport>,
-    sliders: [Slider; 11],
+    sliders: [Slider; 12],
     reset: gpui::Entity<xgpui_luma::controls::button::Button>,
     lens: Checkbox,
     lens_enabled: bool,
     /// The lens correction state the checkbox last showed.
     lens_synced: bool,
     /// The value each slider last showed, so a viewport change moves a slider only when it differs.
-    synced: [f32; 11],
-    enabled: [bool; 11],
+    synced: [f32; 12],
+    enabled: [bool; 12],
     _observe: Subscription,
 }
 
@@ -205,7 +215,7 @@ impl DevelopPanel {
             lens_enabled: false,
             lens_synced: true,
             synced: Param::ALL.map(|param| param.get(&initial)),
-            enabled: [false; 11],
+            enabled: [false; 12],
             _observe: cx.observe(&viewport, |this, _, cx| this.sync(cx)),
             viewport,
         }
@@ -375,7 +385,7 @@ mod tests {
     fn sliders_start_disabled_and_a_viewport_change_moves_the_matching_slider() {
         let mut app = TestAppContext::single();
         let (viewport, panel, mut cx) = open(&mut app);
-        cx.update(|_, cx| assert_eq!(panel.read(cx).enabled, [false; 11], "no image, nothing to adjust"));
+        cx.update(|_, cx| assert_eq!(panel.read(cx).enabled, [false; 12], "no image, nothing to adjust"));
         viewport.update(&mut cx, |viewport, cx| {
             viewport.set_adjustments(Adjustments { exposure: 1.5, contrast: -0.25, ..Default::default() }, cx)
         });
@@ -412,6 +422,22 @@ mod tests {
         cx.run_until_parked();
         let bounds = cx.debug_bounds("photolab-histogram").expect("the histogram area is drawn even before an image");
         assert_eq!(bounds.size.height, px(96.0));
+    }
+
+    #[test]
+    fn a_short_window_scrolls_the_panel_instead_of_squeezing_the_histogram() {
+        let mut app = TestAppContext::single();
+        app.update(|cx| xgpui_luma::init(cx).unwrap());
+        let look = crate::theme::default_look();
+        let (_, cx) = app.add_window_view(|_, cx| {
+            let viewport = cx.new(|_| Viewport::new(look.clone()));
+            DevelopPanel::new(&look, viewport, cx)
+        });
+        // A laptop-sized window: far shorter than the panel's content.
+        cx.simulate_resize(gpui::size(px(260.0), px(480.0)));
+        cx.run_until_parked();
+        let bounds = cx.debug_bounds("photolab-histogram").expect("the histogram is laid out");
+        assert_eq!(bounds.size.height, px(96.0), "the histogram keeps its height: {bounds:?}");
     }
 
     #[test]

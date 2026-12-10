@@ -2,7 +2,7 @@
 // the sRGB-encoded displayed value, so the axis matches what the eye sees, not linear light. The
 // image is counted as the viewport would draw it at the zoom where one counted pixel covers a
 // block of image pixels, so every adjustment, local ones included, is in the counts.
-@group(0) @binding(3) var<storage, read_write> bins: array<atomic<u32>, 1024>;
+@group(0) @binding(4) var<storage, read_write> bins: array<atomic<u32>, 1024>;
 
 fn bin_of(x: f32) -> u32 {
     return u32(round(srgb_encode(x) * 255.0));

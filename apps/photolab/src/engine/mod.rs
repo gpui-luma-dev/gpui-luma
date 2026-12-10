@@ -11,6 +11,7 @@ pub mod adjust;
 pub mod capture;
 pub mod color;
 pub mod decode;
+pub mod dehaze;
 pub mod gpu;
 pub mod histogram;
 pub mod lens;

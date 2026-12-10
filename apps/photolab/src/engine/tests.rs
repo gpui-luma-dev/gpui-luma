@@ -423,8 +423,30 @@ fn draw(develop: &Develop, view: &View) -> Vec<[f32; 3]> {
         .collect()
 }
 
+/// The CPU statement of the base curve: one stop of lift, an extended Reinhard shoulder, then
+/// a gentle S-curve on the sRGB-encoded value.
 fn tone(x: f32) -> f32 {
-    x * (1.0 + x / 16.0) / (1.0 + x)
+    let y = x.max(0.0) * 2.0;
+    let r = y * (1.0 + y / 64.0) / (1.0 + y);
+    let encode = |v: f32| {
+        let c = v.clamp(0.0, 1.0);
+        if c <= 0.003_130_8 {
+            12.92 * c
+        } else {
+            1.055 * c.powf(1.0 / 2.4) - 0.055
+        }
+    };
+    let decode = |e: f32| {
+        let c = e.clamp(0.0, 1.0);
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let e = encode(r);
+    let curved = e.powf(1.2) / (e.powf(1.2) + (1.0 - e).powf(1.2));
+    decode(curved)
 }
 
 const NEUTRAL: [f32; 3] = [0.4553134727, 1.0, 0.5553145336];
@@ -545,7 +567,6 @@ fn display_pass_draws_the_image_and_a_dark_surround() {
         assert!((channel - 0.012).abs() < 1e-3);
     }
     // The image center: scene value 0.3 through the display transform, neutral in P3.
-    let tone = |x: f32| x * (1.0 + x / 16.0) / (1.0 + x);
     let center = pixel(32, 16);
     for channel in center {
         assert!((channel - tone(0.3)).abs() < 3e-3, "{center:?}");
@@ -998,4 +1019,129 @@ fn texture_and_clarity_act_on_their_own_scales_and_leave_other_scales_alone() {
     develop.load(&frame(136, 136, |_, _, c| NEUTRAL[c as usize] * 0.2)).unwrap();
     let flat = with(&develop, 0.0, 0.0, 1.0);
     assert!(with(&develop, 1.0, 1.0, 1.0) <= flat + 1e-3, "detail sliders must not invent detail in a flat area");
+}
+
+/// A true haze color, in camera RGB, and its transmission for the synthetic hazy frame.
+const HAZE: [f32; 3] = [0.8, 0.9, 1.0];
+const TRANSMISSION: f32 = 0.6;
+
+/// Whether a sensor pixel lies in the frame's "sky": a corner of fully opaque haze, where the
+/// airlight can be seen directly.
+fn in_sky(x: u32, y: u32) -> bool {
+    x < 136 && y < 136
+}
+
+/// Whether a sensor pixel lies inside a black square: each 8 x 8 cell holds a 6 x 6 square, so every
+/// patch has a pixel with a near-zero channel and the dark channel prior holds.
+fn in_black_square(x: u32, y: u32) -> bool {
+    (1..=6).contains(&(x % 8)) && (1..=6).contains(&(y % 8))
+}
+
+/// A hazy frame: scene color `J` seen through haze, `I = J t + A (1 - t)`. The sky is pure haze;
+/// elsewhere black squares sit inside a 2 px border of mid-gray scene color.
+fn hazy_frame() -> RawFrame {
+    frame(520, 520, |x, y, color| {
+        let haze = HAZE[color as usize];
+        if in_sky(x, y) {
+            return haze;
+        }
+        let scene = if in_black_square(x, y) { 0.0 } else { 0.35 };
+        scene * TRANSMISSION + haze * (1.0 - TRANSMISSION)
+    })
+}
+
+/// The displayed color at the center of a black square away from the sky, for these adjustments.
+fn dark_square_color(develop: &Develop, adjust: Adjustments) -> [f32; 3] {
+    // Working pixel 159 is sensor pixel 163 = 8 * 20 + 3, inside a square. The view's pixel (8, 8)
+    // is centered at `center` + 0.5, so a center of 159.0 shows that pixel.
+    let view = View { viewport: [16, 16], center: [159.0, 159.0], zoom: 1.0, adjust };
+    draw(develop, &view)[8 * 16 + 8]
+}
+
+#[test]
+#[ignore = "requires a GPU, no GUI or window"]
+fn dehaze_inverts_the_haze_model_from_the_estimated_airlight() {
+    let mut develop = Develop::new().unwrap();
+    let frame = hazy_frame();
+    develop.load(&frame).unwrap();
+    let airlight = develop.airlight().unwrap();
+    // The sky patches are the haziest, so the estimate is the true haze color.
+    for channel in 0..3 {
+        assert!((airlight[channel] - HAZE[channel]).abs() < 0.02, "airlight {airlight:?} vs {HAZE:?}");
+    }
+    let shot = Adjustments::as_shot(develop.as_shot_white());
+    let hazy = dark_square_color(&develop, shot);
+    let cleared = dark_square_color(&develop, Adjustments { dehaze: 1.0, ..shot });
+    // The CPU statement of the inversion: the dark channel behind a black square is the smallest haze
+    // channel times the veil, the transmission follows from it, and the scene is `(I - A) / t + A`.
+    let m = color::camera_to_working(frame.xyz_to_cam, frame.neutral).unwrap();
+    let veil_cam = HAZE.map(|a| f64::from(a * (1.0 - TRANSMISSION)));
+    // The dark channel the shader reads under the square: level 3 of the pyramid is 8 x 8 texels of
+    // 64 px, and working pixel 159 is in texel (2, 2). Demosaic ringing at the squares' edges pulls
+    // the minimum below the ideal veil (0.32 for red), so the measured value is the reference.
+    let dark = f64::from(develop.dark_level(3)[2 * 8 + 2][0]);
+    assert!(dark > 0.1 && dark <= f64::from(HAZE[0] * (1.0 - TRANSMISSION)) + 1e-3, "dark channel {dark}");
+    let mean = f64::from(airlight[3]);
+    let t = (1.0 - f64::from(dehaze_omega()) * (dark / mean).clamp(0.0, 1.0))
+        .max(f64::from(super::dehaze::MIN_TRANSMISSION));
+    let (veil, a) = (
+        color::mul_vec(m, veil_cam),
+        color::mul_vec(m, [airlight[0], airlight[1], airlight[2]].map(f64::from)),
+    );
+    let scene: [f64; 3] = std::array::from_fn(|i| (veil[i] - a[i]) / t + a[i]);
+    let to_display = color::working_to_display();
+    let expected = color::mul_vec(to_display, scene).map(|v| tone(v as f32));
+    for channel in 0..3 {
+        assert!((cleared[channel] - expected[channel]).abs() < 0.03, "cleared {cleared:?} != expected {expected:?}");
+    }
+    // And it is a real improvement: the veil over a black square is mostly gone.
+    let veiled_only = color::mul_vec(to_display, veil).map(|v| tone(v as f32));
+    for channel in 0..3 {
+        assert!((hazy[channel] - veiled_only[channel]).abs() < 0.02, "hazy {hazy:?} != {veiled_only:?}");
+        assert!(
+            cleared[channel] < hazy[channel] * 0.8,
+            "dehaze must remove part of the veil: {cleared:?} vs {hazy:?}"
+        );
+    }
+}
+
+fn dehaze_omega() -> f32 {
+    super::dehaze::OMEGA
+}
+
+#[test]
+#[ignore = "requires a GPU, no GUI or window"]
+fn negative_dehaze_adds_haze_by_mixing_toward_the_airlight() {
+    let mut develop = Develop::new().unwrap();
+    // A clear image: black squares in mid-gray borders, and a bright sky corner to give an airlight.
+    develop
+        .load(&frame(520, 520, |x, y, color| {
+            if in_sky(x, y) {
+                0.5 * HAZE[color as usize]
+            } else if in_black_square(x, y) {
+                0.02
+            } else {
+                0.3
+            }
+        }))
+        .unwrap();
+    let shot = Adjustments::as_shot(develop.as_shot_white());
+    let base = dark_square_color(&develop, shot);
+    let more = dark_square_color(&develop, Adjustments { dehaze: -1.0, ..shot });
+    assert!(
+        more.iter().zip(base).all(|(m, b)| *m > b + 0.05),
+        "adding haze must lift the blacks: {more:?} vs {base:?}"
+    );
+}
+
+#[test]
+#[ignore = "requires a GPU, no GUI or window"]
+fn dehaze_does_nothing_when_no_airlight_exists() {
+    let mut develop = Develop::new().unwrap();
+    develop.load(&frame(136, 136, |_, _, _| 0.0)).unwrap();
+    assert_eq!(develop.airlight().unwrap()[3], 0.0, "a black image has no airlight");
+    let shot = Adjustments::as_shot(develop.as_shot_white());
+    let view = |adjust| View { viewport: [16, 16], center: [64.0, 64.0], zoom: 1.0, adjust };
+    assert_eq!(draw(&develop, &view(shot)), draw(&develop, &view(Adjustments { dehaze: 1.0, ..shot })));
+    assert_eq!(draw(&develop, &view(shot)), draw(&develop, &view(Adjustments { dehaze: -1.0, ..shot })));
 }

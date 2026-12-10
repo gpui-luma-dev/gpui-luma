@@ -12,6 +12,7 @@ use super::{
     adjust::{Adjustments, WhiteBalance, tint_from_duv},
     color,
     decode::RawFrame,
+    dehaze,
     histogram::{BINS, CHANNELS, Histogram},
     lens::WarpUniform,
 };
@@ -24,6 +25,9 @@ const BACKEND: wgpu::Backends = wgpu::Backends::VULKAN;
 const BACKEND: wgpu::Backends = wgpu::Backends::DX12;
 
 const WORKING_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// The mip level whose texels are the patches the dehaze airlight and dark channel are measured over
+/// (64 pixels). Matches `DEHAZE_LEVEL` in the shader.
+const DEHAZE_PATCH_LEVEL: u32 = 6;
 
 pub fn demosaic_shader() -> &'static str {
     include_str!("shaders/demosaic.wgsl")
@@ -93,10 +97,12 @@ struct ViewParams {
     display_luma: [f32; 4],
     /// Shadows, highlights, black point, white point.
     tone_zones: [f32; 4],
-    /// Texture, clarity.
+    /// Texture, clarity, dehaze, and the working mip level the dark-channel pyramid starts at.
     presence: [f32; 4],
     /// Luma of a camera-RGB pixel, as weights on camera RGB.
     camera_luma: [f32; 4],
+    /// The haze color in camera RGB; w is its mean, 0 when there is none.
+    airlight: [f32; 4],
     contrast: f32,
     pad: [f32; 3],
     /// The lens correction: see the shader's `View`.
@@ -126,6 +132,13 @@ struct Loaded {
     demosaic_bind: wgpu::BindGroup,
     /// One bind group per mip step: level `i` to level `i + 1`.
     mip_binds: Vec<wgpu::BindGroup>,
+    /// The dark-channel pyramid, built from the working image's mip level `dark_base`.
+    dark: wgpu::Texture,
+    dark_base: u32,
+    dark_init_bind: wgpu::BindGroup,
+    dark_down_binds: Vec<wgpu::BindGroup>,
+    /// The haze color (camera RGB) and its mean; the mean is 0 when no airlight was found.
+    airlight: [f32; 4],
     method: DemosaicMethod,
     display_bind: wgpu::BindGroup,
     histogram_bind: wgpu::BindGroup,
@@ -184,6 +197,8 @@ pub struct Develop {
     demosaic: wgpu::ComputePipeline,
     demosaic_layout: wgpu::BindGroupLayout,
     mip: wgpu::ComputePipeline,
+    dark_init: wgpu::ComputePipeline,
+    min_down: wgpu::ComputePipeline,
     mip_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     display: wgpu::RenderPipeline,
@@ -292,6 +307,16 @@ impl Develop {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let mip_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -335,6 +360,23 @@ impl Develop {
             compilation_options: Default::default(),
             cache: None,
         });
+        let mip_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("photolab dark channel"),
+            bind_group_layouts: &[Some(&mip_layout)],
+            immediate_size: 0,
+        });
+        let dark_pipeline = |entry: &'static str| {
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(entry),
+                layout: Some(&mip_pipeline_layout),
+                module: &mip_module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                cache: None,
+            })
+        };
+        let dark_init = dark_pipeline("dark_init");
+        let min_down = dark_pipeline("min_down");
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("photolab working"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -402,6 +444,16 @@ impl Develop {
                     wgpu::BindGroupLayoutEntry {
                         binding: 3,
                         visibility: wgpu::ShaderStages::COMPUTE,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 4,
+                        visibility: wgpu::ShaderStages::COMPUTE,
                         ty: wgpu::BindingType::Buffer {
                             ty: wgpu::BufferBindingType::Storage { read_only: false },
                             has_dynamic_offset: false,
@@ -459,6 +511,8 @@ impl Develop {
             demosaic,
             demosaic_layout,
             mip,
+            dark_init,
+            min_down,
             mip_layout,
             sampler,
             display,
@@ -594,6 +648,44 @@ impl Develop {
                 })
             })
             .collect();
+        // The dark-channel pyramid starts at an eighth of the working image (the minimum over each 8 x 8
+        // block of source pixels) and halves from there.
+        let dark_base = 3.min(levels - 1);
+        let (dw, dh) = ((w >> dark_base).max(1), (h >> dark_base).max(1));
+        let dark_levels = dw.max(dh).ilog2() + 1;
+        let dark = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("photolab dark channel"),
+            size: wgpu::Extent3d { width: dw, height: dh, depth_or_array_layers: 1 },
+            mip_level_count: dark_levels,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: WORKING_FORMAT,
+            usage: wgpu::TextureUsages::STORAGE_BINDING
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let dark_level = |level: u32| {
+            dark.create_view(&wgpu::TextureViewDescriptor {
+                base_mip_level: level,
+                mip_level_count: Some(1),
+                ..Default::default()
+            })
+        };
+        let step_bind = |src: &wgpu::TextureView, dst: &wgpu::TextureView| {
+            self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("photolab dark channel"),
+                layout: &self.mip_layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(src) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(dst) },
+                ],
+            })
+        };
+        let dark_init_bind = step_bind(&level_view(0), &dark_level(0));
+        let dark_down_binds: Vec<wgpu::BindGroup> =
+            (0..dark_levels - 1).map(|level| step_bind(&dark_level(level), &dark_level(level + 1))).collect();
+        let dark_view = dark.create_view(&Default::default());
         let display_bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("photolab display"),
             layout: &self.display_layout,
@@ -604,6 +696,7 @@ impl Develop {
                     resource: wgpu::BindingResource::TextureView(&working.create_view(&Default::default())),
                 },
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&dark_view) },
             ],
         });
         // Count about a megapixel: the coarsest mip level that still has that many pixels or fewer.
@@ -620,18 +713,24 @@ impl Develop {
                     resource: wgpu::BindingResource::TextureView(&working.create_view(&Default::default())),
                 },
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                wgpu::BindGroupEntry { binding: 3, resource: self.histogram.bins.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&dark_view) },
+                wgpu::BindGroupEntry { binding: 4, resource: self.histogram.bins.as_entire_binding() },
             ],
         });
         let as_shot = color::as_shot_cct(frame.xyz_to_cam, frame.neutral)
             .ok()
             .map(|cct| (cct, WhiteBalance { temperature: cct.kelvin() as f32, tint: tint_from_duv(cct.duv()) }));
-        let loaded = Loaded {
+        let mut loaded = Loaded {
             working,
             params,
             params_buffer,
             demosaic_bind,
             mip_binds,
+            dark,
+            dark_base,
+            dark_init_bind,
+            dark_down_binds,
+            airlight: [0.0; 4],
             method: DemosaicMethod::default(),
             display_bind,
             histogram_bind,
@@ -646,6 +745,7 @@ impl Develop {
             as_shot,
         };
         self.queue.submit([self.encode_develop(&loaded)]);
+        loaded.airlight = self.estimate_airlight(&loaded, levels);
         self.loaded = Some(loaded);
         Ok(())
     }
@@ -667,7 +767,34 @@ impl Develop {
             pass.set_bind_group(0, bind, &[]);
             pass.dispatch_workgroups(mw.div_ceil(8), mh.div_ceil(8), 1);
         }
+        // The dark-channel pyramid, from the mip level it starts at.
+        let (dw, dh) = ((w >> loaded.dark_base).max(1), (h >> loaded.dark_base).max(1));
+        {
+            let mut pass = encoder.begin_compute_pass(&Default::default());
+            pass.set_pipeline(&self.dark_init);
+            pass.set_bind_group(0, &loaded.dark_init_bind, &[]);
+            pass.dispatch_workgroups(dw.div_ceil(8), dh.div_ceil(8), 1);
+        }
+        for (level, bind) in loaded.dark_down_binds.iter().enumerate() {
+            let (mw, mh) = ((dw >> (level + 1)).max(1), (dh >> (level + 1)).max(1));
+            let mut pass = encoder.begin_compute_pass(&Default::default());
+            pass.set_pipeline(&self.min_down);
+            pass.set_bind_group(0, bind, &[]);
+            pass.dispatch_workgroups(mw.div_ceil(8), mh.div_ceil(8), 1);
+        }
         encoder.finish()
+    }
+
+    /// One level of the dark-channel pyramid, for checking it in tests.
+    #[cfg(test)]
+    pub fn dark_level(&self, level: u32) -> Vec<[f32; 4]> {
+        let loaded = self.loaded.as_ref().expect("a loaded frame");
+        self.read_level(&loaded.dark, level).expect("reading the dark channel")
+    }
+
+    #[cfg(test)]
+    pub fn airlight(&self) -> Option<[f32; 4]> {
+        self.loaded.as_ref().map(|loaded| loaded.airlight)
     }
 
     #[cfg(test)]
@@ -687,7 +814,82 @@ impl Develop {
         self.queue.write_buffer(&loaded.params_buffer, 0, bytemuck::bytes_of(&loaded.params));
         let loaded = self.loaded.as_ref().expect("checked above");
         self.queue.submit([self.encode_develop(loaded)]);
+        let levels = loaded.working.mip_level_count();
+        let airlight = self.estimate_airlight(loaded, levels);
+        self.loaded.as_mut().expect("checked above").airlight = airlight;
         Ok(())
+    }
+
+    /// The haze color of the loaded image, from the dark-channel pyramid and the working image's mip
+    /// chain at the patch scale: camera RGB, with its mean in `w`; all zero when none was found.
+    /// Reads two small textures back (about 15 k texels at 60 MP), so it waits for the GPU.
+    fn estimate_airlight(&self, loaded: &Loaded, levels: u32) -> [f32; 4] {
+        let level = (DEHAZE_PATCH_LEVEL).min(levels - 1);
+        if level < loaded.dark_base {
+            return [0.0; 4];
+        }
+        let found = (|| -> Result<Option<[f32; 3]>> {
+            let colors = self.read_level(&loaded.working, level)?;
+            let darks = self.read_level(&loaded.dark, level - loaded.dark_base)?;
+            let colors: Vec<[f32; 3]> = colors.iter().map(|c| [c[0], c[1], c[2]]).collect();
+            let darks: Vec<f32> = darks.iter().map(|d| d[0]).collect();
+            Ok(dehaze::estimate_airlight(&darks, &colors))
+        })();
+        match found {
+            Ok(Some(a)) => [a[0], a[1], a[2], (a[0] + a[1] + a[2]) / 3.0],
+            Ok(None) => [0.0; 4],
+            Err(error) => {
+                log::warn!("no airlight estimate: {error:#}");
+                [0.0; 4]
+            }
+        }
+    }
+
+    /// One mip level of an `Rgba16Float` texture as RGBA floats, row by row.
+    fn read_level(&self, texture: &wgpu::Texture, level: u32) -> Result<Vec<[f32; 4]>> {
+        let (width, height) = ((texture.width() >> level).max(1), (texture.height() >> level).max(1));
+        let row = (width * 8).div_ceil(256) * 256;
+        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("photolab level readback"),
+            size: u64::from(row * height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo { mip_level: level, ..texture.as_image_copy() },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row),
+                    rows_per_image: Some(height),
+                },
+            },
+            wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        );
+        let submission = self.queue.submit([encoder.finish()]);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        buffer.slice(..).map_async(wgpu::MapMode::Read, move |result| {
+            let _ = sender.send(result);
+        });
+        self.device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(submission),
+                timeout: Some(std::time::Duration::from_secs(30)),
+            })
+            .context("waiting for a level readback")?;
+        receiver.recv().context("the level readback was dropped")?.context("mapping a level")?;
+        let data = buffer.slice(..).get_mapped_range()?.to_vec();
+        Ok((0..height)
+            .flat_map(|y| (0..width).map(move |x| (x, y)))
+            .map(|(x, y)| {
+                let offset = (y * row + x * 8) as usize;
+                std::array::from_fn(|i| {
+                    super::capture::half(u16::from_le_bytes([data[offset + i * 2], data[offset + i * 2 + 1]]))
+                })
+            })
+            .collect())
     }
 
     /// The uniform for one grade: the display pass's view and the histogram's share this layout.
@@ -725,7 +927,8 @@ impl Develop {
                 [r as f32, g as f32, b as f32, 0.0]
             },
             tone_zones: [adjust.shadows, adjust.highlights, adjust.black_point(), adjust.white_point()],
-            presence: [adjust.texture, adjust.clarity, 0.0, 0.0],
+            presence: [adjust.texture, adjust.clarity, adjust.dehaze, loaded.dark_base as f32],
+            airlight: loaded.airlight,
             camera_luma: {
                 // Y = luma_working . (M_camera_to_working . c), so the weights on c are the row vector
                 // luma_working . M.

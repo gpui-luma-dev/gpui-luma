@@ -15,8 +15,10 @@ struct View {
     // Shadows and highlights (-1..1 gain amounts), then the black and white points as displayed
     // (sRGB-encoded) values: 0 and 1 leave the image alone.
     tone_zones: vec4<f32>,
-    presence: vec4<f32>,        // texture, clarity; each -1..1 (zw unused)
+    presence: vec4<f32>,        // texture, clarity, dehaze (each -1..1), and the working mip level
+                                // the dark-channel pyramid starts at
     camera_luma: vec4<f32>,     // luma of a camera-RGB pixel: weights for camera RGB
+    airlight: vec4<f32>,        // the haze color in camera RGB; w is its mean, 0 when there is none
     contrast: f32,         // power around mid gray; 1 is no change
     // Lens correction (DNG WarpRectilinear), per color plane. Two vec4 per plane: kr0..kr3, then
     // kt0, kt1. `warp_geometry` is the optical center in active-area pixels, then 1 / the
@@ -35,13 +37,25 @@ const ZONE_STOPS: f32 = 1.3;
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var working: texture_2d<f32>;
 @group(0) @binding(2) var working_sampler: sampler;
+// The dark-channel pyramid: its level 0 is the working image's mip level `presence.w`.
+@group(0) @binding(3) var dark: texture_2d<f32>;
 
-// The display transform. Swappable: this one function is the whole transform.
-// Extended Reinhard: mid gray stays near 0.15 and scene 4.0 is the white point.
+// The display transform: the base curve. Swappable: this one function is the whole transform.
+// A baseline lift of one stop, an extended Reinhard shoulder (scene white at 4.0), then a gentle
+// S-curve on the encoded value that keeps black, mid and white where they are and steepens between.
+// Together they put mid gray near the middle of the display range, as a raw converter's default does.
+const BASE_EXPOSURE: f32 = 2.0;
+const BASE_WHITE_SQ: f32 = 64.0;  // (4.0 scene white * BASE_EXPOSURE) squared
+const BASE_CONTRAST: f32 = 1.2;
+
 fn tone(x: vec3<f32>) -> vec3<f32> {
-    let w2 = 16.0;
-    let c = max(x, vec3<f32>(0.0));
-    return c * (1.0 + c / w2) / (1.0 + c);
+    let y = max(x, vec3<f32>(0.0)) * BASE_EXPOSURE;
+    let r = y * (1.0 + y / BASE_WHITE_SQ) / (1.0 + y);
+    let e = vec3<f32>(srgb_encode(r.x), srgb_encode(r.y), srgb_encode(r.z));
+    let up = pow(e, vec3<f32>(BASE_CONTRAST));
+    let down = pow(vec3<f32>(1.0) - e, vec3<f32>(BASE_CONTRAST));
+    let curved = up / (up + down);
+    return vec3<f32>(srgb_decode(curved.x), srgb_decode(curved.y), srgb_decode(curved.z));
 }
 
 fn smooth_between(a: f32, b: f32, x: f32) -> f32 {
@@ -173,6 +187,29 @@ fn detail_gain(p: vec2<f32>, footprint: f32) -> f32 {
     return gain;
 }
 
+// Dehaze. Haze is modeled as I = J t + A (1 - t). Positive amounts estimate the transmission t from
+// the dark channel over a patch of 2^DEHAZE_LEVEL pixels and invert the model; negative amounts add
+// haze by mixing toward the airlight. There is no refinement of t, so strong settings can halo
+// around edges where the patch spans very different depths.
+const DEHAZE_LEVEL: f32 = 6.0;
+const DEHAZE_OMEGA: f32 = 0.95;
+const DEHAZE_T0: f32 = 0.15;
+
+fn dehaze_scene(scene: vec3<f32>, p: vec2<f32>) -> vec3<f32> {
+    let amount = view.presence.z;
+    if (amount == 0.0 || view.airlight.w <= 0.0) { return scene; }
+    // The airlight goes through the same color chain as the pixel.
+    let a = view.wb * (view.camera_to_working * view.airlight.xyz) * view.exposure;
+    if (amount < 0.0) {
+        let t = 1.0 + 0.6 * amount;
+        return scene * t + a * (1.0 - t);
+    }
+    let level = max(DEHAZE_LEVEL - view.presence.w, 0.0);
+    let d = textureSampleLevel(dark, working_sampler, p / view.image, level).r / view.airlight.w;
+    let t = max(1.0 - DEHAZE_OMEGA * amount * clamp(d, 0.0, 1.0), DEHAZE_T0);
+    return (scene - a) / t + a;
+}
+
 // A scene-referred working-space pixel to the displayed color (linear Display P3): shadows and
 // highlights, then saturation, contrast, the display transform and the black and white points.
 fn finish(pixel: vec3<f32>) -> vec3<f32> {
@@ -191,6 +228,7 @@ fn finish(pixel: vec3<f32>) -> vec3<f32> {
 fn shade(p: vec2<f32>, footprint: f32) -> vec3<f32> {
     let camera = sample_camera(p, footprint);
     var scene = view.wb * (view.camera_to_working * camera) * view.exposure;
+    scene = dehaze_scene(scene, p);
     if (view.presence.x != 0.0 || view.presence.y != 0.0) {
         scene *= detail_gain(warp_source(p, 1u), footprint);
     }

@@ -61,6 +61,8 @@ pub(crate) fn histogram_view(look: &Look, histogram: Option<Arc<Histogram>>) -> 
     let outline = chrome.body_text;
     div()
         .debug_selector(|| "photolab-histogram".into())
+        // A fixed height: in a short, scrolling column a flex child would otherwise shrink to nothing.
+        .flex_none()
         .h(px(HEIGHT))
         .w_full()
         .rounded(px(6.0))

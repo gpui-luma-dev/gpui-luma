@@ -46,6 +46,9 @@ pub struct Adjustments {
     /// Negative values smooth that detail away.
     pub texture: f32,
     pub clarity: f32,
+    /// -1..1: positive removes haze (a dark-channel estimate of the transmission, inverted), negative
+    /// adds it by mixing toward the airlight.
+    pub dehaze: f32,
     /// Apply the file's lens correction (distortion and lateral chromatic aberration), if it has one.
     pub lens_correction: bool,
     /// The scene illuminant the image is balanced for. Raising it warms the image.
@@ -65,6 +68,7 @@ impl Default for Adjustments {
             whites: 0.0,
             texture: 0.0,
             clarity: 0.0,
+            dehaze: 0.0,
             lens_correction: true,
             temperature: 6500.0,
             tint: 0.0,

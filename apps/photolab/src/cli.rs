@@ -32,6 +32,7 @@ pub struct RenderOptions {
     pub blacks: Option<f32>,
     pub texture: Option<f32>,
     pub clarity: Option<f32>,
+    pub dehaze: Option<f32>,
     pub temperature: Option<f32>,
     pub tint: Option<f32>,
 }
@@ -42,7 +43,7 @@ pub enum Command {
     Render(RenderOptions),
 }
 
-pub const USAGE: &str = "usage: photolab [file.dng]\n       photolab --render out.png file.dng [--size WxH] [--zoom fit|N] [--center X,Y] [--no-lens]\n                [--bilinear] [--exposure EV] [--contrast C] [--saturation S] [--temperature K] [--tint T]\n                [--highlights H] [--shadows S] [--whites W] [--blacks B] [--texture T] [--clarity C]";
+pub const USAGE: &str = "usage: photolab [file.dng]\n       photolab --render out.png file.dng [--size WxH] [--zoom fit|N] [--center X,Y] [--no-lens]\n                [--bilinear] [--exposure EV] [--contrast C] [--saturation S] [--temperature K] [--tint T]\n                [--highlights H] [--shadows S] [--whites W] [--blacks B] [--texture T] [--clarity C] [--dehaze D]";
 
 fn number(flag: &str, value: Option<OsString>) -> Result<f32> {
     let text = value.and_then(|v| v.into_string().ok());
@@ -84,6 +85,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
         blacks: None,
         texture: None,
         clarity: None,
+        dehaze: None,
         temperature: None,
         tint: None,
     };
@@ -125,6 +127,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
             Some("--blacks") => options.blacks = Some(number("--blacks", args.next())?),
             Some("--texture") => options.texture = Some(number("--texture", args.next())?),
             Some("--clarity") => options.clarity = Some(number("--clarity", args.next())?),
+            Some("--dehaze") => options.dehaze = Some(number("--dehaze", args.next())?),
             Some("--temperature") => options.temperature = Some(number("--temperature", args.next())?),
             Some("--tint") => options.tint = Some(number("--tint", args.next())?),
             Some(flag) if flag.starts_with("--") => bail!("unknown option {flag}\n{USAGE}"),
@@ -191,6 +194,8 @@ mod tests {
             "0.2",
             "--clarity",
             "0.6",
+            "--dehaze",
+            "0.7",
         ])
         .unwrap() else {
             panic!("expected a render")
@@ -200,6 +205,7 @@ mod tests {
         assert_eq!(options.size, [800, 600]);
         assert_eq!(options.zoom, Zoom::Scale(0.5));
         assert_eq!(options.center, Some([100.0, 200.0]));
+        assert_eq!(options.dehaze, Some(0.7));
         assert!(!options.lens_correction && options.bilinear);
         assert_eq!(
             [options.exposure, options.contrast, options.saturation, options.temperature, options.tint],
