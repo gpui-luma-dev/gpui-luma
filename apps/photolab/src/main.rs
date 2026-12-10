@@ -1,5 +1,6 @@
 mod app;
 mod cli;
+mod color_status;
 mod develop_panel;
 mod engine;
 mod histogram_view;

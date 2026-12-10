@@ -326,9 +326,10 @@ impl Viewport {
 }
 
 impl Render for Viewport {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (entity, surface, retry) = (cx.entity(), self.surface.clone(), self.retry.clone());
         let chrome = self.look.chrome();
+        let display = crate::color_status::describe(window.color_status());
         let message: Option<SharedString> = match &self.state {
             State::Empty => Some("Open a DNG with ⌘O or the folder button".into()),
             State::Loading(name) => Some(format!("Decoding {name}…").into()),
@@ -368,6 +369,22 @@ impl Render for Viewport {
                 )
                 .absolute()
                 .size_full(),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "photolab-color-status".into())
+                    .absolute()
+                    .left(px(10.0))
+                    .bottom(px(8.0))
+                    .px(px(8.0))
+                    .py(px(3.0))
+                    .rounded(px(6.0))
+                    .bg(chrome.panel_background)
+                    .border_1()
+                    .border_color(chrome.border)
+                    .text_size(px(11.0))
+                    .text_color(chrome.muted_text)
+                    .child(display),
             )
             .children(message.map(|message| {
                 div()

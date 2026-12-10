@@ -1,3 +1,5 @@
+mod colorchecker;
+
 use std::time::Duration;
 
 use xgpui_gpu_interop::wgpu;
