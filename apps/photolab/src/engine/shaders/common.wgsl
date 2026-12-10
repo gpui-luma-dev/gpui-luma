@@ -61,12 +61,19 @@ fn tone(x: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(srgb_decode(curved.x), srgb_decode(curved.y), srgb_decode(curved.z));
 }
 
+// A color whose luminance is `y`, eased toward the gray of that luminance until no channel exceeds
+// display white. This keeps the hue and gives up saturation, where clipping would bend the hue.
+fn fit_to_white(color: vec3<f32>, y: f32) -> vec3<f32> {
+    let peak = max(color.r, max(color.g, color.b));
+    if (peak <= 1.0) { return color; }
+    let gray = min(y, 1.0);
+    return vec3<f32>(gray) + (color - vec3<f32>(y)) * clamp((1.0 - gray) / (peak - y), 0.0, 1.0);
+}
+
 // The base curve applied to brightness only. Running it on each channel bends hues (orange toward
 // yellow, cyan toward blue); scaling the color by what the curve does to its luminance keeps the
-// chromaticity. A bright saturated color can then exceed display white in one channel: it is pulled
-// toward the gray of the same luminance until it fits, which keeps its hue and gives up saturation.
-// A negative channel (a color outside Display P3) is brought to zero the same way, first: clipping
-// it alone would add light and bend the hue.
+// chromaticity. A negative channel (a color outside Display P3) is first brought to zero by easing
+// toward gray: clipping it alone would add light and bend the hue.
 fn tone_color(color: vec3<f32>) -> vec3<f32> {
     let y = dot(color, view.display_luma.xyz);
     if (y <= 0.0) { return vec3<f32>(0.0); }
@@ -74,12 +81,7 @@ fn tone_color(color: vec3<f32>) -> vec3<f32> {
     var c = color;
     if (low < 0.0) { c = vec3<f32>(y) + (color - vec3<f32>(y)) * (y / (y - low)); }
     let out_y = min(tone(vec3<f32>(y)).x, 1.0);
-    var out = c * (out_y / y);
-    let peak = max(out.r, max(out.g, out.b));
-    if (peak > 1.0) {
-        out = vec3<f32>(out_y) + (out - vec3<f32>(out_y)) * clamp((1.0 - out_y) / (peak - out_y), 0.0, 1.0);
-    }
-    return out;
+    return fit_to_white(c * (out_y / y), out_y);
 }
 
 fn smooth_between(a: f32, b: f32, x: f32) -> f32 {
@@ -119,15 +121,21 @@ fn srgb_decode(e: f32) -> f32 {
 
 // Levels on the displayed image: the black point is where pure black lands and the white point
 // where pure white lands, in sRGB-encoded values. A black point below 0 lifts the blacks; above 0
-// it crushes them. A white point below 1 pushes the top to clip; above 1 pulls it back. Per
-// channel, like a levels adjustment, so a clipped end can shift hue.
+// it crushes them. A white point below 1 pushes the top to clip; above 1 pulls it back. The levels
+// act on luminance so hue holds: the color is scaled to its new luminance, except that lifted
+// blacks are added as neutral light, since scaling cannot lift black.
 fn apply_points(color: vec3<f32>) -> vec3<f32> {
     let black = view.tone_zones.z;
     let white = view.tone_zones.w;
     if (black == 0.0 && white == 1.0) { return color; }
-    let encoded = vec3<f32>(srgb_encode(color.x), srgb_encode(color.y), srgb_encode(color.z));
-    let leveled = (encoded - vec3<f32>(black)) / (white - black);
-    return vec3<f32>(srgb_decode(leveled.x), srgb_decode(leveled.y), srgb_decode(leveled.z));
+    let y = dot(color, view.display_luma.xyz);
+    let encoded = srgb_encode(y);
+    let new_y = srgb_decode((encoded - black) / (white - black));
+    var scaled_y = new_y;
+    if (black < 0.0) { scaled_y = srgb_decode(encoded / white); }
+    var out = vec3<f32>(new_y);
+    if (y > 1e-6) { out = color * (scaled_y / y) + vec3<f32>(new_y - scaled_y); }
+    return fit_to_white(out, new_y);
 }
 
 // Where the corrected image takes its pixel from, for one color plane: the DNG WarpRectilinear
@@ -260,7 +268,11 @@ fn finish(pixel: vec3<f32>) -> vec3<f32> {
     let luma = dot(scene, view.luma_saturation.xyz);
     scene = vec3<f32>(luma) + (scene - vec3<f32>(luma)) * view.luma_saturation.w;
     scene = apply_vibrance(scene);
-    scene = sign(scene) * MID_GRAY * pow(abs(scene) / MID_GRAY, vec3<f32>(view.contrast));
+    // Contrast is a power around mid gray on luminance, so it spreads tones without moving hues.
+    let y_scene = dot(scene, view.luma_saturation.xyz);
+    if (view.contrast != 1.0 && y_scene > 0.0) {
+        scene *= MID_GRAY * pow(y_scene / MID_GRAY, view.contrast) / y_scene;
+    }
     return apply_points(tone_color(view.to_display * scene));
 }
 

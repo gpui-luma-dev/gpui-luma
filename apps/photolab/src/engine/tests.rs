@@ -1283,3 +1283,43 @@ fn the_base_curve_keeps_chromaticity_and_stays_inside_the_display() {
         }
     }
 }
+
+/// The direction of a displayed color away from the gray of its own luminance: its hue. Scaling a
+/// color or adding neutral light leaves it unchanged.
+fn hue_direction(color: [f32; 3]) -> [f32; 3] {
+    let weights = color::display_luma();
+    let y: f32 = (0..3).map(|i| weights[i] as f32 * color[i]).sum();
+    let away = color.map(|c| c - y);
+    let length = away.iter().map(|v| v * v).sum::<f32>().sqrt();
+    away.map(|v| v / length)
+}
+
+#[test]
+#[ignore = "requires a GPU, no GUI or window"]
+fn contrast_whites_and_blacks_keep_the_hue() {
+    let mut develop = Develop::new().unwrap();
+    // Orange, cyan and purple, dim enough that nothing but Whites reaches the display's edge.
+    for tint in [[1.9, 1.0, 0.35], [0.4, 1.1, 1.5], [1.4, 0.6, 1.5]] {
+        develop.load(&frame(32, 32, |_, _, c| NEUTRAL[c as usize] * 0.12 * tint[c as usize])).unwrap();
+        let shot = Adjustments::as_shot(develop.as_shot_white());
+        let show = |develop: &Develop, adjust| {
+            let view = View { viewport: [16, 16], center: [12.0, 12.0], zoom: 1.0, adjust };
+            draw(develop, &view)[8 * 16 + 8]
+        };
+        let base = hue_direction(show(&develop, shot));
+        for (name, adjust) in [
+            ("contrast +1", Adjustments { contrast: 1.0, ..shot }),
+            ("contrast -1", Adjustments { contrast: -1.0, ..shot }),
+            ("whites +1", Adjustments { whites: 1.0, ..shot }),
+            ("whites -1", Adjustments { whites: -1.0, ..shot }),
+            ("blacks +1", Adjustments { blacks: 1.0, ..shot }),
+            ("blacks -0.3", Adjustments { blacks: -0.3, ..shot }),
+        ] {
+            let shown = show(&develop, adjust);
+            let hue = hue_direction(shown);
+            let cos: f32 = (0..3).map(|i| hue[i] * base[i]).sum();
+            let degrees = cos.clamp(-1.0, 1.0).acos().to_degrees();
+            assert!(degrees < 2.0, "{name} moved the hue of {tint:?} by {degrees:.1} degrees: {shown:?}");
+        }
+    }
+}
