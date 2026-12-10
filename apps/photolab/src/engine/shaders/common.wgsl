@@ -61,6 +61,27 @@ fn tone(x: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(srgb_decode(curved.x), srgb_decode(curved.y), srgb_decode(curved.z));
 }
 
+// The base curve applied to brightness only. Running it on each channel bends hues (orange toward
+// yellow, cyan toward blue); scaling the color by what the curve does to its luminance keeps the
+// chromaticity. A bright saturated color can then exceed display white in one channel: it is pulled
+// toward the gray of the same luminance until it fits, which keeps its hue and gives up saturation.
+// A negative channel (a color outside Display P3) is brought to zero the same way, first: clipping
+// it alone would add light and bend the hue.
+fn tone_color(color: vec3<f32>) -> vec3<f32> {
+    let y = dot(color, view.display_luma.xyz);
+    if (y <= 0.0) { return vec3<f32>(0.0); }
+    let low = min(color.r, min(color.g, color.b));
+    var c = color;
+    if (low < 0.0) { c = vec3<f32>(y) + (color - vec3<f32>(y)) * (y / (y - low)); }
+    let out_y = min(tone(vec3<f32>(y)).x, 1.0);
+    var out = c * (out_y / y);
+    let peak = max(out.r, max(out.g, out.b));
+    if (peak > 1.0) {
+        out = vec3<f32>(out_y) + (out - vec3<f32>(out_y)) * clamp((1.0 - out_y) / (peak - out_y), 0.0, 1.0);
+    }
+    return out;
+}
+
 fn smooth_between(a: f32, b: f32, x: f32) -> f32 {
     let t = clamp((x - a) / (b - a), 0.0, 1.0);
     return t * t * (3.0 - 2.0 * t);
@@ -240,7 +261,7 @@ fn finish(pixel: vec3<f32>) -> vec3<f32> {
     scene = vec3<f32>(luma) + (scene - vec3<f32>(luma)) * view.luma_saturation.w;
     scene = apply_vibrance(scene);
     scene = sign(scene) * MID_GRAY * pow(abs(scene) / MID_GRAY, vec3<f32>(view.contrast));
-    return apply_points(tone(view.to_display * scene));
+    return apply_points(tone_color(view.to_display * scene));
 }
 
 // The displayed color at working-image position `p`, for a pixel covering `footprint` image pixels.

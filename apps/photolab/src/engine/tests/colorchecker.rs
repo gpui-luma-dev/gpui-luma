@@ -143,7 +143,7 @@ fn hue_shift(reference: [f64; 3], shown: [f64; 3]) -> Option<f64> {
 /// What the pipeline shows for a patch at its defaults (linear Display P3): the CPU statement.
 fn displayed(patch: [u8; 3]) -> [f64; 3] {
     let working = color::mul_vec(color::camera_to_working(XYZ_TO_CAM, AS_SHOT).unwrap(), camera_values(patch));
-    color::mul_vec(color::working_to_display(), working).map(|v| f64::from(tone(v as f32)))
+    tone_color(color::mul_vec(color::working_to_display(), working))
 }
 
 fn report() -> String {

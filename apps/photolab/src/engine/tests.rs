@@ -451,6 +451,30 @@ fn tone(x: f32) -> f32 {
     decode(curved)
 }
 
+/// The CPU statement of `tone_color`: the base curve on a linear Display P3 color's luminance, the
+/// color scaled to match, then pulled toward gray if a channel would exceed white.
+fn tone_color(color: [f64; 3]) -> [f64; 3] {
+    let weights = super::color::display_luma();
+    let y: f64 = (0..3).map(|i| weights[i] * color[i]).sum();
+    if y <= 0.0 {
+        return [0.0; 3];
+    }
+    let low = color.iter().cloned().fold(f64::MAX, f64::min);
+    let c = if low < 0.0 {
+        color.map(|v| y + (v - y) * (y / (y - low)))
+    } else {
+        color
+    };
+    let out_y = f64::from(tone(y as f32)).min(1.0);
+    let scaled = c.map(|v| v * out_y / y);
+    let peak = scaled.iter().cloned().fold(f64::MIN, f64::max);
+    if peak <= 1.0 {
+        return scaled;
+    }
+    let fit = ((1.0 - out_y) / (peak - out_y)).clamp(0.0, 1.0);
+    scaled.map(|v| out_y + (v - out_y) * fit)
+}
+
 const NEUTRAL: [f32; 3] = [0.4553134727, 1.0, 0.5553145336];
 
 /// A 32x32 frame whose center is a neutral patch of this scene value, shown 1:1 in a 16x16 target.
@@ -620,17 +644,25 @@ fn saturation_scales_chroma_around_luma_and_keeps_neutrals() {
         }
     }
     // A colored patch: more saturation moves channels away from the luma, less moves them toward it.
-    let colored = |develop: &mut Develop, saturation: f32| {
-        develop.load(&frame(32, 32, |_, _, color| [0.30, 0.18, 0.10][color as usize])).unwrap();
+    let colored = |develop: &mut Develop, scale: f32, saturation: f32| {
+        develop.load(&frame(32, 32, |_, _, color| [0.30, 0.18, 0.10][color as usize] * scale)).unwrap();
         let shot = develop.as_shot_white().unwrap();
         let adjust = Adjustments { saturation, ..Adjustments::as_shot(Some(shot)) };
         let view = View { viewport: [16, 16], center: [12.0, 12.0], zoom: 1.0, adjust };
         draw(develop, &view)[8 * 16 + 8]
     };
-    let (base, more, none) = (colored(&mut develop, 0.0), colored(&mut develop, 1.0), colored(&mut develop, -1.0));
+    // A patch dim enough that its saturated version still fits in the display.
+    let (base, more, none) = (
+        colored(&mut develop, 0.25, 0.0),
+        colored(&mut develop, 0.25, 1.0),
+        colored(&mut develop, 0.25, -1.0),
+    );
     let spread = |p: [f32; 3]| p[0].max(p[1]).max(p[2]) - p[0].min(p[1]).min(p[2]);
     assert!(spread(more) > spread(base) && spread(base) > spread(none), "{more:?} {base:?} {none:?}");
     assert!(spread(none) < 4e-3, "saturation -1 is monochrome: {none:?}");
+    // A bright patch already at the display's edge cannot gain, but more saturation never loses.
+    let (base, more) = (colored(&mut develop, 1.0, 0.0), colored(&mut develop, 1.0, 1.0));
+    assert!(spread(more) >= spread(base) - 4e-3, "saturation reversed at the gamut edge: {more:?} vs {base:?}");
 }
 
 fn histogram(develop: &Develop, adjust: Adjustments) -> Histogram {
@@ -752,12 +784,12 @@ fn lens_correction_reads_each_plane_from_its_warped_position() {
                 );
                 cam[plane] = f64::from(camera[(sy * width + sx) as usize][plane]);
             }
-            let linear = color::mul_vec(m, cam);
+            let linear = tone_color(color::mul_vec(m, cam));
             let own = camera[(y * width + x) as usize];
-            let unwarped = color::mul_vec(m, own.map(f64::from));
+            let unwarped = tone_color(color::mul_vec(m, own.map(f64::from)));
             let actual = shown[(y * width + x) as usize];
             for i in 0..3 {
-                let expected = f64::from(tone(linear[i] as f32));
+                let expected = linear[i];
                 // A source position within float noise of a texel edge may pick the neighbor.
                 if (f64::from(actual[i]) - expected).abs() > 4e-3 {
                     off_by_a_texel += 1;
@@ -767,7 +799,7 @@ fn lens_correction_reads_each_plane_from_its_warped_position() {
                         actual[i]
                     );
                 }
-                if (expected - f64::from(tone(unwarped[i] as f32))).abs() > 4e-3 {
+                if (expected - unwarped[i]).abs() > 4e-3 {
                     changed += 1;
                 }
             }
@@ -1108,12 +1140,12 @@ fn dehaze_inverts_the_haze_model_from_the_estimated_airlight() {
     let a = [(0..3).map(|i| weights[i] * light[i]).sum::<f64>(); 3];
     let scene: [f64; 3] = std::array::from_fn(|i| (veil[i] - a[i]) / t + a[i]);
     let to_display = color::working_to_display();
-    let expected = color::mul_vec(to_display, scene).map(|v| tone(v as f32));
+    let expected = tone_color(color::mul_vec(to_display, scene)).map(|v| v as f32);
     for channel in 0..3 {
         assert!((cleared[channel] - expected[channel]).abs() < 0.03, "cleared {cleared:?} != expected {expected:?}");
     }
     // And it is a real improvement: the veil over a black square is mostly gone.
-    let veiled_only = color::mul_vec(to_display, veil).map(|v| tone(v as f32));
+    let veiled_only = tone_color(color::mul_vec(to_display, veil)).map(|v| v as f32);
     for channel in 0..3 {
         assert!((hazy[channel] - veiled_only[channel]).abs() < 0.02, "hazy {hazy:?} != {veiled_only:?}");
         assert!(
@@ -1220,5 +1252,34 @@ fn dehaze_never_tints_a_gray_even_when_the_airlight_is_a_colored_object() {
         let high = pixel.iter().cloned().fold(f32::MIN, f32::max);
         let low = pixel.iter().cloned().fold(f32::MAX, f32::min);
         assert!(high - low < 5e-3, "dehaze {dehaze} tinted a gray: {pixel:?}");
+    }
+}
+
+#[test]
+fn the_base_curve_keeps_chromaticity_and_stays_inside_the_display() {
+    // Linear ratios between channels are the chromaticity: unchanged while nothing exceeds white.
+    for color in [[0.2, 0.1, 0.02], [0.01, 0.2, 0.3], [0.5, 0.05, 0.4], [0.9, 0.9, 0.9]] {
+        let out = tone_color(color);
+        for i in 1..3 {
+            assert!((out[i] / out[0] - color[i] / color[0]).abs() < 1e-6, "{color:?} -> {out:?}");
+        }
+    }
+    // Grays follow the scalar curve exactly.
+    for gray in [0.01_f32, 0.18, 0.5, 2.0] {
+        let out = tone_color([f64::from(gray); 3]);
+        for channel in out {
+            assert!((channel - f64::from(tone(gray))).abs() < 1e-5, "{gray}: {out:?}");
+        }
+    }
+    // A color with a negative channel comes inside without gaining light or reordering.
+    let out = tone_color([0.5, 0.2, -0.1]);
+    assert!(out[2].abs() < 1e-9 && out[0] > out[1] && out[1] > 0.0, "{out:?}");
+    // Very bright saturated colors fit in the display and keep their channel order.
+    for color in [[8.0, 0.1, 0.1], [0.1, 6.0, 5.0], [3.0, 2.5, 0.0], [50.0, 0.0, 0.0]] {
+        let out = tone_color(color);
+        assert!(out.iter().all(|&v| (-1e-9..=1.0 + 1e-9).contains(&v)), "{color:?} -> {out:?}");
+        for (i, j) in [(0, 1), (1, 2), (0, 2)] {
+            assert!((color[i] - color[j]) * (out[i] - out[j]) >= -1e-9, "{color:?} -> {out:?} reorders channels");
+        }
     }
 }
