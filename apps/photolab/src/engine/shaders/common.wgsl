@@ -30,9 +30,10 @@ struct View {
     warp: array<vec4<f32>, 6>,
     warp_geometry: vec4<f32>,
     crop_origin: vec4<f32>,
-    // Color grading: per range (shadows, midtones, highlights) the filter in rgb and the luminance
-    // change in stops in w; then the two crossovers, their width (in stops) and 1 when any is set.
-    grade: array<vec4<f32>, 3>,
+    // Color grading: per range (shadows, midtones, highlights, global) the filter in rgb and the
+    // luminance change in stops in w; then the two crossovers, their width (in stops) and 1 when any
+    // is set.
+    grade: array<vec4<f32>, 4>,
     grade_edges: vec4<f32>,
 }
 
@@ -278,8 +279,9 @@ fn apply_vibrance(color: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(luma) + (color - vec3<f32>(luma)) * (1.0 + view.vibrance * (1.0 - saturation));
 }
 
-// Color grading, on scene light. The ranges are weighted by stops from mid gray; each filters toward
-// its hue with luminance restored, then brightens or darkens.
+// Color grading, on scene light. The ranges are weighted by stops from mid gray, and the global
+// grade applies everywhere; each filters toward its hue with luminance restored, then brightens or
+// darkens.
 fn grade_tones(scene: vec3<f32>) -> vec3<f32> {
     if (view.grade_edges.w == 0.0) { return scene; }
     let y = dot(scene, view.luma_saturation.xyz);
@@ -292,12 +294,13 @@ fn grade_tones(scene: vec3<f32>) -> vec3<f32> {
     let low = view.grade[0];
     let mid = view.grade[1];
     let high = view.grade[2];
+    let everywhere = view.grade[3];
     let one = vec3<f32>(1.0);
     let gain = one + shadows * (low.rgb - one) + midtones * (mid.rgb - one) + highlights * (high.rgb - one);
-    let tinted = scene * gain;
+    let tinted = scene * gain * everywhere.rgb;
     let tinted_y = dot(tinted, view.luma_saturation.xyz);
     if (tinted_y <= 0.0) { return scene; }
-    let stops = shadows * low.w + midtones * mid.w + highlights * high.w;
+    let stops = shadows * low.w + midtones * mid.w + highlights * high.w + everywhere.w;
     return tinted * (y / tinted_y) * exp2(stops);
 }
 

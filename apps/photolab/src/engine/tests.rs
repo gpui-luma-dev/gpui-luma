@@ -1459,3 +1459,26 @@ fn no_grading_luminance_inverts_the_tone_order() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires a GPU, no GUI or window"]
+fn the_global_grade_reaches_every_tone_and_adds_to_the_ranges() {
+    let mut develop = Develop::new().unwrap();
+    let blue = Tint { hue: 240.0, saturation: 1.0, luminance: 0.0 };
+    let global = Grading { global: blue, ..Grading::default() };
+    for scene in [0.008_f32, 0.09, 2.0] {
+        let plain = graded(&mut develop, scene, Grading::default());
+        let tinted = graded(&mut develop, scene, global);
+        let (a, b) = (display_luminance(plain), display_luminance(tinted));
+        assert!((a - b).abs() < 1e-3 + 0.02 * a, "scene {scene}: luminance {a} became {b}");
+        assert!(tinted[2] - tinted[0] > 0.1 * a, "scene {scene} turns blue: {tinted:?}");
+    }
+    // Global luminance moves every tone by the same number of stops, on top of a range's own.
+    let up = Tint { luminance: 1.0, ..Tint::default() };
+    let both = Grading { global: up, shadows: up, ..Grading::default() };
+    let stops = super::grading::LUMINANCE_STOPS;
+    let dark = graded(&mut develop, 0.008, both)[1];
+    assert!((dark - tone(0.008 * (2.0 * stops).exp2())).abs() < 1e-3, "{dark}");
+    let bright = graded(&mut develop, 2.0, both)[1];
+    assert!((bright - tone(2.0 * stops.exp2())).abs() < 4e-3, "{bright}");
+}

@@ -65,3 +65,23 @@ fn sidebar_toggle_collapses_and_restores_the_aligned_layout() {
     assert_aligned(&mut cx);
     cx.update(|_, cx| assert!(view.read(cx).sidebar_width > px(0.0)));
 }
+
+#[test]
+fn the_bottom_of_the_develop_panel_can_be_scrolled_into_a_short_window() {
+    let mut app = TestAppContext::single();
+    let (_, mut cx) = open(&mut app);
+    cx.simulate_resize(gpui::size(px(1400.0), px(800.0)));
+    cx.run_until_parked();
+    let side = cx.debug_bounds("photolab-sidebar").unwrap();
+    assert!(cx.debug_bounds("photolab-grade-balance").unwrap().top() > side.bottom(), "starts below the fold");
+    for _ in 0..40 {
+        cx.simulate_event(gpui::ScrollEvent {
+            position: gpui::point(side.left() + px(20.0), side.top() + px(300.0)),
+            delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(-200.0))),
+            ..Default::default()
+        });
+        cx.run_until_parked();
+    }
+    let balance = cx.debug_bounds("photolab-grade-balance").unwrap();
+    assert!(balance.top() >= side.top() && balance.bottom() <= side.bottom(), "{balance:?} within {side:?}");
+}

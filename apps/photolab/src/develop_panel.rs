@@ -19,6 +19,10 @@ use crate::viewport::Viewport;
 
 /// The number of sliders.
 const COUNT: usize = 18;
+/// The grading ranges, in the picker's order.
+const RANGE_NAMES: [&str; 4] = ["Shadows", "Midtones", "Highlights", "Global"];
+/// The picker's index of the global grade.
+const GLOBAL: usize = 3;
 /// The color wheel's diameter.
 const WHEEL_SIZE: f32 = 168.0;
 
@@ -37,10 +41,10 @@ enum Param {
     Vibrance,
     Temperature,
     Tint,
-    /// Color grading: the luminance of each range, then how the ranges sit.
-    GradeShadows,
-    GradeMidtones,
-    GradeHighlights,
+    /// Color grading: the tint of the range the picker selects, then how the ranges sit.
+    GradeHue,
+    GradeSaturation,
+    GradeLuminance,
     Blending,
     Balance,
 }
@@ -60,14 +64,14 @@ impl Param {
         Self::Vibrance,
         Self::Temperature,
         Self::Tint,
-        Self::GradeShadows,
-        Self::GradeMidtones,
-        Self::GradeHighlights,
+        Self::GradeHue,
+        Self::GradeSaturation,
+        Self::GradeLuminance,
         Self::Blending,
         Self::Balance,
     ];
-    /// The luminance slider of each grading range, in the picker's order.
-    const GRADE_LUMINANCE: [Param; 3] = [Self::GradeShadows, Self::GradeMidtones, Self::GradeHighlights];
+    /// The selected range's sliders.
+    const GRADE_TINT: [Param; 3] = [Self::GradeHue, Self::GradeSaturation, Self::GradeLuminance];
     /// The sliders of each group, in the order they appear.
     const WHITE_BALANCE: [Param; 2] = [Self::Temperature, Self::Tint];
     const TONE: [Param; 6] =
@@ -93,9 +97,9 @@ impl Param {
             Self::Vibrance => "photolab-vibrance",
             Self::Temperature => "photolab-temperature",
             Self::Tint => "photolab-tint",
-            Self::GradeShadows => "photolab-grade-shadows",
-            Self::GradeMidtones => "photolab-grade-midtones",
-            Self::GradeHighlights => "photolab-grade-highlights",
+            Self::GradeHue => "photolab-grade-hue",
+            Self::GradeSaturation => "photolab-grade-saturation",
+            Self::GradeLuminance => "photolab-grade-luminance",
             Self::Blending => "photolab-grade-blending",
             Self::Balance => "photolab-grade-balance",
         }
@@ -116,7 +120,9 @@ impl Param {
             Self::Vibrance => "Vibrance",
             Self::Temperature => "Temperature",
             Self::Tint => "Tint",
-            Self::GradeShadows | Self::GradeMidtones | Self::GradeHighlights => "Luminance",
+            Self::GradeHue => "Hue",
+            Self::GradeSaturation => "Saturation",
+            Self::GradeLuminance => "Luminance",
             Self::Blending => "Blending",
             Self::Balance => "Balance",
         }
@@ -129,7 +135,8 @@ impl Param {
             Self::Saturation => SATURATION_RANGE,
             Self::Temperature => TEMPERATURE_RANGE,
             Self::Tint => TINT_RANGE,
-            Self::Blending => (0.0, 1.0),
+            Self::Blending | Self::GradeSaturation => (0.0, 1.0),
+            Self::GradeHue => (0.0, 360.0),
             _ => UNIT_RANGE,
         }
     }
@@ -137,12 +144,13 @@ impl Param {
     fn step(self) -> f32 {
         match self {
             Self::Temperature => 50.0,
-            Self::Tint => 1.0,
+            Self::Tint | Self::GradeHue => 1.0,
             _ => 0.01,
         }
     }
 
-    fn get(self, adjust: &Adjustments) -> f32 {
+    /// The grading sliders read and write the tint of `range`; the others ignore it.
+    fn get(self, adjust: &Adjustments, range: usize) -> f32 {
         match self {
             Self::Exposure => adjust.exposure,
             Self::Contrast => adjust.contrast,
@@ -157,15 +165,15 @@ impl Param {
             Self::Vibrance => adjust.vibrance,
             Self::Temperature => adjust.temperature,
             Self::Tint => adjust.tint,
-            Self::GradeShadows => adjust.grading.shadows.luminance,
-            Self::GradeMidtones => adjust.grading.midtones.luminance,
-            Self::GradeHighlights => adjust.grading.highlights.luminance,
+            Self::GradeHue => DevelopPanel::tint(adjust, range).hue,
+            Self::GradeSaturation => DevelopPanel::tint(adjust, range).saturation,
+            Self::GradeLuminance => DevelopPanel::tint(adjust, range).luminance,
             Self::Blending => adjust.grading.blending,
             Self::Balance => adjust.grading.balance,
         }
     }
 
-    fn set(self, adjust: &mut Adjustments, value: f32) {
+    fn set(self, adjust: &mut Adjustments, range: usize, value: f32) {
         match self {
             Self::Exposure => adjust.exposure = value,
             Self::Contrast => adjust.contrast = value,
@@ -180,9 +188,9 @@ impl Param {
             Self::Vibrance => adjust.vibrance = value,
             Self::Temperature => adjust.temperature = value,
             Self::Tint => adjust.tint = value,
-            Self::GradeShadows => adjust.grading.shadows.luminance = value,
-            Self::GradeMidtones => adjust.grading.midtones.luminance = value,
-            Self::GradeHighlights => adjust.grading.highlights.luminance = value,
+            Self::GradeHue => DevelopPanel::tint_mut(adjust, range).hue = value,
+            Self::GradeSaturation => DevelopPanel::tint_mut(adjust, range).saturation = value,
+            Self::GradeLuminance => DevelopPanel::tint_mut(adjust, range).luminance = value,
             Self::Blending => adjust.grading.blending = value,
             Self::Balance => adjust.grading.balance = value,
         }
@@ -193,7 +201,8 @@ impl Param {
             Self::Exposure => format!("{value:+.2} EV"),
             Self::Temperature => format!("{value:.0} K"),
             Self::Tint => format!("{value:+.0}"),
-            Self::Blending => format!("{:.0}", value * 100.0),
+            Self::Blending | Self::GradeSaturation => format!("{:.0}", value * 100.0),
+            Self::GradeHue => format!("{value:.0}°"),
             // The unit-range sliders show as -100 to +100.
             _ => format!("{:+.0}", value * 100.0),
         }
@@ -236,7 +245,7 @@ impl DevelopPanel {
                 .look(look)
                 .range(low..high)
                 .step(param.step())
-                .value(param.get(&initial))
+                .value(param.get(&initial, 0))
                 .enabled(false)
                 .on_value_changed(cx, move |this: &mut Self, _, value, cx| this.changed(param, value, cx))
                 .spawn(cx)
@@ -259,10 +268,13 @@ impl DevelopPanel {
         let ranges = radio_group::horizontal("photolab-grade-range")
             .single_required()
             .selection_follows_active(true)
+            // Short labels: segments are equal and four full names are wider than the sidebar. The
+            // selected range is named in full below the picker.
             .items([
-                RadioGroupItem::new("shadows").label("Shadows"),
-                RadioGroupItem::new("midtones").label("Midtones"),
-                RadioGroupItem::new("highlights").label("Highlights"),
+                RadioGroupItem::new("shadows").label("S"),
+                RadioGroupItem::new("midtones").label("M"),
+                RadioGroupItem::new("highlights").label("H"),
+                RadioGroupItem::new("global").label("All"),
             ])
             .selected("shadows")
             .template(radix::segmented_radio_template(look))
@@ -270,6 +282,7 @@ impl DevelopPanel {
                 let index = match id.as_deref() {
                     Some("midtones") => 1,
                     Some("highlights") => 2,
+                    Some("global") => 3,
                     _ => 0,
                 };
                 this.select_range(index, cx);
@@ -305,7 +318,7 @@ impl DevelopPanel {
             lens,
             lens_enabled: false,
             lens_synced: true,
-            synced: Param::ALL.map(|param| param.get(&initial)),
+            synced: Param::ALL.map(|param| param.get(&initial, 0)),
             enabled: [false; COUNT],
             _observe: cx.observe(&viewport, |this, _, cx| this.sync(cx)),
             viewport,
@@ -315,7 +328,7 @@ impl DevelopPanel {
     fn changed(&mut self, param: Param, value: f32, cx: &mut Context<Self>) {
         self.synced[param.index()] = value;
         let mut adjust = self.viewport.read(cx).adjustments();
-        param.set(&mut adjust, value);
+        param.set(&mut adjust, self.range, value);
         self.viewport.update(cx, |viewport, cx| viewport.set_adjustments(adjust, cx));
         cx.notify();
     }
@@ -328,18 +341,24 @@ impl DevelopPanel {
         cx.notify();
     }
 
+    /// The tint of a range, in the picker's order: shadows, midtones, highlights, global.
     fn tint(adjust: &Adjustments, range: usize) -> crate::engine::grading::Tint {
-        [adjust.grading.shadows, adjust.grading.midtones, adjust.grading.highlights][range]
+        let g = &adjust.grading;
+        [g.shadows, g.midtones, g.highlights, g.global][range]
+    }
+
+    fn tint_mut(adjust: &mut Adjustments, range: usize) -> &mut crate::engine::grading::Tint {
+        let g = &mut adjust.grading;
+        [&mut g.shadows, &mut g.midtones, &mut g.highlights, &mut g.global]
+            .into_iter()
+            .nth(range)
+            .expect("the range is one of four")
     }
 
     fn wheel_changed(&mut self, hue: f32, saturation: f32, cx: &mut Context<Self>) {
         self.wheel_synced = (hue, saturation);
         let mut adjust = self.viewport.read(cx).adjustments();
-        let grading = &mut adjust.grading;
-        let tint = [&mut grading.shadows, &mut grading.midtones, &mut grading.highlights]
-            .into_iter()
-            .nth(self.range)
-            .expect("the range is one of three");
+        let tint = Self::tint_mut(&mut adjust, self.range);
         (tint.hue, tint.saturation) = (hue, saturation);
         self.viewport.update(cx, |viewport, cx| viewport.set_adjustments(adjust, cx));
         cx.notify();
@@ -382,7 +401,7 @@ impl DevelopPanel {
                 self.enabled[i] = enabled;
                 self.sliders[i].update(cx, |slider, cx| slider.set_enabled(enabled, cx));
             }
-            let value = param.get(&adjust);
+            let value = param.get(&adjust, self.range);
             if (self.synced[i] - value).abs() > f32::EPSILON {
                 self.synced[i] = value;
                 self.sliders[i].update(cx, |slider, cx| slider.set_value(f64::from(value), cx));
@@ -415,20 +434,15 @@ impl Render for DevelopPanel {
         } else {
             ("Lens correction", chrome.muted_text)
         };
-        let tint = Self::tint(&adjust, self.range);
-        let readout: SharedString = if self.wheel_enabled {
-            format!("Hue {:.0}° · Saturation {:.0}", tint.hue, tint.saturation * 100.0).into()
-        } else {
-            "Hue — · Saturation —".into()
-        };
         let row = |param: Param| {
             let enabled = self.enabled[param.index()];
             let value: SharedString = if enabled {
-                param.display(param.get(&adjust)).into()
+                param.display(param.get(&adjust, self.range)).into()
             } else {
                 "—".into()
             };
             div()
+                .debug_selector(move || param.id().into())
                 .flex()
                 .flex_col()
                 .gap(px(4.0))
@@ -477,7 +491,20 @@ impl Render for DevelopPanel {
                     .flex_col()
                     .gap(px(10.0))
                     .child(div().text_size(px(12.0)).text_color(chrome.muted_text).child("COLOR GRADING"))
-                    .child(div().flex().justify_center().child(self.ranges.clone()))
+                    .child(
+                        div()
+                            .flex()
+                            .justify_center()
+                            .child(div().debug_selector(|| "photolab-grade-ranges".into()).child(self.ranges.clone())),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .justify_center()
+                            .text_size(px(12.0))
+                            .text_color(chrome.body_text)
+                            .child(RANGE_NAMES[self.range]),
+                    )
                     .child(
                         div()
                             .debug_selector(|| "photolab-grade-wheel".into())
@@ -486,12 +513,10 @@ impl Render for DevelopPanel {
                             .justify_center()
                             .child(div().size(px(WHEEL_SIZE)).child(self.wheel.clone())),
                     )
-                    .child(
-                        div().flex().justify_center().text_size(px(12.0)).text_color(chrome.muted_text).child(readout),
-                    )
-                    .child(row(Param::GRADE_LUMINANCE[self.range]))
-                    .child(row(Param::Blending))
-                    .child(row(Param::Balance)),
+                    .children(Param::GRADE_TINT.map(row))
+                    // Blending and Balance place the three tonal ranges against each other; the global
+                    // grade has no range for them to move.
+                    .when(self.range != GLOBAL, |group| group.child(row(Param::Blending)).child(row(Param::Balance))),
             )
             .child(
                 div()
@@ -610,6 +635,18 @@ mod tests {
         assert_eq!((grading.shadows.hue, grading.shadows.saturation), (220.0, 0.4));
         assert_eq!((grading.highlights.hue, grading.highlights.saturation), (45.0, 0.25));
         assert_eq!(grading.midtones.saturation, 0.0);
+        // The global range is the fourth, and its sliders edit it alone.
+        panel.update(&mut cx, |panel, cx| panel.select_range(3, cx));
+        let sliders = cx.update(|_, cx| panel.read(cx).sliders.clone());
+        for (param, value) in [(Param::GradeHue, 120.0), (Param::GradeSaturation, 0.3), (Param::GradeLuminance, -0.5)] {
+            sliders[param.index()]
+                .update(&mut cx, |_, cx| cx.emit(SliderEvent::ValueChanged { thumb_id: ThumbId::next(), value }));
+            cx.run_until_parked();
+        }
+        let grading = cx.update(|_, cx| viewport.read(cx).adjustments().grading);
+        assert_eq!((grading.global.hue, grading.global.saturation, grading.global.luminance), (120.0, 0.3, -0.5));
+        assert_eq!(grading.shadows.hue, 220.0);
+        cx.update(|_, cx| assert_eq!(panel.read(cx).wheel_synced, (120.0, 0.3)));
         panel.update(&mut cx, |panel, cx| panel.select_range(0, cx));
         cx.update(|_, cx| assert_eq!(panel.read(cx).wheel_synced, (220.0, 0.4)));
         // Reset clears every range.
@@ -622,14 +659,53 @@ mod tests {
     }
 
     #[test]
+    fn the_four_range_picker_fits_the_default_sidebar() {
+        let mut app = TestAppContext::single();
+        app.update(|cx| xgpui_luma::init(cx).unwrap());
+        let look = crate::theme::default_look();
+        let (_, cx) = app.add_window_view(|_, cx| {
+            let viewport = cx.new(|_| Viewport::new(look.clone()));
+            DevelopPanel::new(&look, viewport, cx)
+        });
+        cx.simulate_resize(gpui::size(crate::style::INITIAL_SIDEBAR_WIDTH, px(1400.0)));
+        cx.run_until_parked();
+        let picker = cx.debug_bounds("photolab-grade-ranges").expect("the picker is laid out");
+        let inside = crate::style::INITIAL_SIDEBAR_WIDTH - px(12.0);
+        // It also fits the narrowest sidebar.
+        assert!(picker.size.width <= crate::style::MIN_SIDEBAR_WIDTH - px(24.0), "{picker:?}");
+        assert!(picker.left() >= px(12.0) && picker.right() <= inside, "{picker:?} must fit within {inside:?}");
+    }
+
+    #[test]
+    fn blending_and_balance_show_for_the_tonal_ranges_only() {
+        let mut app = TestAppContext::single();
+        app.update(|cx| xgpui_luma::init(cx).unwrap());
+        let look = crate::theme::default_look();
+        let (panel, cx) = app.add_window_view(|_, cx| {
+            let viewport = cx.new(|_| Viewport::new(look.clone()));
+            DevelopPanel::new(&look, viewport, cx)
+        });
+        cx.simulate_resize(gpui::size(px(260.0), px(2000.0)));
+        for range in [0, 1, 2, GLOBAL, 0] {
+            panel.update(cx, |panel, cx| panel.select_range(range, cx));
+            cx.run_until_parked();
+            for name in ["photolab-grade-blending", "photolab-grade-balance"] {
+                assert_eq!(cx.debug_bounds(name).is_some(), range != GLOBAL, "{name} with range {range}");
+            }
+        }
+    }
+
+    #[test]
     fn every_parameter_formats_and_clamps_inside_its_range() {
         for param in Param::ALL {
             let (low, high) = param.range();
             assert!(low < high && param.step() > 0.0 && param.step() < high - low);
             assert!(!param.display(low).is_empty() && !param.display(high).is_empty());
             let mut adjust = Adjustments::default();
-            param.set(&mut adjust, high);
-            assert_eq!(param.get(&adjust), high);
+            for range in 0..4 {
+                param.set(&mut adjust, range, high);
+                assert_eq!(param.get(&adjust, range), high);
+            }
         }
     }
 }

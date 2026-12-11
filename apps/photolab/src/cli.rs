@@ -39,6 +39,7 @@ pub struct RenderOptions {
     pub grade_shadows: Option<[f32; 3]>,
     pub grade_midtones: Option<[f32; 3]>,
     pub grade_highlights: Option<[f32; 3]>,
+    pub grade_global: Option<[f32; 3]>,
     pub grade_blending: Option<f32>,
     pub grade_balance: Option<f32>,
     pub tint: Option<f32>,
@@ -50,7 +51,7 @@ pub enum Command {
     Render(Box<RenderOptions>),
 }
 
-pub const USAGE: &str = "usage: photolab [file.dng]\n       photolab --render out.png file.dng [--size WxH] [--zoom fit|N] [--center X,Y] [--no-lens]\n                [--bilinear] [--exposure EV] [--contrast C] [--saturation S] [--vibrance V] [--temperature K] [--tint T]\n                [--highlights H] [--shadows S] [--whites W] [--blacks B] [--texture T] [--clarity C] [--dehaze D]\n                [--grade-shadows H,S,L] [--grade-midtones H,S,L] [--grade-highlights H,S,L]\n                [--grade-blending B] [--grade-balance B]";
+pub const USAGE: &str = "usage: photolab [file.dng]\n       photolab --render out.png file.dng [--size WxH] [--zoom fit|N] [--center X,Y] [--no-lens]\n                [--bilinear] [--exposure EV] [--contrast C] [--saturation S] [--vibrance V] [--temperature K] [--tint T]\n                [--highlights H] [--shadows S] [--whites W] [--blacks B] [--texture T] [--clarity C] [--dehaze D]\n                [--grade-shadows H,S,L] [--grade-midtones H,S,L] [--grade-highlights H,S,L]\n                [--grade-global H,S,L] [--grade-blending B] [--grade-balance B]";
 
 fn number(flag: &str, value: Option<OsString>) -> Result<f32> {
     let text = value.and_then(|v| v.into_string().ok());
@@ -108,6 +109,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
         grade_shadows: None,
         grade_midtones: None,
         grade_highlights: None,
+        grade_global: None,
         grade_blending: None,
         grade_balance: None,
         tint: None,
@@ -158,6 +160,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
             Some("--grade-highlights") => {
                 options.grade_highlights = Some(triple("--grade-highlights", args.next())?);
             }
+            Some("--grade-global") => options.grade_global = Some(triple("--grade-global", args.next())?),
             Some("--grade-blending") => options.grade_blending = Some(number("--grade-blending", args.next())?),
             Some("--grade-balance") => options.grade_balance = Some(number("--grade-balance", args.next())?),
             Some("--tint") => options.tint = Some(number("--tint", args.next())?),
@@ -233,6 +236,8 @@ mod tests {
             "220,0.5,-0.1",
             "--grade-balance",
             "0.2",
+            "--grade-global",
+            "30,0.1,0",
         ])
         .unwrap() else {
             panic!("expected a render")
@@ -245,6 +250,7 @@ mod tests {
         assert_eq!(options.dehaze, Some(0.7));
         assert_eq!(options.vibrance, Some(0.25));
         assert_eq!(options.grade_shadows, Some([220.0, 0.5, -0.1]));
+        assert_eq!(options.grade_global, Some([30.0, 0.1, 0.0]));
         assert_eq!((options.grade_balance, options.grade_midtones), (Some(0.2), None));
         assert!(!options.lens_correction && options.bilinear);
         assert_eq!(

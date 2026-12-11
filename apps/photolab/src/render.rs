@@ -42,6 +42,7 @@ pub fn run(options: &RenderOptions) -> Result<()> {
         (&mut grading.shadows, options.grade_shadows),
         (&mut grading.midtones, options.grade_midtones),
         (&mut grading.highlights, options.grade_highlights),
+        (&mut grading.global, options.grade_global),
     ] {
         if let Some([hue, saturation, luminance]) = given {
             (tint.hue, tint.saturation, tint.luminance) = (hue, saturation, luminance);

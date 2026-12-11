@@ -1,4 +1,5 @@
-//! Color grading: a tint and a luminance change for the shadows, midtones and highlights.
+//! Color grading: a tint and a luminance change for the shadows, midtones and highlights, and one
+//! more for the whole image.
 //!
 //! It works on scene light, before the display curve. The three ranges are placed in stops from mid
 //! gray, so they keep their meaning however bright the display is. A tint is a filter: a multiply by
@@ -44,6 +45,8 @@ pub struct Grading {
     pub shadows: Tint,
     pub midtones: Tint,
     pub highlights: Tint,
+    /// Applied to every tone, on top of the three ranges.
+    pub global: Tint,
     /// 0..1: how widely neighboring ranges overlap.
     pub blending: f32,
     /// -1..1: positive gives more of the image to the highlights, negative to the shadows.
@@ -56,6 +59,7 @@ impl Default for Grading {
             shadows: Tint::default(),
             midtones: Tint::default(),
             highlights: Tint::default(),
+            global: Tint::default(),
             blending: 0.5,
             balance: 0.0,
         }
@@ -64,7 +68,7 @@ impl Default for Grading {
 
 impl Grading {
     pub fn is_neutral(self) -> bool {
-        self.shadows.is_neutral() && self.midtones.is_neutral() && self.highlights.is_neutral()
+        [self.shadows, self.midtones, self.highlights, self.global].into_iter().all(Tint::is_neutral)
     }
 
     /// The two crossovers and their width, in stops from mid gray.
