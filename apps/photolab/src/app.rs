@@ -13,6 +13,7 @@ use xgpui_luma::controls::sidebar::{
     SidebarMenuBuilder, SidebarMenuItemBuilder, SidebarPresentation,
 };
 use xgpui_luma::focus::LumaFocusScopeExt;
+use xgpui_luma::key_handling::ActivateControl;
 use xgpui_luma_look_radix::{Look, RadixSize};
 
 use crate::style::*;
@@ -215,9 +216,48 @@ impl Render for PhotolabApp {
             );
         div()
             .luma_focus_scope(&self.focus_scope)
+            // While cropping, Return applies the crop. A button clicked earlier keeps the keyboard
+            // focus and would otherwise be pressed again, so take the key before it gets there. An
+            // open list keeps it, to choose its item.
+            .capture_action(cx.listener(|this, action: &ActivateControl, _, cx| {
+                this.viewport.update(cx, |viewport, cx| {
+                    if action.key.as_ref() == "enter" && viewport.is_cropping() && !viewport.is_menu_open() {
+                        viewport.finish_crop(cx);
+                        cx.stop_propagation();
+                    }
+                });
+            }))
             .on_action(cx.listener(|this, _: &crate::Open, _, cx| this.open_file(cx)))
             .on_action(cx.listener(|this, _: &crate::ToggleOriginal, _, cx| {
                 this.viewport.update(cx, |viewport, cx| viewport.toggle_original(cx));
+            }))
+            .on_action(cx.listener(|this, _: &crate::ToggleCrop, _, cx| {
+                this.viewport.update(cx, |viewport, cx| viewport.toggle_crop(cx));
+            }))
+            .on_action(cx.listener(|this, _: &crate::ApplyCrop, _, cx| {
+                this.viewport.update(cx, |viewport, cx| viewport.finish_crop(cx));
+            }))
+            .on_action(cx.listener(|this, _: &crate::CancelCrop, _, cx| {
+                this.viewport.update(cx, |viewport, cx| viewport.cancel_crop(cx));
+            }))
+            .on_action(cx.listener(|this, _: &crate::SwapCropRatio, _, cx| {
+                this.viewport.update(cx, |viewport, cx| {
+                    if viewport.is_cropping() {
+                        viewport.swap_crop_ratio(cx)
+                    }
+                });
+            }))
+            .on_action(cx.listener(|this, _: &crate::RotateLeft, _, cx| {
+                this.viewport.update(cx, |viewport, cx| viewport.rotate_left(cx));
+            }))
+            .on_action(cx.listener(|this, _: &crate::RotateRight, _, cx| {
+                this.viewport.update(cx, |viewport, cx| viewport.rotate_right(cx));
+            }))
+            .on_action(cx.listener(|this, _: &crate::FlipHorizontal, _, cx| {
+                this.viewport.update(cx, |viewport, cx| viewport.flip_horizontal(cx));
+            }))
+            .on_action(cx.listener(|this, _: &crate::FlipVertical, _, cx| {
+                this.viewport.update(cx, |viewport, cx| viewport.flip_vertical(cx));
             }))
             .size_full()
             .flex()

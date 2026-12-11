@@ -14,6 +14,7 @@ use super::{
     decode::RawFrame,
     dehaze,
     denoise::{self, Denoiser},
+    geometry::Orientation,
     grading,
     histogram::{BINS, CHANNELS, Histogram},
     lens::WarpUniform,
@@ -133,6 +134,9 @@ struct ViewParams {
     warp: [[f32; 4]; 6],
     warp_geometry: [f32; 4],
     crop_origin: [f32; 4],
+    /// The crop and rotation: see the shader's `View`.
+    frame_matrix: [f32; 4],
+    frame_offset: [f32; 4],
     /// Color grading: see the shader's `View`.
     grade: [[f32; 4]; 4],
     grade_edges: [f32; 4],
@@ -143,7 +147,7 @@ struct ViewParams {
 pub struct View {
     /// Target size in pixels.
     pub viewport: [u32; 2],
-    /// Image pixel at the center of the viewport.
+    /// Pixel of the cropped, turned result at the center of the viewport.
     pub center: [f32; 2],
     /// Target pixels per image pixel.
     pub zoom: f32,
@@ -178,9 +182,7 @@ struct Loaded {
     denoise: denoise::Strength,
     display_bind: wgpu::BindGroup,
     histogram_bind: wgpu::BindGroup,
-    /// The mip level the histogram counts, about one megapixel.
-    histogram_size: [u32; 2],
-    /// Image pixels per counted cell, in each direction.
+    /// Image pixels per counted cell, in each direction: about a megapixel of the whole image.
     histogram_scale: f32,
     size: [u32; 2],
     calibration: color::Calibration,
@@ -191,6 +193,7 @@ struct Loaded {
     /// The working image's offset inside the active area.
     crop_origin: [f32; 2],
     as_shot: Option<(Cct, WhiteBalance)>,
+    orientation: Orientation,
 }
 
 /// The histogram pass's own pipeline and buffers: its grade parameters must not share the display
@@ -674,6 +677,11 @@ impl Develop {
         self.loaded.as_ref()?.as_shot.map(|(_, white)| white)
     }
 
+    /// The orientation the loaded file asks to be shown in.
+    pub fn orientation(&self) -> Orientation {
+        self.loaded.as_ref().map_or_else(Orientation::default, |loaded| loaded.orientation)
+    }
+
     /// Whether the loaded file carries a lens correction the pipeline can apply.
     pub fn has_lens_correction(&self) -> bool {
         self.loaded.as_ref().is_some_and(|loaded| loaded.warp.is_some())
@@ -914,7 +922,6 @@ impl Develop {
             denoise: denoise::Strength::default(),
             display_bind,
             histogram_bind,
-            histogram_size: [(w >> histogram_level).max(1), (h >> histogram_level).max(1)],
             histogram_scale: (1u32 << histogram_level) as f32,
             size: [w, h],
             calibration: frame.calibration,
@@ -923,6 +930,7 @@ impl Develop {
             warp: frame.lens.warp.as_ref().map(|warp| warp.uniform([frame.active[2], frame.active[3]])),
             crop_origin: [x.saturating_sub(frame.active[0]) as f32, y.saturating_sub(frame.active[1]) as f32],
             as_shot,
+            orientation: frame.orientation,
         };
         self.queue.submit([self.encode_develop(&loaded)]);
         loaded.airlight = self.estimate_airlight(&loaded, levels);
@@ -1181,6 +1189,9 @@ impl Develop {
             }
             _ => [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
         };
+        let frame = adjust.geometry.frame(loaded.size);
+        // A turned image is read between pixels.
+        let smooth = if adjust.geometry.straighten != 0.0 { 1.0 } else { 0.0 };
         // Off, or absent from the file: no warp.
         let warp = loaded.warp.filter(|_| adjust.lens_correction);
         Ok(ViewParams {
@@ -1224,7 +1235,9 @@ impl Develop {
             profile: adjust.profile.curve(),
             warp: warp.map_or([[0.0; 4]; 6], |warp| warp.planes),
             warp_geometry: warp.map_or([0.0; 4], |warp| [warp.geometry[0], warp.geometry[1], warp.geometry[2], 1.0]),
-            crop_origin: [loaded.crop_origin[0], loaded.crop_origin[1], 0.0, 0.0],
+            crop_origin: [loaded.crop_origin[0], loaded.crop_origin[1], smooth, 0.0],
+            frame_matrix: frame.matrix,
+            frame_offset: [frame.offset[0], frame.offset[1], frame.size[0] as f32, frame.size[1] as f32],
             grade: {
                 let mut grade = [[1.0, 1.0, 1.0, 0.0]; 4];
                 let g = adjust.grading;
@@ -1248,8 +1261,9 @@ impl Develop {
         ensure!(!self.lost.load(Ordering::Acquire), "the GPU device was lost; restart photolab");
         let loaded = self.loaded.as_ref().context("no image loaded")?;
         // The grid to count is the coarse level; the shader reads `zoom` as 1 / image pixels per cell.
-        let view =
-            View { viewport: loaded.histogram_size, center: [0.0; 2], zoom: 1.0 / loaded.histogram_scale, adjust };
+        let frame = adjust.geometry.frame(loaded.size);
+        let grid = frame.size.map(|side| ((side as f32 / loaded.histogram_scale) as u32).max(1));
+        let view = View { viewport: grid, center: [0.0; 2], zoom: 1.0 / loaded.histogram_scale, adjust };
         let params = Self::view_params(loaded, &view)?;
         self.queue.write_buffer(&self.histogram.params, 0, bytemuck::bytes_of(&params));
         let size = (BINS * CHANNELS * 4) as u64;
@@ -1265,7 +1279,7 @@ impl Develop {
             let mut pass = encoder.begin_compute_pass(&Default::default());
             pass.set_pipeline(&self.histogram.pipeline);
             pass.set_bind_group(0, &loaded.histogram_bind, &[]);
-            let [w, h] = loaded.histogram_size;
+            let [w, h] = grid;
             pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
         }
         encoder.copy_buffer_to_buffer(&self.histogram.bins, 0, &staging, 0, size);

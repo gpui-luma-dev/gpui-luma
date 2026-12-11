@@ -8,6 +8,7 @@ use rawler::imgop::xyz::Illuminant;
 use rawler::rawimage::RawImageData;
 use rawler::rawsource::RawSource;
 
+use super::geometry::Orientation;
 use super::color::{Calibration, Illuminated, Matrix};
 use super::lens::{self, LensCorrection};
 use super::noise::{self, NoiseModel};
@@ -37,6 +38,8 @@ pub struct RawFrame {
     pub lens: LensCorrection,
     /// The noise measured in this frame.
     pub noise: NoiseModel,
+    /// Which way up the file says the picture is.
+    pub orientation: Orientation,
 }
 
 pub fn decode(path: &Path) -> Result<RawFrame> {
@@ -109,6 +112,8 @@ pub fn decode(path: &Path) -> Result<RawFrame> {
         log::warn!("ignoring the lens correction in {}: {error:#}", path.display());
         LensCorrection::default()
     });
+    // Only the DNG decoder reports this; other formats come through as stored.
+    let orientation = Orientation::from_exif(image.orientation.to_u16());
     let green = (0..4).find(|&i| cfa[i] == 1).context("no green site in the color filter")?;
     let noise = noise::estimate(&samples, width as usize, height as usize, (green % 2, green / 2), black[green], white);
     Ok(RawFrame {
@@ -125,6 +130,7 @@ pub fn decode(path: &Path) -> Result<RawFrame> {
         neutral,
         lens,
         noise,
+        orientation,
     })
 }
 

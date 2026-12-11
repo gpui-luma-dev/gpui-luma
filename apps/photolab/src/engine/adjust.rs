@@ -4,6 +4,7 @@
 //! scales are spike choices, not a published convention.
 
 use super::denoise::Strength;
+use super::geometry::Geometry;
 use super::grading::Grading;
 
 /// Duv per unit of tint. Tint 150 is Duv 0.03, inside the locus code's +-0.05 limit. Like the
@@ -59,6 +60,8 @@ impl Profile {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Adjustments {
     pub profile: Profile,
+    /// Crop, straighten angle, quarter turns and mirroring.
+    pub geometry: Geometry,
     /// Stops: the linear gain is 2^exposure.
     pub exposure: f32,
     /// -1..1; the scene-referred power around mid gray is 1 + contrast / 2.
@@ -99,6 +102,7 @@ impl Default for Adjustments {
     fn default() -> Self {
         Self {
             profile: Profile::Standard,
+            geometry: Geometry::default(),
             exposure: 0.0,
             contrast: 0.0,
             saturation: 0.0,

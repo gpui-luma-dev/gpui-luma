@@ -19,10 +19,40 @@ mod viewport;
 use assets::Assets;
 use gpui::{App, KeyBinding, Menu, MenuItem, actions};
 
-actions!(photolab_app, [Quit, Open, ToggleOriginal]);
+actions!(
+    photolab_app,
+    [
+        Quit,
+        Open,
+        ToggleOriginal,
+        ToggleCrop,
+        ApplyCrop,
+        CancelCrop,
+        SwapCropRatio,
+        RotateLeft,
+        RotateRight,
+        FlipHorizontal,
+        FlipVertical
+    ]
+);
 
 fn quit(_: &Quit, cx: &mut App) {
     cx.quit();
+}
+
+pub(crate) fn bind_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("cmd-q", Quit, None),
+        KeyBinding::new("cmd-o", Open, None),
+        // As in Lightroom.
+        KeyBinding::new("\\", ToggleOriginal, None),
+        KeyBinding::new("r", ToggleCrop, None),
+        KeyBinding::new("enter", ApplyCrop, None),
+        KeyBinding::new("escape", CancelCrop, None),
+        KeyBinding::new("x", SwapCropRatio, None),
+        KeyBinding::new("cmd-[", RotateLeft, None),
+        KeyBinding::new("cmd-]", RotateRight, None),
+    ]);
 }
 
 fn main() {
@@ -44,17 +74,18 @@ fn main() {
     std::thread::spawn(|| drop(theme::default_look()));
     gpui_platform::application().with_assets(Assets).run(move |cx| {
         cx.on_action(quit);
-        cx.bind_keys([
-            KeyBinding::new("cmd-q", Quit, None),
-            KeyBinding::new("cmd-o", Open, None),
-            // As in Lightroom.
-            KeyBinding::new("\\", ToggleOriginal, None),
+        bind_keys(cx);
+        cx.set_menus([
+            Menu::new("photolab").items([MenuItem::action("Open…", Open), MenuItem::action("Quit", Quit)]),
+            Menu::new("Image").items([
+                MenuItem::action("Show Original", ToggleOriginal),
+                MenuItem::action("Crop", ToggleCrop),
+                MenuItem::action("Rotate Left", RotateLeft),
+                MenuItem::action("Rotate Right", RotateRight),
+                MenuItem::action("Flip Horizontal", FlipHorizontal),
+                MenuItem::action("Flip Vertical", FlipVertical),
+            ]),
         ]);
-        cx.set_menus([Menu::new("photolab").items([
-            MenuItem::action("Open…", Open),
-            MenuItem::action("Show Original", ToggleOriginal),
-            MenuItem::action("Quit", Quit),
-        ])]);
         if let Err(error) = xgpui_luma::init(cx).and_then(|_| {
             xgpui_luma::focus::bind_default_focus_keys(cx);
             xgpui_luma::key_handling::bind_default_control_keys(cx);

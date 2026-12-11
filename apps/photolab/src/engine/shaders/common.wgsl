@@ -27,10 +27,15 @@ struct View {
     // Lens correction (DNG WarpRectilinear), per color plane. Two vec4 per plane: kr0..kr3, then
     // kt0, kt1. `warp_geometry` is the optical center in active-area pixels, then 1 / the
     // normalizing radius, then 1 when the correction is on. `crop_origin` is the working image's
-    // offset inside the active area.
+    // offset inside the active area. `center` and `zoom` are in the result's pixels.
     warp: array<vec4<f32>, 6>,
     warp_geometry: vec4<f32>,
-    crop_origin: vec4<f32>,
+    crop_origin: vec4<f32>,     // xy as above; z is 1 when the image is turned off its pixel grid
+    // The crop and rotation: a position `q` in the result comes from the image at `matrix * q +
+    // offset` (`frame_matrix` is row major, `frame_offset.xy` the offset); `frame_offset.zw` is the
+    // result's size.
+    frame_matrix: vec4<f32>,
+    frame_offset: vec4<f32>,
     // Color grading: per range (shadows, midtones, highlights, global) the filter in rgb and the
     // luminance change in stops in w; then the two crossovers, their width (in stops) and 1 when any
     // is set.
@@ -181,18 +186,18 @@ fn sample_level(p: vec2<f32>, level: f32) -> vec3<f32> {
 // magnified and 1:1 views read exact pixels, minified views read the mip chain trilinearly at the
 // level whose texels are about one pixel.
 fn sample_plane(p: vec2<f32>, plane: u32, footprint: f32) -> f32 {
-    if (footprint <= 1.0) { return load_plane(p, plane); }
-    return sample_level(p, log2(footprint))[plane];
+    if (footprint <= 1.0 && view.crop_origin.z == 0.0) { return load_plane(p, plane); }
+    return sample_level(p, log2(max(footprint, 1.0)))[plane];
 }
 
 // The camera-RGB pixel at `p`. With lens correction each plane reads from its own warped position,
 // which also corrects lateral chromatic aberration; without it the three share one.
 fn sample_camera(p: vec2<f32>, footprint: f32) -> vec3<f32> {
     if (view.warp_geometry.w == 0.0) {
-        if (footprint <= 1.0) {
+        if (footprint <= 1.0 && view.crop_origin.z == 0.0) {
             return vec3<f32>(load_plane(p, 0u), load_plane(p, 1u), load_plane(p, 2u));
         }
-        return sample_level(p, log2(footprint));
+        return sample_level(p, log2(max(footprint, 1.0)));
     }
     return vec3<f32>(
         sample_plane(warp_source(p, 0u), 0u, footprint),
@@ -329,6 +334,11 @@ fn finish(pixel: vec3<f32>) -> vec3<f32> {
     }
     scene = grade_tones(scene);
     return apply_points(tone_color(view.to_display * scene));
+}
+
+// The image position shown at position `q` of the result.
+fn image_position(q: vec2<f32>) -> vec2<f32> {
+    return vec2<f32>(dot(view.frame_matrix.xy, q), dot(view.frame_matrix.zw, q)) + view.frame_offset.xy;
 }
 
 // The displayed color at working-image position `p`, for a pixel covering `footprint` image pixels.

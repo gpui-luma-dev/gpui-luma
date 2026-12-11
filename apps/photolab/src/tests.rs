@@ -96,3 +96,63 @@ fn the_original_toggle_needs_an_image() {
     cx.run_until_parked();
     cx.update(|_, cx| assert!(!view.read(cx).viewport.read(cx).showing_original()));
 }
+
+/// Return applies the crop wherever the keyboard focus was left by the control used last.
+#[test]
+fn return_applies_the_crop_whichever_control_has_focus() {
+    for used in [
+        None,
+        Some("photolab-crop"),
+        Some("photolab-rotate-right"),
+        Some("photolab-flip-horizontal"),
+        Some("photolab-straighten"),
+        Some("photolab-crop-ratios"),
+        Some("photolab-workspace"),
+    ] {
+        let mut app = TestAppContext::single();
+        let (view, mut cx) = open(&mut app);
+        cx.update(|_, cx| {
+            // In the app's order.
+            crate::bind_keys(cx);
+            xgpui_luma::focus::bind_default_focus_keys(cx);
+            xgpui_luma::key_handling::bind_default_control_keys(cx);
+        });
+        let viewport = cx.update(|_, cx| view.read(cx).viewport.clone());
+        viewport.update(&mut cx, |viewport, _| viewport.pretend_image([600, 400]));
+        viewport.update(&mut cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        if used == Some("photolab-crop") {
+            let button = cx.debug_bounds("photolab-crop").unwrap().center();
+            cx.simulate_click(button, Default::default());
+        } else {
+            cx.simulate_keystrokes("r");
+        }
+        cx.run_until_parked();
+        if let Some(name) = used.filter(|&name| name != "photolab-crop") {
+            let bounds = cx.debug_bounds(name).unwrap();
+            // The slider's track sits under its label.
+            let at = if name == "photolab-straighten" {
+                gpui::point(bounds.center().x, bounds.bottom() - px(6.0))
+            } else {
+                bounds.center()
+            };
+            cx.simulate_click(at, Default::default());
+            cx.run_until_parked();
+            if name == "photolab-crop-ratios" {
+                // Choose from the open list with the keyboard.
+                cx.simulate_keystrokes("down enter");
+                cx.run_until_parked();
+                let ratio = cx.update(|_, cx| viewport.read(cx).crop_ratio());
+                assert_eq!(ratio, Some(1.0), "Return chose from the open list");
+            }
+        }
+        let before = cx.update(|_, cx| viewport.read(cx).adjustments());
+        assert!(cx.update(|_, cx| viewport.read(cx).is_cropping()), "{used:?}: the editor opens");
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert!(!viewport.read(cx).is_cropping(), "{used:?}: Return closes the editor");
+            assert_eq!(viewport.read(cx).adjustments(), before, "{used:?}: and changes nothing else");
+        });
+    }
+}

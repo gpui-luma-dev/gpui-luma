@@ -7,6 +7,7 @@ use crate::cli::{RenderOptions, Zoom};
 use crate::engine::{
     adjust::Adjustments,
     capture, decode,
+    geometry::{Rect, STRAIGHTEN_RANGE},
     gpu::{DemosaicMethod, Develop, View},
 };
 use crate::viewport::Camera;
@@ -21,10 +22,27 @@ pub fn run(options: &RenderOptions) -> Result<()> {
     if options.bilinear {
         develop.set_demosaic(DemosaicMethod::Bilinear)?;
     }
-    let image = develop.image_size().context("nothing loaded")?;
+    let source = develop.image_size().context("nothing loaded")?;
 
     let mut adjust = Adjustments::as_shot(develop.as_shot_white());
     adjust.lens_correction = options.lens_correction;
+    let geometry = &mut adjust.geometry;
+    geometry.orientation = develop.orientation();
+    for _ in 0..options.rotate {
+        geometry.rotate_right();
+    }
+    if options.flip_horizontal {
+        geometry.flip_horizontal();
+    }
+    if options.flip_vertical {
+        geometry.flip_vertical();
+    }
+    let (low, high) = STRAIGHTEN_RANGE;
+    geometry.straighten = options.straighten.unwrap_or(0.0).clamp(low, high);
+    if let Some([x, y, w, h]) = options.crop {
+        geometry.crop = Rect { x, y, w, h };
+    }
+    let image = geometry.frame(source).size;
     adjust.profile = options.profile;
     adjust.exposure = options.exposure.unwrap_or(adjust.exposure);
     adjust.contrast = options.contrast.unwrap_or(adjust.contrast);

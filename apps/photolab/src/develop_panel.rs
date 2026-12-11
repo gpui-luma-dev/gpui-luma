@@ -9,22 +9,45 @@ use xgpui_luma::controls::radio_group::{self, RadioGroup, RadioGroupItem};
 use xgpui_luma_color::color_slider::color_spec::Hsv;
 use xgpui_luma_color::color_field::{CircleDomain, ColorFieldEvent, ColorFieldState, HueSaturationWheelModel};
 use xgpui_luma::controls::range::slider::Slider;
+use xgpui_luma::controls::selector::SelectorItem;
 use xgpui_luma_look_radix::{self as radix, ButtonSize, Look};
 
 use crate::engine::adjust::{
     Adjustments, CONTRAST_RANGE, Profile, EXPOSURE_RANGE, SATURATION_RANGE, TEMPERATURE_RANGE, TINT_RANGE, UNIT_RANGE,
 };
+use crate::engine::geometry::STRAIGHTEN_RANGE;
 use crate::theme::PhotolabLookExt;
 use crate::viewport::Viewport;
 
 /// The number of sliders.
-const COUNT: usize = 20;
+const COUNT: usize = 21;
 /// The grading ranges, in the picker's order.
 const RANGE_NAMES: [&str; 4] = ["Shadows", "Midtones", "Highlights", "Global"];
 /// The picker's index of the global grade.
 const GLOBAL: usize = 3;
+/// The crop ratios on offer, as long side over short side; the first leaves the crop free.
+const CROP_RATIOS: [(&str, Option<f32>); 7] = [
+    ("Free", None),
+    ("1:1", Some(1.0)),
+    ("3:2", Some(1.5)),
+    ("4:3", Some(4.0 / 3.0)),
+    ("5:4", Some(1.25)),
+    ("7:5", Some(1.4)),
+    ("16:9", Some(16.0 / 9.0)),
+];
 /// The color wheel's diameter.
 const WHEEL_SIZE: f32 = 168.0;
+
+type ViewportAction = fn(&mut Viewport, &mut Context<Viewport>);
+
+const GEOMETRY_BUTTONS: [(&str, Icon, ViewportAction); 6] = [
+    ("photolab-crop", Icon::Crop, Viewport::toggle_crop),
+    ("photolab-rotate-left", Icon::RotateCcwSquare, Viewport::rotate_left),
+    ("photolab-rotate-right", Icon::RotateCwSquare, Viewport::rotate_right),
+    ("photolab-flip-horizontal", Icon::SquareCenterlineDashedHorizontal, Viewport::flip_horizontal),
+    ("photolab-flip-vertical", Icon::SquareCenterlineDashedVertical, Viewport::flip_vertical),
+    ("photolab-swap-ratio", Icon::ArrowLeftRight, Viewport::swap_crop_ratio),
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Param {
@@ -49,6 +72,7 @@ enum Param {
     GradeLuminance,
     Blending,
     Balance,
+    Straighten,
 }
 
 impl Param {
@@ -73,6 +97,7 @@ impl Param {
         Self::GradeLuminance,
         Self::Blending,
         Self::Balance,
+        Self::Straighten,
     ];
     /// The selected range's sliders.
     const GRADE_TINT: [Param; 3] = [Self::GradeHue, Self::GradeSaturation, Self::GradeLuminance];
@@ -110,6 +135,7 @@ impl Param {
             Self::GradeLuminance => "photolab-grade-luminance",
             Self::Blending => "photolab-grade-blending",
             Self::Balance => "photolab-grade-balance",
+            Self::Straighten => "photolab-straighten",
         }
     }
 
@@ -135,6 +161,7 @@ impl Param {
             Self::GradeLuminance => "Luminance",
             Self::Blending => "Blending",
             Self::Balance => "Balance",
+            Self::Straighten => "Straighten",
         }
     }
 
@@ -147,6 +174,7 @@ impl Param {
             Self::Tint => TINT_RANGE,
             Self::Blending | Self::GradeSaturation | Self::NoiseLuminance | Self::NoiseColor => (0.0, 1.0),
             Self::GradeHue => (0.0, 360.0),
+            Self::Straighten => STRAIGHTEN_RANGE,
             _ => UNIT_RANGE,
         }
     }
@@ -154,6 +182,7 @@ impl Param {
     fn step(self) -> f32 {
         match self {
             Self::Temperature => 50.0,
+            Self::Straighten => 0.1,
             Self::Tint | Self::GradeHue => 1.0,
             _ => 0.01,
         }
@@ -182,6 +211,7 @@ impl Param {
             Self::GradeLuminance => DevelopPanel::tint(adjust, range).luminance,
             Self::Blending => adjust.grading.blending,
             Self::Balance => adjust.grading.balance,
+            Self::Straighten => adjust.geometry.straighten,
         }
     }
 
@@ -207,6 +237,7 @@ impl Param {
             Self::GradeLuminance => DevelopPanel::tint_mut(adjust, range).luminance = value,
             Self::Blending => adjust.grading.blending = value,
             Self::Balance => adjust.grading.balance = value,
+            Self::Straighten => adjust.geometry.straighten = value,
         }
     }
 
@@ -219,6 +250,7 @@ impl Param {
                 format!("{:.0}", value * 100.0)
             }
             Self::GradeHue => format!("{value:.0}°"),
+            Self::Straighten => format!("{value:+.1}°"),
             // The unit-range sliders show as -100 to +100.
             _ => format!("{:+.0}", value * 100.0),
         }
@@ -241,6 +273,11 @@ pub(crate) struct DevelopPanel {
     profiles: RadioGroup<RadioGroupItem>,
     /// The profile the picker last showed.
     profile_synced: Profile,
+    /// Crop, rotate left and right, flip across and down, and swap the crop's orientation.
+    geometry_buttons: [Entity<xgpui_luma::controls::button::Button>; 6],
+    crop_ratios: Entity<xgpui_luma::controls::selector::Selector<SelectorItem>>,
+    /// The ratio the picker last showed.
+    ratio_synced: Option<f32>,
     wheel: Entity<ColorFieldState>,
     /// The (hue, saturation) the wheel last showed.
     wheel_synced: (f32, f32),
@@ -334,6 +371,27 @@ impl DevelopPanel {
                 this.profile_changed(profile, cx);
             })
             .spawn(cx);
+        let geometry_buttons = GEOMETRY_BUTTONS.map(|(id, icon, action)| {
+            radix::Button::new(id)
+                .role(ButtonFamilyRole::Icon)
+                .icon(icon)
+                .look(look)
+                .size(ButtonSize::Two)
+                .on_activate(cx, move |this: &mut Self, cx| this.viewport.update(cx, action))
+                .spawn(cx)
+        });
+        let crop_ratios = radix::Selector::new("photolab-crop-ratio")
+            .look(look)
+            .items(CROP_RATIOS.map(|(label, _)| SelectorItem::new(label).label(label)))
+            .selected_id(CROP_RATIOS[0].0)
+            .on_open_changed(cx, |this: &mut Self, open, cx| {
+                this.viewport.update(cx, |viewport, _| viewport.set_menu_open(open));
+            })
+            .on_selection_changed(cx, |this: &mut Self, id, _, cx| {
+                let ratio = CROP_RATIOS.iter().find(|(label, _)| id.as_ref() == *label).and_then(|(_, ratio)| *ratio);
+                this.viewport.update(cx, |viewport, cx| viewport.set_crop_ratio(ratio, cx));
+            })
+            .spawn(cx);
         let wheel = cx.new(|_| {
             ColorFieldState::new(
                 "photolab-grade-wheel",
@@ -354,6 +412,9 @@ impl DevelopPanel {
         Self {
             ranges,
             profiles,
+            geometry_buttons,
+            crop_ratios,
+            ratio_synced: None,
             profile_synced: initial.profile,
             wheel,
             range: 0,
@@ -451,6 +512,15 @@ impl DevelopPanel {
             self.lens_synced = adjust.lens_correction;
             self.lens.update(cx, |checkbox, cx| checkbox.set_data(adjust.lens_correction, cx));
         }
+        let ratio = self.viewport.read(cx).crop_ratio();
+        if self.ratio_synced != ratio {
+            self.ratio_synced = ratio;
+            if let Some((label, _)) = CROP_RATIOS.iter().find(|(_, listed)| *listed == ratio) {
+                self.crop_ratios.update(cx, |ratios, cx| {
+                    ratios.set_selected_id(*label, cx);
+                });
+            }
+        }
         if self.profile_synced != adjust.profile {
             self.profile_synced = adjust.profile;
             let id = match adjust.profile {
@@ -499,6 +569,7 @@ impl Render for DevelopPanel {
         } else {
             ("Lens correction", chrome.muted_text)
         };
+        let cropping = self.viewport.read(cx).is_cropping();
         let row = |param: Param| {
             let enabled = self.enabled[param.index()];
             let value: SharedString = if enabled {
@@ -555,6 +626,37 @@ impl Render for DevelopPanel {
                             .child(self.reset.clone()),
                     ),
             )
+            .child({
+                let [crop, left, right, across, down, swap] = self.geometry_buttons.clone();
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.0))
+                    .child(div().text_size(px(12.0)).text_color(chrome.muted_text).child("CROP & ROTATE"))
+                    .child(
+                        div().debug_selector(|| "photolab-geometry-buttons".into()).flex().justify_between().children(
+                            [crop, left, right, across, down]
+                                .into_iter()
+                                .zip(GEOMETRY_BUTTONS)
+                                .map(|(button, (id, ..))| div().debug_selector(move || id.into()).child(button)),
+                        ),
+                    )
+                    .child(row(Param::Straighten))
+                    .when(cropping, |section| {
+                        section
+                            .child(div().flex().justify_center().child(
+                                div().debug_selector(|| "photolab-crop-ratios".into()).child(self.crop_ratios.clone()),
+                            ))
+                            .child(
+                                div().flex().items_center().gap(px(8.0)).child(swap).child(
+                                    div()
+                                        .text_size(px(11.0))
+                                        .text_color(chrome.muted_text)
+                                        .child("Return applies, Esc cancels"),
+                                ),
+                            )
+                    })
+            })
             .child(
                 div()
                     .flex()
@@ -779,6 +881,27 @@ mod tests {
             for name in ["photolab-grade-blending", "photolab-grade-balance"] {
                 assert_eq!(cx.debug_bounds(name).is_some(), range != GLOBAL, "{name} with range {range}");
             }
+        }
+    }
+
+    #[test]
+    fn the_crop_controls_fit_the_narrowest_sidebar() {
+        let mut app = TestAppContext::single();
+        let (viewport, _, _) = open(&mut app);
+        let (_, cx) =
+            app.add_window_view(|_, cx| DevelopPanel::new(&crate::theme::default_look(), viewport.clone(), cx));
+        cx.simulate_resize(gpui::size(crate::style::MIN_SIDEBAR_WIDTH, px(1400.0)));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("photolab-crop-ratios").is_none(), "ratios belong to the crop editor");
+        viewport.update(cx, |viewport, cx| {
+            viewport.pretend_image([600, 400]);
+            viewport.toggle_crop(cx);
+        });
+        cx.run_until_parked();
+        let room = crate::style::MIN_SIDEBAR_WIDTH - px(24.0);
+        for name in ["photolab-geometry-buttons", "photolab-crop-ratios"] {
+            let bounds = cx.debug_bounds(name).expect("laid out");
+            assert!(bounds.size.width <= room, "{name}: {bounds:?} within {room:?}");
         }
     }
 

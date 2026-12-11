@@ -44,6 +44,13 @@ pub struct RenderOptions {
     pub grade_blending: Option<f32>,
     pub grade_balance: Option<f32>,
     pub profile: Profile,
+    /// Quarter turns clockwise, on top of the file's own orientation, then mirroring.
+    pub rotate: u8,
+    pub flip_horizontal: bool,
+    pub flip_vertical: bool,
+    pub straighten: Option<f32>,
+    /// x, y, width, height as fractions of the turned image.
+    pub crop: Option<[f32; 4]>,
     /// Noise reduction, 0..1.
     pub noise_luminance: Option<f32>,
     pub noise_color: Option<f32>,
@@ -56,7 +63,7 @@ pub enum Command {
     Render(Box<RenderOptions>),
 }
 
-pub const USAGE: &str = "usage: photolab [file.dng]\n       photolab --render out.png file.dng [--size WxH] [--zoom fit|N] [--center X,Y] [--no-lens]\n                [--bilinear] [--exposure EV] [--contrast C] [--saturation S] [--vibrance V] [--temperature K] [--tint T]\n                [--highlights H] [--shadows S] [--whites W] [--blacks B] [--texture T] [--clarity C] [--dehaze D]\n                [--grade-shadows H,S,L] [--grade-midtones H,S,L] [--grade-highlights H,S,L]\n                [--grade-global H,S,L] [--grade-blending B] [--grade-balance B]\n                [--noise-luminance N] [--noise-color N]\n                [--profile standard|high-contrast]";
+pub const USAGE: &str = "usage: photolab [file.dng]\n       photolab --render out.png file.dng [--size WxH] [--zoom fit|N] [--center X,Y] [--no-lens]\n                [--bilinear] [--exposure EV] [--contrast C] [--saturation S] [--vibrance V] [--temperature K] [--tint T]\n                [--highlights H] [--shadows S] [--whites W] [--blacks B] [--texture T] [--clarity C] [--dehaze D]\n                [--grade-shadows H,S,L] [--grade-midtones H,S,L] [--grade-highlights H,S,L]\n                [--grade-global H,S,L] [--grade-blending B] [--grade-balance B]\n                [--noise-luminance N] [--noise-color N]\n                [--profile standard|high-contrast]\n                [--rotate 90|180|270] [--flip horizontal|vertical] [--straighten DEG] [--crop X,Y,W,H]";
 
 fn number(flag: &str, value: Option<OsString>) -> Result<f32> {
     let text = value.and_then(|v| v.into_string().ok());
@@ -118,6 +125,11 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
         grade_blending: None,
         grade_balance: None,
         profile: Profile::Standard,
+        rotate: 0,
+        flip_horizontal: false,
+        flip_vertical: false,
+        straighten: None,
+        crop: None,
         noise_luminance: None,
         noise_color: None,
         tint: None,
@@ -172,6 +184,27 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
             Some("--grade-blending") => options.grade_blending = Some(number("--grade-blending", args.next())?),
             Some("--noise-luminance") => options.noise_luminance = Some(number("--noise-luminance", args.next())?),
             Some("--noise-color") => options.noise_color = Some(number("--noise-color", args.next())?),
+            Some("--rotate") => {
+                let degrees = number("--rotate", args.next())?;
+                ensure!(degrees % 90.0 == 0.0, "--rotate needs a multiple of 90; use --straighten for other angles");
+                options.rotate = (degrees / 90.0).rem_euclid(4.0) as u8;
+            }
+            Some("--flip") => match args.next().as_deref().and_then(|value| value.to_str()) {
+                Some("horizontal") => options.flip_horizontal = true,
+                Some("vertical") => options.flip_vertical = true,
+                _ => bail!("--flip needs horizontal or vertical"),
+            },
+            Some("--straighten") => options.straighten = Some(number("--straighten", args.next())?),
+            Some("--crop") => {
+                let text = args.next().and_then(|v| v.into_string().ok()).unwrap_or_default();
+                let parts: Vec<f32> = text.split(',').filter_map(|t| t.parse().ok()).collect();
+                let valid = |&[x, y, w, h]: &[f32; 4]| {
+                    x >= 0.0 && y >= 0.0 && w > 0.0 && h > 0.0 && x + w <= 1.0 && y + h <= 1.0
+                };
+                let crop = <[f32; 4]>::try_from(parts).ok().filter(valid);
+                ensure!(crop.is_some(), "--crop needs x,y,width,height as fractions, like 0.1,0.1,0.8,0.8");
+                options.crop = crop;
+            }
             Some("--profile") => {
                 options.profile = match args.next().as_deref().and_then(|value| value.to_str()) {
                     Some("standard") => Profile::Standard,
