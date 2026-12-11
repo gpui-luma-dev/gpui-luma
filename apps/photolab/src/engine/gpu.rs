@@ -25,8 +25,7 @@ const BACKEND: wgpu::Backends = wgpu::Backends::VULKAN;
 const BACKEND: wgpu::Backends = wgpu::Backends::DX12;
 
 const WORKING_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-/// The mip level whose texels are the patches the dehaze airlight and dark channel are measured over
-/// (64 pixels). Matches `DEHAZE_LEVEL` in the shader.
+/// The mip level whose texels are the patches the dehaze airlight is measured over (64 pixels).
 const DEHAZE_PATCH_LEVEL: u32 = 6;
 
 pub fn demosaic_shader() -> &'static str {
@@ -42,6 +41,25 @@ pub fn display_shader() -> String {
 pub fn histogram_shader() -> String {
     format!("{}\n{}", include_str!("shaders/common.wgsl"), include_str!("shaders/histogram.wgsl"))
 }
+
+pub fn refine_shader() -> &'static str {
+    include_str!("shaders/refine.wgsl")
+}
+
+/// The refinement passes, in order, each with the texture pair it reads and writes: 0 is dark level 0
+/// into the first scratch texture, 1 is first into second, 2 is second into first.
+const REFINE_PASSES: [(&str, usize); 10] = [
+    ("min_h", 0),
+    ("min_v", 1),
+    ("max_h", 2),
+    ("max_v", 1),
+    ("moments", 2),
+    ("box_h", 1),
+    ("box_v", 2),
+    ("coefficients", 1),
+    ("box_h", 2),
+    ("box_v", 1),
+];
 
 pub fn mip_shader() -> &'static str {
     include_str!("shaders/mip.wgsl")
@@ -97,12 +115,14 @@ struct ViewParams {
     display_luma: [f32; 4],
     /// Shadows, highlights, black point, white point.
     tone_zones: [f32; 4],
-    /// Texture, clarity, dehaze, and the working mip level the dark-channel pyramid starts at.
+    /// Texture, clarity, dehaze.
     presence: [f32; 4],
     /// Luma of a camera-RGB pixel, as weights on camera RGB.
     camera_luma: [f32; 4],
     /// The haze color in camera RGB; w is its mean, 0 when there is none.
     airlight: [f32; 4],
+    /// 1 / the as-shot neutral: camera RGB to white balanced.
+    balance: [f32; 4],
     contrast: f32,
     vibrance: f32,
     pad: [f32; 2],
@@ -138,6 +158,11 @@ struct Loaded {
     dark_base: u32,
     dark_init_bind: wgpu::BindGroup,
     dark_down_binds: Vec<wgpu::BindGroup>,
+    /// The guided filter's result, and its three texture pairs (see `REFINE_PASSES`). The texture is
+    /// read directly only by tests.
+    #[cfg_attr(not(test), allow(dead_code))]
+    refined: wgpu::Texture,
+    refine_binds: [wgpu::BindGroup; 3],
     /// The haze color (camera RGB) and its mean; the mean is 0 when no airlight was found.
     airlight: [f32; 4],
     method: DemosaicMethod,
@@ -148,7 +173,7 @@ struct Loaded {
     /// Image pixels per counted cell, in each direction.
     histogram_scale: f32,
     size: [u32; 2],
-    xyz_to_cam: color::Matrix,
+    calibration: color::Calibration,
     neutral: [f64; 3],
     /// Camera RGB to the linear Rec.2020 working space, with the as-shot white balance.
     camera_to_working: color::Matrix,
@@ -200,6 +225,9 @@ pub struct Develop {
     mip: wgpu::ComputePipeline,
     dark_init: wgpu::ComputePipeline,
     dark_init_layout: wgpu::BindGroupLayout,
+    refine_layout: wgpu::BindGroupLayout,
+    /// One pipeline per entry of `REFINE_PASSES`.
+    refine: Vec<wgpu::ComputePipeline>,
     min_down: wgpu::ComputePipeline,
     mip_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -313,7 +341,7 @@ impl Develop {
                     binding: 3,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
                         view_dimension: wgpu::TextureViewDimension::D2,
                         multisampled: false,
                     },
@@ -417,6 +445,53 @@ impl Develop {
             cache: None,
         });
         let min_down = dark_pipeline("min_down");
+        let refine_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("photolab dehaze refinement"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::StorageTexture {
+                        access: wgpu::StorageTextureAccess::WriteOnly,
+                        format: wgpu::TextureFormat::Rgba32Float,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let refine_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("photolab dehaze refinement"),
+            source: wgpu::ShaderSource::Wgsl(refine_shader().into()),
+        });
+        let refine_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("photolab dehaze refinement"),
+            bind_group_layouts: &[Some(&refine_layout)],
+            immediate_size: 0,
+        });
+        let refine = REFINE_PASSES
+            .iter()
+            .map(|&(entry, _)| {
+                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some(entry),
+                    layout: Some(&refine_pipeline_layout),
+                    module: &refine_module,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    cache: None,
+                })
+            })
+            .collect();
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("photolab working"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -485,7 +560,7 @@ impl Develop {
                         binding: 3,
                         visibility: wgpu::ShaderStages::COMPUTE,
                         ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
                             view_dimension: wgpu::TextureViewDimension::D2,
                             multisampled: false,
                         },
@@ -553,6 +628,8 @@ impl Develop {
             mip,
             dark_init,
             dark_init_layout,
+            refine_layout,
+            refine,
             min_down,
             mip_layout,
             sampler,
@@ -600,7 +677,9 @@ impl Develop {
             frame.height
         );
         let [x, y, w, h] = frame.crop;
-        let camera_to_working = color::camera_to_working(frame.xyz_to_cam, frame.neutral)?;
+        // The camera matrix for the light the shot was taken in.
+        let xyz_to_cam = frame.calibration.for_neutral(frame.neutral);
+        let camera_to_working = color::camera_to_working(xyz_to_cam, frame.neutral)?;
         let params = DemosaicParams {
             origin: [x, y],
             size: [w, h],
@@ -742,7 +821,38 @@ impl Develop {
         });
         let dark_down_binds: Vec<wgpu::BindGroup> =
             (0..dark_levels - 1).map(|level| step_bind(&dark_level(level), &dark_level(level + 1))).collect();
-        let dark_view = dark.create_view(&Default::default());
+        let scratch = |label: &str| {
+            self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d { width: dw, height: dh, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba32Float,
+                usage: wgpu::TextureUsages::STORAGE_BINDING
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            })
+        };
+        let (first, refined) = (scratch("photolab refine scratch"), scratch("photolab refined dark channel"));
+        let first_view = first.create_view(&Default::default());
+        let refined_view = refined.create_view(&Default::default());
+        let pair = |src: &wgpu::TextureView, dst: &wgpu::TextureView| {
+            self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("photolab dehaze refinement"),
+                layout: &self.refine_layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(src) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(dst) },
+                ],
+            })
+        };
+        let refine_binds = [
+            pair(&dark_level(0), &first_view),
+            pair(&first_view, &refined_view),
+            pair(&refined_view, &first_view),
+        ];
         let display_bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("photolab display"),
             layout: &self.display_layout,
@@ -753,7 +863,7 @@ impl Develop {
                     resource: wgpu::BindingResource::TextureView(&working.create_view(&Default::default())),
                 },
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&dark_view) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&refined_view) },
             ],
         });
         // Count about a megapixel: the coarsest mip level that still has that many pixels or fewer.
@@ -770,11 +880,11 @@ impl Develop {
                     resource: wgpu::BindingResource::TextureView(&working.create_view(&Default::default())),
                 },
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&dark_view) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&refined_view) },
                 wgpu::BindGroupEntry { binding: 4, resource: self.histogram.bins.as_entire_binding() },
             ],
         });
-        let as_shot = color::as_shot_cct(frame.xyz_to_cam, frame.neutral)
+        let as_shot = color::as_shot_cct(xyz_to_cam, frame.neutral)
             .ok()
             .map(|cct| (cct, WhiteBalance { temperature: cct.kelvin() as f32, tint: tint_from_duv(cct.duv()) }));
         let mut loaded = Loaded {
@@ -787,6 +897,8 @@ impl Develop {
             dark_base,
             dark_init_bind,
             dark_down_binds,
+            refined,
+            refine_binds,
             airlight: [0.0; 4],
             method: DemosaicMethod::default(),
             display_bind,
@@ -794,7 +906,7 @@ impl Develop {
             histogram_size: [(w >> histogram_level).max(1), (h >> histogram_level).max(1)],
             histogram_scale: (1u32 << histogram_level) as f32,
             size: [w, h],
-            xyz_to_cam: frame.xyz_to_cam,
+            calibration: frame.calibration,
             neutral: frame.neutral,
             camera_to_working,
             warp: frame.lens.warp.as_ref().map(|warp| warp.uniform([frame.active[2], frame.active[3]])),
@@ -839,14 +951,53 @@ impl Develop {
             pass.set_bind_group(0, bind, &[]);
             pass.dispatch_workgroups(mw.div_ceil(8), mh.div_ceil(8), 1);
         }
+        for (pipeline, &(_, pair)) in self.refine.iter().zip(&REFINE_PASSES) {
+            let mut pass = encoder.begin_compute_pass(&Default::default());
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &loaded.refine_binds[pair], &[]);
+            pass.dispatch_workgroups(dw.div_ceil(8), dh.div_ceil(8), 1);
+        }
         encoder.finish()
     }
 
-    /// One level of the dark-channel pyramid, for checking it in tests.
+    /// The refined dark channel's lines, `(a, b, _, _)` per texel, and the grid's width.
     #[cfg(test)]
-    pub fn dark_level(&self, level: u32) -> Vec<[f32; 4]> {
-        let loaded = self.loaded.as_ref().expect("a loaded frame");
-        self.read_level(&loaded.dark, level).expect("reading the dark channel")
+    pub fn refined_lines(&self) -> (u32, Vec<[f32; 4]>) {
+        let texture = &self.loaded.as_ref().expect("a loaded frame").refined;
+        let (width, height) = (texture.width(), texture.height());
+        let row = (width * 16).div_ceil(256) * 256;
+        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("refined readback"),
+            size: u64::from(row * height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row),
+                    rows_per_image: Some(height),
+                },
+            },
+            texture.size(),
+        );
+        let submission = self.queue.submit([encoder.finish()]);
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        self.device
+            .poll(wgpu::PollType::Wait { submission_index: Some(submission), timeout: None })
+            .unwrap();
+        let data = buffer.slice(..).get_mapped_range().unwrap().to_vec();
+        let values: &[f32] = bytemuck::cast_slice(&data);
+        let stride = row as usize / 4;
+        let lines = (0..height as usize)
+            .flat_map(|y| (0..width as usize).map(move |x| (x, y)))
+            .map(|(x, y)| std::array::from_fn(|i| values[y * stride + x * 4 + i]))
+            .collect();
+        (width, lines)
     }
 
     #[cfg(test)]
@@ -962,7 +1113,7 @@ impl Develop {
                 let target = Cct::new(f64::from(adjust.temperature), adjust.duv())
                     .context("the white balance is outside the supported range")?;
                 let _ = shot;
-                color::wb_correction(loaded.xyz_to_cam, loaded.neutral, target)?
+                color::wb_correction(&loaded.calibration, loaded.neutral, target)?
             }
             _ => [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
         };
@@ -988,8 +1139,14 @@ impl Develop {
                 [r as f32, g as f32, b as f32, 0.0]
             },
             tone_zones: [adjust.shadows, adjust.highlights, adjust.black_point(), adjust.white_point()],
-            presence: [adjust.texture, adjust.clarity, adjust.dehaze, loaded.dark_base as f32],
+            presence: [adjust.texture, adjust.clarity, adjust.dehaze, 0.0],
             airlight: loaded.airlight,
+            balance: [
+                (1.0 / loaded.neutral[0]) as f32,
+                (1.0 / loaded.neutral[1]) as f32,
+                (1.0 / loaded.neutral[2]) as f32,
+                0.0,
+            ],
             camera_luma: {
                 // Y = luma_working . (M_camera_to_working . c), so the weights on c are the row vector
                 // luma_working . M.

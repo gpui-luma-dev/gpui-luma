@@ -4,6 +4,9 @@
 //! the lists and keeps the one correction the pipeline applies, `WarpRectilinear` (distortion and
 //! lateral chromatic aberration), from list 3, which runs on the demosaiced image. Every other
 //! opcode is reported, not applied, so a file that needs more than we do is visible as such.
+//!
+//! Checked against a Leica Q3 43 file: with the warp applied, a render lines up with the camera's own
+//! corrected JPEG to the pixel in every corner; without it, the corners are about 100 px off.
 use anyhow::{Result, bail, ensure};
 
 const WARP_RECTILINEAR: u32 = 1;

@@ -38,6 +38,56 @@ pub fn camera_to_working(xyz_to_cam: Matrix, neutral: [f64; 3]) -> Result<Matrix
     Ok(mul(working().xyz_d65_to_linear_matrix(), to_xyz))
 }
 
+/// A color matrix and the color temperature of the illuminant it was measured under.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Illuminated {
+    pub kelvin: f64,
+    pub matrix: Matrix,
+}
+
+/// A camera's calibration: XYZ to camera RGB under daylight, and usually under a warm light too.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Calibration {
+    pub daylight: Illuminated,
+    pub warm: Option<Illuminated>,
+}
+
+impl Calibration {
+    /// A camera with one matrix, taken as measured under D65.
+    pub fn single(matrix: Matrix) -> Self {
+        Self { daylight: Illuminated { kelvin: 6504.0, matrix }, warm: None }
+    }
+
+    /// The matrix for a scene lit at `kelvin`: the DNG rule, blending the two linearly in 1 / T and
+    /// holding the nearer one outside their range.
+    pub fn at(&self, kelvin: f64) -> Matrix {
+        let Some(warm) = self.warm else {
+            return self.daylight.matrix;
+        };
+        let day = self.daylight;
+        let weight = ((1.0 / kelvin - 1.0 / day.kelvin) / (1.0 / warm.kelvin - 1.0 / day.kelvin)).clamp(0.0, 1.0);
+        std::array::from_fn(|i| {
+            std::array::from_fn(|j| day.matrix[i][j] + (warm.matrix[i][j] - day.matrix[i][j]) * weight)
+        })
+    }
+
+    /// The matrix for the scene whose white the camera recorded as `neutral`. The temperature of
+    /// that white depends on the matrix, so the two are found together by iteration.
+    pub fn for_neutral(&self, neutral: [f64; 3]) -> Matrix {
+        let mut matrix = self.daylight.matrix;
+        for _ in 0..30 {
+            let Ok(white) = as_shot_cct(matrix, neutral) else { break };
+            let next = self.at(white.kelvin());
+            let moved = (0..9).map(|k| (next[k / 3][k % 3] - matrix[k / 3][k % 3]).abs()).fold(0.0, f64::max);
+            matrix = next;
+            if moved < 1e-10 {
+                break;
+            }
+        }
+        matrix
+    }
+}
+
 /// The scene white the camera saw: the as-shot neutral through the inverse color matrix.
 pub fn scene_white(xyz_to_cam: Matrix, neutral: [f64; 3]) -> Result<WhitePoint> {
     WhitePoint::from_xyz(mul_vec(invert(xyz_to_cam)?, neutral)).context("the as-shot white is not a valid color")
@@ -57,10 +107,13 @@ pub fn neutral_for(xyz_to_cam: Matrix, white: WhitePoint) -> [f64; 3] {
 }
 
 /// Re-balance working-space pixels developed with the as-shot white balance to `target`: the
-/// scene illuminant the user now says it was. Identity when `target` is the as-shot illuminant.
-pub fn wb_correction(xyz_to_cam: Matrix, as_shot: [f64; 3], target: Cct) -> Result<Matrix> {
-    let wanted = camera_to_working(xyz_to_cam, neutral_for(xyz_to_cam, target.white_point()?))?;
-    Ok(mul(wanted, invert(camera_to_working(xyz_to_cam, as_shot)?)?))
+/// scene illuminant the user now says it was. Identity when `target` is the as-shot illuminant. The
+/// camera matrix follows the temperature, as the as-shot one did.
+pub fn wb_correction(calibration: &Calibration, as_shot: [f64; 3], target: Cct) -> Result<Matrix> {
+    let matrix = calibration.at(target.kelvin());
+    let wanted = camera_to_working(matrix, neutral_for(matrix, target.white_point()?))?;
+    let shot = camera_to_working(calibration.for_neutral(as_shot), as_shot)?;
+    Ok(mul(wanted, invert(shot)?))
 }
 
 /// The working space: linear Rec.2020.
@@ -127,7 +180,7 @@ mod tests {
     #[test]
     fn rebalancing_to_the_as_shot_illuminant_changes_nothing() {
         let shot = as_shot_cct(Q3_D65, Q3_NEUTRAL).unwrap();
-        let m = wb_correction(Q3_D65, Q3_NEUTRAL, shot).unwrap();
+        let m = wb_correction(&Calibration::single(Q3_D65), Q3_NEUTRAL, shot).unwrap();
         for i in 0..3 {
             close(m[i], std::array::from_fn(|j| f64::from(u8::from(i == j))), 1e-6);
         }
@@ -139,12 +192,52 @@ mod tests {
     fn a_higher_temperature_warms_and_a_higher_duv_goes_green() {
         let shot = as_shot_cct(Q3_D65, Q3_NEUTRAL).unwrap();
         let warm = Cct::new(shot.kelvin() + 1500.0, shot.duv()).unwrap();
-        let gray = mul_vec(wb_correction(Q3_D65, Q3_NEUTRAL, warm).unwrap(), [1., 1., 1.]);
+        let gray = mul_vec(wb_correction(&Calibration::single(Q3_D65), Q3_NEUTRAL, warm).unwrap(), [1., 1., 1.]);
         assert!(gray[0] > gray[2], "warmer should push red over blue: {gray:?}");
         let green = Cct::new(shot.kelvin(), shot.duv() + 0.01).unwrap();
-        let gray = mul_vec(wb_correction(Q3_D65, Q3_NEUTRAL, green).unwrap(), [1., 1., 1.]);
+        let gray = mul_vec(wb_correction(&Calibration::single(Q3_D65), Q3_NEUTRAL, green).unwrap(), [1., 1., 1.]);
         // Claiming a greener illuminant removes green from the image: magenta wins.
         assert!(gray[1] < gray[0] && gray[1] < gray[2], "{gray:?}");
+    }
+
+    /// The same camera's second matrix, for illuminant A.
+    const Q3_A: Matrix = [[0.9777, -0.357, 0.0704], [-0.4939, 1.3891, 0.4112], [-0.0747, 0.1591, 0.7624]];
+
+    fn q3() -> Calibration {
+        Calibration {
+            daylight: Illuminated { kelvin: 6504.0, matrix: Q3_D65 },
+            warm: Some(Illuminated { kelvin: 2856.0, matrix: Q3_A }),
+        }
+    }
+
+    #[test]
+    fn the_matrix_follows_the_illuminant_between_the_two_calibrations() {
+        let cal = q3();
+        assert_eq!(cal.at(6504.0), Q3_D65);
+        assert_eq!(cal.at(2856.0), Q3_A);
+        // Held outside the range.
+        assert_eq!((cal.at(12000.0), cal.at(2000.0)), (Q3_D65, Q3_A));
+        // Halfway in reciprocal temperature is the mean of the two.
+        let middle = cal.at(2.0 / (1.0 / 6504.0 + 1.0 / 2856.0));
+        assert!((middle[0][0] - (Q3_D65[0][0] + Q3_A[0][0]) / 2.0).abs() < 1e-12);
+        // One matrix is that matrix at any temperature.
+        assert_eq!(Calibration::single(Q3_D65).at(3000.0), Q3_D65);
+    }
+
+    #[test]
+    fn the_as_shot_matrix_agrees_with_the_temperature_it_implies() {
+        let cal = q3();
+        let matrix = cal.for_neutral(Q3_NEUTRAL);
+        let white = as_shot_cct(matrix, Q3_NEUTRAL).unwrap();
+        let again = cal.at(white.kelvin());
+        assert!((matrix[1][1] - again[1][1]).abs() < 1e-8);
+        // This daylight-ish shot leans mostly on the daylight matrix, with some of the warm one.
+        assert!(matrix != Q3_D65 && (matrix[0][0] - Q3_D65[0][0]).abs() < (matrix[0][0] - Q3_A[0][0]).abs());
+        // Rebalancing to the as-shot temperature still changes nothing.
+        let identity = wb_correction(&cal, Q3_NEUTRAL, white).unwrap();
+        for i in 0..3 {
+            close(identity[i], std::array::from_fn(|j| f64::from(u8::from(i == j))), 1e-6);
+        }
     }
 
     #[test]

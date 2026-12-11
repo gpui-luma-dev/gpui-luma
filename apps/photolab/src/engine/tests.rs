@@ -10,7 +10,9 @@ use super::{
     color,
     decode::{self, RawFrame},
     adjust::{Adjustments, WhiteBalance},
-    gpu::{DemosaicMethod, Develop, View, demosaic_shader, display_shader, histogram_shader, mip_shader},
+    gpu::{
+        DemosaicMethod, Develop, View, demosaic_shader, display_shader, histogram_shader, mip_shader, refine_shader,
+    },
     histogram::{BINS, Histogram, bin_of},
     lens::{LensCorrection, WarpRectilinear},
 };
@@ -29,6 +31,7 @@ fn shaders_parse_and_validate() {
     validate(&display_shader());
     validate(&histogram_shader());
     validate(mip_shader());
+    validate(refine_shader());
 }
 
 /// A deterministic mosaic: a smooth gradient, so bilinear interpolation has a known answer scale.
@@ -52,7 +55,11 @@ fn frame(width: u32, height: u32, value: impl Fn(u32, u32, u32) -> f32) -> RawFr
         cfa,
         black: [black; 4],
         white,
-        xyz_to_cam: [[0.6869, -0.1996, -0.0548], [-0.445, 1.1611, 0.2411], [-0.1223, 0.2018, 0.5204]],
+        calibration: color::Calibration::single([
+            [0.6869, -0.1996, -0.0548],
+            [-0.445, 1.1611, 0.2411],
+            [-0.1223, 0.2018, 0.5204],
+        ]),
         neutral: [0.4553134727, 1.0, 0.5553145336],
         lens: Default::default(),
     }
@@ -618,7 +625,7 @@ fn a_real_dng_decodes_and_develops() {
         frame.lens.skipped,
         frame.active
     );
-    let m = color::camera_to_working(frame.xyz_to_cam, frame.neutral).unwrap();
+    let m = color::camera_to_working(frame.calibration.for_neutral(frame.neutral), frame.neutral).unwrap();
     let white = color::mul_vec(m, frame.neutral);
     for channel in white {
         assert!((channel - 1.0).abs() < 1e-5, "{white:?}");
@@ -768,7 +775,10 @@ fn lens_correction_reads_each_plane_from_its_warped_position() {
     let view = View { viewport: [width, height], center: [64.0, 64.0], zoom: 1.0, adjust };
     let shown = draw(&develop, &view);
     // The CPU statement: warp each plane's position, read that texel, run the same color chain.
-    let m = color::mul(color::working_to_display(), color::camera_to_working(frame.xyz_to_cam, frame.neutral).unwrap());
+    let m = color::mul(
+        color::working_to_display(),
+        color::camera_to_working(frame.calibration.daylight.matrix, frame.neutral).unwrap(),
+    );
     let warp = test_warp();
     let active = [frame.active[2], frame.active[3]];
     let (mut off_by_a_texel, mut changed) = (0, 0);
@@ -1097,9 +1107,10 @@ fn hazy_frame() -> RawFrame {
 
 /// The displayed color at the center of a black square away from the sky, for these adjustments.
 fn dark_square_color(develop: &Develop, adjust: Adjustments) -> [f32; 3] {
-    // Working pixel 159 is sensor pixel 163 = 8 * 20 + 3, inside a square. The view's pixel (8, 8)
-    // is centered at `center` + 0.5, so a center of 159.0 shows that pixel.
-    let view = View { viewport: [16, 16], center: [159.0, 159.0], zoom: 1.0, adjust };
+    // Working pixel 327 is sensor pixel 331 = 8 * 41 + 3, inside a square and far enough from the sky
+    // that the refinement's window holds only the pattern. The view's pixel (8, 8) is centered at
+    // `center` + 0.5, so a center of 327.0 shows that pixel.
+    let view = View { viewport: [16, 16], center: [327.0, 327.0], zoom: 1.0, adjust };
     draw(develop, &view)[8 * 16 + 8]
 }
 
@@ -1119,17 +1130,16 @@ fn dehaze_inverts_the_haze_model_from_the_estimated_airlight() {
     let cleared = dark_square_color(&develop, Adjustments { dehaze: 1.0, ..shot });
     // The CPU statement of the inversion: the dark channel behind a black square is the smallest haze
     // channel times the veil, the transmission follows from it, and the scene is `(I - A) / t + A`.
-    let m = color::camera_to_working(frame.xyz_to_cam, frame.neutral).unwrap();
+    let m = color::camera_to_working(frame.calibration.daylight.matrix, frame.neutral).unwrap();
     let veil_cam = HAZE.map(|a| f64::from(a * (1.0 - TRANSMISSION)));
-    // The dark channel the shader reads under the square: level 3 of the pyramid is 8 x 8 texels of
-    // 64 px, and working pixel 159 is in texel (2, 2). It is white balanced, so a neutral veil reads
-    // 0.36 in every channel; demosaic ringing at the squares' edges pulls the minimum below that, so
-    // the measured value is the reference.
-    let dark = f64::from(develop.dark_level(3)[2 * 8 + 2][0]);
-    assert!(
-        dark > 0.1 && dark <= f64::from(HAZE_BRIGHTNESS * (1.0 - TRANSMISSION)) + 1e-3,
-        "dark channel {dark}"
-    );
+    // The dark channel the shader evaluates at the pixel: the refined line of the texel under it,
+    // at the pixel's own white-balanced intensity (the veil, neutral at 0.36). The pattern repeats
+    // every 8 px, so the guided filter sees a flat dark channel there.
+    let (width, lines) = develop.refined_lines();
+    let line = lines[(40 * width + 40) as usize];
+    let intensity = f64::from(HAZE_BRIGHTNESS * (1.0 - TRANSMISSION));
+    let dark = f64::from(line[0]) * intensity + f64::from(line[1]);
+    assert!(dark > 0.1 && dark <= intensity + 1e-2, "dark channel {dark}");
     let mean = f64::from(airlight[3]);
     let t = (1.0 - f64::from(dehaze_omega()) * (dark / mean).clamp(0.0, 1.0))
         .max(f64::from(super::dehaze::MIN_TRANSMISSION));
@@ -1321,5 +1331,41 @@ fn contrast_whites_and_blacks_keep_the_hue() {
             let degrees = cos.clamp(-1.0, 1.0).acos().to_degrees();
             assert!(degrees < 2.0, "{name} moved the hue of {tint:?} by {degrees:.1} degrees: {shown:?}");
         }
+    }
+}
+
+/// A hard edge between a bright flat area and a dark one: a patch-based estimate takes the dark
+/// side's minimum for bright pixels near the edge and leaves a halo along it. The refined estimate
+/// follows the edge.
+#[test]
+#[ignore = "requires a GPU, no GUI or window"]
+fn dehaze_leaves_no_halo_along_a_hard_edge() {
+    let mut develop = Develop::new().unwrap();
+    // Sky corner for the airlight; below it, bright on the left of x = 260 and dark on the right.
+    develop
+        .load(&frame(520, 520, |x, y, color| {
+            let value = if in_sky(x, y) {
+                0.8
+            } else if x < 260 {
+                0.5
+            } else {
+                0.15
+            };
+            value * NEUTRAL[color as usize]
+        }))
+        .unwrap();
+    let adjust = Adjustments { dehaze: 0.8, ..Adjustments::as_shot(develop.as_shot_white()) };
+    // A row well away from the sky: working x = sensor x - 4, so the edge is at working x = 256.
+    let view = View { viewport: [512, 8], center: [256.0, 400.0], zoom: 1.0, adjust };
+    let pixels = draw(&develop, &view);
+    let at = |x: usize| pixels[4 * 512 + x][1];
+    // Pixels a few texels from the edge match those far from it, on both sides.
+    for (near, far) in [(250, 120), (230, 120), (262, 400), (282, 400)] {
+        assert!(
+            (at(near) - at(far)).abs() < 0.03,
+            "halo at x = {near}: {} vs {} far from the edge",
+            at(near),
+            at(far)
+        );
     }
 }

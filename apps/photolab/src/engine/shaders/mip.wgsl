@@ -31,14 +31,16 @@ fn dark_init(@builtin(global_invocation_id) id: vec3<u32>) {
     let block = max(source / vec2<i32>(size), vec2<i32>(1));
     let origin = vec2<i32>(id.xy) * block;
     var darkest = 1.0e9;
+    var total = 0.0;
     for (var y = 0; y < block.y; y++) {
         for (var x = 0; x < block.x; x++) {
             let c = textureLoad(src, min(origin + vec2<i32>(x, y), source - vec2<i32>(1)), 0);
             let b = c.rgb * balance.rgb;
             darkest = min(darkest, min(b.r, min(b.g, b.b)));
+            total += (b.r + b.g + b.b) / 3.0;
         }
     }
-    textureStore(dst, id.xy, vec4<f32>(darkest, 0.0, 0.0, 1.0));
+    textureStore(dst, id.xy, vec4<f32>(darkest, total / f32(block.x * block.y), 0.0, 1.0));
 }
 
 @compute @workgroup_size(8, 8)
