@@ -2,7 +2,8 @@
 //! and switches between three layout concepts; the workspace below shows the selected one on a
 //! blueprint grid: 01 (`spatial`), 02 (`vector`) and 03 (`graph`).
 //!
-//! It shares photolab's engine and viewport, and none of its shell: no rail, sidebar or title bar.
+//! It shares photolab's engine and viewport, and none of its shell: no rail, sidebar or title bar. Its
+//! look and local controls are in `chrome`.
 use std::sync::Arc;
 
 use gpui::{
@@ -15,28 +16,24 @@ use xgpui_luma::controls::toggle::Toggle;
 use xgpui_luma::focus::LumaFocusScopeExt;
 use xgpui_luma::prelude::HasPresenter;
 use xgpui_luma::theme::ThemeMode;
-use xgpui_luma_look_radix::{self as radix, Accent, ButtonSize, Gray, Look};
+use xgpui_luma_look_radix::{self as radix, Badge, BadgeVariant, ButtonSize, Look, Tone};
 use xgpui_shell::{ShellApp, ShellColors, ShellDragRegion, ShellOptions, ShellWindowTitle};
 
 use crate::viewport::Viewport;
 
+mod chrome;
 mod graph;
+mod scrubber;
 mod spatial;
 mod vector;
 
+pub(crate) use chrome::darkroom_look;
+use chrome::{MONO, Palette, SANS, blueprint_grid, dot_toggle, numbered_item, tag};
 use graph::NodeGraphView;
 use spatial::SpatialView;
-use vector::{MONO, Palette, VectorView, blueprint_grid};
+use vector::VectorView;
 
 const WINDOW_TITLE: &str = "Darkroom";
-
-/// The Darkroom's own look: Radix sky on neutral gray, dark, after the mockup's zinc and sky.
-pub(crate) fn darkroom_look() -> Arc<Look> {
-    let look = Look::built_in();
-    look.set_palettes(Accent::Sky, Gray::Gray);
-    look.set_mode(ThemeMode::Dark);
-    Arc::new(look)
-}
 
 /// The three layout concepts of the wireframes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,11 +54,12 @@ impl Concept {
         }
     }
 
+    /// The switcher numbers the concepts in this order.
     fn label(self) -> &'static str {
         match self {
-            Self::SpatialCanvas => "01  Spatial Canvas & HUD",
-            Self::Vector => "02  2D Vector & Scrubbers",
-            Self::NodeGraph => "03  Node Graph & Stack",
+            Self::SpatialCanvas => "Spatial Canvas & HUD",
+            Self::Vector => "2D Vector & Scrubbers",
+            Self::NodeGraph => "Node Graph & Stack",
         }
     }
 
@@ -214,6 +212,7 @@ impl DarkroomHeader {
             .items(Concept::ALL.map(|concept| RadioGroupItem::new(concept.id()).label(concept.label())))
             .selected(Concept::Vector.id())
             .template(radix::segmented_radio_template(look))
+            .item_template(numbered_item(Palette::new(look)))
             .on_selection_changed(cx, {
                 let target = target.clone();
                 move |_: &mut Self, id, cx| {
@@ -236,14 +235,17 @@ impl DarkroomHeader {
                 }
             })
             .spawn(cx);
-        let blueprint = radix::Toggle::new("photolab-darkroom-blueprint")
-            .look(look)
-            .size(ButtonSize::One)
-            .label("Blueprint Specs")
-            .on_value_changed(cx, move |_: &mut Self, on, cx| {
-                let _ = target.update(cx, |studio, cx| studio.set_blueprint(on, cx));
-            })
-            .spawn(cx);
+        let palette = Palette::new(look);
+        let blueprint = dot_toggle(
+            "photolab-darkroom-blueprint",
+            look,
+            ("Blueprint Specs", palette.accent),
+            ("Blueprint Specs", palette.dim),
+        )
+        .on_value_changed(cx, move |_: &mut Self, on, cx| {
+            let _ = target.update(cx, |studio, cx| studio.set_blueprint(on, cx));
+        })
+        .spawn(cx);
         Self {
             look: look.clone(),
             focus_scope: cx.focus_handle(),
@@ -278,47 +280,20 @@ impl Render for DarkroomHeader {
             .items_center()
             .gap(px(10.0))
             .px(px(8.0))
-            .child(
-                div()
-                    .flex_none()
-                    .size(px(22.0))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(4.0))
-                    .border_1()
-                    .border_color(palette.accent.opacity(0.4))
-                    .bg(palette.accent.opacity(0.1))
-                    .text_size(px(11.0))
-                    .font_weight(gpui::FontWeight::BOLD)
-                    .text_color(palette.accent)
-                    .child("UI"),
-            )
+            .child(tag(Badge::new(&self.look, "UI").variant(BadgeVariant::Surface)).font_weight(gpui::FontWeight::BOLD))
             .child(
                 div()
                     .min_w_0()
                     .overflow_hidden()
                     .text_ellipsis()
                     .whitespace_nowrap()
-                    .font_family(vector::SANS)
+                    .font_family(SANS)
                     .text_size(px(12.0))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(palette.text)
                     .child("DARKROOM ARCH // WIREFRAME STUDIO"),
             )
-            .child(
-                div()
-                    .flex_none()
-                    .px(px(6.0))
-                    .py(px(2.0))
-                    .rounded(px(4.0))
-                    .border_1()
-                    .border_color(palette.hairline)
-                    .bg(palette.surface)
-                    .text_size(px(10.0))
-                    .text_color(palette.muted)
-                    .child("v2.6 DESKTOP"),
-            );
+            .child(tag(Badge::new(&self.look, "v2.6 DESKTOP").variant(BadgeVariant::Surface).tone(Tone::Gray)));
         div()
             .luma_focus_scope(&self.focus_scope)
             .debug_selector(|| "photolab-darkroom-header".into())

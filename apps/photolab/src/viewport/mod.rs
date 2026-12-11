@@ -49,6 +49,8 @@ pub(crate) struct Viewport {
     /// Set when every slot was in flight, so paint asks for another frame.
     retry: Arc<AtomicBool>,
     state: State,
+    /// The last frame failed to render: shown over the image until a frame renders again.
+    render_error: Option<SharedString>,
     /// The name of the file last opened, kept once it has loaded.
     file_name: Option<SharedString>,
     /// Draw the display's color status in the corner. A layout that puts its own readouts there hides it.
@@ -93,6 +95,7 @@ impl Viewport {
             surface: Arc::default(),
             retry: Arc::default(),
             state: State::Empty,
+            render_error: None,
             file_name: None,
             show_status: true,
             camera: Camera { center: [0.0; 2], zoom: 1.0 },
@@ -136,8 +139,16 @@ impl Viewport {
         self.as_shot
     }
 
+    /// Take new adjustments. A white balance no light has is pulled to the nearest real one, so every
+    /// editor (Develop's sliders, the Darkroom's field) snaps back instead of failing the frame.
     pub fn set_adjustments(&mut self, adjust: Adjustments, cx: &mut Context<Self>) {
+        let asked = adjust;
+        let adjust = asked.with_real_white();
         if adjust == self.adjust {
+            // The editor still shows the white it asked for: have it follow the viewport back.
+            if adjust != asked {
+                cx.notify();
+            }
             return;
         }
         let orientation = self.adjust.geometry.orientation;
@@ -294,7 +305,8 @@ impl Viewport {
     pub fn open_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let name: SharedString = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()).into();
         self.state = State::Loading(name.clone());
-        self.file_name = Some(name);
+        self.render_error = None;
+        self.file_name = Some(name.clone());
         cx.notify();
         self.task = Some(cx.spawn(async move |this, cx| {
             let result = cx.background_executor().spawn(async move { decode::decode(&path) }).await;
@@ -305,7 +317,10 @@ impl Viewport {
                         this.render_frame(cx);
                         this.request_histogram(cx);
                     }
-                    Err(error) => this.state = State::Failed(format!("{error:#}").into()),
+                    Err(error) => {
+                        log::error!("opening {name}: {error:#}");
+                        this.state = State::Failed(format!("{error:#}").into());
+                    }
                 }
                 cx.notify();
             });
@@ -353,7 +368,27 @@ impl Viewport {
         self.image.map_or(0.01, |image| self.fit(image).zoom * 0.5)
     }
 
-    fn render_frame(&mut self, _cx: &mut Context<Self>) {
+    /// The current frame's render error, if it failed, for the overlay.
+    #[cfg(test)]
+    pub(crate) fn render_error(&self) -> Option<&SharedString> {
+        self.render_error.as_ref()
+    }
+
+    /// Note how the last render went: log a new failure once, and clear the overlay once a frame renders.
+    fn set_render_error(&mut self, error: Option<SharedString>, cx: &mut Context<Self>) {
+        if self.render_error == error {
+            return;
+        }
+        match (&self.render_error, &error) {
+            (_, Some(error)) => log::error!("rendering the frame: {error}"),
+            (Some(_), None) => log::info!("rendering recovered"),
+            (None, None) => {}
+        }
+        self.render_error = error;
+        cx.notify();
+    }
+
+    fn render_frame(&mut self, cx: &mut Context<Self>) {
         let adjust = self.drawn_adjustments();
         let (Some(develop), true) = (&self.develop, self.image.is_some() && !self.extent.contains(&0)) else {
             return;
@@ -363,9 +398,10 @@ impl Viewport {
             Ok(Some(surface)) => {
                 *self.surface.lock().unwrap_or_else(|error| error.into_inner()) = Some(surface);
                 self.retry.store(false, Ordering::Release);
+                self.set_render_error(None, cx);
             }
             Ok(None) => self.retry.store(true, Ordering::Release),
-            Err(error) => self.state = State::Failed(format!("{error:#}").into()),
+            Err(error) => self.set_render_error(Some(format!("{error:#}").into()), cx),
         }
     }
 
@@ -462,7 +498,7 @@ impl Render for Viewport {
             State::Empty => Some("Open a DNG with ⌘O or the folder button".into()),
             State::Loading(name) => Some(format!("Decoding {name}…").into()),
             State::Failed(error) => Some(error.clone()),
-            State::Ready { .. } => None,
+            State::Ready { .. } => self.render_error.clone(),
         };
         div()
             .id("photolab-viewport")
@@ -535,6 +571,7 @@ impl Render for Viewport {
             }))
             .children(message.map(|message| {
                 div()
+                    .debug_selector(|| "photolab-viewport-message".into())
                     .absolute()
                     .size_full()
                     .flex()
@@ -565,5 +602,54 @@ mod tests {
             panic!("expected a failure, found {state:?}")
         };
         assert!(message.contains("photolab-test.dng"), "{message}");
+    }
+
+    #[test]
+    fn a_failed_frame_shows_over_the_image_until_a_frame_renders_again() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| xgpui_luma::init(cx).unwrap());
+        let (viewport, cx) = app.add_window_view(|_, _| Viewport::new(crate::theme::default_look()));
+        let ready = State::Ready { label: "test".into(), size: [8, 8] };
+        viewport.update(cx, |viewport, cx| {
+            viewport.state = ready.clone();
+            cx.notify();
+        });
+        let message_shown = |cx: &mut gpui::VisualTestContext| {
+            cx.run_until_parked();
+            cx.debug_bounds("photolab-viewport-message").is_some()
+        };
+        assert!(!message_shown(cx), "a ready image has no message");
+
+        viewport.update(cx, |viewport, cx| viewport.set_render_error(Some("the surface was invalidated".into()), cx));
+        assert!(message_shown(cx), "a failed frame shows its error over the image");
+        assert_eq!(cx.update(|_, cx| viewport.read(cx).state().clone()), ready, "the image stays loaded");
+        assert_eq!(
+            cx.update(|_, cx| viewport.read(cx).render_error().cloned()),
+            Some("the surface was invalidated".into())
+        );
+
+        viewport.update(cx, |viewport, cx| viewport.set_render_error(None, cx));
+        assert!(!message_shown(cx), "the next good frame clears it");
+    }
+    #[test]
+    fn a_white_no_light_has_is_pulled_to_the_nearest_real_one() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| xgpui_luma::init(cx).unwrap());
+        let (viewport, cx) = app.add_window_view(|_, _| Viewport::new(crate::theme::default_look()));
+        let asked = Adjustments { temperature: 2000.0, tint: 150.0, ..Default::default() };
+        viewport.update(cx, |viewport, cx| viewport.set_adjustments(asked, cx));
+        let kept = cx.update(|_, cx| viewport.read(cx).adjustments());
+        assert_eq!(kept, asked.with_real_white());
+        assert!(kept.tint < 50.0 && kept.white_balance().is_real(), "{kept:?}");
+
+        // Asking again changes nothing, but the editor that asked is told, so it follows back.
+        let notified = std::rc::Rc::new(std::cell::Cell::new(false));
+        let _observe = cx.update(|_, cx| {
+            let notified = notified.clone();
+            cx.observe(&viewport, move |_, _| notified.set(true))
+        });
+        viewport.update(cx, |viewport, cx| viewport.set_adjustments(asked, cx));
+        cx.run_until_parked();
+        assert!(notified.get(), "the editor is told its white was limited");
     }
 }

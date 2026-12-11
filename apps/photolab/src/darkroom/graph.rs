@@ -2,19 +2,22 @@
 //! for the selected node's controls, and the processing pipeline below as a graph of node cards.
 //!
 //! A skeleton: the nodes, wire and wipe hold the mockup's positions, the selected node is fixed (Tone
-//! Curve), the values follow the viewport, and the buttons do nothing yet. Both sides of the wipe
-//! show the edit; the left is not the original yet.
+//! Curve), the values follow the viewport, and the bypass toggle and buttons change nothing yet. Both
+//! sides of the wipe show the edit; the left is not the original yet.
 use std::sync::Arc;
 
 use gpui::{
-    Bounds, Context, Div, Entity, Hsla, IntoElement, PathBuilder, Pixels, Render, Subscription, Window, canvas, div,
-    point, prelude::*, px, relative, rgb,
+    Bounds, Context, Div, Entity, IntoElement, PathBuilder, Pixels, Render, Subscription, Window, canvas, div, point,
+    prelude::*, px, relative,
 };
 use xgpui_luma::controls::button::Button;
+use xgpui_luma::controls::toggle::Toggle;
 use xgpui_luma::prelude::HasPresenter;
-use xgpui_luma_look_radix::{self as radix, ButtonSize, Look, ScaleFamily};
+use xgpui_luma_look_radix::{
+    self as radix, Accent, Badge, BadgeVariant, ButtonSize, Card, CardSize, Look, ScaleFamily, Tone,
+};
 
-use super::vector::{MONO, Palette, SANS, outlined, photo_frame};
+use super::chrome::{MONO, Palette, SANS, dot_toggle, glass, hue_look, outlined, photo_frame, tag};
 use crate::engine::adjust::Adjustments;
 use crate::viewport::Viewport;
 
@@ -69,37 +72,38 @@ impl NodeParam {
     }
 }
 
-/// A node of the pipeline: its title, dot color, place in the graph and parameters.
+/// A node of the pipeline: its title, the Radix scale and step of its dot, its place in the graph and
+/// its parameters.
 pub(crate) struct Node {
     title: &'static str,
-    color: u32,
+    color: (&'static str, usize),
     at: (f32, f32),
     params: &'static [NodeParam],
 }
 
 /// The starting pipeline, in order, at the mockup's positions.
 pub(crate) const PIPELINE: [Node; 4] = [
-    Node { title: "RAW Input", color: 0x71717a, at: (45.0, 110.0), params: &[NodeParam::Gain] },
+    Node { title: "RAW Input", color: ("gray", 9), at: (45.0, 110.0), params: &[NodeParam::Gain] },
     Node {
         title: "Tone Curve",
-        color: 0x38bdf8,
+        color: ("sky", 11),
         at: (255.0, 75.0),
         params: &[NodeParam::Contrast, NodeParam::MicroContrast],
     },
     Node {
         title: "Color Vector",
-        color: 0xf59e0b,
+        color: ("amber", 11),
         at: (475.0, 125.0),
         params: &[NodeParam::Kelvin, NodeParam::Chroma],
     },
-    Node { title: "Display Out", color: 0x10b981, at: (695.0, 105.0), params: &[NodeParam::OpticVignette] },
+    Node { title: "Display Out", color: ("green", 11), at: (695.0, 105.0), params: &[NodeParam::OpticVignette] },
 ];
 
-/// The nodes on offer: a label and its color.
-const ADDABLE: [(&str, &str, u32); 3] = [
-    ("photolab-darkroom-add-halation", "+ Halation", 0xf59e0b),
-    ("photolab-darkroom-add-dehaze", "+ Dehaze", 0x38bdf8),
-    ("photolab-darkroom-add-vignette", "+ Vignette", 0xc084fc),
+/// The nodes on offer: a label and its Radix hue.
+const ADDABLE: [(&str, &str, Accent); 3] = [
+    ("photolab-darkroom-add-halation", "+ Halation", Accent::Amber),
+    ("photolab-darkroom-add-dehaze", "+ Dehaze", Accent::Sky),
+    ("photolab-darkroom-add-vignette", "+ Vignette", Accent::Purple),
 ];
 
 /// The wire between two nodes, from the output port of `from` to the input port of `to`: a cubic
@@ -115,26 +119,28 @@ pub(crate) struct NodeGraphView {
     look: Arc<Look>,
     viewport: Entity<Viewport>,
     blueprint: bool,
-    bypass: Entity<Button>,
+    bypass: Toggle,
     add: [Entity<Button>; 3],
     _observe: Subscription,
 }
 
 impl NodeGraphView {
     pub fn new(look: &Arc<Look>, viewport: Entity<Viewport>, cx: &mut Context<Self>) -> Self {
-        let bypass = radix::Button::new("photolab-darkroom-bypass")
-            .look(look)
-            .soft()
-            .size(ButtonSize::One)
-            .label("ACTIVE")
-            .spawn(cx);
-        let add = ADDABLE.map(|(id, label, color)| {
+        let palette = Palette::new(look);
+        let bypass = dot_toggle(
+            "photolab-darkroom-bypass",
+            &hue_look(Accent::Green),
+            ("ACTIVE", palette.green),
+            ("BYPASSED", palette.red),
+        )
+        .selected(true)
+        .spawn(cx);
+        let add = ADDABLE.map(|(id, label, accent)| {
             radix::Button::new(id)
-                .look(look)
+                .look(&hue_look(accent))
                 .outline()
-                .gray()
                 .size(ButtonSize::One)
-                .content(move |_, _| div().text_color(rgb(color)).child(label))
+                .label(label)
                 .spawn(cx)
         });
         Self {
@@ -150,22 +156,6 @@ impl NodeGraphView {
     pub fn set_blueprint(&mut self, blueprint: bool, cx: &mut Context<Self>) {
         self.blueprint = blueprint;
         cx.notify();
-    }
-
-    /// A small label over a corner of the preview.
-    fn badge(palette: Palette, text: &'static str, color: Hsla, border: Hsla) -> Div {
-        div()
-            .absolute()
-            .top(px(12.0))
-            .px(px(8.0))
-            .py(px(2.0))
-            .rounded(px(4.0))
-            .bg(palette.void.opacity(0.8))
-            .border_1()
-            .border_color(border)
-            .text_size(px(10.0))
-            .text_color(color)
-            .child(text)
     }
 
     /// The divider between the original on the left and the pipeline's output on the right.
@@ -202,14 +192,9 @@ impl NodeGraphView {
     /// The selected node's controls, floating over the preview's corner.
     fn node_card(&self, palette: Palette, adjust: &Adjustments) -> Div {
         let node = &PIPELINE[SELECTED];
-        let card = div()
-            .debug_selector(|| "photolab-darkroom-node-card".into())
+        let content = div()
             .w(px(256.0))
             .p(px(10.0))
-            .rounded(px(8.0))
-            .bg(palette.void.opacity(0.9))
-            .border_1()
-            .border_color(palette.wire)
             .flex()
             .flex_col()
             .gap(px(6.0))
@@ -226,7 +211,7 @@ impl NodeGraphView {
                             .flex()
                             .items_center()
                             .gap(px(6.0))
-                            .child(div().size(px(8.0)).rounded_full().bg(rgb(node.color)))
+                            .child(div().size(px(8.0)).rounded_full().bg(palette.scale(node.color.0, node.color.1)))
                             .child(div().text_size(px(11.0)).font_weight(gpui::FontWeight::SEMIBOLD).child(node.title)),
                     )
                     .child(self.bypass.clone()),
@@ -258,6 +243,10 @@ impl NodeGraphView {
                             .child(param.value(adjust)),
                     )
             }));
+        let card = glass(&self.look, 8.0)
+            .child(content)
+            .into_element()
+            .debug_selector(|| "photolab-darkroom-node-card".into());
         div()
             .absolute()
             .right(px(12.0))
@@ -266,13 +255,11 @@ impl NodeGraphView {
     }
 
     fn preview(&self, palette: Palette, adjust: &Adjustments) -> Div {
-        photo_frame(&self.viewport, palette, self.blueprint)
+        let corner = |badge: Badge| tag(badge.variant(BadgeVariant::Surface)).absolute().top(px(12.0));
+        photo_frame(&self.look, &self.viewport, self.blueprint)
             .child(Self::wipe(palette))
-            .child(Self::badge(palette, "RAW LOG (BYPASSED)", palette.muted, palette.hairline).left(px(12.0)))
-            .child(
-                Self::badge(palette, "NODE PIPELINE OUTPUT", palette.accent, palette.accent.opacity(0.4))
-                    .right(px(12.0)),
-            )
+            .child(corner(Badge::new(&self.look, "RAW LOG (BYPASSED)").tone(Tone::Gray)).left(px(12.0)))
+            .child(corner(Badge::new(&self.look, "NODE PIPELINE OUTPUT")).right(px(12.0)))
             .child(self.node_card(palette, adjust))
     }
 
@@ -319,7 +306,13 @@ impl NodeGraphView {
                             .items_center()
                             .gap(px(6.0))
                             .min_w_0()
-                            .child(div().flex_none().size(px(8.0)).rounded_full().bg(rgb(node.color)))
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .size(px(8.0))
+                                    .rounded_full()
+                                    .bg(palette.scale(node.color.0, node.color.1)),
+                            )
                             .child(
                                 div()
                                     .overflow_hidden()
@@ -367,16 +360,8 @@ impl NodeGraphView {
                     .items_center()
                     .gap(px(8.0))
                     .child(
-                        div()
-                            .px(px(8.0))
-                            .py(px(4.0))
-                            .rounded(px(4.0))
-                            .bg(palette.void)
-                            .border_1()
-                            .border_color(palette.hairline)
-                            .text_size(px(11.0))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child("PIPELINE GRAPH"),
+                        tag(Badge::new(&self.look, "PIPELINE GRAPH").variant(BadgeVariant::Surface).tone(Tone::Gray))
+                            .font_weight(gpui::FontWeight::SEMIBOLD),
                     )
                     .child(
                         div()
@@ -410,23 +395,21 @@ impl NodeGraphView {
         )
         .absolute()
         .size_full();
-        let graph = div()
-            .debug_selector(|| "photolab-darkroom-graph".into())
-            .relative()
-            .size_full()
-            .rounded(px(12.0))
-            .border_1()
-            .border_color(palette.hairline)
-            .bg(palette.panel.opacity(0.9))
-            .overflow_hidden()
+        let fill = palette.panel.opacity(0.9);
+        let graph = Card::new(&self.look)
+            .size(CardSize::Three)
+            .style_override(move |style| {
+                style.background = Some(fill);
+                style.padding = 0.0;
+            })
             .child(header)
             .child(wires)
-            .children(PIPELINE.iter().enumerate().map(|(index, node)| Self::node(palette, index, node, adjust)));
-        if self.blueprint {
-            graph.border_dashed().border_color(palette.accent.opacity(0.55))
-        } else {
-            graph
-        }
+            .children(PIPELINE.iter().enumerate().map(|(index, node)| Self::node(palette, index, node, adjust)))
+            .into_element()
+            .debug_selector(|| "photolab-darkroom-graph".into())
+            .size_full()
+            .overflow_hidden();
+        outlined(graph, self.blueprint, palette.accent)
     }
 }
 

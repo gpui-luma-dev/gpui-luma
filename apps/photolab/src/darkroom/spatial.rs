@@ -3,18 +3,17 @@
 //! on the image; a legend of the canvas gestures and the active mode run along the bottom.
 //!
 //! The pieces are read-only placeholders: the pill follows the viewport, the ring holds the mockup's
-//! position, and the buttons do nothing yet.
+//! position, and the buttons do nothing yet. The pill and chips are the studio's glass cards.
 use std::sync::Arc;
 
 use gpui::{
     Context, Div, Entity, Hsla, IntoElement, Render, SharedString, Subscription, Window, div, prelude::*, px, relative,
-    rgb,
 };
 use xgpui_luma::controls::button::Button;
 use xgpui_luma::prelude::HasPresenter;
-use xgpui_luma_look_radix::{self as radix, ButtonSize, Look};
+use xgpui_luma_look_radix::{self as radix, Accent, Badge, BadgeVariant, ButtonSize, Look};
 
-use super::vector::{MONO, Palette, outlined, photo_frame};
+use super::chrome::{MONO, Palette, glass, hue_look, outlined, photo_frame, tag};
 use crate::viewport::{State, Viewport};
 
 /// The key light's ring and the handle at its center.
@@ -22,12 +21,11 @@ const RING: f32 = 160.0;
 const HANDLE: f32 = 32.0;
 /// Where the key light starts, as fractions of the photo's width and height.
 const KEY_LIGHT: (f32, f32) = (0.62, 0.34);
-/// Fixed hues of the mockup's legend: the key light and the right-click hint.
-const AMBER: u32 = 0xf59e0b;
-const EMERALD: u32 = 0x34d399;
 
 pub(crate) struct SpatialView {
     look: Arc<Look>,
+    /// The key light's own hue, for its tag.
+    amber: Look,
     viewport: Entity<Viewport>,
     blueprint: bool,
     actions: Entity<Button>,
@@ -52,6 +50,7 @@ impl SpatialView {
             .spawn(cx);
         Self {
             look: look.clone(),
+            amber: hue_look(Accent::Amber),
             blueprint: false,
             actions,
             radial,
@@ -69,8 +68,8 @@ impl SpatialView {
     fn pill(&self, palette: Palette, cx: &mut Context<Self>) -> Div {
         let viewport = self.viewport.read(cx);
         let (status, camera): (Hsla, Option<SharedString>) = match viewport.state() {
-            State::Ready { label, .. } => (rgb(EMERALD).into(), Some(label.clone())),
-            State::Loading(_) => (rgb(AMBER).into(), Some("DECODING…".into())),
+            State::Ready { label, .. } => (palette.green, Some(label.clone())),
+            State::Loading(_) => (palette.amber, Some("DECODING…".into())),
             State::Failed(_) => (palette.dim, Some("FAILED".into())),
             State::Empty => (palette.dim, None),
         };
@@ -78,18 +77,13 @@ impl SpatialView {
         let exposure = format!("{:+.2} EV", viewport.adjustments().exposure);
         let histogram = viewport.histogram().cloned();
         let group = || div().flex().items_center().gap(px(8.0));
-        let pill =
+        let row =
             div()
-                .debug_selector(|| "photolab-darkroom-pill".into())
                 .flex()
                 .items_center()
                 .gap(px(12.0))
                 .px(px(14.0))
                 .py(px(6.0))
-                .rounded_full()
-                .bg(palette.void.opacity(0.8))
-                .border_1()
-                .border_color(palette.hairline)
                 .child(
                     group()
                         .pr(px(8.0))
@@ -118,12 +112,16 @@ impl SpatialView {
                         ),
                 )
                 .child(group().gap(px(6.0)).child(self.actions.clone()).child(self.radial.clone()));
+        let pill = glass(&self.look, 999.0)
+            .child(row)
+            .into_element()
+            .debug_selector(|| "photolab-darkroom-pill".into());
         outlined(div().rounded_full(), self.blueprint, palette.accent).child(pill)
     }
 
     /// The key light: a dashed falloff ring around a draggable handle, labelled with its position.
     fn key_light(&self, palette: Palette) -> Div {
-        let amber: Hsla = rgb(AMBER).into();
+        let amber = palette.amber;
         let (x, y) = KEY_LIGHT;
         div()
             .debug_selector(|| "photolab-darkroom-key-light".into())
@@ -161,34 +159,17 @@ impl SpatialView {
                             .child(div().size(px(8.0)).rounded_full().bg(amber)),
                     ),
             )
-            .child(
-                div()
-                    .px(px(6.0))
-                    .py(px(2.0))
-                    .rounded(px(4.0))
-                    .bg(palette.void.opacity(0.85))
-                    .border_1()
-                    .border_color(amber.opacity(0.4))
-                    .text_size(px(10.0))
-                    .text_color(amber)
-                    .child(format!("KEY LIGHT {:.0}%, {:.0}%", x * 100.0, y * 100.0)),
-            )
+            .child(tag(Badge::new(&self.amber, format!("KEY LIGHT {:.0}%, {:.0}%", x * 100.0, y * 100.0))
+                .variant(BadgeVariant::Surface)))
     }
 
     /// The canvas gestures, keyword first, and the tool the vertical drag scrubs.
     fn legend(&self, palette: Palette) -> Div {
-        let chip = || {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(12.0))
-                .px(px(12.0))
-                .py(px(6.0))
-                .rounded(px(8.0))
-                .bg(palette.void.opacity(0.8))
-                .border_1()
-                .border_color(palette.hairline)
-                .text_size(px(11.0))
+        let chip = |id: &'static str, row: Div| {
+            glass(&self.look, 8.0)
+                .child(row.flex().items_center().px(px(12.0)).py(px(6.0)).text_size(px(11.0)))
+                .into_element()
+                .debug_selector(move || id.into())
         };
         let hint = |key: &'static str, color: Hsla, text: &'static str| {
             div()
@@ -207,35 +188,32 @@ impl SpatialView {
             .justify_between()
             .items_end()
             .gap(px(8.0))
-            .child(
-                chip()
-                    .debug_selector(|| "photolab-darkroom-legend".into())
+            .child(chip(
+                "photolab-darkroom-legend",
+                div()
+                    .gap(px(12.0))
                     .child(hint("DRAG UP/DOWN", palette.accent, " on Sky/Ground: Targeted Exposure"))
                     .child(bar())
-                    .child(hint("DRAG RING", rgb(AMBER).into(), ": Spatial Key Light"))
+                    .child(hint("DRAG RING", palette.amber, ": Spatial Key Light"))
                     .child(bar())
-                    .child(hint("RIGHT-CLICK", rgb(EMERALD).into(), ": Radial Pie HUD")),
-            )
-            .child(
-                chip()
-                    .debug_selector(|| "photolab-darkroom-active-mode".into())
-                    .border_color(palette.wire)
-                    .gap(px(6.0))
-                    .child(div().text_color(palette.text).child("ACTIVE MODE:"))
-                    .child(
-                        div()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(palette.accent)
-                            .child("TARGETED LUMINANCE"),
-                    ),
-            )
+                    .child(hint("RIGHT-CLICK", palette.green, ": Radial Pie HUD")),
+            ))
+            .child(chip(
+                "photolab-darkroom-active-mode",
+                div().gap(px(6.0)).child(div().text_color(palette.text).child("ACTIVE MODE:")).child(
+                    div()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(palette.accent)
+                        .child("TARGETED LUMINANCE"),
+                ),
+            ))
     }
 }
 
 impl Render for SpatialView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = Palette::new(&self.look);
-        let frame = photo_frame(&self.viewport, palette, self.blueprint)
+        let frame = photo_frame(&self.look, &self.viewport, self.blueprint)
             .child(self.key_light(palette))
             .child(self.legend(palette))
             .child(

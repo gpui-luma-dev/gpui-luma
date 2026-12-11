@@ -19,7 +19,7 @@ use crate::engine::geometry::STRAIGHTEN_RANGE;
 use crate::theme::PhotolabLookExt;
 use crate::viewport::Viewport;
 
-mod param;
+pub(crate) mod param;
 
 use param::Param;
 
@@ -401,7 +401,7 @@ impl Render for DevelopPanel {
             .flex()
             .flex_col()
             .gap(px(14.0))
-            .child(crate::histogram_view::histogram_view(&self.look, histogram))
+            .child(crate::histogram_view::histogram_view(&self.look, histogram, crate::histogram_view::HEIGHT))
             .child(
                 div()
                     .flex()

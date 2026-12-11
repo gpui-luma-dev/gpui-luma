@@ -8,7 +8,8 @@ use xgpui_luma_look_radix::Look;
 use crate::engine::histogram::{BINS, Histogram};
 use crate::theme::PhotolabLookExt;
 
-const HEIGHT: f32 = 96.0;
+/// The Develop panel's histogram height.
+pub(crate) const HEIGHT: f32 = 96.0;
 
 /// A point on the plot: bin `bin` of a channel at height `count`, scaled by square root so that
 /// small populations stay visible next to a tall peak.
@@ -56,11 +57,12 @@ fn paint_channel(
     }
 }
 
-pub(crate) fn histogram_view(look: &Look, histogram: Option<Arc<Histogram>>) -> impl IntoElement {
+/// The plot across its parent's width at `height`.
+pub(crate) fn histogram_view(look: &Look, histogram: Option<Arc<Histogram>>, height: f32) -> impl IntoElement {
     plot(look, histogram)
         .debug_selector(|| "photolab-histogram".into())
         // A fixed height: in a short, scrolling column a flex child would otherwise shrink to nothing.
-        .h(px(HEIGHT))
+        .h(px(height))
         .w_full()
 }
 

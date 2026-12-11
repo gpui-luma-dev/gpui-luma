@@ -66,6 +66,8 @@ pub(crate) fn bind_keys(cx: &mut App) {
 }
 
 fn main() {
+    // Warnings from everything, and photolab's own notes; `RUST_LOG` overrides both.
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn,photolab=info")).init();
     let (path, darkroom) = match cli::parse(std::env::args_os().skip(1)) {
         Ok(cli::Command::Window(path)) => (path, false),
         Ok(cli::Command::Darkroom(path)) => (path, true),

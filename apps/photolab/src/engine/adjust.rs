@@ -3,6 +3,8 @@
 //! Every mapping from a slider to a shader value is spelled out here, in one place. The ranges and
 //! scales are this app's own choices, not a published convention.
 
+use xgpui_color::cct::Cct;
+
 use super::denoise::Strength;
 use super::geometry::Geometry;
 use super::grading::Grading;
@@ -31,6 +33,42 @@ pub const DEFAULT_COLOR_NOISE_REDUCTION: f32 = 0.25;
 pub struct WhiteBalance {
     pub temperature: f32,
     pub tint: f32,
+}
+
+impl WhiteBalance {
+    /// Whether this is a white the engine can balance for. Not every pair in the ranges is: warm
+    /// whites with a strong positive tint lie outside the spectral locus, so no light has that color.
+    pub fn is_real(self) -> bool {
+        Cct::new(f64::from(self.temperature), f64::from(self.tint) * DUV_PER_TINT)
+            .and_then(Cct::white_point)
+            .is_ok()
+    }
+
+    /// The nearest white the engine can balance for: the same temperature, with the tint pulled
+    /// toward neutral to the last whole step that is still a real white. Neutral lies on the
+    /// Planckian locus, so it always is at a supported temperature.
+    pub fn limited(self) -> Self {
+        let neutral = Self { tint: 0.0, ..self };
+        if self.is_real() || !neutral.is_real() {
+            return self;
+        }
+        let (mut real, mut unreal) = (0.0_f32, self.tint);
+        while (unreal - real).abs() > 0.5 {
+            let middle = (real + unreal) / 2.0;
+            if (Self { tint: middle, ..self }).is_real() {
+                real = middle;
+            } else {
+                unreal = middle;
+            }
+        }
+        // Then the whole steps: out from the bisection's real point while the next one is still real.
+        let step = self.tint.signum();
+        let mut tint = real.trunc();
+        while (Self { tint: tint + step, ..self }).is_real() {
+            tint += step;
+        }
+        Self { tint, ..self }
+    }
 }
 
 /// The rendering the sliders start from.
@@ -177,8 +215,49 @@ impl Adjustments {
     pub fn white_balance(self) -> WhiteBalance {
         WhiteBalance { temperature: self.temperature, tint: self.tint }
     }
+
+    /// These adjustments with their white balance [`limited`](WhiteBalance::limited) to a real white.
+    pub fn with_real_white(self) -> Self {
+        let WhiteBalance { temperature, tint } = self.white_balance().limited();
+        Self { temperature, tint, ..self }
+    }
 }
 
 pub fn tint_from_duv(duv: f64) -> f32 {
     (duv / DUV_PER_TINT) as f32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unreal_white_keeps_its_temperature_and_pulls_its_tint_to_the_last_real_step() {
+        let white = |temperature, tint| WhiteBalance { temperature, tint };
+        // (asked, kept as is)
+        let cases = [
+            (white(6500.0, 150.0), true),
+            (white(2000.0, -150.0), true),
+            (white(2000.0, 40.0), true),
+            (white(2000.0, 150.0), false),
+            (white(2000.0, 50.0), false),
+            (white(2750.0, 150.0), false),
+            (white(3000.0, 150.0), false),
+        ];
+        for (asked, kept) in cases {
+            let limited = asked.limited();
+            assert_eq!(limited == asked, kept, "{asked:?} became {limited:?}");
+            assert!(limited.is_real(), "{asked:?}: {limited:?} is real");
+            assert_eq!(limited.temperature, asked.temperature, "{asked:?} keeps its temperature");
+            if !kept {
+                assert!(limited.tint >= 0.0 && limited.tint < asked.tint, "{asked:?}: {limited:?} toward neutral");
+                assert_eq!(limited.tint.fract(), 0.0, "{limited:?} is a whole step");
+                assert!(!white(asked.temperature, limited.tint + 1.0).is_real(), "{limited:?} is the last real step");
+            }
+        }
+        let adjust = Adjustments { temperature: 2000.0, tint: 150.0, exposure: 1.0, ..Default::default() };
+        let real = adjust.with_real_white();
+        assert_eq!((real.exposure, real.temperature), (1.0, 2000.0), "only the tint changes");
+        assert!(real.white_balance().is_real());
+    }
 }

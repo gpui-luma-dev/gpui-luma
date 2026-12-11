@@ -2,7 +2,7 @@
 use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Param {
+pub(crate) enum Param {
     Exposure,
     Contrast,
     Highlights,
@@ -118,7 +118,7 @@ impl Param {
         }
     }
 
-    pub(super) fn range(self) -> (f32, f32) {
+    pub(crate) fn range(self) -> (f32, f32) {
         match self {
             Self::Exposure => EXPOSURE_RANGE,
             Self::Contrast => CONTRAST_RANGE,
@@ -132,7 +132,7 @@ impl Param {
         }
     }
 
-    pub(super) fn step(self) -> f32 {
+    pub(crate) fn step(self) -> f32 {
         match self {
             Self::Temperature => 50.0,
             Self::Straighten => 0.1,
@@ -142,7 +142,7 @@ impl Param {
     }
 
     /// The grading sliders read and write the tint of `range`; the others ignore it.
-    pub(super) fn get(self, adjust: &Adjustments, range: usize) -> f32 {
+    pub(crate) fn get(self, adjust: &Adjustments, range: usize) -> f32 {
         match self {
             Self::Exposure => adjust.exposure,
             Self::Contrast => adjust.contrast,
@@ -168,7 +168,7 @@ impl Param {
         }
     }
 
-    pub(super) fn set(self, adjust: &mut Adjustments, range: usize, value: f32) {
+    pub(crate) fn set(self, adjust: &mut Adjustments, range: usize, value: f32) {
         match self {
             Self::Exposure => adjust.exposure = value,
             Self::Contrast => adjust.contrast = value,
@@ -194,7 +194,7 @@ impl Param {
         }
     }
 
-    pub(super) fn display(self, value: f32) -> String {
+    pub(crate) fn display(self, value: f32) -> String {
         match self {
             Self::Exposure => format!("{value:+.2} EV"),
             Self::Temperature => format!("{value:.0} K"),

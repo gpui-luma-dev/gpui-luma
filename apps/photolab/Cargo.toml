@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 anyhow = { workspace = true }
 bytemuck = { version = "1", features = ["derive"] }
+env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
 gpui = { workspace = true }
 gpui_platform = { workspace = true }
 image = { workspace = true, features = ["png"] }
