@@ -1,7 +1,7 @@
 //! The user's develop adjustments: plain data the display pass reads.
 //!
 //! Every mapping from a slider to a shader value is spelled out here, in one place. The ranges and
-//! scales are spike choices, not a published convention.
+//! scales are this app's own choices, not a published convention.
 
 use super::denoise::Strength;
 use super::geometry::Geometry;

@@ -27,21 +27,11 @@ use crate::engine::{
 };
 use crate::theme::PhotolabLookExt;
 
-const MAX_ZOOM: f32 = 16.0;
-/// How much of the viewport the whole frame fills while cropping, leaving room around the handles.
-const CROP_FIT: f32 = 0.9;
-/// How near, in logical pixels, a press must be to a crop edge to take hold of it.
-const HANDLE_REACH: f32 = 14.0;
-const HANDLE_SIZE: f32 = 10.0;
+mod camera;
+mod crop;
 
-/// A crop handle being dragged, with where it started.
-#[derive(Clone, Copy)]
-struct CropDrag {
-    handle: Handle,
-    from: Point<Pixels>,
-    start: Rect,
-    ratio: Option<f32>,
-}
+pub(crate) use camera::Camera;
+use crop::{CROP_FIT, CropDrag, paint_crop};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum State {
@@ -49,36 +39,6 @@ pub(crate) enum State {
     Loading(SharedString),
     Ready { label: SharedString, size: [u32; 2] },
     Failed(SharedString),
-}
-
-/// A window onto the image: where it is centered (image pixels) and how large it is drawn
-/// (physical pixels per image pixel).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Camera {
-    pub center: [f32; 2],
-    pub zoom: f32,
-}
-
-impl Camera {
-    /// The whole image, centered, as large as fits.
-    pub fn fit(extent: [u32; 2], image: [u32; 2]) -> Self {
-        let zoom = (extent[0] as f32 / image[0] as f32).min(extent[1] as f32 / image[1] as f32);
-        Self { center: [image[0] as f32 / 2.0, image[1] as f32 / 2.0], zoom: zoom.max(f32::MIN_POSITIVE) }
-    }
-
-    /// Pan by a screen delta in physical pixels.
-    pub fn pan(&mut self, delta: [f32; 2]) {
-        self.center = [self.center[0] - delta[0] / self.zoom, self.center[1] - delta[1] / self.zoom];
-    }
-
-    /// Zoom by `factor`, keeping the image point under `offset` (physical pixels from the viewport
-    /// center) fixed.
-    pub fn zoom_at(&mut self, offset: [f32; 2], factor: f32, min_zoom: f32) {
-        let zoom = (self.zoom * factor).clamp(min_zoom, MAX_ZOOM.max(min_zoom));
-        let under = [self.center[0] + offset[0] / self.zoom, self.center[1] + offset[1] / self.zoom];
-        self.center = [under[0] - offset[0] / zoom, under[1] - offset[1] / zoom];
-        self.zoom = zoom;
-    }
 }
 
 pub(crate) struct Viewport {
@@ -267,155 +227,6 @@ impl Viewport {
         adjust
     }
 
-    pub fn is_cropping(&self) -> bool {
-        self.cropping.is_some()
-    }
-
-    pub fn is_menu_open(&self) -> bool {
-        self.menu_open
-    }
-
-    pub fn set_menu_open(&mut self, open: bool) {
-        self.menu_open = open;
-    }
-
-    /// The locked crop ratio, long side over short side.
-    pub fn crop_ratio(&self) -> Option<f32> {
-        self.crop_ratio
-    }
-
-    pub fn toggle_crop(&mut self, cx: &mut Context<Self>) {
-        if self.cropping.is_some() {
-            self.finish_crop(cx);
-        } else if self.image.is_some() {
-            self.show_original = false;
-            self.cropping = Some(self.adjust.geometry);
-            self.crop_changed_mode(cx);
-        }
-    }
-
-    /// Keep the crop and close the editor.
-    pub fn finish_crop(&mut self, cx: &mut Context<Self>) {
-        if self.cropping.take().is_some() {
-            self.crop_changed_mode(cx);
-        }
-    }
-
-    /// Close the editor and put back the geometry it opened with.
-    pub fn cancel_crop(&mut self, cx: &mut Context<Self>) {
-        let Some(before) = self.cropping.take() else { return };
-        self.adjust.geometry = before;
-        self.crop_changed_mode(cx);
-    }
-
-    fn crop_changed_mode(&mut self, cx: &mut Context<Self>) {
-        self.drag = None;
-        self.crop_drag = None;
-        self.layout(true);
-        self.apply_denoise();
-        self.render_frame(cx);
-        self.request_histogram(cx);
-        cx.notify();
-    }
-
-    fn edit_geometry(&mut self, edit: impl FnOnce(&mut Geometry), cx: &mut Context<Self>) {
-        if self.image.is_none() {
-            return;
-        }
-        let mut adjust = self.adjust;
-        edit(&mut adjust.geometry);
-        self.set_adjustments(adjust, cx);
-    }
-
-    pub fn rotate_right(&mut self, cx: &mut Context<Self>) {
-        self.edit_geometry(Geometry::rotate_right, cx);
-    }
-
-    pub fn rotate_left(&mut self, cx: &mut Context<Self>) {
-        self.edit_geometry(Geometry::rotate_left, cx);
-    }
-
-    pub fn flip_horizontal(&mut self, cx: &mut Context<Self>) {
-        self.edit_geometry(Geometry::flip_horizontal, cx);
-    }
-
-    pub fn flip_vertical(&mut self, cx: &mut Context<Self>) {
-        self.edit_geometry(Geometry::flip_vertical, cx);
-    }
-
-    /// `long_over_short` in the orientation the crop has now.
-    fn oriented_ratio(&self, long_over_short: f32) -> f32 {
-        if self.adjust.geometry.crop_ratio(self.source) >= 1.0 {
-            long_over_short
-        } else {
-            1.0 / long_over_short
-        }
-    }
-
-    /// Lock the crop to a ratio (long side over short side), or free it.
-    pub fn set_crop_ratio(&mut self, ratio: Option<f32>, cx: &mut Context<Self>) {
-        self.crop_ratio = ratio;
-        if let Some(ratio) = ratio {
-            let (ratio, source) = (self.oriented_ratio(ratio), self.source);
-            self.edit_geometry(|geometry| geometry.crop = geometry.with_ratio(source, ratio), cx);
-        }
-        cx.notify();
-    }
-
-    /// Turn the crop from landscape to portrait or back.
-    pub fn swap_crop_ratio(&mut self, cx: &mut Context<Self>) {
-        let source = self.source;
-        self.edit_geometry(
-            |geometry| geometry.crop = geometry.with_ratio(source, 1.0 / geometry.crop_ratio(source)),
-            cx,
-        );
-    }
-
-    /// The crop rectangle on screen, in window coordinates, while cropping.
-    fn crop_bounds(&self) -> Option<Bounds<Pixels>> {
-        let image = self.image.filter(|_| self.cropping.is_some())?;
-        let crop = self.adjust.geometry.effective_crop(self.source);
-        let center = self.bounds.center();
-        let to_screen = |x: f32, y: f32| {
-            let offset = |at: f32, axis: usize| {
-                px((at * image[axis] as f32 - self.camera.center[axis]) * self.camera.zoom / self.scale)
-            };
-            point(center.x + offset(x, 0), center.y + offset(y, 1))
-        };
-        Some(Bounds::from_corners(to_screen(crop.x, crop.y), to_screen(crop.x + crop.w, crop.y + crop.h)))
-    }
-
-    /// Which part of the crop rectangle is at `position`.
-    fn handle_at(&self, position: Point<Pixels>) -> Option<Handle> {
-        let crop = self.crop_bounds()?;
-        let reach = px(HANDLE_REACH);
-        if !crop.dilate(reach).contains(&position) {
-            return None;
-        }
-        let side = |at: Pixels, near: Pixels, far: Pixels| {
-            let (to_near, to_far) = ((at - near).abs(), (at - far).abs());
-            if to_near <= reach && to_near <= to_far {
-                -1
-            } else if to_far <= reach {
-                1
-            } else {
-                0
-            }
-        };
-        Some(Handle { x: side(position.x, crop.left(), crop.right()), y: side(position.y, crop.top(), crop.bottom()) })
-    }
-
-    fn drag_crop(&mut self, drag: CropDrag, position: Point<Pixels>, cx: &mut Context<Self>) {
-        let Some(image) = self.image else { return };
-        let fraction = |by: Pixels, side: u32| by.as_f32() * self.scale / self.camera.zoom / side as f32;
-        let delta = [fraction(position.x - drag.from.x, image[0]), fraction(position.y - drag.from.y, image[1])];
-        let source = self.source;
-        self.edit_geometry(
-            |geometry| geometry.crop = geometry.drag(source, drag.start, drag.handle, delta, drag.ratio),
-            cx,
-        );
-    }
-
     /// The histogram of the image as displayed, once one has been counted.
     pub fn histogram(&self) -> Option<&Arc<Histogram>> {
         self.histogram.as_ref()
@@ -586,15 +397,7 @@ impl Viewport {
 
     fn mouse_down(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
         if self.cropping.is_some() {
-            self.crop_drag = self.handle_at(event.position).map(|handle| {
-                let geometry = self.adjust.geometry;
-                CropDrag {
-                    handle,
-                    from: event.position,
-                    start: geometry.effective_crop(self.source),
-                    ratio: self.crop_ratio.map(|ratio| self.oriented_ratio(ratio)),
-                }
-            });
+            self.press_crop(event.position);
             return;
         }
         if event.click_count >= 2
@@ -610,12 +413,8 @@ impl Viewport {
     }
 
     fn mouse_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        if let Some(drag) = self.crop_drag {
-            if event.pressed_button == Some(MouseButton::Left) {
-                self.drag_crop(drag, event.position, cx);
-            } else {
-                self.crop_drag = None;
-            }
+        if self.crop_drag.is_some() {
+            self.move_crop(event, cx);
             return;
         }
         let Some(last) = self.drag else { return };
@@ -634,43 +433,6 @@ impl Viewport {
     fn mouse_up(&mut self, _: &MouseUpEvent) {
         self.drag = None;
         self.crop_drag = None;
-    }
-}
-
-/// Dim what the crop leaves out, then draw its edge, thirds and handles.
-fn paint_crop(crop: Bounds<Pixels>, viewport: Bounds<Pixels>, window: &mut Window) {
-    let mut quad = |left: Pixels, top: Pixels, right: Pixels, bottom: Pixels, color: gpui::Hsla| {
-        if right > left && bottom > top {
-            window.paint_quad(gpui::fill(Bounds::from_corners(point(left, top), point(right, bottom)), color));
-        }
-    };
-    let dim = gpui::black().opacity(0.55);
-    quad(viewport.left(), viewport.top(), viewport.right(), crop.top(), dim);
-    quad(viewport.left(), crop.bottom(), viewport.right(), viewport.bottom(), dim);
-    quad(viewport.left(), crop.top(), crop.left(), crop.bottom(), dim);
-    quad(crop.right(), crop.top(), viewport.right(), crop.bottom(), dim);
-
-    let (line, third) = (gpui::white().opacity(0.85), gpui::white().opacity(0.35));
-    let one = px(1.0);
-    for step in 1..3 {
-        let x = crop.left() + crop.size.width * (step as f32 / 3.0);
-        let y = crop.top() + crop.size.height * (step as f32 / 3.0);
-        quad(x, crop.top(), x + one, crop.bottom(), third);
-        quad(crop.left(), y, crop.right(), y + one, third);
-    }
-    quad(crop.left(), crop.top(), crop.right(), crop.top() + one, line);
-    quad(crop.left(), crop.bottom() - one, crop.right(), crop.bottom(), line);
-    quad(crop.left(), crop.top(), crop.left() + one, crop.bottom(), line);
-    quad(crop.right() - one, crop.top(), crop.right(), crop.bottom(), line);
-
-    let half = px(HANDLE_SIZE / 2.0);
-    let (center, middle) = (crop.center().x, crop.center().y);
-    for x in [crop.left(), center, crop.right()] {
-        for y in [crop.top(), middle, crop.bottom()] {
-            if x != center || y != middle {
-                quad(x - half, y - half, x + half, y + half, gpui::white());
-            }
-        }
     }
 }
 
@@ -774,21 +536,6 @@ impl Render for Viewport {
 mod tests {
     use super::*;
 
-    fn close(a: f32, b: f32) {
-        assert!((a - b).abs() < 1e-3, "{a} != {b}");
-    }
-
-    #[test]
-    fn fit_centers_and_contains_the_whole_image() {
-        let camera = Camera::fit([1400, 900], [9520, 6336]);
-        close(camera.center[0], 4760.0);
-        close(camera.center[1], 3168.0);
-        // The height limits a wide window: 900 / 6336.
-        close(camera.zoom, 900.0 / 6336.0);
-        let camera = Camera::fit([900, 1400], [9520, 6336]);
-        close(camera.zoom, 900.0 / 9520.0);
-    }
-
     #[test]
     fn opening_a_missing_file_reports_the_failure_and_keeps_the_viewport_usable() {
         let mut app = gpui::TestAppContext::single();
@@ -802,55 +549,5 @@ mod tests {
             panic!("expected a failure, found {state:?}")
         };
         assert!(message.contains("photolab-test.dng"), "{message}");
-    }
-
-    #[test]
-    fn the_crop_editor_shows_the_whole_frame_and_cancel_restores_it() {
-        let mut app = gpui::TestAppContext::single();
-        app.update(|cx| xgpui_luma::init(cx).unwrap());
-        let (viewport, cx) = app.add_window_view(|_, _| Viewport::new(crate::theme::default_look()));
-        viewport.update(cx, |viewport, cx| {
-            viewport.pretend_image([600, 400]);
-            viewport.rotate_right(cx);
-            assert_eq!(viewport.shown_size(), Some([400, 600]));
-            viewport.toggle_crop(cx);
-            viewport.set_crop_ratio(Some(1.0), cx);
-            assert_eq!(viewport.shown_size(), Some([400, 600]), "the whole frame while cropping");
-            viewport.finish_crop(cx);
-            assert_eq!(viewport.shown_size(), Some([400, 400]));
-            viewport.toggle_crop(cx);
-            viewport.set_crop_ratio(Some(1.5), cx);
-            viewport.swap_crop_ratio(cx);
-            viewport.cancel_crop(cx);
-            assert_eq!(viewport.shown_size(), Some([400, 400]), "cancel keeps the earlier crop");
-            viewport.reset_adjustments(cx);
-            assert_eq!((viewport.shown_size(), viewport.crop_ratio()), (Some([600, 400]), None));
-        });
-    }
-
-    #[test]
-    fn zoom_keeps_the_point_under_the_cursor_fixed() {
-        let mut camera = Camera { center: [4760.0, 3168.0], zoom: 0.2 };
-        let offset = [120.0, -80.0];
-        let before = [camera.center[0] + offset[0] / camera.zoom, camera.center[1] + offset[1] / camera.zoom];
-        camera.zoom_at(offset, 3.0, 0.05);
-        close(camera.zoom, 0.6);
-        let after = [camera.center[0] + offset[0] / camera.zoom, camera.center[1] + offset[1] / camera.zoom];
-        close(before[0], after[0]);
-        close(before[1], after[1]);
-    }
-
-    #[test]
-    fn zoom_is_clamped_and_pan_moves_with_the_cursor() {
-        let mut camera = Camera { center: [100.0, 100.0], zoom: 1.0 };
-        camera.zoom_at([0.0; 2], 1e6, 0.05);
-        close(camera.zoom, MAX_ZOOM);
-        camera.zoom_at([0.0; 2], 1e-9, 0.05);
-        close(camera.zoom, 0.05);
-        let mut camera = Camera { center: [100.0, 100.0], zoom: 2.0 };
-        camera.pan([20.0, -10.0]);
-        // Dragging the image right and up moves the center left and down, in image pixels.
-        close(camera.center[0], 90.0);
-        close(camera.center[1], 105.0);
     }
 }

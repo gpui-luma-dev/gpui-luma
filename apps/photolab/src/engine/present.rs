@@ -15,7 +15,7 @@ pub struct Presenter {
 
 impl Presenter {
     /// Render `view` into a free slot. `None` means every slot is in flight: keep the last frame and
-    /// try again later. The surface is recreated whenever the size changes; the spike does not
+    /// try again later. The surface is recreated whenever the size changes; this app does not
     /// debounce, so a live resize flickers.
     pub fn render(&mut self, develop: &Develop, view: &View) -> Result<Option<EngineSurface>> {
         let desc = SurfaceDesc { width: view.viewport[0], height: view.viewport[1], slots: 3, format: FORMAT };

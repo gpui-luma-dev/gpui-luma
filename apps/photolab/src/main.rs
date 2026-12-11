@@ -1,3 +1,12 @@
+//! photolab: a GPU raw develop app, built on the Luma SDK with the Radix look and the shell-2026 layout.
+//!
+//! - `engine/`: decode, color science and the GPU pipeline. It takes plain data and renders into a
+//!   texture, with no UI types except `engine::present`, so it can become its own crate.
+//! - `viewport/`: the image view: camera, histogram, original toggle and the crop editor.
+//! - `develop_panel/`: the sidebar of sliders and pickers bound to the viewport's adjustments.
+//! - `app`, `titlebar`, `style`, `theme`: the shell around them.
+//! - `cli`, `render`: `photolab --render` draws one frame headlessly to a PNG.
+
 mod app;
 mod cli;
 mod color_status;
