@@ -1,5 +1,6 @@
 mod colorchecker;
 mod denoise;
+mod saturation;
 
 use std::time::Duration;
 

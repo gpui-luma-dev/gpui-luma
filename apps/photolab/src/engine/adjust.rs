@@ -63,7 +63,7 @@ pub struct Adjustments {
     pub exposure: f32,
     /// -1..1; the scene-referred power around mid gray is 1 + contrast / 2.
     pub contrast: f32,
-    /// -1..1; the chroma gain is 1 + saturation, so -1 is monochrome and 1 doubles the chroma.
+    /// -1..1; see `saturation_gain`. -1 is monochrome and 1 is 2.8 times the chroma.
     pub saturation: f32,
     /// -1..1: a chroma gain that favors muted colors and leaves fully saturated ones alone.
     pub vibrance: f32,
@@ -154,8 +154,16 @@ impl Adjustments {
         1.0 - WHITE_POINT_SPAN * self.whites
     }
 
+    /// The chroma gain in scene light. Curved, so color fades slowly at first going down and builds
+    /// strongly at the top: -1 is 0, -0.5 is 0.68, 0 is 1, 0.5 is 1.6 and 1 is 2.8. What these look
+    /// like is held to targets in `tests/saturation.rs`.
     pub fn saturation_gain(self) -> f32 {
-        1.0 + self.saturation
+        let s = self.saturation.clamp(SATURATION_RANGE.0, SATURATION_RANGE.1);
+        if s < 0.0 {
+            (1.0 + s) * (1.0 - 0.7 * s)
+        } else {
+            1.0 + 0.5 * s + 1.3 * s * s
+        }
     }
 
     pub fn duv(self) -> f64 {
