@@ -19,7 +19,7 @@ mod viewport;
 use assets::Assets;
 use gpui::{App, KeyBinding, Menu, MenuItem, actions};
 
-actions!(photolab_app, [Quit, Open]);
+actions!(photolab_app, [Quit, Open, ToggleOriginal]);
 
 fn quit(_: &Quit, cx: &mut App) {
     cx.quit();
@@ -44,8 +44,17 @@ fn main() {
     std::thread::spawn(|| drop(theme::default_look()));
     gpui_platform::application().with_assets(Assets).run(move |cx| {
         cx.on_action(quit);
-        cx.bind_keys([KeyBinding::new("cmd-q", Quit, None), KeyBinding::new("cmd-o", Open, None)]);
-        cx.set_menus([Menu::new("photolab").items([MenuItem::action("Open…", Open), MenuItem::action("Quit", Quit)])]);
+        cx.bind_keys([
+            KeyBinding::new("cmd-q", Quit, None),
+            KeyBinding::new("cmd-o", Open, None),
+            // As in Lightroom.
+            KeyBinding::new("\\", ToggleOriginal, None),
+        ]);
+        cx.set_menus([Menu::new("photolab").items([
+            MenuItem::action("Open…", Open),
+            MenuItem::action("Show Original", ToggleOriginal),
+            MenuItem::action("Quit", Quit),
+        ])]);
         if let Err(error) = xgpui_luma::init(cx).and_then(|_| {
             xgpui_luma::focus::bind_default_focus_keys(cx);
             xgpui_luma::key_handling::bind_default_control_keys(cx);

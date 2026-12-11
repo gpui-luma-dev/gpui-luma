@@ -216,6 +216,9 @@ impl Render for PhotolabApp {
         div()
             .luma_focus_scope(&self.focus_scope)
             .on_action(cx.listener(|this, _: &crate::Open, _, cx| this.open_file(cx)))
+            .on_action(cx.listener(|this, _: &crate::ToggleOriginal, _, cx| {
+                this.viewport.update(cx, |viewport, cx| viewport.toggle_original(cx));
+            }))
             .size_full()
             .flex()
             .flex_col()

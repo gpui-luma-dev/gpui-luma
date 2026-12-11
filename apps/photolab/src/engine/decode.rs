@@ -10,6 +10,7 @@ use rawler::rawsource::RawSource;
 
 use super::color::{Calibration, Illuminated, Matrix};
 use super::lens::{self, LensCorrection};
+use super::noise::{self, NoiseModel};
 
 /// A decoded sensor frame: the mosaic as stored, plus what the file says about rendering it.
 #[derive(Clone, Debug)]
@@ -34,6 +35,8 @@ pub struct RawFrame {
     pub neutral: [f64; 3],
     /// The lens correction the file asks for, and any opcodes that are not applied.
     pub lens: LensCorrection,
+    /// The noise measured in this frame.
+    pub noise: NoiseModel,
 }
 
 pub fn decode(path: &Path) -> Result<RawFrame> {
@@ -106,6 +109,8 @@ pub fn decode(path: &Path) -> Result<RawFrame> {
         log::warn!("ignoring the lens correction in {}: {error:#}", path.display());
         LensCorrection::default()
     });
+    let green = (0..4).find(|&i| cfa[i] == 1).context("no green site in the color filter")?;
+    let noise = noise::estimate(&samples, width as usize, height as usize, (green % 2, green / 2), black[green], white);
     Ok(RawFrame {
         label: format!("{} {}", image.clean_make, image.clean_model),
         width,
@@ -119,6 +124,7 @@ pub fn decode(path: &Path) -> Result<RawFrame> {
         calibration,
         neutral,
         lens,
+        noise,
     })
 }
 

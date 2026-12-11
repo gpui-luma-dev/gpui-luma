@@ -12,7 +12,9 @@ use super::{
     adjust::{Adjustments, WhiteBalance, tint_from_duv},
     color,
     decode::RawFrame,
-    dehaze, grading,
+    dehaze,
+    denoise::{self, Denoiser},
+    grading,
     histogram::{BINS, CHANNELS, Histogram},
     lens::WarpUniform,
 };
@@ -169,6 +171,10 @@ struct Loaded {
     /// The haze color (camera RGB) and its mean; the mean is 0 when no airlight was found.
     airlight: [f32; 4],
     method: DemosaicMethod,
+    /// The sensor data as decoded, kept so it can be denoised again.
+    mosaic: wgpu::Texture,
+    sensor: denoise::Sensor,
+    denoise: denoise::Strength,
     display_bind: wgpu::BindGroup,
     histogram_bind: wgpu::BindGroup,
     /// The mip level the histogram counts, about one megapixel.
@@ -238,6 +244,7 @@ pub struct Develop {
     display_layout: wgpu::BindGroupLayout,
     view_buffer: wgpu::Buffer,
     histogram: HistogramPass,
+    denoiser: Denoiser,
     loaded: Option<Loaded>,
     lost: Arc<AtomicBool>,
 }
@@ -620,6 +627,7 @@ impl Develop {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let denoiser = Denoiser::new(&device);
         if let Some(error) = pollster::block_on(errors.pop()) {
             anyhow::bail!("photolab pipelines: {error}");
         }
@@ -640,6 +648,7 @@ impl Develop {
             display_layout,
             view_buffer,
             histogram,
+            denoiser,
             loaded: None,
             lost,
         })
@@ -741,18 +750,7 @@ impl Develop {
                 ..Default::default()
             })
         };
-        let demosaic_bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("photolab demosaic"),
-            layout: &self.demosaic_layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: params_buffer.as_entire_binding() },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&mosaic.create_view(&Default::default())),
-                },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&level_view(0)) },
-            ],
-        });
+        let demosaic_bind = self.demosaic_bind(&params_buffer, &mosaic, &level_view(0));
         let mip_binds = (0..levels - 1)
             .map(|level| {
                 self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -904,6 +902,15 @@ impl Develop {
             refine_binds,
             airlight: [0.0; 4],
             method: DemosaicMethod::default(),
+            mosaic,
+            sensor: denoise::Sensor {
+                size: [frame.width, frame.height],
+                cfa: frame.cfa,
+                black: frame.black,
+                white: frame.white,
+                noise: frame.noise,
+            },
+            denoise: denoise::Strength::default(),
             display_bind,
             histogram_bind,
             histogram_size: [(w >> histogram_level).max(1), (h >> histogram_level).max(1)],
@@ -919,6 +926,59 @@ impl Develop {
         self.queue.submit([self.encode_develop(&loaded)]);
         loaded.airlight = self.estimate_airlight(&loaded, levels);
         self.loaded = Some(loaded);
+        Ok(())
+    }
+
+    fn demosaic_bind(
+        &self,
+        params: &wgpu::Buffer,
+        mosaic: &wgpu::Texture,
+        target: &wgpu::TextureView,
+    ) -> wgpu::BindGroup {
+        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("photolab demosaic"),
+            layout: &self.demosaic_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: params.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&mosaic.create_view(&Default::default())),
+                },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(target) },
+            ],
+        })
+    }
+
+    /// Reduce noise in the sensor data and develop it again. Does nothing when `strength` is what is
+    /// already applied.
+    pub fn set_denoise(&mut self, strength: denoise::Strength) -> Result<()> {
+        let Some(mut loaded) = self.loaded.take() else {
+            return Ok(());
+        };
+        let result = self.apply_denoise(&mut loaded, strength);
+        self.loaded = Some(loaded);
+        result
+    }
+
+    fn apply_denoise(&self, loaded: &mut Loaded, strength: denoise::Strength) -> Result<()> {
+        if loaded.denoise == strength {
+            return Ok(());
+        }
+        let denoised = if strength.is_off() {
+            None
+        } else {
+            let (texture, command) =
+                self.denoiser.run(&self.device, &self.queue, &loaded.mosaic, loaded.sensor, strength)?;
+            self.queue.submit([command]);
+            Some(texture)
+        };
+        let target = loaded
+            .working
+            .create_view(&wgpu::TextureViewDescriptor { mip_level_count: Some(1), ..Default::default() });
+        loaded.demosaic_bind =
+            self.demosaic_bind(&loaded.params_buffer, denoised.as_ref().unwrap_or(&loaded.mosaic), &target);
+        self.queue.submit([self.encode_develop(loaded)]);
+        loaded.denoise = strength;
         Ok(())
     }
 

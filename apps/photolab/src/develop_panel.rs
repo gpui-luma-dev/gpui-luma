@@ -18,7 +18,7 @@ use crate::theme::PhotolabLookExt;
 use crate::viewport::Viewport;
 
 /// The number of sliders.
-const COUNT: usize = 18;
+const COUNT: usize = 20;
 /// The grading ranges, in the picker's order.
 const RANGE_NAMES: [&str; 4] = ["Shadows", "Midtones", "Highlights", "Global"];
 /// The picker's index of the global grade.
@@ -41,6 +41,8 @@ enum Param {
     Vibrance,
     Temperature,
     Tint,
+    NoiseLuminance,
+    NoiseColor,
     /// Color grading: the tint of the range the picker selects, then how the ranges sit.
     GradeHue,
     GradeSaturation,
@@ -64,6 +66,8 @@ impl Param {
         Self::Vibrance,
         Self::Temperature,
         Self::Tint,
+        Self::NoiseLuminance,
+        Self::NoiseColor,
         Self::GradeHue,
         Self::GradeSaturation,
         Self::GradeLuminance,
@@ -77,6 +81,8 @@ impl Param {
     const TONE: [Param; 6] =
         [Self::Exposure, Self::Contrast, Self::Highlights, Self::Shadows, Self::Whites, Self::Blacks];
     const PRESENCE: [Param; 5] = [Self::Texture, Self::Clarity, Self::Dehaze, Self::Saturation, Self::Vibrance];
+
+    const NOISE: [Param; 2] = [Self::NoiseLuminance, Self::NoiseColor];
 
     fn index(self) -> usize {
         self as usize
@@ -97,6 +103,8 @@ impl Param {
             Self::Vibrance => "photolab-vibrance",
             Self::Temperature => "photolab-temperature",
             Self::Tint => "photolab-tint",
+            Self::NoiseLuminance => "photolab-noise-luminance",
+            Self::NoiseColor => "photolab-noise-color",
             Self::GradeHue => "photolab-grade-hue",
             Self::GradeSaturation => "photolab-grade-saturation",
             Self::GradeLuminance => "photolab-grade-luminance",
@@ -120,6 +128,8 @@ impl Param {
             Self::Vibrance => "Vibrance",
             Self::Temperature => "Temperature",
             Self::Tint => "Tint",
+            Self::NoiseLuminance => "Luminance",
+            Self::NoiseColor => "Color",
             Self::GradeHue => "Hue",
             Self::GradeSaturation => "Saturation",
             Self::GradeLuminance => "Luminance",
@@ -135,7 +145,7 @@ impl Param {
             Self::Saturation => SATURATION_RANGE,
             Self::Temperature => TEMPERATURE_RANGE,
             Self::Tint => TINT_RANGE,
-            Self::Blending | Self::GradeSaturation => (0.0, 1.0),
+            Self::Blending | Self::GradeSaturation | Self::NoiseLuminance | Self::NoiseColor => (0.0, 1.0),
             Self::GradeHue => (0.0, 360.0),
             _ => UNIT_RANGE,
         }
@@ -165,6 +175,8 @@ impl Param {
             Self::Vibrance => adjust.vibrance,
             Self::Temperature => adjust.temperature,
             Self::Tint => adjust.tint,
+            Self::NoiseLuminance => adjust.noise_luminance,
+            Self::NoiseColor => adjust.noise_color,
             Self::GradeHue => DevelopPanel::tint(adjust, range).hue,
             Self::GradeSaturation => DevelopPanel::tint(adjust, range).saturation,
             Self::GradeLuminance => DevelopPanel::tint(adjust, range).luminance,
@@ -188,6 +200,8 @@ impl Param {
             Self::Vibrance => adjust.vibrance = value,
             Self::Temperature => adjust.temperature = value,
             Self::Tint => adjust.tint = value,
+            Self::NoiseLuminance => adjust.noise_luminance = value,
+            Self::NoiseColor => adjust.noise_color = value,
             Self::GradeHue => DevelopPanel::tint_mut(adjust, range).hue = value,
             Self::GradeSaturation => DevelopPanel::tint_mut(adjust, range).saturation = value,
             Self::GradeLuminance => DevelopPanel::tint_mut(adjust, range).luminance = value,
@@ -201,7 +215,9 @@ impl Param {
             Self::Exposure => format!("{value:+.2} EV"),
             Self::Temperature => format!("{value:.0} K"),
             Self::Tint => format!("{value:+.0}"),
-            Self::Blending | Self::GradeSaturation => format!("{:.0}", value * 100.0),
+            Self::Blending | Self::GradeSaturation | Self::NoiseLuminance | Self::NoiseColor => {
+                format!("{:.0}", value * 100.0)
+            }
             Self::GradeHue => format!("{value:.0}°"),
             // The unit-range sliders show as -100 to +100.
             _ => format!("{:+.0}", value * 100.0),
@@ -218,6 +234,7 @@ pub(crate) struct DevelopPanel {
     viewport: Entity<Viewport>,
     sliders: [Slider; COUNT],
     reset: gpui::Entity<xgpui_luma::controls::button::Button>,
+    original: gpui::Entity<xgpui_luma::controls::button::Button>,
     /// The grading range being edited: an index into shadows, midtones, highlights.
     range: usize,
     ranges: RadioGroup<RadioGroupItem>,
@@ -256,6 +273,15 @@ impl DevelopPanel {
             .look(look)
             .size(ButtonSize::Two)
             .on_activate(cx, |this: &mut Self, cx| this.reset(cx))
+            .spawn(cx);
+        let original = radix::Button::new("photolab-original")
+            .role(ButtonFamilyRole::Icon)
+            .icon(Icon::Eye)
+            .look(look)
+            .size(ButtonSize::Two)
+            .on_activate(cx, |this: &mut Self, cx| {
+                this.viewport.update(cx, |viewport, cx| viewport.toggle_original(cx));
+            })
             .spawn(cx);
         let lens = radix::Checkbox::new("photolab-lens")
             .look(look)
@@ -315,6 +341,7 @@ impl DevelopPanel {
             look: look.clone(),
             sliders,
             reset,
+            original,
             lens,
             lens_enabled: false,
             lens_synced: true,
@@ -480,11 +507,20 @@ impl Render for DevelopPanel {
                     .justify_between()
                     .items_center()
                     .child(div().text_size(px(12.0)).text_color(chrome.muted_text).child("DEVELOP"))
-                    .child(self.reset.clone()),
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(6.0))
+                            .child(
+                                div().debug_selector(|| "photolab-original-button".into()).child(self.original.clone()),
+                            )
+                            .child(self.reset.clone()),
+                    ),
             )
             .child(group("WHITE BALANCE", &Param::WHITE_BALANCE))
             .child(group("TONE", &Param::TONE))
             .child(group("PRESENCE", &Param::PRESENCE))
+            .child(group("NOISE REDUCTION", &Param::NOISE))
             .child(
                 div()
                     .flex()

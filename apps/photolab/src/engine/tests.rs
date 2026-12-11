@@ -1,4 +1,5 @@
 mod colorchecker;
+mod denoise;
 
 use std::time::Duration;
 
@@ -63,6 +64,7 @@ fn frame(width: u32, height: u32, value: impl Fn(u32, u32, u32) -> f32) -> RawFr
         ]),
         neutral: [0.4553134727, 1.0, 0.5553145336],
         lens: Default::default(),
+        noise: Default::default(),
     }
 }
 

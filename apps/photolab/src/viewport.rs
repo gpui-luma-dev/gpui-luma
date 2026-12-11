@@ -79,6 +79,8 @@ pub(crate) struct Viewport {
     fitted: bool,
     image: Option<[u32; 2]>,
     adjust: Adjustments,
+    /// Show the file as it opened instead of with the current adjustments, for comparison.
+    show_original: bool,
     as_shot: Option<WhiteBalance>,
     histogram: Option<Arc<Histogram>>,
     histogram_task: Option<Task<()>>,
@@ -105,6 +107,7 @@ impl Viewport {
             fitted: true,
             image: None,
             adjust: Adjustments::default(),
+            show_original: false,
             as_shot: None,
             histogram: None,
             histogram_task: None,
@@ -140,9 +143,38 @@ impl Viewport {
             return;
         }
         self.adjust = adjust;
+        // An edit is judged on the edited image.
+        self.show_original = false;
+        self.apply_denoise();
         self.render_frame(cx);
         self.request_histogram(cx);
         cx.notify();
+    }
+
+    #[cfg(test)]
+    pub fn showing_original(&self) -> bool {
+        self.show_original
+    }
+
+    /// Switch between the current adjustments and the file as it opened. The adjustments are kept.
+    pub fn toggle_original(&mut self, cx: &mut Context<Self>) {
+        if self.image.is_none() {
+            return;
+        }
+        self.show_original = !self.show_original;
+        self.apply_denoise();
+        self.render_frame(cx);
+        self.request_histogram(cx);
+        cx.notify();
+    }
+
+    /// What the image is drawn with.
+    fn shown_adjustments(&self) -> Adjustments {
+        if !self.show_original {
+            return self.adjust;
+        }
+        // Lens correction moves pixels, so it stays as set to keep the two images aligned.
+        Adjustments { lens_correction: self.adjust.lens_correction, ..Adjustments::as_shot(self.as_shot) }
     }
 
     /// The histogram of the image as displayed, once one has been counted.
@@ -158,7 +190,7 @@ impl Viewport {
             return;
         }
         let Some(develop) = &self.develop else { return };
-        let job = match develop.start_histogram(self.adjust) {
+        let job = match develop.start_histogram(self.shown_adjustments()) {
             Ok(job) => job,
             Err(error) => {
                 log::warn!("histogram unavailable: {error:#}");
@@ -228,8 +260,19 @@ impl Viewport {
         self.camera = Camera::fit(self.extent, size);
         self.as_shot = develop.as_shot_white();
         self.adjust = Adjustments::as_shot(self.as_shot);
+        self.show_original = false;
+        self.apply_denoise();
         self.state = State::Ready { label: frame.label.clone().into(), size };
         Ok(())
+    }
+
+    /// Noise reduction works on the sensor data, so a change develops the file again.
+    fn apply_denoise(&mut self) {
+        let strength = self.shown_adjustments().noise_reduction();
+        let Some(develop) = &mut self.develop else { return };
+        if let Err(error) = develop.set_denoise(strength) {
+            log::warn!("noise reduction unavailable: {error:#}");
+        }
     }
 
     fn min_zoom(&self) -> f32 {
@@ -237,11 +280,11 @@ impl Viewport {
     }
 
     fn render_frame(&mut self, _cx: &mut Context<Self>) {
+        let adjust = self.shown_adjustments();
         let (Some(develop), true) = (&self.develop, self.image.is_some() && !self.extent.contains(&0)) else {
             return;
         };
-        let view =
-            View { viewport: self.extent, center: self.camera.center, zoom: self.camera.zoom, adjust: self.adjust };
+        let view = View { viewport: self.extent, center: self.camera.center, zoom: self.camera.zoom, adjust };
         match self.presenter.render(develop, &view) {
             Ok(Some(surface)) => {
                 *self.surface.lock().unwrap_or_else(|error| error.into_inner()) = Some(surface);
@@ -386,6 +429,22 @@ impl Render for Viewport {
                     .text_color(chrome.muted_text)
                     .child(display),
             )
+            .children(self.show_original.then(|| {
+                div()
+                    .debug_selector(|| "photolab-original-badge".into())
+                    .absolute()
+                    .left(px(10.0))
+                    .top(px(8.0))
+                    .px(px(8.0))
+                    .py(px(3.0))
+                    .rounded(px(6.0))
+                    .bg(chrome.panel_background)
+                    .border_1()
+                    .border_color(chrome.border)
+                    .text_size(px(12.0))
+                    .text_color(chrome.body_text)
+                    .child("Original")
+            }))
             .children(message.map(|message| {
                 div()
                     .absolute()

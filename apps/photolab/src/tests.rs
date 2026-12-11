@@ -85,3 +85,14 @@ fn the_bottom_of_the_develop_panel_can_be_scrolled_into_a_short_window() {
     let balance = cx.debug_bounds("photolab-grade-balance").unwrap();
     assert!(balance.top() >= side.top() && balance.bottom() <= side.bottom(), "{balance:?} within {side:?}");
 }
+
+#[test]
+fn the_original_toggle_needs_an_image() {
+    let mut app = TestAppContext::single();
+    let (view, mut cx) = open(&mut app);
+    let button = cx.debug_bounds("photolab-original-button").unwrap().center();
+    cx.simulate_click(button, Default::default());
+    cx.dispatch_action(crate::ToggleOriginal);
+    cx.run_until_parked();
+    cx.update(|_, cx| assert!(!view.read(cx).viewport.read(cx).showing_original()));
+}

@@ -51,6 +51,18 @@ pub fn run(options: &RenderOptions) -> Result<()> {
     grading.blending = options.grade_blending.unwrap_or(grading.blending);
     grading.balance = options.grade_balance.unwrap_or(grading.balance);
     adjust.tint = options.tint.unwrap_or(adjust.tint);
+    adjust.noise_luminance = options.noise_luminance.unwrap_or(adjust.noise_luminance);
+    adjust.noise_color = options.noise_color.unwrap_or(adjust.noise_color);
+    let started = Instant::now();
+    develop.set_denoise(adjust.noise_reduction())?;
+    develop.device().poll(xgpui_gpu_interop::wgpu::PollType::wait_indefinitely())?;
+    eprintln!(
+        "noise reduction {:?} (noise a {:.2e}, b {:.2e}) in {:.2?}",
+        adjust.noise_reduction(),
+        frame.noise.a,
+        frame.noise.b,
+        started.elapsed()
+    );
 
     let zoom = match options.zoom {
         Zoom::Fit => Camera::fit(options.size, image).zoom,

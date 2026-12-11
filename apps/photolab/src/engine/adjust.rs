@@ -3,6 +3,7 @@
 //! Every mapping from a slider to a shader value is spelled out here, in one place. The ranges and
 //! scales are spike choices, not a published convention.
 
+use super::denoise::Strength;
 use super::grading::Grading;
 
 /// Duv per unit of tint. Tint 150 is Duv 0.03, inside the locus code's +-0.05 limit. Like the
@@ -20,6 +21,9 @@ pub const BLACK_POINT_SPAN: f32 = 0.12;
 pub const WHITE_POINT_SPAN: f32 = 0.15;
 /// The tone zones, texture and clarity all run -1..1.
 pub const UNIT_RANGE: (f32, f32) = (-1.0, 1.0);
+
+/// Color noise reduction applied to every opened file, as raw converters do.
+pub const DEFAULT_COLOR_NOISE_REDUCTION: f32 = 0.25;
 
 /// A white balance as the user sees it: the scene illuminant's color temperature (K) and tint.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -53,6 +57,10 @@ pub struct Adjustments {
     /// -1..1: positive removes haze (a dark-channel estimate of the transmission, inverted), negative
     /// adds it by mixing toward the airlight.
     pub dehaze: f32,
+    /// Noise reduction, each 0..1: grain, and color speckle. Applied to the sensor data, before
+    /// everything else.
+    pub noise_luminance: f32,
+    pub noise_color: f32,
     /// Tints and luminance for the shadows, midtones and highlights.
     pub grading: Grading,
     /// Apply the file's lens correction (distortion and lateral chromatic aberration), if it has one.
@@ -76,6 +84,8 @@ impl Default for Adjustments {
             texture: 0.0,
             clarity: 0.0,
             dehaze: 0.0,
+            noise_luminance: 0.0,
+            noise_color: 0.0,
             grading: Grading::default(),
             lens_correction: true,
             temperature: 6500.0,
@@ -85,10 +95,19 @@ impl Default for Adjustments {
 }
 
 impl Adjustments {
-    /// No change from the file: the as-shot white balance and nothing else.
+    /// The file as opened: the as-shot white balance, and a little color noise reduction.
     pub fn as_shot(white: Option<WhiteBalance>) -> Self {
         let white = white.unwrap_or(WhiteBalance { temperature: 6500.0, tint: 0.0 });
-        Self { temperature: white.temperature, tint: white.tint, ..Self::default() }
+        Self {
+            temperature: white.temperature,
+            tint: white.tint,
+            noise_color: DEFAULT_COLOR_NOISE_REDUCTION,
+            ..Self::default()
+        }
+    }
+
+    pub fn noise_reduction(self) -> Strength {
+        Strength { luminance: self.noise_luminance, color: self.noise_color }
     }
 
     pub fn exposure_gain(self) -> f32 {

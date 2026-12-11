@@ -11,11 +11,13 @@ pub mod adjust;
 pub mod capture;
 pub mod color;
 pub mod decode;
+pub mod denoise;
 pub mod dehaze;
 pub mod gpu;
 pub mod grading;
 pub mod histogram;
 pub mod lens;
+pub mod noise;
 pub mod present;
 
 #[cfg(test)]
