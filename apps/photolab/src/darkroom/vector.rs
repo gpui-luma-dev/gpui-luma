@@ -94,29 +94,72 @@ fn fraction(value: f32, (low, high): (f32, f32)) -> f32 {
 /// A puck's position on a pad, as fractions of its width and height from the top left.
 pub(crate) type PadPoint = (f32, f32);
 
-/// White balance: cool to warm across, and magenta (positive tint) at the top to green at the bottom.
-pub(crate) fn white_balance_point(adjust: &Adjustments) -> PadPoint {
-    (fraction(adjust.temperature, TEMPERATURE_RANGE), 1.0 - fraction(adjust.tint, TINT_RANGE))
-}
-
-/// Clarity across, texture up.
-pub(crate) fn presence_point(adjust: &Adjustments) -> PadPoint {
-    (fraction(adjust.clarity, UNIT_RANGE), 1.0 - fraction(adjust.texture, UNIT_RANGE))
-}
-
 /// The value `t` (0 to 1) of the way through `range`.
 fn lerp((low, high): (f32, f32), t: f32) -> f32 {
     low + (high - low) * t.clamp(0.0, 1.0)
 }
 
-/// The white balance at a point of the field, as the field stores it (saturation across, value up),
-/// snapped to the Develop panel's steps.
-pub(crate) fn white_balance_from_field(saturation: f32, value: f32) -> (f32, f32) {
-    let snap = |value: f32, step: f32| (value / step).round() * step;
-    (
-        snap(lerp(TEMPERATURE_RANGE, saturation), Param::Temperature.step()),
-        snap(lerp(TINT_RANGE, value), Param::Tint.step()),
-    )
+/// A pad: Luma's colour field bound to two of the photo's adjustments, the first across and the second
+/// up, kept in the field's saturation and value as the saturation-value square keeps its point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pad {
+    /// Temperature across, cool to warm, and tint up, green to magenta.
+    WhiteBalance,
+    /// Clarity across and texture up.
+    Presence,
+}
+
+impl Pad {
+    const ALL: [Self; 2] = [Self::WhiteBalance, Self::Presence];
+
+    fn axes(self) -> (Param, Param) {
+        match self {
+            Self::WhiteBalance => (Param::Temperature, Param::Tint),
+            Self::Presence => (Param::Clarity, Param::Texture),
+        }
+    }
+
+    fn id(self) -> &'static str {
+        match self {
+            Self::WhiteBalance => "photolab-darkroom-white-balance-field",
+            Self::Presence => "photolab-darkroom-presence-field",
+        }
+    }
+
+    pub(crate) fn get(self, adjust: &Adjustments) -> (f32, f32) {
+        let (x, y) = self.axes();
+        (x.get(adjust, 0), y.get(adjust, 0))
+    }
+
+    fn set(self, adjust: &mut Adjustments, (a, b): (f32, f32)) {
+        let (x, y) = self.axes();
+        x.set(adjust, 0, a);
+        y.set(adjust, 0, b);
+    }
+
+    /// Where the photo's values sit on the pad, from its top left.
+    pub(crate) fn point(self, adjust: &Adjustments) -> PadPoint {
+        let ((x, y), (a, b)) = (self.axes(), self.get(adjust));
+        (fraction(a, x.range()), 1.0 - fraction(b, y.range()))
+    }
+
+    /// The values at a point of the field, as the field keeps it (saturation across, value up),
+    /// snapped to the Develop panel's steps.
+    pub(crate) fn values(self, saturation: f32, value: f32) -> (f32, f32) {
+        let snap = |param: Param, t: f32| (lerp(param.range(), t) / param.step()).round() * param.step();
+        let (x, y) = self.axes();
+        (snap(x, saturation), snap(y, value))
+    }
+}
+
+/// A pad's point in the field's terms: across in saturation, and up in value.
+fn apply_pad_uv(hsv: &mut Hsv, (u, v): (f32, f32)) {
+    hsv.s = u.clamp(0.0, 1.0);
+    hsv.v = (1.0 - v).clamp(0.0, 1.0);
+}
+
+fn pad_uv(hsv: &Hsv) -> (f32, f32) {
+    (hsv.s.clamp(0.0, 1.0), (1.0 - hsv.v).clamp(0.0, 1.0))
 }
 
 /// The white-balance plane on Luma's colour field: temperature across, cool to warm, and tint up, green
@@ -167,13 +210,12 @@ fn mix(a: Hsla, b: Hsla, t: f32) -> Hsla {
 }
 
 impl ColorFieldModel2D for WhiteBalanceModel {
-    fn apply_uv(&self, hsv: &mut Hsv, (u, v): (f32, f32)) {
-        hsv.s = u.clamp(0.0, 1.0);
-        hsv.v = (1.0 - v).clamp(0.0, 1.0);
+    fn apply_uv(&self, hsv: &mut Hsv, uv: (f32, f32)) {
+        apply_pad_uv(hsv, uv);
     }
 
     fn uv_from_hsv(&self, hsv: &Hsv) -> (f32, f32) {
-        (hsv.s.clamp(0.0, 1.0), (1.0 - hsv.v).clamp(0.0, 1.0))
+        pad_uv(hsv)
     }
 
     fn color_at_uv(&self, _: &Hsv, (u, v): (f32, f32)) -> Hsla {
@@ -204,6 +246,64 @@ impl ColorFieldModel2D for WhiteBalanceModel {
     }
 }
 
+/// The presence plane: the void with the wireframes' dashed crosshair and guide circle, a pixel wide.
+struct PresenceModel {
+    void: Hsla,
+    line: Hsla,
+    circle: Hsla,
+    puck: Hsla,
+}
+
+/// The guide circle's radius, as a fraction of the pad, as in the wireframes.
+const GUIDE_RADIUS: f32 = 0.28;
+
+impl PresenceModel {
+    fn new(palette: Palette) -> Self {
+        Self {
+            void: palette.void,
+            line: mix(palette.void, palette.dim, 0.4),
+            circle: mix(palette.void, palette.dim, 0.3),
+            puck: palette.accent,
+        }
+    }
+}
+
+impl ColorFieldModel2D for PresenceModel {
+    fn apply_uv(&self, hsv: &mut Hsv, uv: (f32, f32)) {
+        apply_pad_uv(hsv, uv);
+    }
+
+    fn uv_from_hsv(&self, hsv: &Hsv) -> (f32, f32) {
+        pad_uv(hsv)
+    }
+
+    fn color_at_uv(&self, _: &Hsv, (u, v): (f32, f32)) -> Hsla {
+        let half_pixel = 0.5 / PAD_SIZE;
+        // Two pixels on, two off.
+        let dashed = |along: f32| ((along * PAD_SIZE / 2.0) as u32).is_multiple_of(2);
+        if ((u - 0.5).abs() < half_pixel && dashed(v)) || ((v - 0.5).abs() < half_pixel && dashed(u)) {
+            return self.line;
+        }
+        if ((u - 0.5).hypot(v - 0.5) - GUIDE_RADIUS).abs() < half_pixel {
+            return self.circle;
+        }
+        self.void
+    }
+
+    fn cache_key_part(&self) -> u64 {
+        u64::from_be_bytes(*b"photo-ct")
+    }
+
+    /// As the white-balance plane: a picture that never changes, cached once.
+    fn kind(&self) -> ColorFieldModelKind {
+        ColorFieldModelKind::SvAtHue
+    }
+
+    fn thumb_color(&self, _: &Hsv) -> Hsla {
+        self.puck
+    }
+}
+
 /// The global grade's tint: hue as the angle (0° to the right, counter-clockwise, as the wheel is
 /// painted), saturation as the distance from the center.
 pub(crate) fn color_vector_point(adjust: &Adjustments) -> PadPoint {
@@ -219,9 +319,10 @@ pub(crate) struct VectorView {
     /// Outline the regions, as the mockup's blueprint annotations do.
     blueprint: bool,
     scrubbers: [Entity<Scrubber>; 4],
-    white_balance: Entity<ColorFieldState>,
-    /// The temperature and tint the field last showed or set, so a sync doesn't move it under the pointer.
-    white_balance_synced: (f32, f32),
+    /// The pads, in [`Pad::ALL`]'s order.
+    pads: [Entity<ColorFieldState>; 2],
+    /// The values each pad last showed or set, so a sync doesn't move one under the pointer.
+    pads_synced: [(f32, f32); 2],
     looks: RadioGroup<RadioGroupItem>,
     _subscriptions: Vec<Subscription>,
 }
@@ -240,21 +341,25 @@ impl VectorView {
                 })
             })
             .collect();
-        let white_balance = cx.new(|_| {
-            ColorFieldState::saturation_value_rect(
-                "photolab-darkroom-white-balance-field",
-                Hsv { h: 0.0, s: 0.5, v: 0.5, a: 1.0 },
-                14.0,
-            )
-            .with_model(Arc::new(WhiteBalanceModel::new(palette)))
-            .inside_field()
-            .enabled(false)
+        let pads = Pad::ALL.map(|pad| {
+            let (model, thumb): (Arc<dyn ColorFieldModel2D>, f32) = match pad {
+                Pad::WhiteBalance => (Arc::new(WhiteBalanceModel::new(palette)), 14.0),
+                Pad::Presence => (Arc::new(PresenceModel::new(palette)), PUCK),
+            };
+            cx.new(|_| {
+                ColorFieldState::saturation_value_rect(pad.id(), Hsv { h: 0.0, s: 0.5, v: 0.5, a: 1.0 }, thumb)
+                    .with_model(model)
+                    .inside_field()
+                    .enabled(false)
+            })
         });
-        subscriptions.push(cx.subscribe(&white_balance, |this, _, event: &ColorFieldEvent, cx| {
-            if let ColorFieldEvent::ValueChanged(hsv) | ColorFieldEvent::Commit(hsv) = event {
-                this.white_balance_moved(hsv.s, hsv.v, cx);
-            }
-        }));
+        for (pad, field) in Pad::ALL.into_iter().zip(&pads) {
+            subscriptions.push(cx.subscribe(field, move |this, _, event: &ColorFieldEvent, cx| {
+                if let ColorFieldEvent::ValueChanged(hsv) | ColorFieldEvent::Commit(hsv) = event {
+                    this.pad_moved(pad, hsv.s, hsv.v, cx);
+                }
+            }));
+        }
         subscriptions.push(cx.observe(&viewport, |this, _, cx| {
             this.sync(cx);
             cx.notify();
@@ -271,8 +376,8 @@ impl VectorView {
             viewport,
             blueprint: false,
             scrubbers,
-            white_balance,
-            white_balance_synced: (f32::NAN, f32::NAN),
+            pads,
+            pads_synced: [(f32::NAN, f32::NAN); 2],
             looks,
             _subscriptions: subscriptions,
         };
@@ -288,33 +393,35 @@ impl VectorView {
         self.viewport.update(cx, |viewport, cx| viewport.set_adjustments(adjust, cx));
     }
 
-    /// The white-balance field moved: write its temperature and tint into the photo's adjustments.
-    fn white_balance_moved(&mut self, saturation: f32, value: f32, cx: &mut Context<Self>) {
-        let (temperature, tint) = white_balance_from_field(saturation, value);
-        self.white_balance_synced = (temperature, tint);
+    /// A pad moved: write its two values into the photo's adjustments.
+    fn pad_moved(&mut self, pad: Pad, saturation: f32, value: f32, cx: &mut Context<Self>) {
+        let values = pad.values(saturation, value);
+        self.pads_synced[pad as usize] = values;
         let mut adjust = self.viewport.read(cx).adjustments();
-        adjust.temperature = temperature;
-        adjust.tint = tint;
+        pad.set(&mut adjust, values);
         self.viewport.update(cx, |viewport, cx| viewport.set_adjustments(adjust, cx));
     }
 
-    /// Show the photo's adjustments on the scrubbers and the white-balance field, and enable those the
-    /// engine has once a photo is open: white balance needs the raw's as-shot white, as in Develop.
+    /// Show the photo's adjustments on the scrubbers and the pads, and enable those the engine has once
+    /// a photo is open: white balance needs the raw's as-shot white, as in Develop.
     fn sync(&mut self, cx: &mut Context<Self>) {
         let (adjust, has_image, has_white) = {
             let viewport = self.viewport.read(cx);
             (viewport.adjustments(), viewport.has_image(), viewport.as_shot_white().is_some())
         };
-        let white = (adjust.temperature, adjust.tint);
-        let moved = white != self.white_balance_synced;
-        self.white_balance_synced = white;
-        let (u, y) = white_balance_point(&adjust);
-        self.white_balance.update(cx, |field, cx| {
-            field.set_enabled(has_image && has_white, cx);
-            if moved {
-                field.set_hsv_components(0.0, u, 1.0 - y, cx);
-            }
-        });
+        for (pad, field) in Pad::ALL.into_iter().zip(&self.pads) {
+            let values = pad.get(&adjust);
+            let moved = values != self.pads_synced[pad as usize];
+            self.pads_synced[pad as usize] = values;
+            let enabled = has_image && (pad != Pad::WhiteBalance || has_white);
+            let (u, y) = pad.point(&adjust);
+            field.update(cx, |field, cx| {
+                field.set_enabled(enabled, cx);
+                if moved {
+                    field.set_hsv_components(0.0, u, 1.0 - y, cx);
+                }
+            });
+        }
         for (scrub, scrubber) in Scrub::ALL.into_iter().zip(&self.scrubbers) {
             let param = scrub.param();
             scrubber.update(cx, |scrubber, cx| {
@@ -365,14 +472,6 @@ impl Palette {
             .text_size(px(9.0))
             .child(div().text_color(self.muted).child(title))
             .child(div().text_color(self.text).child(value))
-    }
-
-    /// Crosshair lines through the middle of a pad.
-    fn crosshair(&self, color: Hsla) -> [Div; 2] {
-        [
-            div().absolute().top_0().bottom_0().left(relative(0.5)).w(px(1.0)).bg(color),
-            div().absolute().left_0().right_0().top(relative(0.5)).h(px(1.0)).bg(color),
-        ]
     }
 
     fn puck(&self, (x, y): PadPoint, size: f32, fill: Hsla) -> Div {
@@ -465,7 +564,7 @@ impl VectorView {
                     .debug_selector(|| "photolab-darkroom-white-balance-pad".into())
                     .h(px(96.0))
                     .w_full()
-                    .child(self.white_balance.clone()),
+                    .child(self.pads[Pad::WhiteBalance as usize].clone()),
             );
 
         let global = adjust.grading.global;
@@ -474,7 +573,6 @@ impl VectorView {
         } else {
             format!("VEC {:.0}%", global.saturation * 100.0)
         };
-        let guide = palette.dim.opacity(0.5);
         let vectors = div()
             .debug_selector(|| "photolab-darkroom-vectors".into())
             .flex_none()
@@ -496,25 +594,8 @@ impl VectorView {
                     .child(
                         div()
                             .debug_selector(|| "photolab-darkroom-presence-pad".into())
-                            .relative()
                             .size(px(PAD_SIZE))
-                            .rounded(px(8.0))
-                            .border_1()
-                            .border_color(palette.wire)
-                            .bg(palette.void)
-                            .overflow_hidden()
-                            .children(palette.crosshair(guide))
-                            .child(
-                                div()
-                                    .absolute()
-                                    .left(relative(0.22))
-                                    .top(relative(0.22))
-                                    .size(relative(0.56))
-                                    .rounded_full()
-                                    .border_1()
-                                    .border_color(guide),
-                            )
-                            .child(palette.puck(presence_point(&adjust), PUCK, palette.accent)),
+                            .child(self.pads[Pad::Presence as usize].clone()),
                     ),
             )
             .child(
@@ -676,7 +757,7 @@ mod tests {
         let mut tint = neutral;
         tint.grading.global = Tint { hue: 90.0, saturation: 1.0, ..Default::default() };
         let cases: [(&str, Adjustments, PadPoint, PadPoint, PadPoint); 3] = [
-            ("neutral", neutral, white_balance_point(&neutral), (0.5, 0.5), (0.5, 0.5)),
+            ("neutral", neutral, Pad::WhiteBalance.point(&neutral), (0.5, 0.5), (0.5, 0.5)),
             (
                 "warm, magenta, clear",
                 Adjustments { temperature: 12000.0, tint: 150.0, clarity: 1.0, texture: -1.0, ..neutral },
@@ -684,12 +765,12 @@ mod tests {
                 (1.0, 1.0),
                 (0.5, 0.5),
             ),
-            ("tinted straight up", tint, white_balance_point(&tint), (0.5, 0.5), (0.5, 0.0)),
+            ("tinted straight up", tint, Pad::WhiteBalance.point(&tint), (0.5, 0.5), (0.5, 0.0)),
         ];
         let close = |a: PadPoint, b: PadPoint| (a.0 - b.0).abs() < 1e-5 && (a.1 - b.1).abs() < 1e-5;
         for (name, adjust, white, presence, vector) in cases {
-            assert!(close(white_balance_point(&adjust), white), "{name}: white balance");
-            assert!(close(presence_point(&adjust), presence), "{name}: presence");
+            assert!(close(Pad::WhiteBalance.point(&adjust), white), "{name}: white balance");
+            assert!(close(Pad::Presence.point(&adjust), presence), "{name}: presence");
             assert!(close(color_vector_point(&adjust), vector), "{name}: color vector");
         }
         let shown = Scrub::ALL.map(|scrub| {
@@ -706,6 +787,74 @@ mod tests {
     }
 
     #[test]
+    fn each_pad_maps_its_first_value_across_and_its_second_up() {
+        // (pad, field saturation and value, the values there)
+        let cases = [
+            (Pad::Presence, (0.5, 0.5), (0.0, 0.0)),
+            (Pad::Presence, (1.0, 1.0), (1.0, 1.0)),
+            (Pad::Presence, (0.0, 0.0), (-1.0, -1.0)),
+            (Pad::Presence, (0.8, 0.25), (0.6, -0.5)),
+            (Pad::WhiteBalance, (0.5, 0.5), (7000.0, 0.0)),
+        ];
+        for (pad, (saturation, value), want) in cases {
+            let got = pad.values(saturation, value);
+            assert!(
+                (got.0 - want.0).abs() < 1e-4 && (got.1 - want.1).abs() < 1e-4,
+                "{pad:?} at {saturation},{value}: {got:?}"
+            );
+            // And back: the photo's values show where a drag sets them.
+            let mut adjust = Adjustments::default();
+            pad.set(&mut adjust, got);
+            let (u, y) = pad.point(&adjust);
+            assert!((u - saturation).abs() < 1e-3 && (1.0 - y - value).abs() < 1e-3, "{pad:?}: {u},{y}");
+        }
+        // The presence picture: the void, with the dashed crosshair and the guide circle over it.
+        let model = PresenceModel::new(Palette::new(&crate::darkroom::darkroom_look()));
+        let hsv = Hsv { h: 0.0, s: 0.5, v: 0.5, a: 1.0 };
+        let pixel = 1.0 / PAD_SIZE;
+        let pictured = [
+            ((0.2, 0.2), model.void),
+            ((0.5, 0.25 * pixel), model.line),
+            ((0.5, 2.5 * pixel), model.void),
+            ((0.5 + GUIDE_RADIUS, 0.4), model.void),
+            ((0.5 + GUIDE_RADIUS, 0.5 + 0.25 * pixel), model.line),
+            ((0.5 + GUIDE_RADIUS, 0.5 + 3.0 * pixel), model.circle),
+        ];
+        for (uv, want) in pictured {
+            assert_eq!(model.color_at_uv(&hsv, uv), want, "{uv:?}");
+        }
+        assert_eq!(model.kind(), ColorFieldModelKind::SvAtHue, "the picture is cached whatever the point");
+    }
+
+    #[test]
+    fn dragging_the_presence_pad_sets_clarity_across_and_texture_up() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| xgpui_luma::init(cx).unwrap());
+        let (view, cx) = app.add_window_view(|_, cx| {
+            let look = crate::darkroom::darkroom_look();
+            let viewport = cx.new(|_| Viewport::new(look.clone()));
+            VectorView::new(&look, viewport, cx)
+        });
+        let viewport = cx.update(|_, cx| view.read(cx).viewport.clone());
+        viewport.update(cx, |viewport, cx| {
+            viewport.pretend_image([600, 400]);
+            cx.notify();
+        });
+        cx.simulate_resize(gpui::size(px(1000.0), px(1000.0)));
+        cx.run_until_parked();
+        let pad = cx.debug_bounds("photolab-darkroom-presence-pad").expect("the presence pad is laid out");
+        let at = |x: f32, y: f32| gpui::point(pad.origin.x + pad.size.width * x, pad.origin.y + pad.size.height * y);
+        let none = gpui::Modifiers::default();
+        cx.simulate_mouse_down(at(0.5, 0.5), gpui::MouseButton::Left, none);
+        cx.simulate_mouse_move(at(0.8, 0.25), gpui::MouseButton::Left, none);
+        cx.simulate_mouse_up(at(0.8, 0.25), gpui::MouseButton::Left, none);
+        cx.run_until_parked();
+        let adjust = cx.update(|_, cx| viewport.read(cx).adjustments());
+        assert!(adjust.clarity > 0.3 && adjust.texture > 0.3, "right and up: {}, {}", adjust.clarity, adjust.texture);
+        assert_eq!(adjust.temperature, Adjustments::default().temperature, "the white balance is left alone");
+    }
+
+    #[test]
     fn the_white_balance_field_maps_temperature_across_and_tint_up() {
         let palette = Palette::new(&crate::darkroom::darkroom_look());
         let model = WhiteBalanceModel::new(palette);
@@ -716,14 +865,14 @@ mod tests {
             ("snapped to 50 K and whole tint", (0.1234, 0.5049), (3250.0, 1.0)),
         ];
         for (name, (saturation, value), want) in cases {
-            assert_eq!(white_balance_from_field(saturation, value), want, "{name}");
+            assert_eq!(Pad::WhiteBalance.values(saturation, value), want, "{name}");
         }
         // The field's point and the pad's point agree: a photo's white balance shows where a drag sets it.
         let adjust = Adjustments { temperature: 9500.0, tint: -60.0, ..Default::default() };
-        let (u, y) = white_balance_point(&adjust);
+        let (u, y) = Pad::WhiteBalance.point(&adjust);
         let mut hsv = Hsv { h: 0.0, s: 0.0, v: 0.0, a: 1.0 };
         model.apply_uv(&mut hsv, (u, y));
-        assert_eq!(white_balance_from_field(hsv.s, hsv.v), (9500.0, -60.0));
+        assert_eq!(Pad::WhiteBalance.values(hsv.s, hsv.v), (9500.0, -60.0));
         assert_eq!(model.uv_from_hsv(&hsv), (u, y));
         assert_ne!(model.color_at_uv(&hsv, (0.0, 0.5)), model.color_at_uv(&hsv, (1.0, 0.5)), "cool differs from warm");
         // The top-left corner, 2000 K at tint +150, is no real white: it is shaded toward the void.
