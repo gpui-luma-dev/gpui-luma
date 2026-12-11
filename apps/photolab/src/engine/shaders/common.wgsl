@@ -23,6 +23,7 @@ struct View {
     balance: vec4<f32>,         // 1 / the as-shot neutral: camera RGB to white balanced
     contrast: f32,         // power around mid gray; 1 is no change
     vibrance: f32,         // -1..1; chroma gain weighted toward muted colors
+    profile: vec2<f32>,    // gamma and S-curve exponent on the base curve; (1, 1) is no change
     // Lens correction (DNG WarpRectilinear), per color plane. Two vec4 per plane: kr0..kr3, then
     // kt0, kt1. `warp_geometry` is the optical center in active-area pixels, then 1 / the
     // normalizing radius, then 1 when the correction is on. `crop_origin` is the working image's
@@ -62,7 +63,13 @@ fn tone(x: vec3<f32>) -> vec3<f32> {
     let e = vec3<f32>(srgb_encode(r.x), srgb_encode(r.y), srgb_encode(r.z));
     let up = pow(e, vec3<f32>(BASE_CONTRAST));
     let down = pow(vec3<f32>(1.0) - e, vec3<f32>(BASE_CONTRAST));
-    let curved = up / (up + down);
+    var curved = up / (up + down);
+    if (view.profile.x != 1.0 || view.profile.y != 1.0) {
+        let shifted = pow(curved, vec3<f32>(view.profile.x));
+        let rise = pow(shifted, vec3<f32>(view.profile.y));
+        let fall = pow(vec3<f32>(1.0) - shifted, vec3<f32>(view.profile.y));
+        curved = rise / (rise + fall);
+    }
     return vec3<f32>(srgb_decode(curved.x), srgb_decode(curved.y), srgb_decode(curved.z));
 }
 

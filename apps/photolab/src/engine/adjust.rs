@@ -32,8 +32,33 @@ pub struct WhiteBalance {
     pub tint: f32,
 }
 
+/// The rendering the sliders start from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Profile {
+    /// The base curve alone.
+    #[default]
+    Standard,
+    /// Deeper shadows and brighter highlights.
+    HighContrast,
+}
+
+impl Profile {
+    /// The extra curve on the base curve's sRGB-encoded result `e`: a gamma, then an S curve
+    /// `x^c / (x^c + (1 - x)^c)`. Returns (gamma, c); (1, 1) leaves the image alone.
+    ///
+    /// High contrast was fitted to the embedded camera JPEGs of three raw files (two Leica Q3 43,
+    /// one Nikon Z 8) by their luminance.
+    pub fn curve(self) -> [f32; 2] {
+        match self {
+            Self::Standard => [1.0, 1.0],
+            Self::HighContrast => [0.95, 1.275],
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Adjustments {
+    pub profile: Profile,
     /// Stops: the linear gain is 2^exposure.
     pub exposure: f32,
     /// -1..1; the scene-referred power around mid gray is 1 + contrast / 2.
@@ -73,6 +98,7 @@ pub struct Adjustments {
 impl Default for Adjustments {
     fn default() -> Self {
         Self {
+            profile: Profile::Standard,
             exposure: 0.0,
             contrast: 0.0,
             saturation: 0.0,

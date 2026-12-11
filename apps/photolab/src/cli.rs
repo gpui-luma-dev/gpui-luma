@@ -1,5 +1,6 @@
 //! The command line: `photolab [file.dng]` opens the window; `photolab --render out.png file.dng` renders
 //! one frame through the engine without a window and writes a PNG.
+use crate::engine::adjust::Profile;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -42,6 +43,7 @@ pub struct RenderOptions {
     pub grade_global: Option<[f32; 3]>,
     pub grade_blending: Option<f32>,
     pub grade_balance: Option<f32>,
+    pub profile: Profile,
     /// Noise reduction, 0..1.
     pub noise_luminance: Option<f32>,
     pub noise_color: Option<f32>,
@@ -54,7 +56,7 @@ pub enum Command {
     Render(Box<RenderOptions>),
 }
 
-pub const USAGE: &str = "usage: photolab [file.dng]\n       photolab --render out.png file.dng [--size WxH] [--zoom fit|N] [--center X,Y] [--no-lens]\n                [--bilinear] [--exposure EV] [--contrast C] [--saturation S] [--vibrance V] [--temperature K] [--tint T]\n                [--highlights H] [--shadows S] [--whites W] [--blacks B] [--texture T] [--clarity C] [--dehaze D]\n                [--grade-shadows H,S,L] [--grade-midtones H,S,L] [--grade-highlights H,S,L]\n                [--grade-global H,S,L] [--grade-blending B] [--grade-balance B]\n                [--noise-luminance N] [--noise-color N]";
+pub const USAGE: &str = "usage: photolab [file.dng]\n       photolab --render out.png file.dng [--size WxH] [--zoom fit|N] [--center X,Y] [--no-lens]\n                [--bilinear] [--exposure EV] [--contrast C] [--saturation S] [--vibrance V] [--temperature K] [--tint T]\n                [--highlights H] [--shadows S] [--whites W] [--blacks B] [--texture T] [--clarity C] [--dehaze D]\n                [--grade-shadows H,S,L] [--grade-midtones H,S,L] [--grade-highlights H,S,L]\n                [--grade-global H,S,L] [--grade-blending B] [--grade-balance B]\n                [--noise-luminance N] [--noise-color N]\n                [--profile standard|high-contrast]";
 
 fn number(flag: &str, value: Option<OsString>) -> Result<f32> {
     let text = value.and_then(|v| v.into_string().ok());
@@ -115,6 +117,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
         grade_global: None,
         grade_blending: None,
         grade_balance: None,
+        profile: Profile::Standard,
         noise_luminance: None,
         noise_color: None,
         tint: None,
@@ -169,6 +172,13 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
             Some("--grade-blending") => options.grade_blending = Some(number("--grade-blending", args.next())?),
             Some("--noise-luminance") => options.noise_luminance = Some(number("--noise-luminance", args.next())?),
             Some("--noise-color") => options.noise_color = Some(number("--noise-color", args.next())?),
+            Some("--profile") => {
+                options.profile = match args.next().as_deref().and_then(|value| value.to_str()) {
+                    Some("standard") => Profile::Standard,
+                    Some("high-contrast") => Profile::HighContrast,
+                    _ => bail!("--profile needs standard or high-contrast"),
+                };
+            }
             Some("--grade-balance") => options.grade_balance = Some(number("--grade-balance", args.next())?),
             Some("--tint") => options.tint = Some(number("--tint", args.next())?),
             Some(flag) if flag.starts_with("--") => bail!("unknown option {flag}\n{USAGE}"),

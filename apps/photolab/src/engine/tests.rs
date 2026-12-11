@@ -10,7 +10,7 @@ use super::capture::half;
 use super::{
     color,
     decode::{self, RawFrame},
-    adjust::{Adjustments, WhiteBalance},
+    adjust::{Adjustments, Profile, WhiteBalance},
     gpu::{
         DemosaicMethod, Develop, View, demosaic_shader, display_shader, histogram_shader, mip_shader, refine_shader,
     },
@@ -1483,4 +1483,45 @@ fn the_global_grade_reaches_every_tone_and_adds_to_the_ranges() {
     assert!((dark - tone(0.008 * (2.0 * stops).exp2())).abs() < 1e-3, "{dark}");
     let bright = graded(&mut develop, 2.0, both)[1];
     assert!((bright - tone(2.0 * stops.exp2())).abs() < 4e-3, "{bright}");
+}
+
+/// The CPU statement of a profile's extra curve on the base curve, in encoded values.
+fn profile_curve(profile: Profile, encoded: f32) -> f32 {
+    let [gamma, contrast] = profile.curve();
+    let shifted = encoded.powf(gamma);
+    shifted.powf(contrast) / (shifted.powf(contrast) + (1.0 - shifted).powf(contrast))
+}
+
+#[test]
+fn each_profile_curve_keeps_black_and_white_and_never_inverts() {
+    for profile in [Profile::Standard, Profile::HighContrast] {
+        let values: Vec<f32> = (0..=100).map(|i| profile_curve(profile, i as f32 / 100.0)).collect();
+        assert!(values[0] == 0.0 && (values[100] - 1.0).abs() < 1e-6, "{profile:?}");
+        assert!(values.windows(2).all(|pair| pair[1] > pair[0]), "{profile:?}");
+    }
+    assert!(profile_curve(Profile::HighContrast, 0.2) < 0.17);
+    assert!(profile_curve(Profile::HighContrast, 0.8) > 0.82);
+}
+
+#[test]
+#[ignore = "requires a GPU, no GUI or window"]
+fn the_high_contrast_profile_follows_its_curve() {
+    let mut develop = Develop::new().unwrap();
+    let srgb = |v: f32| {
+        if v <= 0.003_130_8 {
+            12.92 * v
+        } else {
+            1.055 * v.powf(1.0 / 2.4) - 0.055
+        }
+    };
+    for scene in [0.01_f32, 0.05, 0.18, 0.6] {
+        let drawn = |profile, develop: &mut Develop| {
+            neutral_view(develop, scene, |white| Adjustments { profile, ..Adjustments::as_shot(Some(white)) })
+        };
+        // The as-shot color noise reduction is not applied here, and a flat patch has none to remove.
+        let standard = drawn(Profile::Standard, &mut develop)[1];
+        let strong = drawn(Profile::HighContrast, &mut develop)[1];
+        let expected = profile_curve(Profile::HighContrast, srgb(standard));
+        assert!((srgb(strong) - expected).abs() < 3e-3, "at {scene}: {} != {expected}", srgb(strong));
+    }
 }

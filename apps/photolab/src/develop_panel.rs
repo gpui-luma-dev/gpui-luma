@@ -12,7 +12,7 @@ use xgpui_luma::controls::range::slider::Slider;
 use xgpui_luma_look_radix::{self as radix, ButtonSize, Look};
 
 use crate::engine::adjust::{
-    Adjustments, CONTRAST_RANGE, EXPOSURE_RANGE, SATURATION_RANGE, TEMPERATURE_RANGE, TINT_RANGE, UNIT_RANGE,
+    Adjustments, CONTRAST_RANGE, Profile, EXPOSURE_RANGE, SATURATION_RANGE, TEMPERATURE_RANGE, TINT_RANGE, UNIT_RANGE,
 };
 use crate::theme::PhotolabLookExt;
 use crate::viewport::Viewport;
@@ -238,6 +238,9 @@ pub(crate) struct DevelopPanel {
     /// The grading range being edited: an index into shadows, midtones, highlights.
     range: usize,
     ranges: RadioGroup<RadioGroupItem>,
+    profiles: RadioGroup<RadioGroupItem>,
+    /// The profile the picker last showed.
+    profile_synced: Profile,
     wheel: Entity<ColorFieldState>,
     /// The (hue, saturation) the wheel last showed.
     wheel_synced: (f32, f32),
@@ -314,6 +317,23 @@ impl DevelopPanel {
                 this.select_range(index, cx);
             })
             .spawn(cx);
+        let profiles = radio_group::horizontal("photolab-profile")
+            .single_required()
+            .selection_follows_active(true)
+            .items([
+                RadioGroupItem::new("standard").label("Normal"),
+                RadioGroupItem::new("high-contrast").label("Strong"),
+            ])
+            .selected("standard")
+            .template(radix::segmented_radio_template(look))
+            .on_selection_changed(cx, |this: &mut Self, id, cx| {
+                let profile = match id.as_deref() {
+                    Some("high-contrast") => Profile::HighContrast,
+                    _ => Profile::Standard,
+                };
+                this.profile_changed(profile, cx);
+            })
+            .spawn(cx);
         let wheel = cx.new(|_| {
             ColorFieldState::new(
                 "photolab-grade-wheel",
@@ -333,6 +353,8 @@ impl DevelopPanel {
         });
         Self {
             ranges,
+            profiles,
+            profile_synced: initial.profile,
             wheel,
             range: 0,
             wheel_synced: (0.0, 0.0),
@@ -356,6 +378,14 @@ impl DevelopPanel {
         self.synced[param.index()] = value;
         let mut adjust = self.viewport.read(cx).adjustments();
         param.set(&mut adjust, self.range, value);
+        self.viewport.update(cx, |viewport, cx| viewport.set_adjustments(adjust, cx));
+        cx.notify();
+    }
+
+    fn profile_changed(&mut self, profile: Profile, cx: &mut Context<Self>) {
+        self.profile_synced = profile;
+        let mut adjust = self.viewport.read(cx).adjustments();
+        adjust.profile = profile;
         self.viewport.update(cx, |viewport, cx| viewport.set_adjustments(adjust, cx));
         cx.notify();
     }
@@ -420,6 +450,14 @@ impl DevelopPanel {
         if self.lens_synced != adjust.lens_correction {
             self.lens_synced = adjust.lens_correction;
             self.lens.update(cx, |checkbox, cx| checkbox.set_data(adjust.lens_correction, cx));
+        }
+        if self.profile_synced != adjust.profile {
+            self.profile_synced = adjust.profile;
+            let id = match adjust.profile {
+                Profile::Standard => "standard",
+                Profile::HighContrast => "high-contrast",
+            };
+            self.profiles.update(cx, |profiles, cx| profiles.set_selected(id, cx));
         }
         for param in Param::ALL {
             let i = param.index();
@@ -515,6 +553,19 @@ impl Render for DevelopPanel {
                                 div().debug_selector(|| "photolab-original-button".into()).child(self.original.clone()),
                             )
                             .child(self.reset.clone()),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.0))
+                    .child(div().text_size(px(12.0)).text_color(chrome.muted_text).child("PROFILE"))
+                    .child(
+                        div()
+                            .flex()
+                            .justify_center()
+                            .child(div().debug_selector(|| "photolab-profiles".into()).child(self.profiles.clone())),
                     ),
             )
             .child(group("WHITE BALANCE", &Param::WHITE_BALANCE))
@@ -729,6 +780,21 @@ mod tests {
                 assert_eq!(cx.debug_bounds(name).is_some(), range != GLOBAL, "{name} with range {range}");
             }
         }
+    }
+
+    #[test]
+    fn the_profile_picker_fits_the_narrowest_sidebar() {
+        let mut app = TestAppContext::single();
+        app.update(|cx| xgpui_luma::init(cx).unwrap());
+        let look = crate::theme::default_look();
+        let (_, cx) = app.add_window_view(|_, cx| {
+            let viewport = cx.new(|_| Viewport::new(look.clone()));
+            DevelopPanel::new(&look, viewport, cx)
+        });
+        cx.simulate_resize(gpui::size(crate::style::MIN_SIDEBAR_WIDTH, px(800.0)));
+        cx.run_until_parked();
+        let picker = cx.debug_bounds("photolab-profiles").expect("the picker is laid out");
+        assert!(picker.size.width <= crate::style::MIN_SIDEBAR_WIDTH - px(24.0), "{picker:?}");
     }
 
     #[test]

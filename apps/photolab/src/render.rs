@@ -25,6 +25,7 @@ pub fn run(options: &RenderOptions) -> Result<()> {
 
     let mut adjust = Adjustments::as_shot(develop.as_shot_white());
     adjust.lens_correction = options.lens_correction;
+    adjust.profile = options.profile;
     adjust.exposure = options.exposure.unwrap_or(adjust.exposure);
     adjust.contrast = options.contrast.unwrap_or(adjust.contrast);
     adjust.saturation = options.saturation.unwrap_or(adjust.saturation);

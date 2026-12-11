@@ -127,7 +127,8 @@ struct ViewParams {
     balance: [f32; 4],
     contrast: f32,
     vibrance: f32,
-    pad: [f32; 2],
+    /// The profile's gamma and S-curve exponent.
+    profile: [f32; 2],
     /// The lens correction: see the shader's `View`.
     warp: [[f32; 4]; 6],
     warp_geometry: [f32; 4],
@@ -1220,7 +1221,7 @@ impl Develop {
             },
             contrast: adjust.contrast_exponent(),
             vibrance: adjust.vibrance,
-            pad: [0.0; 2],
+            profile: adjust.profile.curve(),
             warp: warp.map_or([[0.0; 4]; 6], |warp| warp.planes),
             warp_geometry: warp.map_or([0.0; 4], |warp| [warp.geometry[0], warp.geometry[1], warp.geometry[2], 1.0]),
             crop_origin: [loaded.crop_origin[0], loaded.crop_origin[1], 0.0, 0.0],
