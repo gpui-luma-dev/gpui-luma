@@ -57,14 +57,26 @@ fn paint_channel(
 }
 
 pub(crate) fn histogram_view(look: &Look, histogram: Option<Arc<Histogram>>) -> impl IntoElement {
+    plot(look, histogram)
+        .debug_selector(|| "photolab-histogram".into())
+        // A fixed height: in a short, scrolling column a flex child would otherwise shrink to nothing.
+        .h(px(HEIGHT))
+        .w_full()
+}
+
+/// The same plot at thumbnail size, for a panel header.
+pub(crate) fn histogram_thumbnail(look: &Look, histogram: Option<Arc<Histogram>>) -> impl IntoElement {
+    plot(look, histogram)
+        .debug_selector(|| "photolab-histogram-thumbnail".into())
+        .w(px(90.0))
+        .h(px(24.0))
+}
+
+fn plot(look: &Look, histogram: Option<Arc<Histogram>>) -> gpui::Div {
     let chrome = look.chrome();
     let outline = chrome.body_text;
     div()
-        .debug_selector(|| "photolab-histogram".into())
-        // A fixed height: in a short, scrolling column a flex child would otherwise shrink to nothing.
         .flex_none()
-        .h(px(HEIGHT))
-        .w_full()
         .rounded(px(6.0))
         .border_1()
         .border_color(chrome.border)

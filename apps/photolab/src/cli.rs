@@ -60,10 +60,12 @@ pub struct RenderOptions {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     Window(Option<PathBuf>),
+    /// The Darkroom studio window, an alternative layout for the same engine.
+    Darkroom(Option<PathBuf>),
     Render(Box<RenderOptions>),
 }
 
-pub const USAGE: &str = "usage: photolab [file.dng]\n       photolab --render out.png file.dng [--size WxH] [--zoom fit|N] [--center X,Y] [--no-lens]\n                [--bilinear] [--exposure EV] [--contrast C] [--saturation S] [--vibrance V] [--temperature K] [--tint T]\n                [--highlights H] [--shadows S] [--whites W] [--blacks B] [--texture T] [--clarity C] [--dehaze D]\n                [--grade-shadows H,S,L] [--grade-midtones H,S,L] [--grade-highlights H,S,L]\n                [--grade-global H,S,L] [--grade-blending B] [--grade-balance B]\n                [--noise-luminance N] [--noise-color N]\n                [--profile standard|high-contrast]\n                [--rotate 90|180|270] [--flip horizontal|vertical] [--straighten DEG] [--crop X,Y,W,H]";
+pub const USAGE: &str = "usage: photolab [--darkroom] [file.dng]\n       photolab --render out.png file.dng [--size WxH] [--zoom fit|N] [--center X,Y] [--no-lens]\n                [--bilinear] [--exposure EV] [--contrast C] [--saturation S] [--vibrance V] [--temperature K] [--tint T]\n                [--highlights H] [--shadows S] [--whites W] [--blacks B] [--texture T] [--clarity C] [--dehaze D]\n                [--grade-shadows H,S,L] [--grade-midtones H,S,L] [--grade-highlights H,S,L]\n                [--grade-global H,S,L] [--grade-blending B] [--grade-balance B]\n                [--noise-luminance N] [--noise-color N]\n                [--profile standard|high-contrast]\n                [--rotate 90|180|270] [--flip horizontal|vertical] [--straighten DEG] [--crop X,Y,W,H]";
 
 fn number(flag: &str, value: Option<OsString>) -> Result<f32> {
     let text = value.and_then(|v| v.into_string().ok());
@@ -98,6 +100,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
     let mut args = args.into_iter();
     let mut file = None;
     let mut output = None;
+    let mut darkroom = false;
     let mut options = RenderOptions {
         file: PathBuf::new(),
         output: PathBuf::new(),
@@ -140,6 +143,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
                 output =
                     Some(PathBuf::from(args.next().ok_or_else(|| anyhow::anyhow!("--render needs an output path"))?))
             }
+            Some("--darkroom") => darkroom = true,
             Some("--size") => {
                 let [w, h] = pair("--size", args.next(), 'x')?;
                 ensure!(
@@ -222,6 +226,8 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
         }
     }
     match (output, file) {
+        (Some(_), _) if darkroom => bail!("--darkroom opens a window; it does not combine with --render\n{USAGE}"),
+        (None, file) if darkroom => Ok(Command::Darkroom(file)),
         (None, file) => Ok(Command::Window(file)),
         (Some(output), Some(file)) => Ok(Command::Render(Box::new(RenderOptions { file, output, ..options }))),
         (Some(_), None) => bail!("--render needs a file to render\n{USAGE}"),
@@ -240,6 +246,9 @@ mod tests {
     fn no_arguments_or_a_file_opens_the_window() {
         assert_eq!(parse_all(&[]).unwrap(), Command::Window(None));
         assert_eq!(parse_all(&["a.dng"]).unwrap(), Command::Window(Some("a.dng".into())));
+        assert_eq!(parse_all(&["--darkroom", "a.dng"]).unwrap(), Command::Darkroom(Some("a.dng".into())));
+        assert_eq!(parse_all(&["--darkroom"]).unwrap(), Command::Darkroom(None));
+        assert!(parse_all(&["--darkroom", "--render", "out.png", "a.dng"]).is_err());
     }
 
     #[test]

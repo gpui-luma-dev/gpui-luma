@@ -49,6 +49,10 @@ pub(crate) struct Viewport {
     /// Set when every slot was in flight, so paint asks for another frame.
     retry: Arc<AtomicBool>,
     state: State,
+    /// The name of the file last opened, kept once it has loaded.
+    file_name: Option<SharedString>,
+    /// Draw the display's color status in the corner. A layout that puts its own readouts there hides it.
+    show_status: bool,
     camera: Camera,
     /// Whether the camera still shows the whole image, so a resize refits it.
     fitted: bool,
@@ -89,6 +93,8 @@ impl Viewport {
             surface: Arc::default(),
             retry: Arc::default(),
             state: State::Empty,
+            file_name: None,
+            show_status: true,
             camera: Camera { center: [0.0; 2], zoom: 1.0 },
             fitted: true,
             image: None,
@@ -157,7 +163,17 @@ impl Viewport {
         self.image
     }
 
-    #[cfg(test)]
+    pub fn file_name(&self) -> Option<&SharedString> {
+        self.file_name.as_ref()
+    }
+
+    pub fn set_show_status(&mut self, show: bool, cx: &mut Context<Self>) {
+        if self.show_status != show {
+            self.show_status = show;
+            cx.notify();
+        }
+    }
+
     pub fn showing_original(&self) -> bool {
         self.show_original
     }
@@ -270,7 +286,6 @@ impl Viewport {
         cx.notify();
     }
 
-    #[cfg(test)]
     pub fn state(&self) -> &State {
         &self.state
     }
@@ -278,7 +293,8 @@ impl Viewport {
     /// Decode on the background executor, then upload and demosaic on this thread.
     pub fn open_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let name: SharedString = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()).into();
-        self.state = State::Loading(name);
+        self.state = State::Loading(name.clone());
+        self.file_name = Some(name);
         cx.notify();
         self.task = Some(cx.spawn(async move |this, cx| {
             let result = cx.background_executor().spawn(async move { decode::decode(&path) }).await;
@@ -485,7 +501,7 @@ impl Render for Viewport {
                 .absolute()
                 .size_full(),
             )
-            .child(
+            .children(self.show_status.then(|| {
                 div()
                     .debug_selector(|| "photolab-color-status".into())
                     .absolute()
@@ -499,8 +515,8 @@ impl Render for Viewport {
                     .border_color(chrome.border)
                     .text_size(px(11.0))
                     .text_color(chrome.muted_text)
-                    .child(display),
-            )
+                    .child(display)
+            }))
             .children(self.show_original.then(|| {
                 div()
                     .debug_selector(|| "photolab-original-badge".into())

@@ -10,6 +10,7 @@
 mod app;
 mod cli;
 mod color_status;
+mod darkroom;
 mod develop_panel;
 mod engine;
 mod histogram_view;
@@ -65,8 +66,9 @@ pub(crate) fn bind_keys(cx: &mut App) {
 }
 
 fn main() {
-    let path = match cli::parse(std::env::args_os().skip(1)) {
-        Ok(cli::Command::Window(path)) => path,
+    let (path, darkroom) = match cli::parse(std::env::args_os().skip(1)) {
+        Ok(cli::Command::Window(path)) => (path, false),
+        Ok(cli::Command::Darkroom(path)) => (path, true),
         Ok(cli::Command::Render(options)) => {
             if let Err(error) = render::run(&options) {
                 eprintln!("photolab --render: {error:#}");
@@ -98,7 +100,11 @@ fn main() {
         if let Err(error) = xgpui_luma::init(cx).and_then(|_| {
             xgpui_luma::focus::bind_default_focus_keys(cx);
             xgpui_luma::key_handling::bind_default_control_keys(cx);
-            titlebar::open(cx, path).map(|_| ())
+            if darkroom {
+                darkroom::open(cx, path).map(|_| ())
+            } else {
+                titlebar::open(cx, path).map(|_| ())
+            }
         }) {
             eprintln!("failed to open photolab: {error:?}");
         }
