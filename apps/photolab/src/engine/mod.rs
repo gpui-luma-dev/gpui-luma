@@ -13,6 +13,7 @@ pub mod color;
 pub mod decode;
 pub mod dehaze;
 pub mod gpu;
+pub mod grading;
 pub mod histogram;
 pub mod lens;
 pub mod present;

@@ -12,7 +12,7 @@ use super::{
     adjust::{Adjustments, WhiteBalance, tint_from_duv},
     color,
     decode::RawFrame,
-    dehaze,
+    dehaze, grading,
     histogram::{BINS, CHANNELS, Histogram},
     lens::WarpUniform,
 };
@@ -130,6 +130,9 @@ struct ViewParams {
     warp: [[f32; 4]; 6],
     warp_geometry: [f32; 4],
     crop_origin: [f32; 4],
+    /// Color grading: see the shader's `View`.
+    grade: [[f32; 4]; 3],
+    grade_edges: [f32; 4],
 }
 
 /// What the display pass shows: a window onto the working image.
@@ -1161,6 +1164,19 @@ impl Develop {
             warp: warp.map_or([[0.0; 4]; 6], |warp| warp.planes),
             warp_geometry: warp.map_or([0.0; 4], |warp| [warp.geometry[0], warp.geometry[1], warp.geometry[2], 1.0]),
             crop_origin: [loaded.crop_origin[0], loaded.crop_origin[1], 0.0, 0.0],
+            grade: {
+                let mut grade = [[1.0, 1.0, 1.0, 0.0]; 3];
+                let tints = [adjust.grading.shadows, adjust.grading.midtones, adjust.grading.highlights];
+                for (row, tint) in grade.iter_mut().zip(tints) {
+                    let gain = grading::filter(tint)?;
+                    *row = [gain[0] as f32, gain[1] as f32, gain[2] as f32, tint.luminance * grading::LUMINANCE_STOPS];
+                }
+                grade
+            },
+            grade_edges: {
+                let (low, high, width) = adjust.grading.ranges();
+                [low, high, width, if adjust.grading.is_neutral() { 0.0 } else { 1.0 }]
+            },
         })
     }
 

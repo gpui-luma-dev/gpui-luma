@@ -37,6 +37,18 @@ pub fn run(options: &RenderOptions) -> Result<()> {
     adjust.clarity = options.clarity.unwrap_or(adjust.clarity);
     adjust.dehaze = options.dehaze.unwrap_or(adjust.dehaze);
     adjust.temperature = options.temperature.unwrap_or(adjust.temperature);
+    let grading = &mut adjust.grading;
+    for (tint, given) in [
+        (&mut grading.shadows, options.grade_shadows),
+        (&mut grading.midtones, options.grade_midtones),
+        (&mut grading.highlights, options.grade_highlights),
+    ] {
+        if let Some([hue, saturation, luminance]) = given {
+            (tint.hue, tint.saturation, tint.luminance) = (hue, saturation, luminance);
+        }
+    }
+    grading.blending = options.grade_blending.unwrap_or(grading.blending);
+    grading.balance = options.grade_balance.unwrap_or(grading.balance);
     adjust.tint = options.tint.unwrap_or(adjust.tint);
 
     let zoom = match options.zoom {

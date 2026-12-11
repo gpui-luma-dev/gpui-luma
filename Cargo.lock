@@ -3647,6 +3647,7 @@ dependencies = [
  "xgpui-color",
  "xgpui-gpu-interop",
  "xgpui-luma",
+ "xgpui-luma-color",
  "xgpui-luma-look-radix",
  "xgpui-platform",
  "xgpui-shell",

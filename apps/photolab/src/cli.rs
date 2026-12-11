@@ -35,16 +35,22 @@ pub struct RenderOptions {
     pub clarity: Option<f32>,
     pub dehaze: Option<f32>,
     pub temperature: Option<f32>,
+    /// Color grading: hue (degrees), saturation (0..1) and luminance (-1..1) per range.
+    pub grade_shadows: Option<[f32; 3]>,
+    pub grade_midtones: Option<[f32; 3]>,
+    pub grade_highlights: Option<[f32; 3]>,
+    pub grade_blending: Option<f32>,
+    pub grade_balance: Option<f32>,
     pub tint: Option<f32>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     Window(Option<PathBuf>),
-    Render(RenderOptions),
+    Render(Box<RenderOptions>),
 }
 
-pub const USAGE: &str = "usage: photolab [file.dng]\n       photolab --render out.png file.dng [--size WxH] [--zoom fit|N] [--center X,Y] [--no-lens]\n                [--bilinear] [--exposure EV] [--contrast C] [--saturation S] [--vibrance V] [--temperature K] [--tint T]\n                [--highlights H] [--shadows S] [--whites W] [--blacks B] [--texture T] [--clarity C] [--dehaze D]";
+pub const USAGE: &str = "usage: photolab [file.dng]\n       photolab --render out.png file.dng [--size WxH] [--zoom fit|N] [--center X,Y] [--no-lens]\n                [--bilinear] [--exposure EV] [--contrast C] [--saturation S] [--vibrance V] [--temperature K] [--tint T]\n                [--highlights H] [--shadows S] [--whites W] [--blacks B] [--texture T] [--clarity C] [--dehaze D]\n                [--grade-shadows H,S,L] [--grade-midtones H,S,L] [--grade-highlights H,S,L]\n                [--grade-blending B] [--grade-balance B]";
 
 fn number(flag: &str, value: Option<OsString>) -> Result<f32> {
     let text = value.and_then(|v| v.into_string().ok());
@@ -63,6 +69,16 @@ fn pair(flag: &str, value: Option<OsString>, separator: char) -> Result<[f32; 2]
     };
     let parse = |t: &str| -> Result<f32> { t.parse().map_err(|_| anyhow::anyhow!("{flag}: {t:?} is not a number")) };
     Ok([parse(a)?, parse(b)?])
+}
+
+/// Three comma-separated numbers: hue, saturation, luminance.
+fn triple(flag: &str, value: Option<OsString>) -> Result<[f32; 3]> {
+    let text = value.and_then(|v| v.into_string().ok()).unwrap_or_default();
+    let parts: Vec<f32> = text.split(',').filter_map(|t| t.parse().ok()).filter(|v: &f32| v.is_finite()).collect();
+    match parts[..] {
+        [hue, saturation, luminance] if text.split(',').count() == 3 => Ok([hue, saturation, luminance]),
+        _ => bail!("{flag} needs hue,saturation,luminance like 40,0.3,0"),
+    }
 }
 
 pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
@@ -89,6 +105,11 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
         clarity: None,
         dehaze: None,
         temperature: None,
+        grade_shadows: None,
+        grade_midtones: None,
+        grade_highlights: None,
+        grade_blending: None,
+        grade_balance: None,
         tint: None,
     };
     while let Some(arg) = args.next() {
@@ -132,6 +153,13 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
             Some("--clarity") => options.clarity = Some(number("--clarity", args.next())?),
             Some("--dehaze") => options.dehaze = Some(number("--dehaze", args.next())?),
             Some("--temperature") => options.temperature = Some(number("--temperature", args.next())?),
+            Some("--grade-shadows") => options.grade_shadows = Some(triple("--grade-shadows", args.next())?),
+            Some("--grade-midtones") => options.grade_midtones = Some(triple("--grade-midtones", args.next())?),
+            Some("--grade-highlights") => {
+                options.grade_highlights = Some(triple("--grade-highlights", args.next())?);
+            }
+            Some("--grade-blending") => options.grade_blending = Some(number("--grade-blending", args.next())?),
+            Some("--grade-balance") => options.grade_balance = Some(number("--grade-balance", args.next())?),
             Some("--tint") => options.tint = Some(number("--tint", args.next())?),
             Some(flag) if flag.starts_with("--") => bail!("unknown option {flag}\n{USAGE}"),
             _ => {
@@ -142,7 +170,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
     }
     match (output, file) {
         (None, file) => Ok(Command::Window(file)),
-        (Some(output), Some(file)) => Ok(Command::Render(RenderOptions { file, output, ..options })),
+        (Some(output), Some(file)) => Ok(Command::Render(Box::new(RenderOptions { file, output, ..options }))),
         (Some(_), None) => bail!("--render needs a file to render\n{USAGE}"),
     }
 }
@@ -201,6 +229,10 @@ mod tests {
             "0.7",
             "--vibrance",
             "0.25",
+            "--grade-shadows",
+            "220,0.5,-0.1",
+            "--grade-balance",
+            "0.2",
         ])
         .unwrap() else {
             panic!("expected a render")
@@ -212,6 +244,8 @@ mod tests {
         assert_eq!(options.center, Some([100.0, 200.0]));
         assert_eq!(options.dehaze, Some(0.7));
         assert_eq!(options.vibrance, Some(0.25));
+        assert_eq!(options.grade_shadows, Some([220.0, 0.5, -0.1]));
+        assert_eq!((options.grade_balance, options.grade_midtones), (Some(0.2), None));
         assert!(!options.lens_correction && options.bilinear);
         assert_eq!(
             [options.exposure, options.contrast, options.saturation, options.temperature, options.tint],
@@ -246,6 +280,8 @@ mod tests {
             &["--render", "o.png", "a.dng", "--exposure", "much"],
             &["--render", "o.png", "a.dng", "--exposure", "inf"],
             &["--render", "o.png", "a.dng", "--sideways"],
+            &["--render", "o.png", "a.dng", "--grade-shadows", "40,0.3"],
+            &["--render", "o.png", "a.dng", "--grade-shadows", "40,x,0"],
             &["a.dng", "b.dng"],
         ] {
             assert!(parse_all(args).is_err(), "{args:?} should be refused");

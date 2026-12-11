@@ -144,6 +144,7 @@ pub(crate) fn open(
                                                 ThemeMode::Dark => ThemeMode::Light,
                                             };
                                             app.look.set_mode(mode);
+                                            crate::theme::sync_color_controls(&app.look);
                                             cx.bump_luma_theme_revision();
                                             cx.notify();
                                             // Recolor the shell in this same update; updated after the next render,

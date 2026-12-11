@@ -30,6 +30,10 @@ struct View {
     warp: array<vec4<f32>, 6>,
     warp_geometry: vec4<f32>,
     crop_origin: vec4<f32>,
+    // Color grading: per range (shadows, midtones, highlights) the filter in rgb and the luminance
+    // change in stops in w; then the two crossovers, their width (in stops) and 1 when any is set.
+    grade: array<vec4<f32>, 3>,
+    grade_edges: vec4<f32>,
 }
 
 const MID_GRAY: f32 = 0.18;
@@ -274,6 +278,29 @@ fn apply_vibrance(color: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(luma) + (color - vec3<f32>(luma)) * (1.0 + view.vibrance * (1.0 - saturation));
 }
 
+// Color grading, on scene light. The ranges are weighted by stops from mid gray; each filters toward
+// its hue with luminance restored, then brightens or darkens.
+fn grade_tones(scene: vec3<f32>) -> vec3<f32> {
+    if (view.grade_edges.w == 0.0) { return scene; }
+    let y = dot(scene, view.luma_saturation.xyz);
+    if (y <= 0.0) { return scene; }
+    let s = log2(y / MID_GRAY);
+    let half_width = 0.5 * view.grade_edges.z;
+    let shadows = 1.0 - smooth_between(view.grade_edges.x - half_width, view.grade_edges.x + half_width, s);
+    let highlights = smooth_between(view.grade_edges.y - half_width, view.grade_edges.y + half_width, s);
+    let midtones = max(1.0 - shadows - highlights, 0.0);
+    let low = view.grade[0];
+    let mid = view.grade[1];
+    let high = view.grade[2];
+    let one = vec3<f32>(1.0);
+    let gain = one + shadows * (low.rgb - one) + midtones * (mid.rgb - one) + highlights * (high.rgb - one);
+    let tinted = scene * gain;
+    let tinted_y = dot(tinted, view.luma_saturation.xyz);
+    if (tinted_y <= 0.0) { return scene; }
+    let stops = shadows * low.w + midtones * mid.w + highlights * high.w;
+    return tinted * (y / tinted_y) * exp2(stops);
+}
+
 // A scene-referred working-space pixel to the displayed color (linear Display P3): shadows and
 // highlights, then saturation, contrast, the display transform and the black and white points.
 fn finish(pixel: vec3<f32>) -> vec3<f32> {
@@ -290,6 +317,7 @@ fn finish(pixel: vec3<f32>) -> vec3<f32> {
     if (view.contrast != 1.0 && y_scene > 0.0) {
         scene *= MID_GRAY * pow(y_scene / MID_GRAY, view.contrast) / y_scene;
     }
+    scene = grade_tones(scene);
     return apply_points(tone_color(view.to_display * scene));
 }
 

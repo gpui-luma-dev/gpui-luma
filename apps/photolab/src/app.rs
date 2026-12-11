@@ -78,6 +78,7 @@ impl PhotolabApp {
         let focus_scope = cx.focus_handle();
         window.focus(&focus_scope, cx);
         let look = crate::theme::default_look();
+        crate::theme::sync_color_controls(&look);
         let destination = Rc::new(Cell::new(Destination::Develop));
 
         // Wide gamut, so the linear Display P3 surface shows its full range where the display allows it.

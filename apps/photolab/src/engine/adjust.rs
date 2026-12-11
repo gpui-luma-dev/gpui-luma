@@ -3,6 +3,8 @@
 //! Every mapping from a slider to a shader value is spelled out here, in one place. The ranges and
 //! scales are spike choices, not a published convention.
 
+use super::grading::Grading;
+
 /// Duv per unit of tint. Tint 150 is Duv 0.03, inside the locus code's +-0.05 limit. Like the
 /// temperature, the tint is the illuminant the image is balanced for, so a greener illuminant
 /// (above the Planckian locus, positive Duv) makes the image more magenta: positive tint is magenta.
@@ -51,6 +53,8 @@ pub struct Adjustments {
     /// -1..1: positive removes haze (a dark-channel estimate of the transmission, inverted), negative
     /// adds it by mixing toward the airlight.
     pub dehaze: f32,
+    /// Tints and luminance for the shadows, midtones and highlights.
+    pub grading: Grading,
     /// Apply the file's lens correction (distortion and lateral chromatic aberration), if it has one.
     pub lens_correction: bool,
     /// The scene illuminant the image is balanced for. Raising it warms the image.
@@ -72,6 +76,7 @@ impl Default for Adjustments {
             texture: 0.0,
             clarity: 0.0,
             dehaze: 0.0,
+            grading: Grading::default(),
             lens_correction: true,
             temperature: 6500.0,
             tint: 0.0,

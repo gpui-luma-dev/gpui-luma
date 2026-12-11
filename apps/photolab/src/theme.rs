@@ -12,6 +12,16 @@ pub(crate) fn default_look() -> Arc<Look> {
     Arc::new(look)
 }
 
+/// The color controls (the grading wheel) draw their chrome from the look.
+pub(crate) fn sync_color_controls(look: &Look) {
+    let chrome = look.chrome();
+    xgpui_luma_color::style::set_active_color_control_theme(xgpui_luma_color::style::ColorControlTheme::new(
+        chrome.border,
+        chrome.panel_background,
+        matches!(look.mode(), ThemeMode::Dark),
+    ));
+}
+
 /// Radix neutral state hierarchy.
 #[derive(Clone, Copy)]
 pub(crate) struct InteractionColors {

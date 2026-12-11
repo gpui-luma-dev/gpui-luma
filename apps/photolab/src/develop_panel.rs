@@ -5,6 +5,9 @@ use gpui::{Context, Entity, IntoElement, Render, SharedString, Subscription, Win
 use lucide_svg_static::Icon;
 use xgpui_luma::controls::button_family::ButtonFamilyRole;
 use xgpui_luma::controls::checkbox::Checkbox;
+use xgpui_luma::controls::radio_group::{self, RadioGroup, RadioGroupItem};
+use xgpui_luma_color::color_slider::color_spec::Hsv;
+use xgpui_luma_color::color_field::{CircleDomain, ColorFieldEvent, ColorFieldState, HueSaturationWheelModel};
 use xgpui_luma::controls::range::slider::Slider;
 use xgpui_luma_look_radix::{self as radix, ButtonSize, Look};
 
@@ -13,6 +16,11 @@ use crate::engine::adjust::{
 };
 use crate::theme::PhotolabLookExt;
 use crate::viewport::Viewport;
+
+/// The number of sliders.
+const COUNT: usize = 18;
+/// The color wheel's diameter.
+const WHEEL_SIZE: f32 = 168.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Param {
@@ -29,10 +37,16 @@ enum Param {
     Vibrance,
     Temperature,
     Tint,
+    /// Color grading: the luminance of each range, then how the ranges sit.
+    GradeShadows,
+    GradeMidtones,
+    GradeHighlights,
+    Blending,
+    Balance,
 }
 
 impl Param {
-    const ALL: [Param; 13] = [
+    const ALL: [Param; COUNT] = [
         Self::Exposure,
         Self::Contrast,
         Self::Highlights,
@@ -46,7 +60,14 @@ impl Param {
         Self::Vibrance,
         Self::Temperature,
         Self::Tint,
+        Self::GradeShadows,
+        Self::GradeMidtones,
+        Self::GradeHighlights,
+        Self::Blending,
+        Self::Balance,
     ];
+    /// The luminance slider of each grading range, in the picker's order.
+    const GRADE_LUMINANCE: [Param; 3] = [Self::GradeShadows, Self::GradeMidtones, Self::GradeHighlights];
     /// The sliders of each group, in the order they appear.
     const WHITE_BALANCE: [Param; 2] = [Self::Temperature, Self::Tint];
     const TONE: [Param; 6] =
@@ -72,6 +93,11 @@ impl Param {
             Self::Vibrance => "photolab-vibrance",
             Self::Temperature => "photolab-temperature",
             Self::Tint => "photolab-tint",
+            Self::GradeShadows => "photolab-grade-shadows",
+            Self::GradeMidtones => "photolab-grade-midtones",
+            Self::GradeHighlights => "photolab-grade-highlights",
+            Self::Blending => "photolab-grade-blending",
+            Self::Balance => "photolab-grade-balance",
         }
     }
 
@@ -90,6 +116,9 @@ impl Param {
             Self::Vibrance => "Vibrance",
             Self::Temperature => "Temperature",
             Self::Tint => "Tint",
+            Self::GradeShadows | Self::GradeMidtones | Self::GradeHighlights => "Luminance",
+            Self::Blending => "Blending",
+            Self::Balance => "Balance",
         }
     }
 
@@ -100,14 +129,8 @@ impl Param {
             Self::Saturation => SATURATION_RANGE,
             Self::Temperature => TEMPERATURE_RANGE,
             Self::Tint => TINT_RANGE,
-            Self::Highlights
-            | Self::Shadows
-            | Self::Whites
-            | Self::Blacks
-            | Self::Texture
-            | Self::Clarity
-            | Self::Dehaze
-            | Self::Vibrance => UNIT_RANGE,
+            Self::Blending => (0.0, 1.0),
+            _ => UNIT_RANGE,
         }
     }
 
@@ -134,6 +157,11 @@ impl Param {
             Self::Vibrance => adjust.vibrance,
             Self::Temperature => adjust.temperature,
             Self::Tint => adjust.tint,
+            Self::GradeShadows => adjust.grading.shadows.luminance,
+            Self::GradeMidtones => adjust.grading.midtones.luminance,
+            Self::GradeHighlights => adjust.grading.highlights.luminance,
+            Self::Blending => adjust.grading.blending,
+            Self::Balance => adjust.grading.balance,
         }
     }
 
@@ -152,6 +180,11 @@ impl Param {
             Self::Vibrance => adjust.vibrance = value,
             Self::Temperature => adjust.temperature = value,
             Self::Tint => adjust.tint = value,
+            Self::GradeShadows => adjust.grading.shadows.luminance = value,
+            Self::GradeMidtones => adjust.grading.midtones.luminance = value,
+            Self::GradeHighlights => adjust.grading.highlights.luminance = value,
+            Self::Blending => adjust.grading.blending = value,
+            Self::Balance => adjust.grading.balance = value,
         }
     }
 
@@ -160,6 +193,7 @@ impl Param {
             Self::Exposure => format!("{value:+.2} EV"),
             Self::Temperature => format!("{value:.0} K"),
             Self::Tint => format!("{value:+.0}"),
+            Self::Blending => format!("{:.0}", value * 100.0),
             // The unit-range sliders show as -100 to +100.
             _ => format!("{:+.0}", value * 100.0),
         }
@@ -173,16 +207,24 @@ impl Param {
 pub(crate) struct DevelopPanel {
     look: Arc<Look>,
     viewport: Entity<Viewport>,
-    sliders: [Slider; 13],
+    sliders: [Slider; COUNT],
     reset: gpui::Entity<xgpui_luma::controls::button::Button>,
+    /// The grading range being edited: an index into shadows, midtones, highlights.
+    range: usize,
+    ranges: RadioGroup<RadioGroupItem>,
+    wheel: Entity<ColorFieldState>,
+    /// The (hue, saturation) the wheel last showed.
+    wheel_synced: (f32, f32),
+    wheel_enabled: bool,
     lens: Checkbox,
     lens_enabled: bool,
     /// The lens correction state the checkbox last showed.
     lens_synced: bool,
     /// The value each slider last showed, so a viewport change moves a slider only when it differs.
-    synced: [f32; 13],
-    enabled: [bool; 13],
+    synced: [f32; COUNT],
+    enabled: [bool; COUNT],
     _observe: Subscription,
+    _wheel_events: Subscription,
 }
 
 impl DevelopPanel {
@@ -214,7 +256,49 @@ impl DevelopPanel {
             .enabled(false)
             .on_value_changed(cx, |this: &mut Self, checked, cx| this.lens_changed(checked, cx))
             .spawn(cx);
+        let ranges = radio_group::horizontal("photolab-grade-range")
+            .single_required()
+            .selection_follows_active(true)
+            .items([
+                RadioGroupItem::new("shadows").label("Shadows"),
+                RadioGroupItem::new("midtones").label("Midtones"),
+                RadioGroupItem::new("highlights").label("Highlights"),
+            ])
+            .selected("shadows")
+            .template(radix::segmented_radio_template(look))
+            .on_selection_changed(cx, |this: &mut Self, id, cx| {
+                let index = match id.as_deref() {
+                    Some("midtones") => 1,
+                    Some("highlights") => 2,
+                    _ => 0,
+                };
+                this.select_range(index, cx);
+            })
+            .spawn(cx);
+        let wheel = cx.new(|_| {
+            ColorFieldState::new(
+                "photolab-grade-wheel",
+                Hsv { h: 0.0, s: 0.0, v: 1.0, a: 1.0 },
+                Arc::new(CircleDomain),
+                Arc::new(HueSaturationWheelModel),
+            )
+            .thumb_size(14.0)
+            .inside_field()
+            .raster_image_prewarmed_square(WHEEL_SIZE)
+        });
+        wheel.update(cx, |wheel, cx| wheel.set_enabled(false, cx));
+        let wheel_events = cx.subscribe(&wheel, |this, _, event: &ColorFieldEvent, cx| {
+            if let ColorFieldEvent::ValueChanged(hsv) | ColorFieldEvent::Commit(hsv) = event {
+                this.wheel_changed(hsv.h, hsv.s, cx);
+            }
+        });
         Self {
+            ranges,
+            wheel,
+            range: 0,
+            wheel_synced: (0.0, 0.0),
+            wheel_enabled: false,
+            _wheel_events: wheel_events,
             look: look.clone(),
             sliders,
             reset,
@@ -222,7 +306,7 @@ impl DevelopPanel {
             lens_enabled: false,
             lens_synced: true,
             synced: Param::ALL.map(|param| param.get(&initial)),
-            enabled: [false; 13],
+            enabled: [false; COUNT],
             _observe: cx.observe(&viewport, |this, _, cx| this.sync(cx)),
             viewport,
         }
@@ -242,6 +326,28 @@ impl DevelopPanel {
         adjust.lens_correction = checked;
         self.viewport.update(cx, |viewport, cx| viewport.set_adjustments(adjust, cx));
         cx.notify();
+    }
+
+    fn tint(adjust: &Adjustments, range: usize) -> crate::engine::grading::Tint {
+        [adjust.grading.shadows, adjust.grading.midtones, adjust.grading.highlights][range]
+    }
+
+    fn wheel_changed(&mut self, hue: f32, saturation: f32, cx: &mut Context<Self>) {
+        self.wheel_synced = (hue, saturation);
+        let mut adjust = self.viewport.read(cx).adjustments();
+        let grading = &mut adjust.grading;
+        let tint = [&mut grading.shadows, &mut grading.midtones, &mut grading.highlights]
+            .into_iter()
+            .nth(self.range)
+            .expect("the range is one of three");
+        (tint.hue, tint.saturation) = (hue, saturation);
+        self.viewport.update(cx, |viewport, cx| viewport.set_adjustments(adjust, cx));
+        cx.notify();
+    }
+
+    fn select_range(&mut self, range: usize, cx: &mut Context<Self>) {
+        self.range = range;
+        self.sync(cx);
     }
 
     fn reset(&mut self, cx: &mut Context<Self>) {
@@ -282,6 +388,15 @@ impl DevelopPanel {
                 self.sliders[i].update(cx, |slider, cx| slider.set_value(f64::from(value), cx));
             }
         }
+        if self.wheel_enabled != has_image {
+            self.wheel_enabled = has_image;
+            self.wheel.update(cx, |wheel, cx| wheel.set_enabled(has_image, cx));
+        }
+        let tint = Self::tint(&adjust, self.range);
+        if self.wheel_synced != (tint.hue, tint.saturation) {
+            self.wheel_synced = (tint.hue, tint.saturation);
+            self.wheel.update(cx, |wheel, cx| wheel.set_hsv_components(tint.hue, tint.saturation, 1.0, cx));
+        }
         cx.notify();
     }
 }
@@ -299,6 +414,12 @@ impl Render for DevelopPanel {
             ("No lens correction in this file", chrome.muted_text)
         } else {
             ("Lens correction", chrome.muted_text)
+        };
+        let tint = Self::tint(&adjust, self.range);
+        let readout: SharedString = if self.wheel_enabled {
+            format!("Hue {:.0}° · Saturation {:.0}", tint.hue, tint.saturation * 100.0).into()
+        } else {
+            "Hue — · Saturation —".into()
         };
         let row = |param: Param| {
             let enabled = self.enabled[param.index()];
@@ -354,6 +475,28 @@ impl Render for DevelopPanel {
                 div()
                     .flex()
                     .flex_col()
+                    .gap(px(10.0))
+                    .child(div().text_size(px(12.0)).text_color(chrome.muted_text).child("COLOR GRADING"))
+                    .child(div().flex().justify_center().child(self.ranges.clone()))
+                    .child(
+                        div()
+                            .debug_selector(|| "photolab-grade-wheel".into())
+                            .flex()
+                            .flex_none()
+                            .justify_center()
+                            .child(div().size(px(WHEEL_SIZE)).child(self.wheel.clone())),
+                    )
+                    .child(
+                        div().flex().justify_center().text_size(px(12.0)).text_color(chrome.muted_text).child(readout),
+                    )
+                    .child(row(Param::GRADE_LUMINANCE[self.range]))
+                    .child(row(Param::Blending))
+                    .child(row(Param::Balance)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
                     .gap(px(8.0))
                     .child(div().text_size(px(12.0)).text_color(chrome.muted_text).child("LENS"))
                     .child(
@@ -392,7 +535,7 @@ mod tests {
     fn sliders_start_disabled_and_a_viewport_change_moves_the_matching_slider() {
         let mut app = TestAppContext::single();
         let (viewport, panel, mut cx) = open(&mut app);
-        cx.update(|_, cx| assert_eq!(panel.read(cx).enabled, [false; 13], "no image, nothing to adjust"));
+        cx.update(|_, cx| assert_eq!(panel.read(cx).enabled, [false; COUNT], "no image, nothing to adjust"));
         viewport.update(&mut cx, |viewport, cx| {
             viewport.set_adjustments(Adjustments { exposure: 1.5, contrast: -0.25, ..Default::default() }, cx)
         });
@@ -445,6 +588,37 @@ mod tests {
         cx.run_until_parked();
         let bounds = cx.debug_bounds("photolab-histogram").expect("the histogram is laid out");
         assert_eq!(bounds.size.height, px(96.0), "the histogram keeps its height: {bounds:?}");
+    }
+
+    #[test]
+    fn the_wheel_edits_the_selected_range_and_follows_it() {
+        let mut app = TestAppContext::single();
+        let (viewport, panel, mut cx) = open(&mut app);
+        let wheel = cx.update(|_, cx| panel.read(cx).wheel.clone());
+        let turn = |cx: &mut gpui::VisualTestContext, hue, saturation| {
+            wheel.update(cx, |_, cx| {
+                cx.emit(ColorFieldEvent::ValueChanged(Hsv { h: hue, s: saturation, v: 1.0, a: 1.0 }))
+            });
+            cx.run_until_parked();
+        };
+        turn(&mut cx, 220.0, 0.4);
+        panel.update(&mut cx, |panel, cx| panel.select_range(2, cx));
+        // The highlights have no tint yet, so the wheel goes back to the center.
+        cx.update(|_, cx| assert_eq!(panel.read(cx).wheel_synced, (0.0, 0.0)));
+        turn(&mut cx, 45.0, 0.25);
+        let grading = cx.update(|_, cx| viewport.read(cx).adjustments().grading);
+        assert_eq!((grading.shadows.hue, grading.shadows.saturation), (220.0, 0.4));
+        assert_eq!((grading.highlights.hue, grading.highlights.saturation), (45.0, 0.25));
+        assert_eq!(grading.midtones.saturation, 0.0);
+        panel.update(&mut cx, |panel, cx| panel.select_range(0, cx));
+        cx.update(|_, cx| assert_eq!(panel.read(cx).wheel_synced, (220.0, 0.4)));
+        // Reset clears every range.
+        panel.update(&mut cx, |panel, cx| panel.reset(cx));
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert!(viewport.read(cx).adjustments().grading.is_neutral());
+            assert_eq!(panel.read(cx).wheel_synced, (0.0, 0.0));
+        });
     }
 
     #[test]
