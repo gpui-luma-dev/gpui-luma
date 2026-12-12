@@ -15,7 +15,6 @@ use xgpui_luma::controls::radio_group::{self, RadioGroup, RadioGroupItem};
 use xgpui_luma::controls::toggle::Toggle;
 use xgpui_luma::focus::LumaFocusScopeExt;
 use xgpui_luma::prelude::HasPresenter;
-use xgpui_luma::theme::ThemeMode;
 use xgpui_luma_look_radix::{self as radix, Badge, BadgeVariant, ButtonSize, Look, Tone};
 use xgpui_shell::{ShellApp, ShellColors, ShellDragRegion, ShellOptions, ShellWindowTitle};
 
@@ -265,14 +264,14 @@ impl Render for DarkroomHeader {
             self.native_synced = true;
             // The traffic lights follow the window's appearance; the Darkroom is always dark.
             window.defer(cx, |window, _| {
-                if let Err(error) = crate::native_appearance::sync(window, ThemeMode::Dark) {
+                if let Err(error) = crate::native_appearance::sync(window, xgpui_luma::theme::ThemeMode::Dark) {
                     log::warn!("could not synchronize the Darkroom's native appearance: {error:#}");
                 }
                 window.refresh();
             });
         }
         #[cfg(not(target_os = "macos"))]
-        let _ = window;
+        let _ = (window, cx);
         let palette = Palette::new(&self.look);
         let brand = div()
             .size_full()
