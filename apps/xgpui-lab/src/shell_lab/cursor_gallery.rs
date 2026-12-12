@@ -326,6 +326,8 @@ mod tests {
             | CursorStyle::DragLink
             | CursorStyle::DragCopy
             | CursorStyle::ContextualMenu => 21,
+            // An app's own cursor (xgpui#574), not a built-in style the gallery lists.
+            CursorStyle::Custom(_) => unreachable!("only called with a built-in style"),
         };
         assert_eq!(listed.len(), all(CursorStyle::Arrow));
         for (i, style) in listed.iter().enumerate() {
