@@ -6,13 +6,14 @@
 //! scrubber adds the gesture: a drag scrubs relative to where the press started (Shift is fine, Alt is
 //! coarse) instead of jumping to the pointer, a sideways two-finger swipe over the pill scrubs the same
 //! way without holding a click, a ⌘ or Ctrl click resets the default, and a double click opens a Radix
-//! text field over the value for a number or a little arithmetic ([`evaluate`]).
+//! text field over the value for a number or a little arithmetic ([`evaluate`]). Its cursor is a compact
+//! ↔ of its own ([`scrub_cursor`]): the platform's resize cursor is large enough to cover the value.
 use std::sync::Arc;
 
 use gpui::{
-    App, Context, Div, EventEmitter, Focusable, IntoElement, KeyDownEvent, Modifiers, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, Render, ScrollEvent, Stateful, TouchPhase, Window, canvas, div, prelude::*,
-    px, relative,
+    App, Context, CursorImage, CursorStyle, Div, EventEmitter, Focusable, Global, IntoElement, KeyDownEvent, Modifiers,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Render, ScrollEvent, Stateful, TouchPhase,
+    Window, canvas, div, point, prelude::*, px, relative, size,
 };
 use xgpui_luma::controls::slider::{self, Slider, SliderRenderModel, SliderTemplate, SliderTemplateHandlers, ThumbId};
 use xgpui_luma::controls::textfield::TextField;
@@ -28,6 +29,34 @@ const FULL_RANGE_PX: f32 = 180.0;
 const SCRUB_THRESHOLD: f32 = 2.0;
 /// The math edit's width, over the value end of the pill.
 const EDIT_WIDTH: f32 = 72.0;
+
+/// The scrub cursor: a short bar with an arrowhead each way, black outlined in white like the system's
+/// cursors, 12 by 7 points with its hotspot in the middle.
+const SCRUB_CURSOR_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="12" height="7" viewBox="0 0 12 7">
+<path d="M0.8 3.5 L3.8 0.8 V2.6 H8.2 V0.8 L11.2 3.5 L8.2 6.2 V4.4 H3.8 V6.2 Z" fill="#000" stroke="#fff" stroke-width="0.9" stroke-linejoin="round"/>
+</svg>"##;
+
+/// The scrub cursor, registered once per app.
+struct ScrubCursor(CursorStyle);
+
+impl Global for ScrubCursor {}
+
+/// The scrubbers' cursor, registering it the first time. If its image can't be drawn, the platform's
+/// resize cursor stands in.
+fn scrub_cursor(cx: &mut App) -> CursorStyle {
+    if let Some(cursor) = cx.try_global::<ScrubCursor>() {
+        return cursor.0;
+    }
+    let cursor = match CursorImage::from_svg(SCRUB_CURSOR_SVG, size(px(12.0), px(7.0)), point(px(6.0), px(3.5))) {
+        Ok(image) => CursorStyle::Custom(cx.register_cursor(image)),
+        Err(error) => {
+            log::warn!("the scrub cursor can't be drawn, so the resize cursor stands in: {error:#}");
+            CursorStyle::ResizeLeftRight
+        }
+    };
+    cx.set_global(ScrubCursor(cursor));
+    cursor
+}
 
 /// What a scrubber shows and edits.
 #[derive(Clone, Copy)]
@@ -182,6 +211,7 @@ pub(super) struct Scrubber {
     swipe: Option<Swipe>,
     /// The math edit, while it is open.
     edit: Option<TextField>,
+    cursor: CursorStyle,
 }
 
 impl EventEmitter<ScrubberEvent> for Scrubber {}
@@ -198,7 +228,8 @@ impl Scrubber {
             .template(Arc::new(PillTemplate { spec, palette }))
             .on_value_changed(cx, |_: &mut Self, _, value, cx| cx.emit(ScrubberEvent::Changed(value)))
             .spawn(cx);
-        Self { spec, look: look.clone(), slider, enabled, press: None, swipe: None, edit: None }
+        let cursor = scrub_cursor(cx);
+        Self { spec, look: look.clone(), slider, enabled, press: None, swipe: None, edit: None, cursor }
     }
 
     pub fn value(&self, cx: &App) -> f32 {
@@ -344,10 +375,11 @@ impl Scrubber {
 impl Render for Scrubber {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entity = cx.entity();
+        let (cursor, pressed) = (self.cursor, self.press.is_some());
         div()
             .relative()
             .w_full()
-            .when(self.enabled, |pill| pill.cursor_ew_resize())
+            .when(self.enabled, |pill| pill.cursor(cursor))
             .on_mouse_down(MouseButton::Left, cx.listener(|this, event, window, cx| this.pressed(event, window, cx)))
             .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| this.swiped(event, cx)))
             // Before the field, which takes Escape for itself.
@@ -365,6 +397,10 @@ impl Render for Scrubber {
                     canvas(
                         |_, _, _| (),
                         move |_, _, window, _| {
+                            // A scrub keeps its cursor when the pointer leaves the pill.
+                            if pressed {
+                                window.set_window_cursor_style(cursor);
+                            }
                             let moving = entity.clone();
                             window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
                                 if phase.bubble() {
@@ -537,6 +573,29 @@ mod tests {
                 "{input:?}: {got:?}, want {want:?}"
             );
         }
+    }
+
+    #[test]
+    fn every_scrubber_shares_one_registered_scrub_cursor() {
+        let mut app = TestAppContext::single();
+        app.update(|cx| xgpui_luma::init(cx).unwrap());
+        let spec = |id| ScrubSpec {
+            id,
+            label: "EXP",
+            range: (-1.0, 1.0),
+            step: 0.01,
+            default: 0.0,
+            bipolar: true,
+            format: |value| format!("{value:+.2}"),
+            scale: 1.0,
+            precision: 2,
+        };
+        let look = crate::darkroom::darkroom_look();
+        let (first, cx) = app.add_window_view(|_, cx| Scrubber::new(spec("first"), &look, true, cx));
+        let second = cx.update(|_, cx| cx.new(|cx| Scrubber::new(spec("second"), &look, true, cx)));
+        let cursors = cx.update(|_, cx| (first.read(cx).cursor, second.read(cx).cursor));
+        assert!(matches!(cursors.0, CursorStyle::Custom(_)), "the compact cursor, not the platform's: {cursors:?}");
+        assert_eq!(cursors.0, cursors.1, "registered once and shared");
     }
 
     #[test]
