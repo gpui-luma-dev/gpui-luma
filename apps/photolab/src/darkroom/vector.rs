@@ -2,21 +2,23 @@
 //! and a slim inspector on the right: the histogram, single values on scrubbers, and paired values on
 //! XY pads.
 //!
-//! The scrubbers and the white-balance field (Luma's colour field) edit the photo. The other pads are
-//! read-only placeholders that follow the viewport's adjustments, and the looks are a radio group whose
-//! choice is not applied to the photo yet.
+//! The scrubbers, the pads and the colour wheel (Luma's colour field) edit the photo. The wheel and its
+//! luminance scrubber edit the global colour grade. The looks are a radio group of the wireframes' film
+//! presets: hovering one draws the photo with it, and choosing it applies it.
 use std::sync::Arc;
 
 use gpui::{
-    App, Bounds, Context, Div, Entity, Hsla, IntoElement, Rgba, PathBuilder, Pixels, Render, Subscription, Window,
-    canvas, div, hsla, linear_color_stop, linear_gradient, point, prelude::*, px, relative,
+    App, Context, Div, Entity, Hsla, IntoElement, Render, Rgba, Subscription, Window, div, linear_color_stop,
+    linear_gradient, prelude::*, px,
 };
 use xgpui_luma::controls::control_group::{
     ControlGroupItemRenderModel, ControlGroupItemTemplate, make_control_group_item_template,
 };
 use xgpui_luma::controls::radio_group::{self, RadioGroup, RadioGroupItem};
 use xgpui_luma_color::color_field::model::ColorFieldModelKind;
-use xgpui_luma_color::color_field::{ColorFieldEvent, ColorFieldModel2D, ColorFieldState};
+use xgpui_luma_color::color_field::{
+    CircleDomain, ColorFieldEvent, ColorFieldModel2D, ColorFieldState, HueSaturationWheelModel,
+};
 use xgpui_luma_color::color_slider::color_spec::Hsv;
 use xgpui_luma_look_radix::{Badge, BadgeVariant, Look, Tone};
 
@@ -24,7 +26,7 @@ use super::chrome::{MONO, Palette, glass, grid_template, outlined, photo_frame, 
 use super::scrubber::{ScrubSpec, Scrubber, ScrubberEvent};
 
 use crate::develop_panel::param::Param;
-use crate::engine::adjust::{Adjustments, TEMPERATURE_RANGE, TINT_RANGE, UNIT_RANGE, WhiteBalance};
+use crate::engine::adjust::{Adjustments, TEMPERATURE_RANGE, TINT_RANGE, WhiteBalance};
 use crate::viewport::Viewport;
 
 /// The inspector's width, as in the mockup.
@@ -36,36 +38,99 @@ const SECTION_INSET: f32 = 10.0;
 const PUCK: f32 = 12.0;
 /// The histogram heading the inspector.
 const HISTOGRAM_HEIGHT: f32 = 150.0;
-/// The film looks: a name, and the Radix scale and step of its swatch.
-const LOOKS: [(&str, &str, usize); 6] = [
-    ("RAW Linear", "gray", 9),
-    ("Portra 400", "amber", 9),
-    ("CineStill 800", "sky", 9),
-    ("Kodachrome", "red", 9),
-    ("Nordic Slate", "slate", 9),
-    ("Tri-X Mono", "gray", 12),
+/// The film looks: a name, the Radix scale and step of its swatch, and what choosing it sets. The
+/// presets are the wireframes', on their scales: contrast of ±50 and saturation of ±100 become -1 to 1
+/// here, and their temperature, where 5500 K is their default, becomes a shift from the photo's
+/// as-shot white. Their vignette has no counterpart in the engine.
+const LOOKS: [(&str, &str, usize, Preset); 6] = [
+    ("RAW Linear", "gray", 9, Preset::new(0.0, 0, 5500.0, 0)),
+    ("Portra 400", "amber", 9, Preset::new(0.25, -8, 6250.0, 12)),
+    ("CineStill 800", "sky", 9, Preset::new(0.1, 18, 4300.0, 16)),
+    ("Kodachrome", "red", 9, Preset::new(-0.05, 24, 6600.0, 26)),
+    ("Nordic Slate", "slate", 9, Preset::new(0.15, 14, 4600.0, -35)),
+    ("Tri-X Mono", "gray", 12, Preset::new(0.2, 36, 5500.0, -100)),
 ];
 
-/// One scrubber of the tone section.
+/// What a look sets, on the photo's own scales: exposure in EV, contrast and saturation from -1 to 1,
+/// and warmth in kelvin from the as-shot white. As in the wireframes, these replace the photo's own
+/// values; the tint and everything else are left as they are.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Preset {
+    exposure: f32,
+    contrast: f32,
+    warmth: f32,
+    saturation: f32,
+}
+
+/// The wireframes' default temperature: their presets' temperature is a shift from it.
+const WIREFRAME_NEUTRAL_K: f32 = 5500.0;
+
+impl Preset {
+    /// A preset from the wireframes' numbers: EV, contrast of ±50, kelvin, saturation of ±100.
+    const fn new(exposure: f32, contrast: i8, kelvin: f32, saturation: i8) -> Self {
+        Self {
+            exposure,
+            contrast: contrast as f32 / 50.0,
+            warmth: kelvin - WIREFRAME_NEUTRAL_K,
+            saturation: saturation as f32 / 100.0,
+        }
+    }
+
+    /// The preset of the look named `name`.
+    fn of(name: &str) -> Option<Self> {
+        LOOKS.iter().find(|(look, ..)| *look == name).map(|(.., preset)| *preset)
+    }
+
+    /// `adjust` with the look: its temperature the photo's as-shot one shifted by the warmth, snapped
+    /// to the temperature's step; with no as-shot white the temperature is left as it is.
+    fn apply(self, adjust: Adjustments, as_shot: Option<WhiteBalance>) -> Adjustments {
+        let temperature = as_shot.map_or(adjust.temperature, |white| {
+            let step = Param::Temperature.step();
+            let (low, high) = TEMPERATURE_RANGE;
+            (((white.temperature + self.warmth) / step).round() * step).clamp(low, high)
+        });
+        Adjustments {
+            exposure: self.exposure,
+            contrast: self.contrast,
+            saturation: self.saturation,
+            temperature,
+            ..adjust
+        }
+    }
+}
+
+/// The global grade, in the Develop panel's order of ranges (shadows, midtones, highlights, global):
+/// the one the mockup's single wheel tints.
+const GLOBAL: usize = 3;
+
+/// One scrubber: the four of the tone section, dehaze under the presence pad, and the global grade's
+/// luminance under the wheel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Scrub {
     Exposure,
     Contrast,
-    Vignette,
+    Vibrance,
     Saturation,
+    Dehaze,
+    Luminance,
 }
 
 impl Scrub {
-    pub(crate) const ALL: [Scrub; 4] = [Self::Exposure, Self::Contrast, Self::Vignette, Self::Saturation];
+    /// In the order of [`VectorView`]'s scrubbers.
+    pub(crate) const ALL: [Scrub; 6] =
+        [Self::Exposure, Self::Contrast, Self::Vibrance, Self::Saturation, Self::Dehaze, Self::Luminance];
+    /// The tone section's, in its grid's order.
+    const TONE: [Scrub; 4] = [Self::Exposure, Self::Contrast, Self::Vibrance, Self::Saturation];
 
-    /// The adjustment it edits, as the Develop panel's slider does; `None` where the engine has no such
-    /// adjustment yet.
-    fn param(self) -> Option<Param> {
+    /// The adjustment it edits, as the Develop panel's slider does.
+    fn param(self) -> Param {
         match self {
-            Self::Exposure => Some(Param::Exposure),
-            Self::Contrast => Some(Param::Contrast),
-            Self::Saturation => Some(Param::Saturation),
-            Self::Vignette => None,
+            Self::Exposure => Param::Exposure,
+            Self::Contrast => Param::Contrast,
+            Self::Vibrance => Param::Vibrance,
+            Self::Saturation => Param::Saturation,
+            Self::Dehaze => Param::Dehaze,
+            Self::Luminance => Param::GradeLuminance,
         }
     }
 
@@ -74,12 +139,15 @@ impl Scrub {
             Self::Exposure => ("photolab-darkroom-exposure", "EXP", |value| Param::Exposure.display(value)),
             Self::Contrast => ("photolab-darkroom-contrast", "CONT", |value| Param::Contrast.display(value)),
             Self::Saturation => ("photolab-darkroom-saturation", "SAT", |value| Param::Saturation.display(value)),
-            Self::Vignette => ("photolab-darkroom-vignette", "VIG", |_| "—".into()),
+            Self::Vibrance => ("photolab-darkroom-vibrance", "VIB", |value| Param::Vibrance.display(value)),
+            Self::Dehaze => ("photolab-darkroom-dehaze", "DEHAZE", |value| Param::Dehaze.display(value)),
+            Self::Luminance => {
+                ("photolab-darkroom-color-luminance", "LUM", |value| Param::GradeLuminance.display(value))
+            }
         };
         let neutral = Adjustments::default();
-        let (range, step, default) = self
-            .param()
-            .map_or((UNIT_RANGE, 0.01, 0.0), |param| (param.range(), param.step(), param.get(&neutral, 0)));
+        let param = self.param();
+        let (range, step, default) = (param.range(), param.step(), param.get(&neutral, GLOBAL));
         // As the Develop panel shows them: exposure in EV, the unit-range values as -100 to +100.
         let (scale, precision) = if self == Self::Exposure { (1.0, 2) } else { (100.0, 0) };
         ScrubSpec { id, label, range, step, default, bipolar: range.0 < 0.0, format, scale, precision }
@@ -304,25 +372,20 @@ impl ColorFieldModel2D for PresenceModel {
     }
 }
 
-/// The global grade's tint: hue as the angle (0° to the right, counter-clockwise, as the wheel is
-/// painted), saturation as the distance from the center.
-pub(crate) fn color_vector_point(adjust: &Adjustments) -> PadPoint {
-    let tint = adjust.grading.global;
-    let (sin, cos) = tint.hue.to_radians().sin_cos();
-    let radius = tint.saturation.clamp(0.0, 1.0) * 0.5;
-    (0.5 + cos * radius, 0.5 - sin * radius)
-}
-
 pub(crate) struct VectorView {
     look: Arc<Look>,
     viewport: Entity<Viewport>,
     /// Outline the regions, as the mockup's blueprint annotations do.
     blueprint: bool,
-    scrubbers: [Entity<Scrubber>; 4],
+    /// The scrubbers, in [`Scrub::ALL`]'s order.
+    scrubbers: [Entity<Scrubber>; 6],
     /// The pads, in [`Pad::ALL`]'s order.
     pads: [Entity<ColorFieldState>; 2],
     /// The values each pad last showed or set, so a sync doesn't move one under the pointer.
     pads_synced: [(f32, f32); 2],
+    /// The colour wheel: the global grade's hue and saturation.
+    wheel: Entity<ColorFieldState>,
+    wheel_synced: (f32, f32),
     looks: RadioGroup<RadioGroupItem>,
     _subscriptions: Vec<Subscription>,
 }
@@ -360,6 +423,23 @@ impl VectorView {
                 }
             }));
         }
+        let wheel = cx.new(|_| {
+            ColorFieldState::new(
+                "photolab-darkroom-color-field",
+                Hsv { h: 0.0, s: 0.0, v: 1.0, a: 1.0 },
+                Arc::new(CircleDomain),
+                Arc::new(HueSaturationWheelModel),
+            )
+            .thumb_size(PUCK)
+            .inside_field()
+            .raster_image_prewarmed_square(PAD_SIZE)
+            .enabled(false)
+        });
+        subscriptions.push(cx.subscribe(&wheel, |this, _, event: &ColorFieldEvent, cx| {
+            if let ColorFieldEvent::ValueChanged(hsv) | ColorFieldEvent::Commit(hsv) = event {
+                this.wheel_moved(hsv.h, hsv.s, cx);
+            }
+        }));
         subscriptions.push(cx.observe(&viewport, |this, _, cx| {
             this.sync(cx);
             cx.notify();
@@ -370,6 +450,9 @@ impl VectorView {
             .selected(LOOKS[0].0)
             .template(grid_template(3))
             .item_template(look_tile(palette))
+            .on_item_hover_changed(cx, |this: &mut Self, name, hovered, cx| this.look_hovered(name, hovered, cx))
+            // Every press activates, the chosen look's too, so it can be applied again after edits.
+            .on_activate(cx, |this: &mut Self, name, cx| this.look_chosen(name, cx))
             .spawn(cx);
         let mut view = Self {
             look: look.clone(),
@@ -378,6 +461,8 @@ impl VectorView {
             scrubbers,
             pads,
             pads_synced: [(f32::NAN, f32::NAN); 2],
+            wheel,
+            wheel_synced: (f32::NAN, f32::NAN),
             looks,
             _subscriptions: subscriptions,
         };
@@ -385,11 +470,43 @@ impl VectorView {
         view
     }
 
-    /// A scrubber moved: write its value into the photo's adjustments.
+    fn scrubber(&self, scrub: Scrub) -> Entity<Scrubber> {
+        self.scrubbers[scrub as usize].clone()
+    }
+
+    /// A scrubber moved: write its value into the photo's adjustments (the luminance into the global
+    /// grade; the others have no range).
     fn scrubbed(&mut self, scrub: Scrub, value: f32, cx: &mut Context<Self>) {
-        let Some(param) = scrub.param() else { return };
+        let param = scrub.param();
         let mut adjust = self.viewport.read(cx).adjustments();
-        param.set(&mut adjust, 0, value);
+        param.set(&mut adjust, GLOBAL, value);
+        self.viewport.update(cx, |viewport, cx| viewport.set_adjustments(adjust, cx));
+    }
+
+    /// The pointer entered or left a look: draw the photo with its preset while over it.
+    fn look_hovered(&mut self, name: &str, hovered: bool, cx: &mut Context<Self>) {
+        let preset = Preset::of(name).filter(|_| hovered);
+        self.viewport.update(cx, |viewport, cx| {
+            let preview = preset.map(|preset| preset.apply(viewport.adjustments(), viewport.as_shot_white()));
+            viewport.set_preview(preview, cx);
+        });
+    }
+
+    /// A look was chosen: apply its preset to the photo.
+    fn look_chosen(&mut self, name: &str, cx: &mut Context<Self>) {
+        let Some(preset) = Preset::of(name) else { return };
+        self.viewport.update(cx, |viewport, cx| {
+            let adjust = preset.apply(viewport.adjustments(), viewport.as_shot_white());
+            viewport.set_adjustments(adjust, cx);
+        });
+    }
+
+    /// The wheel moved: write the hue and saturation into the global grade.
+    fn wheel_moved(&mut self, hue: f32, saturation: f32, cx: &mut Context<Self>) {
+        self.wheel_synced = (hue, saturation);
+        let mut adjust = self.viewport.read(cx).adjustments();
+        Param::GradeHue.set(&mut adjust, GLOBAL, hue);
+        Param::GradeSaturation.set(&mut adjust, GLOBAL, saturation);
         self.viewport.update(cx, |viewport, cx| viewport.set_adjustments(adjust, cx));
     }
 
@@ -422,13 +539,21 @@ impl VectorView {
                 }
             });
         }
+        let tint = (Param::GradeHue.get(&adjust, GLOBAL), Param::GradeSaturation.get(&adjust, GLOBAL));
+        let moved = tint != self.wheel_synced;
+        self.wheel_synced = tint;
+        self.wheel.update(cx, |wheel, cx| {
+            wheel.set_enabled(has_image, cx);
+            if moved {
+                wheel.set_hsv_components(tint.0, tint.1, 1.0, cx);
+            }
+        });
         for (scrub, scrubber) in Scrub::ALL.into_iter().zip(&self.scrubbers) {
             let param = scrub.param();
             scrubber.update(cx, |scrubber, cx| {
-                scrubber.set_enabled(has_image && param.is_some(), cx);
-                if let Some(value) = param.map(|param| param.get(&adjust, 0))
-                    && (scrubber.value(cx) - value).abs() > f32::EPSILON
-                {
+                scrubber.set_enabled(has_image, cx);
+                let value = param.get(&adjust, GLOBAL);
+                if (scrubber.value(cx) - value).abs() > f32::EPSILON {
                     scrubber.set_value(value, cx);
                 }
             });
@@ -465,67 +590,15 @@ impl Palette {
     }
 
     /// A small heading over one of the two side-by-side pads.
-    fn pad_heading(&self, title: &'static str, value: String) -> Div {
+    fn pad_heading(&self, title: impl IntoElement, value: String) -> Div {
         div()
             .flex()
             .justify_between()
+            .gap(px(4.0))
             .text_size(px(9.0))
-            .child(div().text_color(self.muted).child(title))
-            .child(div().text_color(self.text).child(value))
+            .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_color(self.muted).child(title))
+            .child(div().flex_none().text_color(self.text).child(value))
     }
-
-    fn puck(&self, (x, y): PadPoint, size: f32, fill: Hsla) -> Div {
-        div()
-            .absolute()
-            .left(relative(x))
-            .top(relative(y))
-            .ml(px(-size / 2.0))
-            .mt(px(-size / 2.0))
-            .size(px(size))
-            .rounded_full()
-            .border_2()
-            .border_color(gpui::white())
-            .bg(fill)
-    }
-}
-
-/// A hue wheel in the puck's convention, fading toward a dark center.
-fn hue_wheel() -> impl IntoElement {
-    const WEDGES: usize = 48;
-    const RINGS: usize = 8;
-    canvas(
-        |_, _, _| {},
-        move |bounds: Bounds<Pixels>, _, window, _| {
-            let center = bounds.center();
-            let radius = bounds.size.width.min(bounds.size.height).as_f32() / 2.0;
-            let at = |angle: f32, r: f32| {
-                let (sin, cos) = angle.sin_cos();
-                point(center.x + px(cos * r), center.y - px(sin * r))
-            };
-            for wedge in 0..WEDGES {
-                let (a0, a1) = (
-                    wedge as f32 / WEDGES as f32 * std::f32::consts::TAU,
-                    (wedge + 1) as f32 / WEDGES as f32 * std::f32::consts::TAU,
-                );
-                let hue = (wedge as f32 + 0.5) / WEDGES as f32;
-                for ring in 0..RINGS {
-                    let (r0, r1) = (ring as f32 / RINGS as f32 * radius, (ring + 1) as f32 / RINGS as f32 * radius);
-                    let outer = (ring + 1) as f32 / RINGS as f32;
-                    let mut path = PathBuilder::fill();
-                    path.move_to(at(a0, r0));
-                    path.line_to(at(a0, r1));
-                    path.line_to(at(a1, r1));
-                    path.line_to(at(a1, r0));
-                    path.close();
-                    if let Ok(path) = path.build() {
-                        window.paint_path(path, hsla(hue, 0.7, 0.5, 0.08 + 0.4 * outer * outer));
-                    }
-                }
-            }
-        },
-    )
-    .absolute()
-    .size_full()
 }
 
 impl VectorView {
@@ -548,7 +621,7 @@ impl VectorView {
                 "01 // SCRUBBABLE TONE",
                 tag(Badge::new(&self.look, "↔ DRAG / DBL-CLICK").tone(Tone::Gray)),
             )
-            .child(div().grid().grid_cols(2).gap(px(6.0)).children(self.scrubbers.iter().cloned()));
+            .child(div().grid().grid_cols(2).gap(px(6.0)).children(Scrub::TONE.map(|scrub| self.scrubber(scrub))));
 
         let white_balance = palette
             .section(
@@ -567,51 +640,43 @@ impl VectorView {
                     .child(self.pads[Pad::WhiteBalance as usize].clone()),
             );
 
-        let global = adjust.grading.global;
-        let vector = if global.saturation < 0.04 {
+        let saturation = Param::GradeSaturation.get(&adjust, GLOBAL);
+        let vector = if saturation < 0.04 {
             "NEUTRAL".to_string()
         } else {
-            format!("VEC {:.0}%", global.saturation * 100.0)
+            format!("VEC {:.0}%", saturation * 100.0)
         };
+        let cell = |id: &'static str, child: Entity<Scrubber>| div().debug_selector(move || id.into()).child(child);
+        // Two columns, row by row: the headings; the pad and the wheel; a scrubber under each.
         let vectors = div()
             .debug_selector(|| "photolab-darkroom-vectors".into())
             .flex_none()
             .grid()
             .grid_cols(2)
-            .gap(px(PAD_GAP))
+            .gap_x(px(PAD_GAP))
+            .gap_y(px(6.0))
             .p(px(SECTION_INSET))
             .border_b_1()
             .border_color(palette.hairline)
             .child(
+                palette
+                    .pad_heading("CLARITY/TEX", format!("{:.0},{:.0}", adjust.clarity * 100.0, adjust.texture * 100.0)),
+            )
+            .child(palette.pad_heading("COLOR VECTOR", vector))
+            .child(
                 div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.0))
-                    .child(palette.pad_heading(
-                        "CLARITY/TEX",
-                        format!("{:.0},{:.0}", adjust.clarity * 100.0, adjust.texture * 100.0),
-                    ))
-                    .child(
-                        div()
-                            .debug_selector(|| "photolab-darkroom-presence-pad".into())
-                            .size(px(PAD_SIZE))
-                            .child(self.pads[Pad::Presence as usize].clone()),
-                    ),
+                    .debug_selector(|| "photolab-darkroom-presence-pad".into())
+                    .size(px(PAD_SIZE))
+                    .child(self.pads[Pad::Presence as usize].clone()),
             )
             .child(
-                div().flex().flex_col().gap(px(4.0)).child(palette.pad_heading("COLOR VECTOR", vector)).child(
-                    div()
-                        .debug_selector(|| "photolab-darkroom-color-pad".into())
-                        .relative()
-                        .size(px(PAD_SIZE))
-                        .rounded_full()
-                        .border_1()
-                        .border_color(palette.wire)
-                        .bg(palette.void)
-                        .child(hue_wheel())
-                        .child(palette.puck(color_vector_point(&adjust), PUCK, palette.amber)),
-                ),
-            );
+                div()
+                    .debug_selector(|| "photolab-darkroom-color-pad".into())
+                    .size(px(PAD_SIZE))
+                    .child(self.wheel.clone()),
+            )
+            .child(cell("photolab-darkroom-dehaze-cell", self.scrubber(Scrub::Dehaze)))
+            .child(cell("photolab-darkroom-luminance-cell", self.scrubber(Scrub::Luminance)));
 
         let looks = palette
             .section(
@@ -688,8 +753,10 @@ impl VectorView {
 fn look_tile(palette: Palette) -> ControlGroupItemTemplate<RadioGroupItem> {
     make_control_group_item_template(
         move |model: &ControlGroupItemRenderModel<'_, RadioGroupItem>, _: &mut Window, _: &mut App| {
-            let (name, family, step) = LOOKS.get(model.index).copied().unwrap_or(("", "gray", 9));
+            let (name, family, step) =
+                LOOKS.get(model.index).map_or(("", "gray", 9), |(name, family, step, _)| (*name, *family, *step));
             let swatch = palette.scale(family, step);
+            let index = model.index;
             let edge = if model.selected {
                 palette.accent
             } else if model.state.hovered {
@@ -698,6 +765,7 @@ fn look_tile(palette: Palette) -> ControlGroupItemTemplate<RadioGroupItem> {
                 palette.hairline
             };
             div()
+                .debug_selector(move || format!("photolab-darkroom-look-{index}"))
                 .flex()
                 .flex_col()
                 .gap(px(4.0))
@@ -752,26 +820,21 @@ mod tests {
     use crate::engine::grading::Tint;
 
     #[test]
-    fn the_placeholders_place_their_pucks_and_readouts_from_the_adjustments() {
+    fn the_pads_and_scrubbers_read_the_adjustments() {
         let neutral = Adjustments::default();
-        let mut tint = neutral;
-        tint.grading.global = Tint { hue: 90.0, saturation: 1.0, ..Default::default() };
-        let cases: [(&str, Adjustments, PadPoint, PadPoint, PadPoint); 3] = [
-            ("neutral", neutral, Pad::WhiteBalance.point(&neutral), (0.5, 0.5), (0.5, 0.5)),
+        let cases: [(&str, Adjustments, PadPoint, PadPoint); 2] = [
+            ("neutral", neutral, Pad::WhiteBalance.point(&neutral), (0.5, 0.5)),
             (
                 "warm, magenta, clear",
                 Adjustments { temperature: 12000.0, tint: 150.0, clarity: 1.0, texture: -1.0, ..neutral },
                 (1.0, 0.0),
                 (1.0, 1.0),
-                (0.5, 0.5),
             ),
-            ("tinted straight up", tint, Pad::WhiteBalance.point(&tint), (0.5, 0.5), (0.5, 0.0)),
         ];
         let close = |a: PadPoint, b: PadPoint| (a.0 - b.0).abs() < 1e-5 && (a.1 - b.1).abs() < 1e-5;
-        for (name, adjust, white, presence, vector) in cases {
+        for (name, adjust, white, presence) in cases {
             assert!(close(Pad::WhiteBalance.point(&adjust), white), "{name}: white balance");
             assert!(close(Pad::Presence.point(&adjust), presence), "{name}: presence");
-            assert!(close(color_vector_point(&adjust), vector), "{name}: color vector");
         }
         let shown = Scrub::ALL.map(|scrub| {
             let spec = scrub.spec();
@@ -779,10 +842,10 @@ mod tests {
         });
         assert_eq!(
             shown.clone().map(|(text, ..)| text),
-            ["-0.38 EV".to_string(), "-38".into(), "—".into(), "-38".into()],
+            ["-0.38 EV".to_string(), "-38".into(), "-38".into(), "-38".into(), "-38".into(), "-38".into()],
             "the scrubbers read as the Develop panel's sliders"
         );
-        assert!(shown.iter().all(|(_, bipolar, _)| *bipolar), "every tone scrubber fills from zero");
+        assert!(shown.iter().all(|(_, bipolar, _)| *bipolar), "every scrubber fills from zero");
         assert_eq!(shown[0].2, crate::engine::adjust::EXPOSURE_RANGE);
     }
 
@@ -855,6 +918,56 @@ mod tests {
     }
 
     #[test]
+    fn the_wheel_and_luminance_edit_the_global_grade_and_dehaze_edits_the_photo() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| xgpui_luma::init(cx).unwrap());
+        let (view, cx) = app.add_window_view(|_, cx| {
+            let look = crate::darkroom::darkroom_look();
+            let viewport = cx.new(|_| Viewport::new(look.clone()));
+            VectorView::new(&look, viewport, cx)
+        });
+        let viewport = cx.update(|_, cx| view.read(cx).viewport.clone());
+        viewport.update(cx, |viewport, cx| {
+            viewport.pretend_image([600, 400]);
+            cx.notify();
+        });
+        cx.simulate_resize(gpui::size(px(1000.0), px(1000.0)));
+        cx.run_until_parked();
+
+        // Drag the wheel from its centre most of the way out, and scrub the two pills.
+        let none = gpui::Modifiers::default();
+        let wheel = cx.debug_bounds("photolab-darkroom-color-pad").expect("the wheel is laid out");
+        let edge = gpui::point(wheel.center().x + wheel.size.width * 0.4, wheel.center().y);
+        cx.simulate_mouse_down(wheel.center(), gpui::MouseButton::Left, none);
+        cx.simulate_mouse_move(edge, gpui::MouseButton::Left, none);
+        cx.simulate_mouse_up(edge, gpui::MouseButton::Left, none);
+        cx.run_until_parked();
+        view.update(cx, |view, cx| {
+            view.scrubbed(Scrub::Luminance, 0.3, cx);
+            view.scrubbed(Scrub::Dehaze, 0.25, cx);
+        });
+        cx.run_until_parked();
+        let adjust = cx.update(|_, cx| viewport.read(cx).adjustments());
+        let global = adjust.grading.global;
+        assert!(global.saturation > 0.6, "the drag tints the photo: {global:?}");
+        assert_eq!(global.luminance, 0.3, "the luminance scrubber edits the global grade");
+        assert_eq!(adjust.grading.shadows, Tint::default(), "the other ranges are left alone");
+        assert_eq!(adjust.dehaze, 0.25);
+
+        // The wheel and the scrubber follow the global grade when the photo sets it elsewhere.
+        viewport.update(cx, |viewport, cx| {
+            let mut adjust = viewport.adjustments();
+            adjust.grading.global = Tint { hue: 120.0, saturation: 0.5, luminance: -0.2 };
+            viewport.set_adjustments(adjust, cx);
+        });
+        cx.run_until_parked();
+        let (synced, luminance) =
+            view.read_with(cx, |view, cx| (view.wheel_synced, view.scrubber(Scrub::Luminance).read(cx).value(cx)));
+        assert_eq!(synced, (120.0, 0.5));
+        assert!((luminance + 0.2).abs() < 1e-6, "the scrubber shows the global luminance: {luminance}");
+    }
+
+    #[test]
     fn the_white_balance_field_maps_temperature_across_and_tint_up() {
         let palette = Palette::new(&crate::darkroom::darkroom_look());
         let model = WhiteBalanceModel::new(palette);
@@ -918,6 +1031,8 @@ mod tests {
             "photolab-darkroom-white-balance-pad",
             "photolab-darkroom-presence-pad",
             "photolab-darkroom-color-pad",
+            "photolab-darkroom-dehaze-cell",
+            "photolab-darkroom-luminance-cell",
             "photolab-darkroom-looks",
         ] {
             let bounds = cx.debug_bounds(name).unwrap_or_else(|| panic!("{name} is laid out"));
@@ -926,5 +1041,105 @@ mod tests {
                 "{name}: {bounds:?} within {inspector:?}"
             );
         }
+    }
+
+    #[test]
+    fn each_look_sets_the_wireframes_values_on_the_photos_scales() {
+        let as_shot = Some(WhiteBalance { temperature: 5000.0, tint: 4.0 });
+        let edited = Adjustments { temperature: 6100.0, tint: 9.0, vibrance: 0.3, ..Default::default() };
+        // (look, exposure, contrast, saturation, temperature from an as-shot 5000 K)
+        let cases = [
+            ("RAW Linear", 0.0, 0.0, 0.0, 5000.0),
+            ("Portra 400", 0.25, -0.16, 0.12, 5750.0),
+            ("CineStill 800", 0.1, 0.36, 0.16, 3800.0),
+            ("Kodachrome", -0.05, 0.48, 0.26, 6100.0),
+            ("Nordic Slate", 0.15, 0.28, -0.35, 4100.0),
+            ("Tri-X Mono", 0.2, 0.72, -1.0, 5000.0),
+        ];
+        for (name, exposure, contrast, saturation, temperature) in cases {
+            let got = Preset::of(name).expect("every look has a preset").apply(edited, as_shot);
+            let close = |a: f32, b: f32| (a - b).abs() < 1e-5;
+            assert!(
+                close(got.exposure, exposure) && close(got.contrast, contrast) && close(got.saturation, saturation),
+                "{name}: {got:?}"
+            );
+            assert_eq!(got.temperature, temperature, "{name}");
+            assert_eq!((got.tint, got.vibrance), (9.0, 0.3), "{name}: the rest of the edit is kept");
+            // With no as-shot white the temperature is left as it is.
+            assert_eq!(Preset::of(name).unwrap().apply(edited, None).temperature, 6100.0, "{name}");
+        }
+        let cool = Preset::of("CineStill 800")
+            .unwrap()
+            .apply(edited, Some(WhiteBalance { temperature: 2500.0, tint: 0.0 }));
+        assert_eq!(cool.temperature, TEMPERATURE_RANGE.0, "held in the temperature's range");
+    }
+
+    #[test]
+    fn hovering_tri_x_previews_it_and_choosing_it_applies_it() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| xgpui_luma::init(cx).unwrap());
+        let (view, cx) = app.add_window_view(|_, cx| {
+            let look = crate::darkroom::darkroom_look();
+            let viewport = cx.new(|_| Viewport::new(look.clone()));
+            VectorView::new(&look, viewport, cx)
+        });
+        let viewport = cx.update(|_, cx| view.read(cx).viewport.clone());
+        let edited = Adjustments { exposure: -0.5, contrast: 0.1, vibrance: 0.3, ..Default::default() };
+        viewport.update(cx, |viewport, cx| {
+            viewport.pretend_image([600, 400]);
+            viewport.set_adjustments(edited, cx);
+        });
+        cx.simulate_resize(gpui::size(px(1000.0), px(1000.0)));
+        cx.run_until_parked();
+        let tile = |cx: &mut gpui::VisualTestContext, name: &str| {
+            let index = LOOKS.iter().position(|(look, ..)| *look == name).expect("a look");
+            const TILES: [&str; 6] = [
+                "photolab-darkroom-look-0",
+                "photolab-darkroom-look-1",
+                "photolab-darkroom-look-2",
+                "photolab-darkroom-look-3",
+                "photolab-darkroom-look-4",
+                "photolab-darkroom-look-5",
+            ];
+            cx.debug_bounds(TILES[index]).unwrap_or_else(|| panic!("{name} is laid out")).center()
+        };
+        let tri_x = Preset::of("Tri-X Mono").expect("Tri-X has a preset");
+        let read = |cx: &mut gpui::VisualTestContext| {
+            cx.read(|cx| (viewport.read(cx).preview(), viewport.read(cx).adjustments()))
+        };
+
+        // Over Tri-X: the photo is drawn with it; its own values stay.
+        let at = tile(cx, "Tri-X Mono");
+        cx.simulate_mouse_move(at, None, gpui::Modifiers::default());
+        cx.run_until_parked();
+        let (preview, adjust) = read(cx);
+        assert_eq!(preview, Some(tri_x.apply(edited, None)));
+        assert_eq!(preview.map(|preview| preview.vibrance), Some(0.3), "the rest of the edit is kept");
+        assert_eq!(adjust, edited, "hovering takes nothing");
+
+        // Over another look: that one is drawn. Off the looks: nothing is previewed.
+        let raw = tile(cx, "RAW Linear");
+        cx.simulate_mouse_move(raw, None, gpui::Modifiers::default());
+        cx.run_until_parked();
+        let linear = Preset::of("RAW Linear").expect("a preset");
+        assert_eq!(read(cx).0, Some(linear.apply(edited, None)));
+        cx.simulate_mouse_move(gpui::point(px(10.0), px(10.0)), None, gpui::Modifiers::default());
+        cx.run_until_parked();
+        assert_eq!(read(cx).0, None);
+
+        // Choosing Tri-X applies it; choosing it again after an edit applies it again.
+        cx.simulate_click(at, gpui::Modifiers::default());
+        cx.run_until_parked();
+        let (_, adjust) = read(cx);
+        assert_eq!(adjust, tri_x.apply(edited, None));
+        assert_eq!((adjust.exposure, adjust.contrast, adjust.saturation), (0.2, 0.72, -1.0));
+        viewport.update(cx, |viewport, cx| {
+            let mut adjust = viewport.adjustments();
+            adjust.saturation = 0.0;
+            viewport.set_adjustments(adjust, cx);
+        });
+        cx.simulate_click(at, gpui::Modifiers::default());
+        cx.run_until_parked();
+        assert_eq!(read(cx).1.saturation, -1.0, "the chosen look applies again");
     }
 }

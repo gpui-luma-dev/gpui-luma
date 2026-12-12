@@ -71,6 +71,8 @@ pub(crate) struct Viewport {
     /// A drop-down of the sidebar is open, so the keyboard belongs to it.
     menu_open: bool,
     adjust: Adjustments,
+    /// Adjustments drawn in place of `adjust` without taking them: a look under the pointer.
+    preview: Option<Adjustments>,
     /// Show the file as it opened instead of with the current adjustments, for comparison.
     show_original: bool,
     as_shot: Option<WhiteBalance>,
@@ -108,6 +110,7 @@ impl Viewport {
             crop_drag: None,
             menu_open: false,
             adjust: Adjustments::default(),
+            preview: None,
             show_original: false,
             as_shot: None,
             histogram: None,
@@ -141,10 +144,12 @@ impl Viewport {
 
     /// Take new adjustments. A white balance no light has is pulled to the nearest real one, so every
     /// editor (Develop's sliders, the Darkroom's field) snaps back instead of failing the frame.
+    /// Any preview ends: what is taken is what is drawn.
     pub fn set_adjustments(&mut self, adjust: Adjustments, cx: &mut Context<Self>) {
         let asked = adjust;
         let adjust = asked.with_real_white();
-        if adjust == self.adjust {
+        let previewed = self.preview.take().is_some();
+        if adjust == self.adjust && !previewed {
             // The editor still shows the white it asked for: have it follow the viewport back.
             if adjust != asked {
                 cx.notify();
@@ -160,6 +165,25 @@ impl Viewport {
         self.render_frame(cx);
         self.request_histogram(cx);
         cx.notify();
+    }
+
+    /// Draw `preview` in place of the adjustments without taking them, or stop with `None`: a look
+    /// under the pointer. The adjustments, and every editor that shows them, stay as they are.
+    pub fn set_preview(&mut self, preview: Option<Adjustments>, cx: &mut Context<Self>) {
+        let preview = preview.map(Adjustments::with_real_white);
+        if self.image.is_none() || preview == self.preview {
+            return;
+        }
+        self.preview = preview;
+        self.apply_denoise();
+        self.render_frame(cx);
+        self.request_histogram(cx);
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub fn preview(&self) -> Option<Adjustments> {
+        self.preview
     }
 
     /// Stand in for an opened file in tests that have no GPU: nothing is drawn.
@@ -206,7 +230,7 @@ impl Viewport {
     /// What the image is drawn with.
     fn shown_adjustments(&self) -> Adjustments {
         if !self.show_original {
-            return self.adjust;
+            return self.preview.unwrap_or(self.adjust);
         }
         // Lens correction and the geometry move pixels, so they stay as set to keep the two images
         // aligned.
@@ -342,6 +366,7 @@ impl Viewport {
         self.file_orientation = develop.orientation();
         self.as_shot = develop.as_shot_white();
         self.adjust = self.file_adjustments();
+        self.preview = None;
         self.show_original = false;
         self.cropping = None;
         self.crop_drag = None;
@@ -651,5 +676,34 @@ mod tests {
         viewport.update(cx, |viewport, cx| viewport.set_adjustments(asked, cx));
         cx.run_until_parked();
         assert!(notified.get(), "the editor is told its white was limited");
+    }
+
+    #[test]
+    fn a_preview_is_drawn_without_taking_it_and_an_edit_ends_it() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| xgpui_luma::init(cx).unwrap());
+        let (viewport, cx) = app.add_window_view(|_, _| Viewport::new(crate::theme::default_look()));
+        let mono = Adjustments { saturation: -1.0, ..Default::default() };
+        // With no photo there is nothing to preview.
+        viewport.update(cx, |viewport, cx| viewport.set_preview(Some(mono), cx));
+        assert_eq!(cx.read(|cx| viewport.read(cx).preview()), None);
+
+        viewport.update(cx, |viewport, _| viewport.pretend_image([600, 400]));
+        viewport.update(cx, |viewport, cx| viewport.set_preview(Some(mono), cx));
+        let (preview, adjust, shown) = cx.read(|cx| {
+            let viewport = viewport.read(cx);
+            (viewport.preview(), viewport.adjustments(), viewport.shown_adjustments())
+        });
+        assert_eq!(preview, Some(mono));
+        assert_eq!(adjust, Adjustments::default(), "the preview is not taken");
+        assert_eq!(shown, mono, "it is what is drawn");
+
+        viewport.update(cx, |viewport, cx| viewport.set_preview(None, cx));
+        assert_eq!(cx.read(|cx| viewport.read(cx).shown_adjustments()), Adjustments::default(), "and stops");
+
+        // An edit taken during a preview ends it, even an edit to the values already taken.
+        viewport.update(cx, |viewport, cx| viewport.set_preview(Some(mono), cx));
+        viewport.update(cx, |viewport, cx| viewport.set_adjustments(Adjustments::default(), cx));
+        assert_eq!(cx.read(|cx| viewport.read(cx).preview()), None);
     }
 }

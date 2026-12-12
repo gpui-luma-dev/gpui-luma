@@ -4,13 +4,15 @@
 //!
 //! The slider keeps the value, the keyboard steps and the change events; its template only draws. The
 //! scrubber adds the gesture: a drag scrubs relative to where the press started (Shift is fine, Alt is
-//! coarse) instead of jumping to the pointer, a ⌘ or Ctrl click resets the default, and a double click
-//! opens a Radix text field over the value for a number or a little arithmetic ([`evaluate`]).
+//! coarse) instead of jumping to the pointer, a sideways two-finger swipe over the pill scrubs the same
+//! way without holding a click, a ⌘ or Ctrl click resets the default, and a double click opens a Radix
+//! text field over the value for a number or a little arithmetic ([`evaluate`]).
 use std::sync::Arc;
 
 use gpui::{
     App, Context, Div, EventEmitter, Focusable, IntoElement, KeyDownEvent, Modifiers, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, Render, Stateful, Window, canvas, div, prelude::*, px, relative,
+    MouseMoveEvent, MouseUpEvent, Pixels, Render, ScrollEvent, Stateful, TouchPhase, Window, canvas, div, prelude::*,
+    px, relative,
 };
 use xgpui_luma::controls::slider::{self, Slider, SliderRenderModel, SliderTemplate, SliderTemplateHandlers, ThumbId};
 use xgpui_luma::controls::textfield::TextField;
@@ -163,13 +165,21 @@ struct Press {
     scrubbing: bool,
 }
 
+/// A two-finger swipe that started on the pill: the value then, how far it has gone across, and
+/// whether it runs across (scrubs) or down (left to the inspector's scroll), decided by its first move.
+struct Swipe {
+    value: f32,
+    dx: f32,
+    across: Option<bool>,
+}
+
 pub(super) struct Scrubber {
     spec: ScrubSpec,
     look: Arc<Look>,
-    palette: Palette,
     slider: Slider,
     enabled: bool,
     press: Option<Press>,
+    swipe: Option<Swipe>,
     /// The math edit, while it is open.
     edit: Option<TextField>,
 }
@@ -185,10 +195,10 @@ impl Scrubber {
             .value(spec.default)
             .enabled(enabled)
             .motion_enabled(false)
-            .template(Arc::new(PillTemplate { spec, palette, scrubbing: false }))
+            .template(Arc::new(PillTemplate { spec, palette }))
             .on_value_changed(cx, |_: &mut Self, _, value, cx| cx.emit(ScrubberEvent::Changed(value)))
             .spawn(cx);
-        Self { spec, look: look.clone(), palette, slider, enabled, press: None, edit: None }
+        Self { spec, look: look.clone(), slider, enabled, press: None, swipe: None, edit: None }
     }
 
     pub fn value(&self, cx: &App) -> f32 {
@@ -204,8 +214,46 @@ impl Scrubber {
         if self.enabled != enabled {
             self.enabled = enabled;
             self.press = None;
+            self.swipe = None;
             self.edit = None;
             self.slider.update(cx, |slider, cx| slider.set_enabled(enabled, cx));
+        }
+    }
+
+    /// A trackpad scroll over the pill. A sideways swipe scrubs as a drag does, by how far the fingers
+    /// have gone, at the modifiers' speed; a swipe that starts downward is left for the inspector to
+    /// scroll. Only a swipe that starts on the pill counts, so the momentum after it, and a mouse wheel,
+    /// which have no start, change nothing.
+    fn swiped(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
+        if !self.enabled || self.edit.is_some() || self.press.is_some() {
+            return;
+        }
+        match event.touch_phase {
+            TouchPhase::Started => {
+                self.swipe = Some(Swipe { value: self.value(cx), dx: 0.0, across: None });
+            }
+            TouchPhase::Moved => {
+                let Some(swipe) = self.swipe.as_mut() else { return };
+                let delta = event.delta.pixel_delta(px(16.0));
+                let (dx, dy) = (delta.x.as_f32(), delta.y.as_f32());
+                if swipe.across.is_none() && (dx != 0.0 || dy != 0.0) {
+                    swipe.across = Some(dx.abs() > dy.abs());
+                }
+                let Some(swipe) = self.swipe.as_mut().filter(|swipe| swipe.across == Some(true)) else {
+                    return;
+                };
+                swipe.dx += dx;
+                let value = scrubbed(swipe.value, swipe.dx, self.spec.range, self.spec.step, event.modifiers);
+                cx.stop_propagation();
+                self.scrub_to(value, cx);
+            }
+            TouchPhase::Ended | TouchPhase::Cancelled => {
+                let Some(swipe) = self.swipe.take() else { return };
+                // The system took a cancelled swipe: put the value back as it was.
+                if swipe.across == Some(true) && event.touch_phase == TouchPhase::Cancelled {
+                    self.scrub_to(swipe.value, cx);
+                }
+            }
         }
     }
 
@@ -227,6 +275,11 @@ impl Scrubber {
     }
 
     fn moved(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        if self.press.is_some() && event.pressed_button.is_none() {
+            // The button came up without a release reaching us: the press is over.
+            self.released(cx);
+            return;
+        }
         let Some(press) = self.press.as_mut() else { return };
         let dx = (event.position.x - press.x).as_f32();
         if !press.scrubbing {
@@ -234,7 +287,6 @@ impl Scrubber {
                 return;
             }
             press.scrubbing = true;
-            self.set_scrubbing(true, cx);
         }
         let Some(press) = self.press.as_ref() else { return };
         let value = scrubbed(press.value, dx, self.spec.range, self.spec.step, event.modifiers);
@@ -242,10 +294,9 @@ impl Scrubber {
     }
 
     fn released(&mut self, cx: &mut Context<Self>) {
-        if self.press.take().is_some_and(|press| press.scrubbing) {
-            self.set_scrubbing(false, cx);
+        if self.press.take().is_some() {
+            cx.notify();
         }
-        cx.notify();
     }
 
     /// Open the math edit over the value, holding the value as shown and selected for replacing.
@@ -288,12 +339,6 @@ impl Scrubber {
             cx.emit(ScrubberEvent::Changed(self.value(cx)));
         }
     }
-
-    /// While scrubbing, the pill draws its edge and value in the accent.
-    fn set_scrubbing(&mut self, scrubbing: bool, cx: &mut Context<Self>) {
-        let template = Arc::new(PillTemplate { spec: self.spec, palette: self.palette, scrubbing });
-        self.slider.update(cx, |slider, cx| slider.set_template(template, cx));
-    }
 }
 
 impl Render for Scrubber {
@@ -304,6 +349,7 @@ impl Render for Scrubber {
             .w_full()
             .when(self.enabled, |pill| pill.cursor_ew_resize())
             .on_mouse_down(MouseButton::Left, cx.listener(|this, event, window, cx| this.pressed(event, window, cx)))
+            .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| this.swiped(event, cx)))
             // Before the field, which takes Escape for itself.
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 if this.edit.is_some() && event.keystroke.key == "escape" {
@@ -311,8 +357,10 @@ impl Render for Scrubber {
                     cx.stop_propagation();
                 }
             }))
-            // While pressed, follow the pointer anywhere in the window, as the slider does for its track.
-            .when(self.press.is_some(), |pill| {
+            // Follow the pointer anywhere in the window while pressed, as the slider does for its track.
+            // Listen whenever the pill is enabled, not only from the frame after a press: a trackpad tap
+            // sends its release with the press, before that frame is drawn.
+            .when(self.enabled, |pill| {
                 pill.child(
                     canvas(
                         |_, _, _| (),
@@ -353,7 +401,6 @@ impl Render for Scrubber {
 struct PillTemplate {
     spec: ScrubSpec,
     palette: Palette,
-    scrubbing: bool,
 }
 
 impl SliderTemplate for PillTemplate {
@@ -380,9 +427,7 @@ impl SliderTemplate for PillTemplate {
         } else {
             0.0
         };
-        let edge = if self.scrubbing {
-            palette.accent
-        } else if model.enabled && (model.state.hovered || model.state.focused) {
+        let edge = if model.enabled && (model.state.hovered || model.state.focused) {
             palette.wire
         } else {
             palette.hairline
@@ -424,7 +469,7 @@ impl SliderTemplate for PillTemplate {
             .font_family(MONO)
             .text_size(px(11.0))
             .font_weight(gpui::FontWeight::MEDIUM)
-            .text_color(if self.scrubbing { palette.accent } else { palette.text })
+            .text_color(palette.text)
             .when(!model.enabled, |pill| pill.opacity(0.45).text_color(palette.dim))
             .on_hover(handlers.hover)
             .child(
@@ -432,7 +477,7 @@ impl SliderTemplate for PillTemplate {
                     .font_family(SANS)
                     .text_size(px(10.0))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(if self.scrubbing { palette.text } else { palette.muted })
+                    .text_color(palette.muted)
                     .child(self.spec.label),
             )
             .child(div().whitespace_nowrap().child((self.spec.format)(value)))
@@ -563,5 +608,115 @@ mod tests {
         cx.run_until_parked();
         assert!(cx.read(|cx| scrubber.read(cx).edit.is_none()), "Escape closes the edit");
         assert_eq!(cx.read(|cx| scrubber.read(cx).value(cx)), value, "and leaves the value alone");
+    }
+
+    #[test]
+    fn a_sideways_swipe_scrubs_and_a_downward_one_or_momentum_does_not() {
+        let mut app = TestAppContext::single();
+        app.update(|cx| xgpui_luma::init(cx).unwrap());
+        let spec = ScrubSpec {
+            id: "test-scrubber",
+            label: "EXP",
+            range: (-1.0, 1.0),
+            step: 0.01,
+            default: 0.0,
+            bipolar: true,
+            format: |value| format!("{value:+.2}"),
+            scale: 1.0,
+            precision: 2,
+        };
+        let (scrubber, cx) =
+            app.add_window_view(|_, cx| Scrubber::new(spec, &crate::darkroom::darkroom_look(), true, cx));
+        cx.simulate_resize(gpui::size(px(200.0), px(40.0)));
+        cx.run_until_parked();
+        let at = point(px(100.0), px(10.0));
+        let none = Modifiers::default();
+        let scroll = |cx: &mut gpui::VisualTestContext, phase, (dx, dy): (f32, f32), modifiers| {
+            cx.simulate_event(gpui::ScrollEvent {
+                position: at,
+                delta: gpui::ScrollDelta::Pixels(point(px(dx), px(dy))),
+                modifiers,
+                touch_phase: phase,
+                source: gpui::ScrollSource::Pointer,
+            });
+        };
+        let value = |cx: &mut gpui::VisualTestContext| cx.read(|cx| scrubber.read(cx).value(cx));
+        // (what, the swipe's moves after its start, its end, the value after, from 0)
+        type Case<'a> = (&'a str, &'a [(f32, f32)], Modifiers, TouchPhase, f32);
+        let cases: [Case; 5] = [
+            ("36 px across is a fifth of the range", &[(20.0, 1.0), (16.0, -2.0)], none, TouchPhase::Ended, 0.4),
+            ("leftward", &[(-9.0, 0.0), (-9.0, 0.0)], none, TouchPhase::Ended, -0.2),
+            (
+                "Shift adds up small moves finely",
+                &[(1.8, 0.0); 10],
+                Modifiers { shift: true, ..none },
+                TouchPhase::Ended,
+                0.02,
+            ),
+            (
+                "a swipe that starts downward scrolls the inspector",
+                &[(0.0, 12.0), (30.0, 0.0)],
+                none,
+                TouchPhase::Ended,
+                0.0,
+            ),
+            ("a cancelled swipe puts the value back", &[(36.0, 0.0)], none, TouchPhase::Cancelled, 0.0),
+        ];
+        for (name, moves, modifiers, end, want) in cases {
+            scrubber.update(cx, |scrubber, cx| scrubber.set_value(0.0, cx));
+            scroll(cx, TouchPhase::Started, (0.0, 0.0), modifiers);
+            for delta in moves {
+                scroll(cx, TouchPhase::Moved, *delta, modifiers);
+            }
+            scroll(cx, end, (0.0, 0.0), modifiers);
+            assert!((value(cx) - want).abs() < 1e-4, "{name}: {}", value(cx));
+            assert!(cx.read(|cx| scrubber.read(cx).swipe.is_none()), "{name}: the swipe is over");
+        }
+        // Momentum after a swipe, and a mouse wheel, arrive with no start: nothing moves.
+        scrubber.update(cx, |scrubber, cx| scrubber.set_value(0.0, cx));
+        scroll(cx, TouchPhase::Moved, (40.0, 0.0), none);
+        assert_eq!(value(cx), 0.0, "momentum does not scrub");
+    }
+
+    #[test]
+    fn a_tap_releases_even_when_its_release_comes_before_the_next_frame() {
+        let mut app = TestAppContext::single();
+        app.update(|cx| xgpui_luma::init(cx).unwrap());
+        let spec = ScrubSpec {
+            id: "test-scrubber",
+            label: "EXP",
+            range: (-1.0, 1.0),
+            step: 0.01,
+            default: 0.0,
+            bipolar: true,
+            format: |value| format!("{value:+.2}"),
+            scale: 1.0,
+            precision: 2,
+        };
+        let (scrubber, cx) =
+            app.add_window_view(|_, cx| Scrubber::new(spec, &crate::darkroom::darkroom_look(), true, cx));
+        cx.simulate_resize(gpui::size(px(200.0), px(40.0)));
+        cx.run_until_parked();
+        let none = Modifiers::default();
+        let at = point(px(100.0), px(10.0));
+        // A trackpad tap: the press and the release arrive together, with no frame drawn between them.
+        cx.update(|window, cx| {
+            let down = MouseDownEvent {
+                position: at,
+                modifiers: none,
+                button: MouseButton::Left,
+                click_count: 1,
+                first_mouse: false,
+            };
+            let up = MouseUpEvent { position: at, modifiers: none, button: MouseButton::Left, click_count: 1 };
+            window.dispatch_event(gpui::InputEvent::to_platform_input(down), cx);
+            window.dispatch_event(gpui::InputEvent::to_platform_input(up), cx);
+        });
+        cx.run_until_parked();
+        assert!(cx.read(|cx| scrubber.read(cx).press.is_none()), "the tap is released");
+        // So the pointer moving afterwards, with no button down, leaves the value alone.
+        cx.simulate_mouse_move(point(px(160.0), px(10.0)), None, none);
+        cx.run_until_parked();
+        assert_eq!(cx.read(|cx| scrubber.read(cx).value(cx)), 0.0, "a hover after a tap does not scrub");
     }
 }
