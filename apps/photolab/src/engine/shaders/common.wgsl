@@ -44,9 +44,9 @@ struct View {
     // Color targets (see mask.rs), seven vec4 per slot: the hue, the tolerance and the hue edge's half
     // width (degrees), then the strength; the lightness gate's low and high and its edge's half width,
     // then 1 when the slot holds a target; the exposure gain, contrast exponent, vibrance and
-    // saturation gain; texture and clarity; then the columns of the matrix from the photo's white
-    // balance to the target's.
-    targets: array<vec4<f32>, 28>,
+    // saturation gain; texture, clarity, dehaze and the grade's stops; the columns of the matrix from
+    // the photo's white balance to the target's; then the grade's tint gain.
+    targets: array<vec4<f32>, 32>,
     // x: 1 when any slot holds a target; y: the slot whose mask is shown, or -1; z: the gray chroma;
     // w: 1 to dim what lies outside the shown mask (the X-ray), not only outline it.
     target_info: vec4<f32>,
@@ -278,7 +278,10 @@ fn dark_at(p: vec2<f32>, camera: vec3<f32>) -> f32 {
 }
 
 fn dehaze_scene(scene: vec3<f32>, p: vec2<f32>, camera: vec3<f32>) -> vec3<f32> {
-    let amount = view.presence.z;
+    return dehaze_by(scene, p, camera, view.presence.z);
+}
+
+fn dehaze_by(scene: vec3<f32>, p: vec2<f32>, camera: vec3<f32>, amount: f32) -> vec3<f32> {
     if (amount == 0.0 || view.airlight.w <= 0.0) { return scene; }
     // The veil is neutral: only the airlight's brightness is used. The estimate's color is whatever
     // the haziest-looking patches happen to be, which on a photo without haze is a bright object, and
@@ -337,10 +340,16 @@ fn grade_tones(scene: vec3<f32>) -> vec3<f32> {
     let everywhere = view.grade[3];
     let one = vec3<f32>(1.0);
     let gain = one + shadows * (low.rgb - one) + midtones * (mid.rgb - one) + highlights * (high.rgb - one);
-    let tinted = scene * gain * everywhere.rgb;
-    let tinted_y = dot(tinted, view.luma_saturation.xyz);
-    if (tinted_y <= 0.0) { return scene; }
     let stops = shadows * low.w + midtones * mid.w + highlights * high.w + everywhere.w;
+    return tint_by(scene, gain * everywhere.rgb, stops);
+}
+
+// A filter toward a tint, with luminance restored, then brightened or darkened by `stops`.
+fn tint_by(scene: vec3<f32>, gain: vec3<f32>, stops: f32) -> vec3<f32> {
+    let y = dot(scene, view.luma_saturation.xyz);
+    let tinted = scene * gain;
+    let tinted_y = dot(tinted, view.luma_saturation.xyz);
+    if (y <= 0.0 || tinted_y <= 0.0) { return scene; }
     return tinted * (y / tinted_y) * exp2(stops);
 }
 
@@ -392,21 +401,27 @@ fn target_mask(slot: u32, lab: vec3<f32>) -> f32 {
     return colorful * by_hue * by_lightness;
 }
 
-const TARGET_STRIDE: u32 = 7u;
+const TARGET_STRIDE: u32 = 8u;
 
 // The target in `slot`'s edits on a scene pixel at working-image position `p`: its white balance,
-// local contrast, then the global edits' order.
+// exposure, dehaze and local contrast; the global edits' order; then its colour grade.
 fn edit_target(scene: vec3<f32>, slot: u32, p: vec2<f32>, footprint: f32) -> vec3<f32> {
     let base = slot * TARGET_STRIDE;
     let edits = view.targets[base + 2u];
-    let detail = view.targets[base + 3u].xy;
     let rebalance = mat3x3<f32>(view.targets[base + 4u].xyz, view.targets[base + 5u].xyz, view.targets[base + 6u].xyz);
+    let local = view.targets[base + 3u];
     var edited = rebalance * scene * edits.x;
-    if (detail.x != 0.0 || detail.y != 0.0) {
-        edited *= detail_gain_by(warp_source(p, 1u), footprint, detail);
+    if (local.z != 0.0) {
+        edited = dehaze_by(edited, p, sample_camera(p, footprint), local.z);
+    }
+    if (local.x != 0.0 || local.y != 0.0) {
+        edited *= detail_gain_by(warp_source(p, 1u), footprint, local.xy);
     }
     let saturated = apply_saturation(edited, edits.w);
-    return apply_contrast(apply_vibrance(saturated, edits.z), edits.y);
+    let toned = apply_contrast(apply_vibrance(saturated, edits.z), edits.y);
+    let grade = view.targets[base + 7u];
+    if (all(grade.rgb == vec3<f32>(1.0)) && local.w == 0.0) { return toned; }
+    return tint_by(toned, grade.rgb, local.w);
 }
 
 struct Targeted {

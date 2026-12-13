@@ -6,9 +6,10 @@
 //! luminance scrubber edit the global colour grade. The looks are a radio group of the wireframes' film
 //! presets: hovering one draws the photo with it, and choosing it applies it.
 //!
-//! The tone section edits the full frame or one colour target. "+ TARGET" arms a pick on the photo;
-//! the picked hue becomes a target, shown as a chip with its strength. The chosen target's lightness
-//! gate, tolerance and feather sit under the chips, and its mask can be shown over the photo.
+//! "+ TARGET" arms a pick on the photo; the picked hue becomes a colour target, shown as a chip with
+//! its strength. With a target's chip chosen, the scrubbers, the pads and the wheel edit that target
+//! instead of the photo. The chosen target's lightness gate, tolerance and feather sit under the chips,
+//! and its mask is outlined on the photo.
 use std::sync::Arc;
 
 use gpui::{
@@ -145,14 +146,15 @@ impl Scrub {
         }
     }
 
-    /// The value it edits on a colour target: the tone section's four have one each.
-    fn on_target(self, target: &mut ColorTarget) -> Option<&mut f32> {
+    /// The value it edits on a colour target.
+    fn on_target(self, target: &mut ColorTarget) -> &mut f32 {
         match self {
-            Self::Exposure => Some(&mut target.exposure),
-            Self::Contrast => Some(&mut target.contrast),
-            Self::Vibrance => Some(&mut target.vibrance),
-            Self::Saturation => Some(&mut target.saturation),
-            Self::Dehaze | Self::Luminance => None,
+            Self::Exposure => &mut target.exposure,
+            Self::Contrast => &mut target.contrast,
+            Self::Vibrance => &mut target.vibrance,
+            Self::Saturation => &mut target.saturation,
+            Self::Dehaze => &mut target.dehaze,
+            Self::Luminance => &mut target.grade.luminance,
         }
     }
 
@@ -602,21 +604,10 @@ impl VectorView {
     }
 
     /// A scrubber moved: write its value into the photo's adjustments (the luminance into the global
-    /// grade; the others have no range).
-    /// The tone section's four edit the chosen colour target instead, when one is chosen.
+    /// grade; the others have no range), or into the chosen colour target's when one is chosen.
     fn scrubbed(&mut self, scrub: Scrub, value: f32, cx: &mut Context<Self>) {
-        if let Some(slot) = self.selected
-            && Scrub::TONE.contains(&scrub)
-        {
-            self.edit_target(
-                slot,
-                |target| {
-                    if let Some(field) = scrub.on_target(target) {
-                        *field = value;
-                    }
-                },
-                cx,
-            );
+        if let Some(slot) = self.selected {
+            self.edit_target(slot, |target| *scrub.on_target(target) = value, cx);
             return;
         }
         let param = scrub.param();
@@ -734,9 +725,14 @@ impl VectorView {
         });
     }
 
-    /// The wheel moved: write the hue and saturation into the global grade.
+    /// The wheel moved: write the hue and saturation into the global grade, or the chosen colour
+    /// target's.
     fn wheel_moved(&mut self, hue: f32, saturation: f32, cx: &mut Context<Self>) {
         self.wheel_synced = (hue, saturation);
+        if let Some(slot) = self.selected {
+            self.edit_target(slot, |target| (target.grade.hue, target.grade.saturation) = (hue, saturation), cx);
+            return;
+        }
         let mut adjust = self.viewport.read(cx).adjustments();
         Param::GradeHue.set(&mut adjust, GLOBAL, hue);
         Param::GradeSaturation.set(&mut adjust, GLOBAL, saturation);
@@ -760,6 +756,14 @@ impl VectorView {
             None => adjust = shown,
         }
         self.viewport.update(cx, |viewport, cx| viewport.set_adjustments(adjust, cx));
+    }
+
+    /// The wheel's hue and saturation: the global grade's, or the chosen colour target's.
+    fn tint(&self, adjust: &Adjustments) -> (f32, f32) {
+        match self.selected.and_then(|slot| adjust.targets[slot]) {
+            Some(target) => (target.grade.hue, target.grade.saturation),
+            None => (Param::GradeHue.get(adjust, GLOBAL), Param::GradeSaturation.get(adjust, GLOBAL)),
+        }
     }
 
     /// What the pads show: the photo's adjustments, with the chosen colour target's white balance,
@@ -794,7 +798,7 @@ impl VectorView {
                 }
             });
         }
-        let tint = (Param::GradeHue.get(&adjust, GLOBAL), Param::GradeSaturation.get(&adjust, GLOBAL));
+        let tint = self.tint(&adjust);
         let moved = tint != self.wheel_synced;
         self.wheel_synced = tint;
         self.wheel.update(cx, |wheel, cx| {
@@ -806,9 +810,7 @@ impl VectorView {
         let chosen = self.selected.and_then(|slot| adjust.targets[slot]);
         for (scrub, scrubber) in Scrub::ALL.into_iter().zip(&self.scrubbers) {
             let param = scrub.param();
-            let value = chosen
-                .and_then(|mut target| scrub.on_target(&mut target).copied())
-                .unwrap_or_else(|| param.get(&adjust, GLOBAL));
+            let value = chosen.map_or_else(|| param.get(&adjust, GLOBAL), |mut target| *scrub.on_target(&mut target));
             set_scrubber(scrubber, has_image, value, cx);
         }
     }
@@ -999,7 +1001,7 @@ impl VectorView {
                     .child(self.pads[Pad::WhiteBalance as usize].clone()),
             );
 
-        let saturation = Param::GradeSaturation.get(&adjust, GLOBAL);
+        let (_, saturation) = self.tint(&adjust);
         let vector = if saturation < 0.04 {
             "NEUTRAL".to_string()
         } else {
@@ -1464,16 +1466,21 @@ mod tests {
         assert!(cx.debug_bounds("photolab-darkroom-chip-target-0").is_some(), "it has a chip");
         assert!(cx.debug_bounds("photolab-darkroom-target-readout").is_some(), "and a readout over the photo");
 
-        // The tone scrubbers and the mask's scrubbers edit the chosen target; the full frame is untouched.
+        // Every scrubber and the wheel edit the chosen target; the full frame is untouched.
         view.update(cx, |view, cx| {
             view.scrubbed(Scrub::Exposure, 0.8, cx);
             view.scrubbed(Scrub::Saturation, -0.4, cx);
             view.scrubbed(Scrub::Dehaze, 0.2, cx);
+            view.scrubbed(Scrub::Luminance, 0.3, cx);
+            view.wheel_moved(200.0, 0.5, cx);
         });
         let (_, adjust, _) = state(cx);
         let target = adjust.targets[0].expect("still there");
-        assert_eq!((target.exposure, target.saturation), (0.8, -0.4));
-        assert_eq!((adjust.exposure, adjust.saturation, adjust.dehaze), (0.0, 0.0, 0.2), "dehaze stays global");
+        assert_eq!((target.exposure, target.saturation, target.dehaze), (0.8, -0.4, 0.2));
+        let grade = target.grade;
+        assert_eq!((grade.hue, grade.saturation, grade.luminance), (200.0, 0.5, 0.3));
+        assert_eq!((adjust.exposure, adjust.saturation, adjust.dehaze), (0.0, 0.0, 0.0));
+        assert!(adjust.grading.is_neutral(), "the photo's grade stays neutral");
         // So do the pads: the target's white balance, as a shift from the photo's, and its clarity and
         // texture.
         view.update(cx, |view, cx| {

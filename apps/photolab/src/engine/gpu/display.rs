@@ -57,7 +57,7 @@ pub(super) struct HistogramPass {
 }
 
 /// The vec4 per color target in the view uniform: see the shader's `View`.
-pub(super) const TARGET_STRIDE: usize = 7;
+pub(super) const TARGET_STRIDE: usize = 8;
 
 /// The probe's result: one vec4.
 pub(super) const PROBE_SIZE: u64 = 16;
@@ -223,8 +223,15 @@ impl Develop {
                         target.vibrance,
                         saturation_gain(target.saturation),
                     ];
-                    slot[3] = [target.texture, target.clarity, 0.0, 0.0];
+                    slot[3] = [
+                        target.texture,
+                        target.clarity,
+                        target.dehaze,
+                        target.grade.luminance * grading::LUMINANCE_STOPS,
+                    ];
                     slot[4..7].copy_from_slice(&[c0, c1, c2]);
+                    let gain = grading::filter(target.grade)?;
+                    slot[7] = [gain[0] as f32, gain[1] as f32, gain[2] as f32, 0.0];
                 }
                 packed
             },
