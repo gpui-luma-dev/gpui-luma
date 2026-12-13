@@ -15,10 +15,10 @@ use super::{
     dehaze,
     denoise::{self, Denoiser},
     geometry::Orientation,
-    grading,
+    grading::{self, Tint},
     histogram::{BINS, CHANNELS, Histogram},
     lens::WarpUniform,
-    mask::{self, MAX_TARGETS},
+    mask::{self, ColorTarget, KEY_LIGHT_FULL, KEY_LIGHT_SLOT, KeyLight, MAX_TARGETS},
 };
 
 #[cfg(target_os = "macos")]

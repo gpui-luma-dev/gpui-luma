@@ -187,6 +187,14 @@ impl Render for DarkroomStudio {
                 if is_mask_key(&event.keystroke) {
                     this.vector.update(cx, |vector, cx| vector.hold_overlay(true, cx));
                 }
+                // Esc puts back the spatial canvas's edited value or closes its pie; Return keeps the value.
+                if this.concept == Concept::SpatialCanvas && !event.keystroke.modifiers.modified() {
+                    match event.keystroke.key.as_str() {
+                        "escape" => this.spatial.update(cx, |spatial, cx| spatial.escape(cx)),
+                        "enter" => this.spatial.update(cx, |spatial, cx| spatial.keep(cx)),
+                        _ => {}
+                    }
+                }
             }))
             .on_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, _, cx| {
                 if is_mask_key(&event.keystroke) {

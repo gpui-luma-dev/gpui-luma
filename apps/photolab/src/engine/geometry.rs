@@ -139,7 +139,7 @@ pub struct Frame {
 }
 
 impl Frame {
-    #[cfg(test)]
+    /// The working-image position shown at result position `p`.
     pub fn source(&self, p: [f32; 2]) -> [f32; 2] {
         let [a, b, c, d] = self.matrix;
         [a * p[0] + b * p[1] + self.offset[0], c * p[0] + d * p[1] + self.offset[1]]

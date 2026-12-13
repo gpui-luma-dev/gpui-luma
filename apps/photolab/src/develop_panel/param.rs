@@ -12,6 +12,7 @@ pub(crate) enum Param {
     Texture,
     Clarity,
     Dehaze,
+    Vignette,
     Saturation,
     Vibrance,
     Temperature,
@@ -38,6 +39,7 @@ impl Param {
         Self::Texture,
         Self::Clarity,
         Self::Dehaze,
+        Self::Vignette,
         Self::Saturation,
         Self::Vibrance,
         Self::Temperature,
@@ -60,6 +62,8 @@ impl Param {
     pub(super) const PRESENCE: [Param; 5] =
         [Self::Texture, Self::Clarity, Self::Dehaze, Self::Saturation, Self::Vibrance];
 
+    pub(super) const EFFECTS: [Param; 1] = [Self::Vignette];
+
     pub(super) const NOISE: [Param; 2] = [Self::NoiseLuminance, Self::NoiseColor];
 
     pub(super) fn index(self) -> usize {
@@ -77,6 +81,7 @@ impl Param {
             Self::Texture => "photolab-texture",
             Self::Clarity => "photolab-clarity",
             Self::Dehaze => "photolab-dehaze",
+            Self::Vignette => "photolab-vignette",
             Self::Saturation => "photolab-saturation",
             Self::Vibrance => "photolab-vibrance",
             Self::Temperature => "photolab-temperature",
@@ -103,6 +108,7 @@ impl Param {
             Self::Texture => "Texture",
             Self::Clarity => "Clarity",
             Self::Dehaze => "Dehaze",
+            Self::Vignette => "Vignette",
             Self::Saturation => "Saturation",
             Self::Vibrance => "Vibrance",
             Self::Temperature => "Temperature",
@@ -153,6 +159,7 @@ impl Param {
             Self::Texture => adjust.texture,
             Self::Clarity => adjust.clarity,
             Self::Dehaze => adjust.dehaze,
+            Self::Vignette => adjust.vignette,
             Self::Saturation => adjust.saturation,
             Self::Vibrance => adjust.vibrance,
             Self::Temperature => adjust.temperature,
@@ -179,6 +186,7 @@ impl Param {
             Self::Texture => adjust.texture = value,
             Self::Clarity => adjust.clarity = value,
             Self::Dehaze => adjust.dehaze = value,
+            Self::Vignette => adjust.vignette = value,
             Self::Saturation => adjust.saturation = value,
             Self::Vibrance => adjust.vibrance = value,
             Self::Temperature => adjust.temperature = value,

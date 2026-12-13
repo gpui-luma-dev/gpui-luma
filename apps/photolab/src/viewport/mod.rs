@@ -209,7 +209,7 @@ impl Viewport {
         self.image = Some(size);
     }
 
-    #[cfg(test)]
+    /// The shown photo's size, after the crop and turns.
     pub fn shown_size(&self) -> Option<[u32; 2]> {
         self.image
     }
@@ -232,6 +232,11 @@ impl Viewport {
             [(photo[0] * image[0] as f32 - center[0]) * zoom, (photo[1] * image[1] as f32 - center[1]) * zoom];
         let middle = self.bounds.center();
         Some(point(middle.x + px(physical[0] / self.scale), middle.y + px(physical[1] / self.scale)))
+    }
+
+    /// How long this many pixels of the shown photo are in the window.
+    pub fn window_length(&self, photo: f32) -> Pixels {
+        px(photo * self.camera.zoom / self.scale)
     }
 
     pub fn file_name(&self) -> Option<&SharedString> {
