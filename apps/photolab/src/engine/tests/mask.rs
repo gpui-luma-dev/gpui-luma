@@ -4,6 +4,7 @@ use super::{draw, frame};
 use crate::engine::{
     adjust::Adjustments,
     gpu::{Develop, Overlay, View},
+    grading::Tint,
     mask::{ColorTarget, hue_distance},
 };
 
@@ -45,6 +46,30 @@ fn a_probed_target_edits_its_patch_alone_and_its_overlay_dims_the_rest() {
         after[RED_PIXEL]
     );
     assert_eq!(after[BLUE_PIXEL], before[BLUE_PIXEL], "the blue patch is outside the target");
+
+    // So are its dehaze and its colour grade: a blue tint on the red patch alone.
+    let tinted = shown(
+        [
+            Some(ColorTarget {
+                grade: Tint { hue: 240.0, saturation: 1.0, luminance: 0.0 },
+                ..ColorTarget::new(red.hue)
+            }),
+            None,
+            None,
+            None,
+        ],
+        None,
+    );
+    assert!(
+        tinted[RED_PIXEL][2] > before[RED_PIXEL][2] + 0.05,
+        "{:?} -> {:?}",
+        before[RED_PIXEL],
+        tinted[RED_PIXEL]
+    );
+    assert_eq!(tinted[BLUE_PIXEL], before[BLUE_PIXEL]);
+    let hazier = shown([Some(ColorTarget { dehaze: -1.0, ..ColorTarget::new(red.hue) }), None, None, None], None);
+    assert_ne!(hazier[RED_PIXEL], before[RED_PIXEL]);
+    assert_eq!(hazier[BLUE_PIXEL], before[BLUE_PIXEL]);
 
     // Its white balance is its own: warmer on the red patch alone.
     let warmer =

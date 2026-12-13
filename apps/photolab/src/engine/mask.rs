@@ -9,6 +9,7 @@
 
 use super::adjust::{TEMPERATURE_RANGE, TINT_RANGE, WhiteBalance};
 use super::color::{self, Matrix};
+use super::grading::Tint;
 use xgpui_color::{RgbDefinition, RgbSpace};
 
 /// How many color targets a photo can have, besides the full frame.
@@ -46,6 +47,9 @@ pub struct ColorTarget {
     pub saturation: f32,
     pub texture: f32,
     pub clarity: f32,
+    pub dehaze: f32,
+    /// The colour wheel's tint and LUM, on the target alone.
+    pub grade: Tint,
     /// The target's white balance, as a shift from the photo's: kelvin and tint steps.
     pub temperature: f32,
     pub tint: f32,
@@ -67,6 +71,8 @@ impl ColorTarget {
             saturation: 0.0,
             texture: 0.0,
             clarity: 0.0,
+            dehaze: 0.0,
+            grade: Tint::default(),
             temperature: 0.0,
             tint: 0.0,
         }
