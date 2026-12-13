@@ -88,7 +88,7 @@ pub fn run(options: &RenderOptions) -> Result<()> {
         Zoom::Scale(scale) => scale,
     };
     let center = options.center.unwrap_or([image[0] as f32 / 2.0, image[1] as f32 / 2.0]);
-    let view = View { viewport: options.size, center, zoom, adjust };
+    let view = View { viewport: options.size, center, zoom, adjust, overlay: None };
     let drawn = Instant::now();
     let capture = capture::render(&develop, &view)?;
     image::save_buffer(&options.output, &capture.rgba, capture.width, capture.height, image::ColorType::Rgba8)

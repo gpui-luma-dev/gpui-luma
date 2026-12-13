@@ -24,6 +24,7 @@ mod chrome;
 mod graph;
 mod scrubber;
 mod spatial;
+mod targets;
 mod vector;
 
 pub(crate) use chrome::darkroom_look;
@@ -181,6 +182,17 @@ impl Render for DarkroomStudio {
             .on_action(cx.listener(|this, _: &crate::ToggleOriginal, _, cx| {
                 this.viewport.update(cx, |viewport, cx| viewport.toggle_original(cx));
             }))
+            // Holding M shows the chosen colour target's mask.
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
+                if is_mask_key(&event.keystroke) {
+                    this.vector.update(cx, |vector, cx| vector.hold_overlay(true, cx));
+                }
+            }))
+            .on_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, _, cx| {
+                if is_mask_key(&event.keystroke) {
+                    this.vector.update(cx, |vector, cx| vector.hold_overlay(false, cx));
+                }
+            }))
             .size_full()
             .relative()
             .bg(palette.void)
@@ -189,6 +201,11 @@ impl Render for DarkroomStudio {
             .child(blueprint_grid(gpui::white().opacity(0.025), palette.accent.opacity(0.05)))
             .child(div().relative().size_full().child(content))
     }
+}
+
+/// M, unmodified: held, it shows the chosen colour target's mask.
+fn is_mask_key(keystroke: &gpui::Keystroke) -> bool {
+    keystroke.key == "m" && !keystroke.modifiers.modified()
 }
 
 /// The title bar: the studio's name, the concept switcher, and the reset and blueprint controls.
@@ -364,5 +381,43 @@ mod tests {
             // The viewport's status gives way to the spatial canvas's legend.
             assert_eq!(cx.debug_bounds("photolab-color-status").is_some(), concept != Concept::SpatialCanvas);
         }
+    }
+
+    #[test]
+    fn the_chosen_target_is_outlined_and_m_or_the_toggle_adds_its_x_ray() {
+        let app = TestAppContext::single();
+        let studio = app.update(|cx| {
+            xgpui_luma::init(cx).unwrap();
+            open(cx, None).unwrap()
+        });
+        let window = app.windows()[0];
+        let mut cx = VisualTestContext::from_window(window, &app);
+        cx.simulate_resize(gpui::size(px(1400.0), px(1000.0)));
+        let (viewport, vector) = studio.read_with(&cx, |studio, _| (studio.viewport.clone(), studio.vector.clone()));
+        viewport.update(&mut cx, |viewport, cx| {
+            viewport.pretend_image([600, 400]);
+            let mut adjust = viewport.adjustments();
+            adjust.targets[0] = Some(crate::engine::mask::ColorTarget::new(30.0));
+            viewport.set_adjustments(adjust, cx);
+        });
+        cx.run_until_parked();
+        let chip = cx.debug_bounds("photolab-darkroom-chip-target-0").expect("its chip").center();
+        cx.simulate_click(chip, gpui::Modifiers::default());
+        cx.run_until_parked();
+        let overlay = |cx: &mut VisualTestContext| viewport.read_with(cx, |viewport, _| viewport.overlay());
+        assert_eq!(vector.read_with(&cx, |vector, _| vector.selected()), Some(0));
+        cx.simulate_event(gpui::KeyDownEvent {
+            keystroke: gpui::Keystroke::parse("m").unwrap(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        let outline = |xray| Some(crate::engine::gpu::Overlay { slot: 0, xray });
+        assert_eq!(overlay(&mut cx), outline(true), "held M shows the X-ray");
+        cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse("m").unwrap() });
+        assert_eq!(overlay(&mut cx), outline(false), "and the outline stays");
+        let toggle = cx.debug_bounds("photolab-darkroom-overlay").expect("the overlay toggle").center();
+        cx.simulate_click(toggle, gpui::Modifiers::default());
+        cx.run_until_parked();
+        assert_eq!(overlay(&mut cx), outline(true), "the toggle shows it");
     }
 }

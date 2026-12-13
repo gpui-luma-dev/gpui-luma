@@ -41,7 +41,7 @@ fn histogram_counts_the_pixels_the_display_pass_draws() {
     };
     let counted = histogram(&develop, adjust);
     // The same 128x128 pixels, drawn 1:1, binned on the CPU.
-    let view = View { viewport: [128, 128], center: [64.0, 64.0], zoom: 1.0, adjust };
+    let view = View { viewport: [128, 128], center: [64.0, 64.0], zoom: 1.0, adjust, overlay: None };
     let drawn = draw(&develop, &view);
     let luma = xgpui_color::RgbDefinition::linear_space(xgpui_color::RgbSpace::DisplayP3).linear_to_xyz_d65_matrix()[1];
     let mut reference = Histogram { channels: [[0; BINS]; 4] };

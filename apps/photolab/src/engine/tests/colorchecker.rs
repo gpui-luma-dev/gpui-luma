@@ -219,7 +219,7 @@ fn the_gpu_shows_each_patch_as_the_cpu_statement_says() {
     // The scene-referred values survive the demosaic: camera RGB at each patch's center.
     let (width, _, camera) = readback(&develop);
     let adjust = Adjustments::as_shot(develop.as_shot_white());
-    let view = View { viewport: [192, 128], center: [96.0, 64.0], zoom: 1.0, adjust };
+    let view = View { viewport: [192, 128], center: [96.0, 64.0], zoom: 1.0, adjust, overlay: None };
     let shown = draw(&develop, &view);
     for (index, (name, patch)) in PATCHES.iter().enumerate() {
         let (x, y) = (index % 6 * 32 + 16, index / 6 * 32 + 16);

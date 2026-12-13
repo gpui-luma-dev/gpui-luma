@@ -3,7 +3,7 @@ use super::*;
 
 /// The standard deviation of the displayed green over a view: how much local contrast it holds.
 fn spread(develop: &Develop, adjust: Adjustments, zoom: f32) -> f32 {
-    let view = View { viewport: [64, 64], center: [64.0, 64.0], zoom, adjust };
+    let view = View { viewport: [64, 64], center: [64.0, 64.0], zoom, adjust, overlay: None };
     let values: Vec<f32> = draw(develop, &view).iter().map(|p| p[1]).collect();
     let mean = values.iter().sum::<f32>() / values.len() as f32;
     (values.iter().map(|v| (v - mean).powi(2)).sum::<f32>() / values.len() as f32).sqrt()
@@ -102,7 +102,7 @@ fn dark_square_color(develop: &Develop, adjust: Adjustments) -> [f32; 3] {
     // Working pixel 327 is sensor pixel 331 = 8 * 41 + 3, inside a square and far enough from the sky
     // that the refinement's window holds only the pattern. The view's pixel (8, 8) is centered at
     // `center` + 0.5, so a center of 327.0 shows that pixel.
-    let view = View { viewport: [16, 16], center: [327.0, 327.0], zoom: 1.0, adjust };
+    let view = View { viewport: [16, 16], center: [327.0, 327.0], zoom: 1.0, adjust, overlay: None };
     draw(develop, &view)[8 * 16 + 8]
 }
 
@@ -193,7 +193,7 @@ fn dehaze_does_nothing_when_no_airlight_exists() {
     develop.load(&frame(136, 136, |_, _, _| 0.0)).unwrap();
     assert_eq!(develop.airlight().unwrap()[3], 0.0, "a black image has no airlight");
     let shot = Adjustments::as_shot(develop.as_shot_white());
-    let view = |adjust| View { viewport: [16, 16], center: [64.0, 64.0], zoom: 1.0, adjust };
+    let view = |adjust| View { viewport: [16, 16], center: [64.0, 64.0], zoom: 1.0, adjust, overlay: None };
     assert_eq!(draw(&develop, &view(shot)), draw(&develop, &view(Adjustments { dehaze: 1.0, ..shot })));
     assert_eq!(draw(&develop, &view(shot)), draw(&develop, &view(Adjustments { dehaze: -1.0, ..shot })));
 }
@@ -214,7 +214,7 @@ fn vibrance_moves_muted_colors_more_than_vivid_ones_and_leaves_grays() {
     let spread = |develop: &mut Develop, tint: [f32; 3], vibrance: f32| {
         develop.load(&frame(32, 32, |_, _, c| NEUTRAL[c as usize] * 0.2 * tint[c as usize])).unwrap();
         let adjust = Adjustments { vibrance, ..Adjustments::as_shot(develop.as_shot_white()) };
-        let view = View { viewport: [16, 16], center: [12.0, 12.0], zoom: 1.0, adjust };
+        let view = View { viewport: [16, 16], center: [12.0, 12.0], zoom: 1.0, adjust, overlay: None };
         let p = draw(develop, &view)[8 * 16 + 8];
         p[0].max(p[1]).max(p[2]) - p[0].min(p[1]).min(p[2])
     };
@@ -279,7 +279,7 @@ fn dehaze_leaves_no_halo_along_a_hard_edge() {
         .unwrap();
     let adjust = Adjustments { dehaze: 0.8, ..Adjustments::as_shot(develop.as_shot_white()) };
     // A row well away from the sky: working x = sensor x - 4, so the edge is at working x = 256.
-    let view = View { viewport: [512, 8], center: [256.0, 400.0], zoom: 1.0, adjust };
+    let view = View { viewport: [512, 8], center: [256.0, 400.0], zoom: 1.0, adjust, overlay: None };
     let pixels = draw(&develop, &view);
     let at = |x: usize| pixels[4 * 512 + x][1];
     // Pixels a few texels from the edge match those far from it, on both sides.

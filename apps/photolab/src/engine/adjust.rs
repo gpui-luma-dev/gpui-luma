@@ -8,6 +8,7 @@ use xgpui_color::cct::Cct;
 use super::denoise::Strength;
 use super::geometry::Geometry;
 use super::grading::Grading;
+use super::mask::{ColorTarget, MAX_TARGETS};
 
 /// Duv per unit of tint. Tint 150 is Duv 0.03, inside the locus code's +-0.05 limit. Like the
 /// temperature, the tint is the illuminant the image is balanced for, so a greener illuminant
@@ -36,6 +37,10 @@ pub struct WhiteBalance {
 }
 
 impl WhiteBalance {
+    pub fn duv(self) -> f64 {
+        f64::from(self.tint) * DUV_PER_TINT
+    }
+
     /// Whether this is a white the engine can balance for. Not every pair in the ranges is: warm
     /// whites with a strong positive tint lie outside the spectral locus, so no light has that color.
     pub fn is_real(self) -> bool {
@@ -134,6 +139,8 @@ pub struct Adjustments {
     /// The scene illuminant the image is balanced for. Raising it warms the image.
     pub temperature: f32,
     pub tint: f32,
+    /// Parts of the photo picked by hue, each with its own edits, applied after the global ones.
+    pub targets: [Option<ColorTarget>; MAX_TARGETS],
 }
 
 impl Default for Adjustments {
@@ -158,6 +165,7 @@ impl Default for Adjustments {
             lens_correction: true,
             temperature: 6500.0,
             tint: 0.0,
+            targets: [None; MAX_TARGETS],
         }
     }
 }
@@ -183,7 +191,7 @@ impl Adjustments {
     }
 
     pub fn contrast_exponent(self) -> f32 {
-        1.0 + 0.5 * self.contrast
+        contrast_exponent(self.contrast)
     }
 
     /// The black point as a displayed (sRGB-encoded) value: 0 is no change, below 0 lifts the blacks.
@@ -200,16 +208,7 @@ impl Adjustments {
     /// strongly at the top: -1 is 0, -0.5 is 0.68, 0 is 1, 0.5 is 1.6 and 1 is 2.8. What these look
     /// like is held to targets in `tests/saturation.rs`.
     pub fn saturation_gain(self) -> f32 {
-        let s = self.saturation.clamp(SATURATION_RANGE.0, SATURATION_RANGE.1);
-        if s < 0.0 {
-            (1.0 + s) * (1.0 - 0.7 * s)
-        } else {
-            1.0 + 0.5 * s + 1.3 * s * s
-        }
-    }
-
-    pub fn duv(self) -> f64 {
-        f64::from(self.tint) * DUV_PER_TINT
+        saturation_gain(self.saturation)
     }
 
     pub fn white_balance(self) -> WhiteBalance {
@@ -220,6 +219,21 @@ impl Adjustments {
     pub fn with_real_white(self) -> Self {
         let WhiteBalance { temperature, tint } = self.white_balance().limited();
         Self { temperature, tint, ..self }
+    }
+}
+
+/// The scene-referred power around mid gray for a contrast of -1..1: 1 is no change.
+pub fn contrast_exponent(contrast: f32) -> f32 {
+    1.0 + 0.5 * contrast
+}
+
+/// The chroma gain for a saturation of -1..1; see [`Adjustments::saturation_gain`].
+pub fn saturation_gain(saturation: f32) -> f32 {
+    let s = saturation.clamp(SATURATION_RANGE.0, SATURATION_RANGE.1);
+    if s < 0.0 {
+        (1.0 + s) * (1.0 - 0.7 * s)
+    } else {
+        1.0 + 0.5 * s + 1.3 * s * s
     }
 }
 

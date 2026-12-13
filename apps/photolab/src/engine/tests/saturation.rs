@@ -47,7 +47,7 @@ fn saturation_meets_its_targets() {
         let shot = develop.as_shot_white().unwrap();
         for (total, (saturation, ..)) in strength.iter_mut().zip(TARGETS) {
             let adjust = Adjustments { saturation, ..Adjustments::as_shot(Some(shot)) };
-            let view = View { viewport: [16, 16], center: [12.0, 12.0], zoom: 1.0, adjust };
+            let view = View { viewport: [16, 16], center: [12.0, 12.0], zoom: 1.0, adjust, overlay: None };
             *total += chroma(draw(&develop, &view)[8 * 16 + 8]);
         }
     }

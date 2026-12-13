@@ -209,6 +209,21 @@ impl Develop {
                 wgpu::BindGroupEntry { binding: 4, resource: self.histogram.bins.as_entire_binding() },
             ],
         });
+        // The probe shares the histogram's layout, with its own uniform and result.
+        let probe_bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("photolab probe"),
+            layout: &self.histogram.layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: self.probe.params.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&working.create_view(&Default::default())),
+                },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&refined_view) },
+                wgpu::BindGroupEntry { binding: 4, resource: self.probe.probed.as_entire_binding() },
+            ],
+        });
         let as_shot = color::as_shot_cct(xyz_to_cam, frame.neutral)
             .ok()
             .map(|cct| (cct, WhiteBalance { temperature: cct.kelvin() as f32, tint: tint_from_duv(cct.duv()) }));
@@ -237,6 +252,7 @@ impl Develop {
             denoise: denoise::Strength::default(),
             display_bind,
             histogram_bind,
+            probe_bind,
             histogram_scale: (1u32 << histogram_level) as f32,
             size: [w, h],
             calibration: frame.calibration,

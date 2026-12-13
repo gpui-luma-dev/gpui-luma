@@ -41,6 +41,16 @@ struct View {
     // is set.
     grade: array<vec4<f32>, 4>,
     grade_edges: vec4<f32>,
+    // Color targets (see mask.rs), seven vec4 per slot: the hue, the tolerance and the hue edge's half
+    // width (degrees), then the strength; the lightness gate's low and high and its edge's half width,
+    // then 1 when the slot holds a target; the exposure gain, contrast exponent, vibrance and
+    // saturation gain; texture and clarity; then the columns of the matrix from the photo's white
+    // balance to the target's.
+    targets: array<vec4<f32>, 28>,
+    // x: 1 when any slot holds a target; y: the slot whose mask is shown, or -1; z: the gray chroma;
+    // w: 1 to dim what lies outside the shown mask (the X-ray), not only outline it.
+    target_info: vec4<f32>,
+    display_to_lms: mat3x3<f32>, // linear Display P3 to Oklab's LMS
 }
 
 const MID_GRAY: f32 = 0.18;
@@ -221,10 +231,15 @@ fn luma_at(p: vec2<f32>, level: f32) -> f32 {
 // 64. Zoomed out, a band that would sit below the displayed pixel moves up with it, keeping its
 // width, so each slider always acts on the finest detail of its kind that the view can show.
 fn detail_gain(p: vec2<f32>, footprint: f32) -> f32 {
+    return detail_gain_by(p, footprint, view.presence.xy);
+}
+
+// The local contrast gain for these texture and clarity amounts.
+fn detail_gain_by(p: vec2<f32>, footprint: f32, amounts: vec2<f32>) -> f32 {
     let display = log2(max(footprint, 1.0));
     var gain = 1.0;
     for (var band = 0; band < 2; band++) {
-        let amount = view.presence[band];
+        let amount = amounts[band];
         if (amount == 0.0) { continue; }
         let fine = select(3.0, 0.0, band == 0);
         let coarse = select(6.0, 2.0, band == 0);
@@ -282,13 +297,26 @@ fn dehaze_scene(scene: vec3<f32>, p: vec2<f32>, camera: vec3<f32>) -> vec3<f32> 
 // Vibrance: a chroma gain that is full for gray-ish colors and fades to none for fully saturated
 // ones, so muted colors move most and vivid ones are protected from clipping. A pixel's saturation
 // is its channel spread relative to its largest channel. Grays have no chroma and do not change.
-fn apply_vibrance(color: vec3<f32>) -> vec3<f32> {
-    if (view.vibrance == 0.0) { return color; }
+fn apply_vibrance(color: vec3<f32>, amount: f32) -> vec3<f32> {
+    if (amount == 0.0) { return color; }
     let high = max(color.r, max(color.g, color.b));
     let low = min(color.r, min(color.g, color.b));
     let saturation = clamp((high - low) / max(high, 1e-6), 0.0, 1.0);
     let luma = dot(color, view.luma_saturation.xyz);
-    return vec3<f32>(luma) + (color - vec3<f32>(luma)) * (1.0 + view.vibrance * (1.0 - saturation));
+    return vec3<f32>(luma) + (color - vec3<f32>(luma)) * (1.0 + amount * (1.0 - saturation));
+}
+
+// Saturation: a chroma gain around the luma; 1 is no change.
+fn apply_saturation(color: vec3<f32>, gain: f32) -> vec3<f32> {
+    let luma = dot(color, view.luma_saturation.xyz);
+    return vec3<f32>(luma) + (color - vec3<f32>(luma)) * gain;
+}
+
+// Contrast is a power around mid gray on luminance, so it spreads tones without moving hues.
+fn apply_contrast(color: vec3<f32>, exponent: f32) -> vec3<f32> {
+    let y = dot(color, view.luma_saturation.xyz);
+    if (exponent == 1.0 || y <= 0.0) { return color; }
+    return color * (MID_GRAY * pow(y / MID_GRAY, exponent) / y);
 }
 
 // Color grading, on scene light. The ranges are weighted by stops from mid gray, and the global
@@ -316,24 +344,107 @@ fn grade_tones(scene: vec3<f32>) -> vec3<f32> {
     return tinted * (y / tinted_y) * exp2(stops);
 }
 
-// A scene-referred working-space pixel to the displayed color (linear Display P3): shadows and
-// highlights, then saturation, contrast, the display transform and the black and white points.
-fn finish(pixel: vec3<f32>) -> vec3<f32> {
+// The global tone and color edits on a scene-referred working-space pixel: shadows and highlights,
+// then saturation, vibrance and contrast.
+fn global_scene(pixel: vec3<f32>) -> vec3<f32> {
     var scene = pixel;
     let y = dot(scene, view.luma_saturation.xyz);
     if (y > 1e-6 && (view.tone_zones.x != 0.0 || view.tone_zones.y != 0.0)) {
         scene *= exp2(zone_gain_stops(y));
     }
-    let luma = dot(scene, view.luma_saturation.xyz);
-    scene = vec3<f32>(luma) + (scene - vec3<f32>(luma)) * view.luma_saturation.w;
-    scene = apply_vibrance(scene);
-    // Contrast is a power around mid gray on luminance, so it spreads tones without moving hues.
-    let y_scene = dot(scene, view.luma_saturation.xyz);
-    if (view.contrast != 1.0 && y_scene > 0.0) {
-        scene *= MID_GRAY * pow(y_scene / MID_GRAY, view.contrast) / y_scene;
+    scene = apply_saturation(scene, view.luma_saturation.w);
+    scene = apply_vibrance(scene, view.vibrance);
+    return apply_contrast(scene, view.contrast);
+}
+
+fn cube_root(x: f32) -> f32 {
+    return sign(x) * pow(abs(x), 1.0 / 3.0);
+}
+
+// The color a scene pixel shows as, before grading and the black and white points, in Oklab: what a
+// color target is measured on (mask.rs's `oklab_from_display` after the base curve).
+fn mask_lab(scene: vec3<f32>) -> vec3<f32> {
+    let lms = view.display_to_lms * tone_color(view.to_display * scene);
+    let c = vec3<f32>(cube_root(lms.x), cube_root(lms.y), cube_root(lms.z));
+    return vec3<f32>(
+        0.21045426 * c.x + 0.7936178 * c.y - 0.004072047 * c.z,
+        1.9779985 * c.x - 2.4285922 * c.y + 0.4505937 * c.z,
+        0.025904037 * c.x + 0.78277177 * c.y - 0.80867577 * c.z,
+    );
+}
+
+// 0 below `edge - half` to 1 above `edge + half`.
+fn fade_in(edge: f32, half: f32, x: f32) -> f32 {
+    return smooth_between(edge - half, edge + half, x);
+}
+
+// How much an Oklab color belongs to the target in `slot`, before its strength: ColorTarget::weight.
+fn target_mask(slot: u32, lab: vec3<f32>) -> f32 {
+    let select_by = view.targets[slot * TARGET_STRIDE];
+    let gate = view.targets[slot * TARGET_STRIDE + 1u];
+    let gray = view.target_info.z;
+    let colorful = smooth_between(gray, 2.0 * gray, length(lab.yz));
+    if (colorful == 0.0) { return 0.0; }
+    let hue = degrees(atan2(lab.z, lab.y));
+    let apart = abs(hue - select_by.x) % 360.0;
+    let by_hue = 1.0 - fade_in(select_by.y, select_by.z, min(apart, 360.0 - apart));
+    let by_lightness = fade_in(gate.x, gate.z, lab.x) * (1.0 - fade_in(gate.y, gate.z, lab.x));
+    return colorful * by_hue * by_lightness;
+}
+
+const TARGET_STRIDE: u32 = 7u;
+
+// The target in `slot`'s edits on a scene pixel at working-image position `p`: its white balance,
+// local contrast, then the global edits' order.
+fn edit_target(scene: vec3<f32>, slot: u32, p: vec2<f32>, footprint: f32) -> vec3<f32> {
+    let base = slot * TARGET_STRIDE;
+    let edits = view.targets[base + 2u];
+    let detail = view.targets[base + 3u].xy;
+    let rebalance = mat3x3<f32>(view.targets[base + 4u].xyz, view.targets[base + 5u].xyz, view.targets[base + 6u].xyz);
+    var edited = rebalance * scene * edits.x;
+    if (detail.x != 0.0 || detail.y != 0.0) {
+        edited *= detail_gain_by(warp_source(p, 1u), footprint, detail);
     }
-    scene = grade_tones(scene);
-    return apply_points(tone_color(view.to_display * scene));
+    let saturated = apply_saturation(edited, edits.w);
+    return apply_contrast(apply_vibrance(saturated, edits.z), edits.y);
+}
+
+struct Targeted {
+    scene: vec3<f32>,
+    // How much of the pixel the shown mask takes: 1 when no mask is shown.
+    shown_mask: f32,
+}
+
+// The color targets' edits, each blended in by its mask times its strength. Every mask is measured on
+// the pixel as the global edits left it, so one target's edits never move another's selection.
+fn apply_targets(scene: vec3<f32>, p: vec2<f32>, footprint: f32) -> Targeted {
+    var out = Targeted(scene, 1.0);
+    if (view.target_info.x == 0.0) { return out; }
+    let lab = mask_lab(scene);
+    for (var slot = 0u; slot < 4u; slot++) {
+        if (view.targets[slot * TARGET_STRIDE + 1u].w == 0.0) { continue; }
+        let mask = target_mask(slot, lab);
+        if (f32(slot) == view.target_info.y) { out.shown_mask = mask; }
+        let amount = mask * view.targets[slot * TARGET_STRIDE].w;
+        if (amount > 0.0) {
+            out.scene = mix(out.scene, edit_target(out.scene, slot, p, footprint), amount);
+        }
+    }
+    return out;
+}
+
+// How bright the photo stays outside a shown mask.
+const OUTSIDE_MASK: f32 = 0.25;
+
+// A scene-referred working-space pixel to the displayed color (linear Display P3): the global edits,
+// the color targets, grading, the display transform and the black and white points. In the X-ray,
+// what lies outside the shown mask is dimmed to gray.
+fn finish(pixel: vec3<f32>, p: vec2<f32>, footprint: f32) -> vec3<f32> {
+    let targeted = apply_targets(global_scene(pixel), p, footprint);
+    let shown = apply_points(tone_color(view.to_display * grade_tones(targeted.scene)));
+    if (view.target_info.w == 0.0 || targeted.shown_mask >= 1.0) { return shown; }
+    let outside = vec3<f32>(dot(shown, view.display_luma.xyz) * OUTSIDE_MASK);
+    return mix(outside, shown, targeted.shown_mask);
 }
 
 // The image position shown at position `q` of the result.
@@ -341,13 +452,24 @@ fn image_position(q: vec2<f32>) -> vec2<f32> {
     return vec2<f32>(dot(view.frame_matrix.xy, q), dot(view.frame_matrix.zw, q)) + view.frame_offset.xy;
 }
 
-// The displayed color at working-image position `p`, for a pixel covering `footprint` image pixels.
-fn shade(p: vec2<f32>, footprint: f32) -> vec3<f32> {
+// The scene-referred pixel at working-image position `p`, for a pixel covering `footprint` image
+// pixels: white balance, exposure, dehaze and local contrast.
+fn scene_at(p: vec2<f32>, footprint: f32) -> vec3<f32> {
     let camera = sample_camera(p, footprint);
     var scene = view.wb * (view.camera_to_working * camera) * view.exposure;
     scene = dehaze_scene(scene, p, camera);
     if (view.presence.x != 0.0 || view.presence.y != 0.0) {
         scene *= detail_gain(warp_source(p, 1u), footprint);
     }
-    return finish(scene);
+    return scene;
+}
+
+// The displayed color at working-image position `p`, for a pixel covering `footprint` image pixels.
+fn shade(p: vec2<f32>, footprint: f32) -> vec3<f32> {
+    return finish(scene_at(p, footprint), p, footprint);
+}
+
+// How much of the pixel at `p` the shown target's mask takes; only for a shown target.
+fn shown_mask_at(p: vec2<f32>, footprint: f32) -> f32 {
+    return target_mask(u32(view.target_info.y), mask_lab(global_scene(scene_at(p, footprint))));
 }

@@ -5,6 +5,7 @@ mod geometry;
 mod grading;
 mod histogram;
 mod lens;
+mod mask;
 mod presence;
 mod saturation;
 mod tone;
@@ -20,7 +21,8 @@ use super::{
     decode::{self, RawFrame},
     adjust::{Adjustments, Profile, WhiteBalance},
     gpu::{
-        DemosaicMethod, Develop, View, demosaic_shader, display_shader, histogram_shader, mip_shader, refine_shader,
+        DemosaicMethod, Develop, View, demosaic_shader, display_shader, histogram_shader, mip_shader, probe_shader,
+        refine_shader,
     },
     grading::{Grading, Tint},
     histogram::{BINS, Histogram, bin_of},
@@ -40,6 +42,7 @@ fn shaders_parse_and_validate() {
     validate(demosaic_shader());
     validate(&display_shader());
     validate(&histogram_shader());
+    validate(&probe_shader());
     validate(mip_shader());
     validate(refine_shader());
 }
@@ -228,7 +231,7 @@ const NEUTRAL: [f32; 3] = [0.4553134727, 1.0, 0.5553145336];
 fn neutral_view(develop: &mut Develop, scene: f32, adjust: impl FnOnce(WhiteBalance) -> Adjustments) -> [f32; 3] {
     develop.load(&frame(32, 32, |_, _, color| NEUTRAL[color as usize] * scene)).unwrap();
     let adjust = adjust(develop.as_shot_white().expect("the sample's white is expressible"));
-    let view = View { viewport: [16, 16], center: [12.0, 12.0], zoom: 1.0, adjust };
+    let view = View { viewport: [16, 16], center: [12.0, 12.0], zoom: 1.0, adjust, overlay: None };
     draw(develop, &view)[8 * 16 + 8]
 }
 

@@ -5,12 +5,20 @@
 //! The scrubbers, the pads and the colour wheel (Luma's colour field) edit the photo. The wheel and its
 //! luminance scrubber edit the global colour grade. The looks are a radio group of the wireframes' film
 //! presets: hovering one draws the photo with it, and choosing it applies it.
+//!
+//! The tone section edits the full frame or one colour target. "+ TARGET" arms a pick on the photo;
+//! the picked hue becomes a target, shown as a chip with its strength. The chosen target's lightness
+//! gate, tolerance and feather sit under the chips, and its mask can be shown over the photo.
 use std::sync::Arc;
 
 use gpui::{
-    App, Context, Div, Entity, Hsla, IntoElement, Render, Rgba, Subscription, Window, div, linear_color_stop,
-    linear_gradient, prelude::*, px,
+    App, Context, Div, Entity, Hsla, IntoElement, KeyDownEvent, Render, Rgba, SharedString, Subscription, Window, div,
+    linear_color_stop, linear_gradient, prelude::*, px,
 };
+use xgpui_luma::controls::button::Button;
+use xgpui_luma::controls::slider::{self, Slider, SliderThumbPolicy};
+use xgpui_luma::controls::toggle::Toggle;
+use xgpui_luma::prelude::HasPresenter;
 use xgpui_luma::controls::control_group::{
     ControlGroupItemRenderModel, ControlGroupItemTemplate, make_control_group_item_template,
 };
@@ -20,14 +28,17 @@ use xgpui_luma_color::color_field::{
     CircleDomain, ColorFieldEvent, ColorFieldModel2D, ColorFieldState, HueSaturationWheelModel,
 };
 use xgpui_luma_color::color_slider::color_spec::Hsv;
-use xgpui_luma_look_radix::{Badge, BadgeVariant, Look, Tone};
+use xgpui_luma_look_radix::{self as radix, Badge, BadgeVariant, ButtonSize, Look, Tone};
 
-use super::chrome::{MONO, Palette, glass, grid_template, outlined, photo_frame, tag};
+use super::chrome::{MONO, Palette, dot_toggle, glass, grid_template, outlined, photo_frame, tag};
 use super::scrubber::{ScrubSpec, Scrubber, ScrubberEvent};
+use super::targets::{self, Gate};
 
 use crate::develop_panel::param::Param;
 use crate::engine::adjust::{Adjustments, TEMPERATURE_RANGE, TINT_RANGE, WhiteBalance};
-use crate::viewport::Viewport;
+use crate::engine::gpu::{Overlay, Probe};
+use crate::engine::mask::{self, ColorTarget, MAX_TARGETS};
+use crate::viewport::{Viewport, ViewportEvent};
 
 /// The inspector's width, as in the mockup.
 pub(crate) const INSPECTOR_WIDTH: f32 = 276.0;
@@ -134,6 +145,17 @@ impl Scrub {
         }
     }
 
+    /// The value it edits on a colour target: the tone section's four have one each.
+    fn on_target(self, target: &mut ColorTarget) -> Option<&mut f32> {
+        match self {
+            Self::Exposure => Some(&mut target.exposure),
+            Self::Contrast => Some(&mut target.contrast),
+            Self::Vibrance => Some(&mut target.vibrance),
+            Self::Saturation => Some(&mut target.saturation),
+            Self::Dehaze | Self::Luminance => None,
+        }
+    }
+
     pub(crate) fn spec(self) -> ScrubSpec {
         let (id, label, format): (_, _, fn(f32) -> String) = match self {
             Self::Exposure => ("photolab-darkroom-exposure", "EXP", |value| Param::Exposure.display(value)),
@@ -152,6 +174,16 @@ impl Scrub {
         let (scale, precision) = if self == Self::Exposure { (1.0, 2) } else { (100.0, 0) };
         ScrubSpec { id, label, range, step, default, bipolar: range.0 < 0.0, format, scale, precision }
     }
+}
+
+/// Enable a scrubber and show `value` on it, without it reporting a change.
+fn set_scrubber(scrubber: &Entity<Scrubber>, enabled: bool, value: f32, cx: &mut App) {
+    scrubber.update(cx, |scrubber, cx| {
+        scrubber.set_enabled(enabled, cx);
+        if (scrubber.value(cx) - value).abs() > f32::EPSILON {
+            scrubber.set_value(value, cx);
+        }
+    });
 }
 
 /// Where `value` sits in `range`, from 0 to 1.
@@ -387,6 +419,25 @@ pub(crate) struct VectorView {
     wheel: Entity<ColorFieldState>,
     wheel_synced: (f32, f32),
     looks: RadioGroup<RadioGroupItem>,
+    /// What the tone section edits: a colour target's slot, or the full frame.
+    selected: Option<usize>,
+    /// The full frame's chip and one per colour target.
+    chips: RadioGroup<RadioGroupItem>,
+    /// The slots the chips were last built for.
+    chips_built: [bool; MAX_TARGETS],
+    /// Each slot's strength, scrubbed on its chip.
+    strengths: [Entity<Scrubber>; MAX_TARGETS],
+    /// The chosen target's tolerance and feather, in [`Gate::ALL`]'s order.
+    gates: [Entity<Scrubber>; 2],
+    /// The chosen target's lightness gate: two thumbs, low and high.
+    lightness: Slider,
+    add: Entity<Button>,
+    overlay: Toggle,
+    overlay_on: bool,
+    /// M is held: the chosen target's X-ray shows while it is.
+    overlay_held: bool,
+    /// The last pick landed on a gray, which has no hue to target.
+    picked_gray: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -454,6 +505,71 @@ impl VectorView {
             // Every press activates, the chosen look's too, so it can be applied again after edits.
             .on_activate(cx, |this: &mut Self, name, cx| this.look_chosen(name, cx))
             .spawn(cx);
+        let strengths: [Entity<Scrubber>; MAX_TARGETS] =
+            std::array::from_fn(|slot| cx.new(|cx| Scrubber::new(targets::strength_spec(slot), look, true, cx)));
+        for (slot, strength) in strengths.iter().enumerate() {
+            subscriptions.push(cx.subscribe(strength, move |this, _, event: &ScrubberEvent, cx| {
+                let ScrubberEvent::Changed(value) = event;
+                this.edit_target(slot, |target| target.strength = *value, cx);
+            }));
+        }
+        let gates = Gate::ALL.map(|gate| cx.new(|cx| Scrubber::new(gate.spec(), look, false, cx)));
+        for (gate, scrubber) in Gate::ALL.into_iter().zip(&gates) {
+            subscriptions.push(cx.subscribe(scrubber, move |this, _, event: &ScrubberEvent, cx| {
+                let ScrubberEvent::Changed(value) = event;
+                if let Some(slot) = this.selected {
+                    this.edit_target(slot, |target| gate.set(target, *value), cx);
+                }
+            }));
+        }
+        let (low, high) = mask::DEFAULT_LIGHTNESS;
+        let lightness = slider::new("photolab-darkroom-lightness-gate")
+            .template(radix::slider_template(look, radix::SliderVariant::default()))
+            .thumb_policy(SliderThumbPolicy {
+                min_count: 2,
+                max_count: 2,
+                min_distance: 0.05,
+                allow_insert: false,
+                allow_remove: false,
+                allow_overlap: false,
+            })
+            .range(0.0..1.0)
+            .step(0.01)
+            .thumb_values([(low, None), (high, None)])
+            .enabled(false)
+            .motion_enabled(false)
+            .on_value_changed(cx, |this: &mut Self, _, _, cx| this.gate_moved(cx))
+            .spawn(cx);
+        let chips = radio_group::horizontal("photolab-darkroom-targets")
+            .single_required()
+            .items(targets::chips(&[None; MAX_TARGETS]))
+            .selected(targets::FULL_FRAME)
+            .template(grid_template(3))
+            .item_template(targets::chip(palette, viewport.clone(), strengths.clone()))
+            .on_selection_changed(cx, |this: &mut Self, id: &Option<SharedString>, cx| {
+                this.select(id.as_deref().and_then(targets::slot_of), cx);
+            })
+            .spawn(cx);
+        let add = radix::Button::new("photolab-darkroom-add-target")
+            .look(look)
+            .outline()
+            .gray()
+            .size(ButtonSize::One)
+            .label("+ TARGET")
+            .enabled(false)
+            .on_activate(cx, |this: &mut Self, cx| this.add_pressed(cx))
+            .spawn(cx);
+        let overlay =
+            dot_toggle("photolab-darkroom-overlay", look, ("OVERLAY", palette.accent), ("OVERLAY", palette.dim))
+                .enabled(false)
+                .on_value_changed(cx, |this: &mut Self, on, cx| {
+                    this.overlay_on = on;
+                    this.show_mask(cx);
+                })
+                .spawn(cx);
+        subscriptions.push(cx.subscribe(&viewport, |this, _, event: &ViewportEvent, cx| match event {
+            ViewportEvent::Picked(probe) => this.picked(*probe, cx),
+        }));
         let mut view = Self {
             look: look.clone(),
             viewport,
@@ -464,6 +580,17 @@ impl VectorView {
             wheel,
             wheel_synced: (f32::NAN, f32::NAN),
             looks,
+            selected: None,
+            chips,
+            chips_built: [false; MAX_TARGETS],
+            strengths,
+            gates,
+            lightness,
+            add,
+            overlay,
+            overlay_on: false,
+            overlay_held: false,
+            picked_gray: false,
             _subscriptions: subscriptions,
         };
         view.sync(cx);
@@ -476,11 +603,117 @@ impl VectorView {
 
     /// A scrubber moved: write its value into the photo's adjustments (the luminance into the global
     /// grade; the others have no range).
+    /// The tone section's four edit the chosen colour target instead, when one is chosen.
     fn scrubbed(&mut self, scrub: Scrub, value: f32, cx: &mut Context<Self>) {
+        if let Some(slot) = self.selected
+            && Scrub::TONE.contains(&scrub)
+        {
+            self.edit_target(
+                slot,
+                |target| {
+                    if let Some(field) = scrub.on_target(target) {
+                        *field = value;
+                    }
+                },
+                cx,
+            );
+            return;
+        }
         let param = scrub.param();
         let mut adjust = self.viewport.read(cx).adjustments();
         param.set(&mut adjust, GLOBAL, value);
         self.viewport.update(cx, |viewport, cx| viewport.set_adjustments(adjust, cx));
+    }
+
+    /// Change the colour target in `slot`, if it holds one.
+    fn edit_target(&mut self, slot: usize, edit: impl FnOnce(&mut ColorTarget), cx: &mut Context<Self>) {
+        let mut adjust = self.viewport.read(cx).adjustments();
+        let Some(target) = adjust.targets.get_mut(slot).and_then(Option::as_mut) else {
+            return;
+        };
+        edit(target);
+        self.viewport.update(cx, |viewport, cx| viewport.set_adjustments(adjust, cx));
+    }
+
+    /// The lightness gate's thumbs moved: they are the chosen target's low and high, in either order.
+    fn gate_moved(&mut self, cx: &mut Context<Self>) {
+        let Some(slot) = self.selected else { return };
+        let mut positions: Vec<f32> = self.lightness.read(cx).thumbs().iter().map(|thumb| thumb.position).collect();
+        positions.sort_by(f32::total_cmp);
+        let (Some(&low), Some(&high)) = (positions.first(), positions.last()) else {
+            return;
+        };
+        self.edit_target(slot, |target| target.lightness = (low, high), cx);
+    }
+
+    /// Edit the full frame (`None`) or the colour target in `slot`.
+    fn select(&mut self, slot: Option<usize>, cx: &mut Context<Self>) {
+        if self.selected == slot {
+            return;
+        }
+        self.selected = slot;
+        self.show_mask(cx);
+        self.sync(cx);
+        cx.notify();
+    }
+
+    /// "+ TARGET": wait for a pick on the photo, or stop waiting.
+    fn add_pressed(&mut self, cx: &mut Context<Self>) {
+        self.picked_gray = false;
+        self.viewport.update(cx, |viewport, cx| {
+            let picking = !viewport.picking();
+            viewport.set_picking(picking, cx);
+        });
+        cx.notify();
+    }
+
+    /// A pick came back: a colour becomes a target in the first free slot and is chosen. A gray has no
+    /// hue, so the pick waits for another.
+    fn picked(&mut self, probe: Probe, cx: &mut Context<Self>) {
+        if probe.chroma < 2.0 * mask::GRAY_CHROMA {
+            self.picked_gray = true;
+            self.viewport.update(cx, |viewport, cx| viewport.set_picking(true, cx));
+            cx.notify();
+            return;
+        }
+        self.picked_gray = false;
+        let mut adjust = self.viewport.read(cx).adjustments();
+        let Some(slot) = adjust.targets.iter().position(Option::is_none) else {
+            return;
+        };
+        adjust.targets[slot] = Some(ColorTarget::new(probe.hue));
+        self.viewport.update(cx, |viewport, cx| viewport.set_adjustments(adjust, cx));
+        self.select(Some(slot), cx);
+    }
+
+    /// Delete the chosen colour target; the full frame is chosen again.
+    fn remove_selected(&mut self, cx: &mut Context<Self>) {
+        let Some(slot) = self.selected else { return };
+        let mut adjust = self.viewport.read(cx).adjustments();
+        adjust.targets[slot] = None;
+        self.viewport.update(cx, |viewport, cx| viewport.set_adjustments(adjust, cx));
+        self.select(None, cx);
+    }
+
+    #[cfg(test)]
+    pub fn selected(&self) -> Option<usize> {
+        self.selected
+    }
+
+    /// Hold the X-ray of the chosen target's mask while M is down.
+    pub fn hold_overlay(&mut self, held: bool, cx: &mut Context<Self>) {
+        if self.overlay_held != held {
+            self.overlay_held = held;
+            self.show_mask(cx);
+        }
+    }
+
+    /// Outline the chosen target's mask on the photo, with the X-ray while the overlay is on or M is
+    /// held.
+    fn show_mask(&mut self, cx: &mut Context<Self>) {
+        let xray = self.overlay_on || self.overlay_held;
+        let overlay = self.selected.map(|slot| Overlay { slot, xray });
+        self.viewport.update(cx, |viewport, cx| viewport.set_overlay(overlay, cx));
     }
 
     /// The pointer entered or left a look: draw the photo with its preset while over it.
@@ -511,12 +744,32 @@ impl VectorView {
     }
 
     /// A pad moved: write its two values into the photo's adjustments.
+    /// With a colour target chosen, the pads edit its white balance, clarity and texture.
     fn pad_moved(&mut self, pad: Pad, saturation: f32, value: f32, cx: &mut Context<Self>) {
         let values = pad.values(saturation, value);
         self.pads_synced[pad as usize] = values;
         let mut adjust = self.viewport.read(cx).adjustments();
-        pad.set(&mut adjust, values);
+        let mut shown = self.padded(&adjust);
+        pad.set(&mut shown, values);
+        match self.selected.and_then(|slot| adjust.targets[slot].as_mut()) {
+            Some(target) => {
+                target.temperature = shown.temperature - adjust.temperature;
+                target.tint = shown.tint - adjust.tint;
+                (target.clarity, target.texture) = (shown.clarity, shown.texture);
+            }
+            None => adjust = shown,
+        }
         self.viewport.update(cx, |viewport, cx| viewport.set_adjustments(adjust, cx));
+    }
+
+    /// What the pads show: the photo's adjustments, with the chosen colour target's white balance,
+    /// clarity and texture in place of the photo's.
+    fn padded(&self, adjust: &Adjustments) -> Adjustments {
+        let Some(target) = self.selected.and_then(|slot| adjust.targets[slot]) else {
+            return *adjust;
+        };
+        let WhiteBalance { temperature, tint } = target.white(adjust.white_balance());
+        Adjustments { temperature, tint, clarity: target.clarity, texture: target.texture, ..*adjust }
     }
 
     /// Show the photo's adjustments on the scrubbers and the pads, and enable those the engine has once
@@ -526,12 +779,14 @@ impl VectorView {
             let viewport = self.viewport.read(cx);
             (viewport.adjustments(), viewport.has_image(), viewport.as_shot_white().is_some())
         };
+        self.sync_targets(&adjust, has_image, cx);
+        let shown = self.padded(&adjust);
         for (pad, field) in Pad::ALL.into_iter().zip(&self.pads) {
-            let values = pad.get(&adjust);
+            let values = pad.get(&shown);
             let moved = values != self.pads_synced[pad as usize];
             self.pads_synced[pad as usize] = values;
             let enabled = has_image && (pad != Pad::WhiteBalance || has_white);
-            let (u, y) = pad.point(&adjust);
+            let (u, y) = pad.point(&shown);
             field.update(cx, |field, cx| {
                 field.set_enabled(enabled, cx);
                 if moved {
@@ -548,16 +803,62 @@ impl VectorView {
                 wheel.set_hsv_components(tint.0, tint.1, 1.0, cx);
             }
         });
+        let chosen = self.selected.and_then(|slot| adjust.targets[slot]);
         for (scrub, scrubber) in Scrub::ALL.into_iter().zip(&self.scrubbers) {
             let param = scrub.param();
-            scrubber.update(cx, |scrubber, cx| {
-                scrubber.set_enabled(has_image, cx);
-                let value = param.get(&adjust, GLOBAL);
-                if (scrubber.value(cx) - value).abs() > f32::EPSILON {
-                    scrubber.set_value(value, cx);
-                }
-            });
+            let value = chosen
+                .and_then(|mut target| scrub.on_target(&mut target).copied())
+                .unwrap_or_else(|| param.get(&adjust, GLOBAL));
+            set_scrubber(scrubber, has_image, value, cx);
         }
+    }
+
+    /// Follow the photo's colour targets: rebuild the chips when targets come or go, choose the full
+    /// frame when the chosen one is gone, and show the chosen one's strength and mask.
+    fn sync_targets(&mut self, adjust: &Adjustments, has_image: bool, cx: &mut Context<Self>) {
+        let held = adjust.targets.map(|target| target.is_some());
+        if self.selected.is_some_and(|slot| !held[slot]) {
+            self.selected = None;
+            self.show_mask(cx);
+        }
+        let id = targets::chip_id(self.selected);
+        if held != self.chips_built {
+            self.chips_built = held;
+            let items = targets::chips(&adjust.targets);
+            self.chips.update(cx, |chips, cx| {
+                chips.inner_group().update(cx, |group, cx| group.set_items(items, cx));
+                chips.set_selected(id, cx);
+            });
+        } else if self.chips.read(cx).selected_id(cx).as_deref() != Some(id) {
+            self.chips.update(cx, |chips, cx| chips.set_selected(id, cx));
+        }
+        self.chips.update(cx, |chips, cx| chips.set_enabled(has_image, cx));
+        for (target, strength) in adjust.targets.iter().zip(&self.strengths) {
+            set_scrubber(strength, has_image, target.map_or(1.0, |target| target.strength), cx);
+        }
+        let chosen = self.selected.and_then(|slot| adjust.targets[slot]);
+        let editable = has_image && chosen.is_some();
+        let shown = chosen.unwrap_or_else(|| ColorTarget::new(0.0));
+        for (gate, scrubber) in Gate::ALL.into_iter().zip(&self.gates) {
+            set_scrubber(scrubber, editable, gate.get(&shown), cx);
+        }
+        let (low, high) = shown.lightness;
+        self.lightness.update(cx, |slider, cx| {
+            slider.set_enabled(editable, cx);
+            let mut thumbs: Vec<_> = slider.thumbs().iter().map(|thumb| (thumb.position, thumb.id)).collect();
+            thumbs.sort_by(|a, b| a.0.total_cmp(&b.0));
+            for ((position, id), value) in thumbs.into_iter().zip([low, high]) {
+                if (position - value).abs() > f32::EPSILON {
+                    slider.set_thumb_position(id, value, cx);
+                }
+            }
+        });
+        self.overlay.update(cx, |overlay, cx| overlay.set_enabled(editable, cx));
+        let (picking, free) = (self.viewport.read(cx).picking(), held.contains(&false));
+        self.add.update(cx, |add, cx| {
+            add.set_enabled(has_image && (free || picking), cx);
+            add.set_label(if picking { "PICK ON PHOTO" } else { "+ TARGET" }, cx);
+        });
     }
 
     pub fn set_blueprint(&mut self, blueprint: bool, cx: &mut Context<Self>) {
@@ -607,6 +908,7 @@ impl VectorView {
             let viewport = self.viewport.read(cx);
             (viewport.adjustments(), viewport.histogram().cloned())
         };
+        let padded = self.padded(&adjust);
         let header = div()
             .flex_none()
             .p(px(SECTION_INSET))
@@ -615,12 +917,69 @@ impl VectorView {
             .border_color(palette.hairline)
             .child(crate::histogram_view::histogram_view(&self.look, histogram, HISTOGRAM_HEIGHT));
 
+        let picking = self.viewport.read(cx).picking();
+        let prompt = match (picking, self.picked_gray) {
+            (true, true) => "THAT'S A GRAY: PICK A COLOR",
+            (true, false) => "PICK A COLOR ON THE PHOTO",
+            (false, _) => "TARGETS",
+        };
+        let chosen = self.selected.and_then(|slot| adjust.targets[slot]);
+        let gate_text = chosen.map_or_else(
+            || "L-GATE: FULL FRAME".to_string(),
+            |target| format!("L-GATE: {:.0}–{:.0}%", target.lightness.0 * 100.0, target.lightness.1 * 100.0),
+        );
+        let mask_gate = div()
+            .debug_selector(|| "photolab-darkroom-mask-gate".into())
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .p(px(8.0))
+            .rounded(px(6.0))
+            .border_1()
+            .border_color(palette.hairline)
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .items_center()
+                    .text_size(px(9.0))
+                    .child(div().text_color(palette.muted).child(gate_text))
+                    .child(div().debug_selector(|| "photolab-darkroom-overlay".into()).child(self.overlay.clone())),
+            )
+            .child(div().debug_selector(|| "photolab-darkroom-lightness".into()).child(self.lightness.clone()))
+            .child(div().grid().grid_cols(2).gap(px(6.0)).children(self.gates.clone()));
         let tone = palette
             .section(
                 "photolab-darkroom-tone",
-                "01 // SCRUBBABLE TONE",
+                "01 // TARGETED TONE & MASK",
                 tag(Badge::new(&self.look, "↔ DRAG / DBL-CLICK").tone(Tone::Gray)),
             )
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .items_center()
+                    .child(
+                        div()
+                            .text_size(px(9.0))
+                            .text_color(if picking { palette.amber } else { palette.muted })
+                            .child(prompt),
+                    )
+                    .child(self.add.clone()),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "photolab-darkroom-chips".into())
+                    // Backspace or Delete on a chosen chip removes its target.
+                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                        if matches!(event.keystroke.key.as_str(), "backspace" | "delete") && this.selected.is_some() {
+                            this.remove_selected(cx);
+                            cx.stop_propagation();
+                        }
+                    }))
+                    .child(self.chips.clone()),
+            )
+            .child(mask_gate)
             .child(div().grid().grid_cols(2).gap(px(6.0)).children(Scrub::TONE.map(|scrub| self.scrubber(scrub))));
 
         let white_balance = palette
@@ -630,7 +989,7 @@ impl VectorView {
                 div()
                     .text_size(px(9.0))
                     .text_color(palette.accent)
-                    .child(format!("{:.0}K / {:.0}", adjust.temperature, adjust.tint)),
+                    .child(format!("{:.0}K / {:.0}", padded.temperature, padded.tint)),
             )
             .child(
                 div()
@@ -660,7 +1019,7 @@ impl VectorView {
             .border_color(palette.hairline)
             .child(
                 palette
-                    .pad_heading("CLARITY/TEX", format!("{:.0},{:.0}", adjust.clarity * 100.0, adjust.texture * 100.0)),
+                    .pad_heading("CLARITY/TEX", format!("{:.0},{:.0}", padded.clarity * 100.0, padded.texture * 100.0)),
             )
             .child(palette.pad_heading("COLOR VECTOR", vector))
             .child(
@@ -740,12 +1099,37 @@ impl VectorView {
             .absolute()
             .left(px(12.0))
             .top(px(12.0));
+        // The chosen colour target, and how to see its mask.
+        let target =
+            self.selected
+                .and_then(|slot| adjust.targets[slot].map(|target| (slot, target)))
+                .map(|(slot, target)| {
+                    glass(&self.look, 4.0)
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.0))
+                                .px(px(10.0))
+                                .py(px(4.0))
+                                .text_size(px(11.0))
+                                .child(div().size(px(7.0)).rounded_full().bg(palette.scale(target.scale(), 9)))
+                                .child(format!("#{} {}", slot + 1, target.name()))
+                                .child(div().text_color(palette.dim).child("|"))
+                                .child(div().text_color(palette.muted).child("M: HOLD X-RAY")),
+                        )
+                        .into_element()
+                        .debug_selector(|| "photolab-darkroom-target-readout".into())
+                        .absolute()
+                        .right(px(12.0))
+                        .top(px(12.0))
+                });
         div()
             .flex_1()
             .min_w_0()
             .h_full()
             .p(px(12.0))
-            .child(photo_frame(&self.look, &self.viewport, self.blueprint).child(readout))
+            .child(photo_frame(&self.look, &self.viewport, self.blueprint).child(readout).children(target))
     }
 }
 
@@ -1034,6 +1418,8 @@ mod tests {
             "photolab-darkroom-dehaze-cell",
             "photolab-darkroom-luminance-cell",
             "photolab-darkroom-looks",
+            "photolab-darkroom-chips",
+            "photolab-darkroom-mask-gate",
         ] {
             let bounds = cx.debug_bounds(name).unwrap_or_else(|| panic!("{name} is laid out"));
             assert!(
@@ -1041,6 +1427,99 @@ mod tests {
                 "{name}: {bounds:?} within {inspector:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_picked_color_becomes_a_target_the_tone_scrubbers_edit_until_it_is_removed() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| xgpui_luma::init(cx).unwrap());
+        let (view, cx) = app.add_window_view(|_, cx| {
+            let look = crate::darkroom::darkroom_look();
+            let viewport = cx.new(|_| Viewport::new(look.clone()));
+            VectorView::new(&look, viewport, cx)
+        });
+        let viewport = cx.update(|_, cx| view.read(cx).viewport.clone());
+        viewport.update(cx, |viewport, cx| {
+            viewport.pretend_image([600, 400]);
+            viewport.set_adjustments(Adjustments::default(), cx);
+        });
+        cx.simulate_resize(gpui::size(px(1000.0), px(1000.0)));
+        cx.run_until_parked();
+        let state = |cx: &mut gpui::VisualTestContext| {
+            cx.read(|cx| (view.read(cx).selected, viewport.read(cx).adjustments(), viewport.read(cx).picking()))
+        };
+
+        // + TARGET waits for a pick; a gray has no hue, so it keeps waiting; a color becomes target #1.
+        view.update(cx, |view, cx| view.add_pressed(cx));
+        assert!(state(cx).2, "+ TARGET arms a pick");
+        let probe = |hue, chroma| Probe { lightness: 0.6, chroma, hue };
+        view.update(cx, |view, cx| view.picked(probe(29.0, 0.001), cx));
+        let (selected, adjust, picking) = state(cx);
+        assert_eq!((selected, adjust.targets, picking), (None, [None; MAX_TARGETS], true), "a gray is no target");
+        view.update(cx, |view, cx| view.picked(probe(29.0, 0.2), cx));
+        cx.run_until_parked();
+        let (selected, adjust, _) = state(cx);
+        assert_eq!(selected, Some(0), "the new target is chosen");
+        assert_eq!(adjust.targets[0], Some(ColorTarget::new(29.0)));
+        assert!(cx.debug_bounds("photolab-darkroom-chip-target-0").is_some(), "it has a chip");
+        assert!(cx.debug_bounds("photolab-darkroom-target-readout").is_some(), "and a readout over the photo");
+
+        // The tone scrubbers and the mask's scrubbers edit the chosen target; the full frame is untouched.
+        view.update(cx, |view, cx| {
+            view.scrubbed(Scrub::Exposure, 0.8, cx);
+            view.scrubbed(Scrub::Saturation, -0.4, cx);
+            view.scrubbed(Scrub::Dehaze, 0.2, cx);
+        });
+        let (_, adjust, _) = state(cx);
+        let target = adjust.targets[0].expect("still there");
+        assert_eq!((target.exposure, target.saturation), (0.8, -0.4));
+        assert_eq!((adjust.exposure, adjust.saturation, adjust.dehaze), (0.0, 0.0, 0.2), "dehaze stays global");
+        // So do the pads: the target's white balance, as a shift from the photo's, and its clarity and
+        // texture.
+        view.update(cx, |view, cx| {
+            view.pad_moved(Pad::WhiteBalance, 0.5, 0.5, cx);
+            view.pad_moved(Pad::Presence, 1.0, 1.0, cx);
+        });
+        let (_, adjust, _) = state(cx);
+        let target = adjust.targets[0].expect("still there");
+        assert_eq!((target.temperature, target.tint, target.clarity, target.texture), (500.0, 0.0, 1.0, 1.0));
+        assert_eq!((adjust.temperature, adjust.clarity, adjust.texture), (6500.0, 0.0, 0.0), "the photo's stay");
+        let tolerance = cx.update(|_, cx| view.read(cx).gates[Gate::Tolerance as usize].clone());
+        tolerance.update(cx, |_, cx| cx.emit(ScrubberEvent::Changed(30.0)));
+        assert_eq!(state(cx).1.targets[0].map(|target| target.tolerance), Some(30.0));
+
+        // The full frame's chip: the scrubbers edit the whole photo again and show its values.
+        let full = cx.debug_bounds("photolab-darkroom-chip-full").expect("the full frame's chip").center();
+        cx.simulate_click(full, gpui::Modifiers::default());
+        cx.run_until_parked();
+        assert_eq!(state(cx).0, None);
+        assert_eq!(cx.read(|cx| viewport.read(cx).overlay()), None, "the full frame has no outline");
+        let shown = cx.update(|_, cx| view.read(cx).scrubber(Scrub::Exposure).read(cx).value(cx));
+        assert_eq!(shown, 0.0, "the exposure scrubber shows the photo's");
+        view.update(cx, |view, cx| view.scrubbed(Scrub::Exposure, 0.5, cx));
+        view.update(cx, |view, cx| view.pad_moved(Pad::Presence, 0.0, 0.0, cx));
+        let (_, adjust, _) = state(cx);
+        assert_eq!((adjust.exposure, adjust.targets[0].map(|target| target.exposure)), (0.5, Some(0.8)));
+        assert_eq!((adjust.clarity, adjust.targets[0].map(|target| target.clarity)), (-1.0, Some(1.0)));
+
+        // Its own chip chooses it again; M held shows its mask while held.
+        let chip = cx.debug_bounds("photolab-darkroom-chip-target-0").expect("its chip").center();
+        cx.simulate_click(chip, gpui::Modifiers::default());
+        cx.run_until_parked();
+        assert_eq!(state(cx).0, Some(0));
+        let overlay = |cx: &mut gpui::VisualTestContext| cx.read(|cx| viewport.read(cx).overlay());
+        assert_eq!(overlay(cx), Some(Overlay { slot: 0, xray: false }), "the chosen target is outlined");
+        view.update(cx, |view, cx| view.hold_overlay(true, cx));
+        assert_eq!(overlay(cx), Some(Overlay { slot: 0, xray: true }));
+        view.update(cx, |view, cx| view.hold_overlay(false, cx));
+        assert_eq!(overlay(cx), Some(Overlay { slot: 0, xray: false }));
+
+        // Removing it chooses the full frame and hides its chip.
+        view.update(cx, |view, cx| view.remove_selected(cx));
+        cx.run_until_parked();
+        let (selected, adjust, _) = state(cx);
+        assert_eq!((selected, adjust.targets), (None, [None; MAX_TARGETS]));
+        assert!(cx.debug_bounds("photolab-darkroom-chip-target-0").is_none());
     }
 
     #[test]
