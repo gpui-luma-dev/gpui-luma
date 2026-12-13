@@ -42,7 +42,8 @@ pub(super) struct ViewParams {
     pub(super) grade: [[f32; 4]; 4],
     pub(super) grade_edges: [f32; 4],
     /// The color targets: see the shader's `View`.
-    pub(super) targets: [[f32; 4]; TARGET_STRIDE * MAX_TARGETS],
+    /// The color targets' slots, then the key light's.
+    pub(super) targets: [[f32; 4]; TARGET_STRIDE * (MAX_TARGETS + 1)],
     pub(super) target_info: [f32; 4],
     pub(super) display_to_lms: [[f32; 4]; 3],
 }
@@ -54,6 +55,71 @@ pub(super) struct HistogramPass {
     pub(super) layout: wgpu::BindGroupLayout,
     pub(super) params: wgpu::Buffer,
     pub(super) bins: wgpu::Buffer,
+}
+
+/// A color target's or the key light's edits, as the shader takes them.
+struct Edits {
+    exposure: f32,
+    contrast: f32,
+    vibrance: f32,
+    saturation: f32,
+    texture: f32,
+    clarity: f32,
+    dehaze: f32,
+    grade: Tint,
+    white: WhiteBalance,
+}
+
+impl Edits {
+    fn of_target(target: &ColorTarget, photo: WhiteBalance) -> Self {
+        Self {
+            exposure: target.exposure,
+            contrast: target.contrast,
+            vibrance: target.vibrance,
+            saturation: target.saturation,
+            texture: target.texture,
+            clarity: target.clarity,
+            dehaze: target.dehaze,
+            grade: target.grade,
+            white: target.white(photo),
+        }
+    }
+
+    fn of_key_light(key: &KeyLight, photo: WhiteBalance) -> Self {
+        Self {
+            exposure: key.exposure,
+            contrast: key.contrast,
+            vibrance: 0.0,
+            saturation: key.saturation,
+            texture: 0.0,
+            clarity: key.clarity,
+            dehaze: 0.0,
+            grade: Tint::default(),
+            white: key.white(photo),
+        }
+    }
+
+    /// The slot's rows after its mask's two: see the shader's `View`.
+    fn rows(&self, loaded: &Loaded, photo: WhiteBalance) -> Result<[[f32; 4]; TARGET_STRIDE - 2]> {
+        // From the photo's white to the edits', on white-balanced scene light.
+        let from = Develop::white_correction(loaded, photo)?;
+        let rebalance = color::mul(Develop::white_correction(loaded, self.white)?, color::invert(from)?);
+        let [c0, c1, c2] = color::wgsl_matrix(rebalance)?;
+        let gain = grading::filter(self.grade)?;
+        Ok([
+            [
+                self.exposure.exp2(),
+                contrast_exponent(self.contrast),
+                self.vibrance,
+                saturation_gain(self.saturation),
+            ],
+            [self.texture, self.clarity, self.dehaze, self.grade.luminance * grading::LUMINANCE_STOPS],
+            c0,
+            c1,
+            c2,
+            [gain[0] as f32, gain[1] as f32, gain[2] as f32, 0.0],
+        ])
+    }
 }
 
 /// The vec4 per color target in the view uniform: see the shader's `View`.
@@ -165,7 +231,7 @@ impl Develop {
                 [r as f32, g as f32, b as f32, 0.0]
             },
             tone_zones: [adjust.shadows, adjust.highlights, adjust.black_point(), adjust.white_point()],
-            presence: [adjust.texture, adjust.clarity, adjust.dehaze, 0.0],
+            presence: [adjust.texture, adjust.clarity, adjust.dehaze, adjust.vignette],
             airlight: loaded.airlight,
             balance: [
                 (1.0 / loaded.neutral[0]) as f32,
@@ -204,34 +270,29 @@ impl Develop {
                 [low, high, width, if adjust.grading.is_neutral() { 0.0 } else { 1.0 }]
             },
             targets: {
-                let mut packed = [[0.0; 4]; TARGET_STRIDE * MAX_TARGETS];
-                let photo = Self::white_correction(loaded, adjust.white_balance())?;
+                let mut packed = [[0.0; 4]; TARGET_STRIDE * (MAX_TARGETS + 1)];
                 for (slot, target) in adjust.targets.iter().enumerate() {
                     let Some(target) = target else { continue };
                     let (hue_edge, lightness_edge) = target.edges();
                     let (low, high) = target.lightness;
-                    // From the photo's white to the target's, on white-balanced scene light.
-                    let white = target.white(adjust.white_balance());
-                    let rebalance = color::mul(Self::white_correction(loaded, white)?, color::invert(photo)?);
-                    let [c0, c1, c2] = color::wgsl_matrix(rebalance)?;
                     let slot = &mut packed[slot * TARGET_STRIDE..(slot + 1) * TARGET_STRIDE];
                     slot[0] = [target.hue, target.tolerance, hue_edge, target.strength.clamp(0.0, 1.0)];
                     slot[1] = [low, high, lightness_edge, 1.0];
-                    slot[2] = [
-                        target.exposure.exp2(),
-                        contrast_exponent(target.contrast),
-                        target.vibrance,
-                        saturation_gain(target.saturation),
-                    ];
-                    slot[3] = [
-                        target.texture,
-                        target.clarity,
-                        target.dehaze,
-                        target.grade.luminance * grading::LUMINANCE_STOPS,
-                    ];
-                    slot[4..7].copy_from_slice(&[c0, c1, c2]);
-                    let gain = grading::filter(target.grade)?;
-                    slot[7] = [gain[0] as f32, gain[1] as f32, gain[2] as f32, 0.0];
+                    let edits = Edits::of_target(target, adjust.white_balance());
+                    slot[2..].copy_from_slice(&edits.rows(loaded, adjust.white_balance())?);
+                }
+                let key = adjust.key_light;
+                if !key.is_neutral() {
+                    // The circle in working-image pixels: the frame only turns and flips, so distances
+                    // keep.
+                    let size = [frame.size[0] as f32, frame.size[1] as f32];
+                    let [x, y] = frame.source([key.center[0] * size[0], key.center[1] * size[1]]);
+                    let radius = key.radius * size[0].min(size[1]);
+                    let slot = &mut packed[KEY_LIGHT_SLOT * TARGET_STRIDE..(KEY_LIGHT_SLOT + 1) * TARGET_STRIDE];
+                    slot[0] = [x, y, radius, 1.0];
+                    slot[1] = [radius * KEY_LIGHT_FULL, key.vignette, 0.0, 1.0];
+                    let edits = Edits::of_key_light(&key, adjust.white_balance());
+                    slot[2..].copy_from_slice(&edits.rows(loaded, adjust.white_balance())?);
                 }
                 packed
             },
@@ -239,7 +300,7 @@ impl Develop {
                 let overlay =
                     view.overlay.filter(|overlay| adjust.targets.get(overlay.slot).is_some_and(Option::is_some));
                 [
-                    if adjust.targets.iter().any(Option::is_some) {
+                    if adjust.targets.iter().any(Option::is_some) || !adjust.key_light.is_neutral() {
                         1.0
                     } else {
                         0.0

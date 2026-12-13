@@ -38,7 +38,7 @@ fn fragment(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     // Only the crop editor shows the whole frame, whose corners a turned image leaves empty.
     if (any(p < vec2<f32>(-0.5)) || any(p > view.image + 0.5)) { return view.background; }
     let footprint = 1.0 / view.zoom;
-    let color = shade(p, footprint);
+    let color = vignette(shade(p, footprint), q);
     if (view.target_info.y < 0.0) { return vec4<f32>(color, 1.0); }
     return vec4<f32>(mix(color, OUTLINE, outline(q, p, footprint)), 1.0);
 }

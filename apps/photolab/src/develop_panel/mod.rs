@@ -24,7 +24,7 @@ pub(crate) mod param;
 use param::Param;
 
 /// The number of sliders.
-const COUNT: usize = 21;
+const COUNT: usize = 22;
 /// The grading ranges, in the picker's order.
 const RANGE_NAMES: [&str; 4] = ["Shadows", "Midtones", "Highlights", "Global"];
 /// The picker's index of the global grade.
@@ -465,6 +465,7 @@ impl Render for DevelopPanel {
             .child(group("WHITE BALANCE", &Param::WHITE_BALANCE))
             .child(group("TONE", &Param::TONE))
             .child(group("PRESENCE", &Param::PRESENCE))
+            .child(group("EFFECTS", &Param::EFFECTS))
             .child(group("NOISE REDUCTION", &Param::NOISE))
             .child(
                 div()

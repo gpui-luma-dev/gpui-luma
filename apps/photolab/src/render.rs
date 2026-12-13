@@ -55,6 +55,7 @@ pub fn run(options: &RenderOptions) -> Result<()> {
     adjust.texture = options.texture.unwrap_or(adjust.texture);
     adjust.clarity = options.clarity.unwrap_or(adjust.clarity);
     adjust.dehaze = options.dehaze.unwrap_or(adjust.dehaze);
+    adjust.vignette = options.vignette.unwrap_or(adjust.vignette);
     adjust.temperature = options.temperature.unwrap_or(adjust.temperature);
     let grading = &mut adjust.grading;
     for (tint, given) in [

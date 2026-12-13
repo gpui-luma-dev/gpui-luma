@@ -1,4 +1,4 @@
-//! Texture, clarity, dehaze and vibrance.
+//! Texture, clarity, dehaze, vibrance and the vignette.
 use super::*;
 
 /// The standard deviation of the displayed green over a view: how much local contrast it holds.
@@ -291,4 +291,31 @@ fn dehaze_leaves_no_halo_along_a_hard_edge() {
             at(far)
         );
     }
+}
+
+#[test]
+#[ignore = "requires a GPU, no GUI or window"]
+fn the_vignette_darkens_or_lightens_toward_the_frames_edges_and_leaves_its_center() {
+    let mut develop = Develop::new().unwrap();
+    // The developed frame is a few pixels smaller than the raw one: sample inside it.
+    develop.load(&frame(96, 64, |_, _, color| NEUTRAL[color as usize] * 0.25)).unwrap();
+    let shown = |vignette: f32| {
+        let adjust = Adjustments { vignette, ..Adjustments::as_shot(develop.as_shot_white()) };
+        let view = View { viewport: [96, 64], center: [48.0, 32.0], zoom: 1.0, adjust, overlay: None };
+        let pixels = draw(&develop, &view);
+        let green = |x: usize, y: usize| pixels[y * 96 + x][1];
+        (green(44, 30), green(4, 4), green(80, 30))
+    };
+    let (center, corner, side) = shown(0.0);
+    assert!(
+        (corner - center).abs() < 0.01 && (side - center).abs() < 0.01,
+        "a flat frame: {center} {corner} {side}"
+    );
+    let (dark_center, dark_corner, dark_side) = shown(-1.0);
+    assert_eq!(dark_center, center, "the center is untouched");
+    assert!(dark_corner < center * 0.4, "a corner darkens most: {dark_corner} vs {center}");
+    assert!(dark_side < center && dark_side > dark_corner, "an edge's middle darkens less: {dark_side}");
+    let (light_center, light_corner, _) = shown(1.0);
+    assert_eq!(light_center, center);
+    assert!(light_corner > center + 0.2, "a corner lightens: {light_corner} vs {center}");
 }

@@ -8,7 +8,7 @@ use xgpui_color::cct::Cct;
 use super::denoise::Strength;
 use super::geometry::Geometry;
 use super::grading::Grading;
-use super::mask::{ColorTarget, MAX_TARGETS};
+use super::mask::{ColorTarget, KeyLight, MAX_TARGETS};
 
 /// Duv per unit of tint. Tint 150 is Duv 0.03, inside the locus code's +-0.05 limit. Like the
 /// temperature, the tint is the illuminant the image is balanced for, so a greener illuminant
@@ -128,6 +128,8 @@ pub struct Adjustments {
     /// -1..1: positive removes haze (a dark-channel estimate of the transmission, inverted), negative
     /// adds it by mixing toward the airlight.
     pub dehaze: f32,
+    /// -1..1: darken (below 0) or lighten the cropped frame toward its edges.
+    pub vignette: f32,
     /// Noise reduction, each 0..1: grain, and color speckle. Applied to the sensor data, before
     /// everything else.
     pub noise_luminance: f32,
@@ -140,6 +142,8 @@ pub struct Adjustments {
     pub temperature: f32,
     pub tint: f32,
     /// Parts of the photo picked by hue, each with its own edits, applied after the global ones.
+    /// The spatial canvas's key light: a radial local adjustment.
+    pub key_light: KeyLight,
     pub targets: [Option<ColorTarget>; MAX_TARGETS],
 }
 
@@ -159,12 +163,14 @@ impl Default for Adjustments {
             texture: 0.0,
             clarity: 0.0,
             dehaze: 0.0,
+            vignette: 0.0,
             noise_luminance: 0.0,
             noise_color: 0.0,
             grading: Grading::default(),
             lens_correction: true,
             temperature: 6500.0,
             tint: 0.0,
+            key_light: KeyLight::default(),
             targets: [None; MAX_TARGETS],
         }
     }

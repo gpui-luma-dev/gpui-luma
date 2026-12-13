@@ -1,11 +1,11 @@
 //! Color targets on the GPU: a target picked by probing one patch edits that patch alone, its overlay
 //! dims the rest, and its strength scales its edits.
-use super::{draw, frame};
+use super::{NEUTRAL, draw, frame};
 use crate::engine::{
     adjust::Adjustments,
     gpu::{Develop, Overlay, View},
     grading::Tint,
-    mask::{ColorTarget, hue_distance},
+    mask::{ColorTarget, KeyLight, hue_distance},
 };
 
 /// Camera RGB: a red patch on the left, a blue one on the right.
@@ -99,4 +99,28 @@ fn a_probed_target_edits_its_patch_alone_and_its_overlay_dims_the_rest() {
     let [r, g, b] = overlaid[BLUE_PIXEL];
     assert!((r - g).abs() < 1e-3 && (g - b).abs() < 1e-3, "outside is gray: {:?}", overlaid[BLUE_PIXEL]);
     assert!(g < 0.3 * luma(before[BLUE_PIXEL]) + 1e-3, "and dim: {:?}", overlaid[BLUE_PIXEL]);
+}
+
+#[test]
+#[ignore = "requires a GPU, no GUI or window"]
+fn the_key_light_edits_within_its_circle_and_its_vignette_moves_the_rest() {
+    let mut develop = Develop::new().unwrap();
+    develop.load(&frame(96, 64, |_, _, color| NEUTRAL[color as usize] * 0.2)).unwrap();
+    // Over the developed frame's left half; sample inside it.
+    let shown = |key_light: KeyLight| {
+        let adjust = Adjustments { key_light, ..Adjustments::as_shot(develop.as_shot_white()) };
+        let view = View { viewport: [96, 64], center: [48.0, 32.0], zoom: 1.0, adjust, overlay: None };
+        let pixels = draw(&develop, &view);
+        let green = |x: usize, y: usize| pixels[y * 96 + x][1];
+        (green(22, 30), green(80, 30))
+    };
+    let left = KeyLight { center: [0.25, 0.5], radius: 0.3, ..KeyLight::default() };
+    let (inside, outside) = shown(left);
+    assert!((inside - outside).abs() < 0.01, "a neutral key light changes nothing: {inside} {outside}");
+    let (lit, unlit) = shown(KeyLight { exposure: 1.0, ..left });
+    assert!(lit > inside * 1.3, "within the circle it is brighter: {lit} vs {inside}");
+    assert_eq!(unlit, outside, "outside it, nothing changes");
+    let (kept, darker) = shown(KeyLight { vignette: -1.0, ..left });
+    assert_eq!(kept, inside, "the vignette leaves the circle's middle");
+    assert!(darker < outside * 0.5, "and darkens what lies outside: {darker} vs {outside}");
 }

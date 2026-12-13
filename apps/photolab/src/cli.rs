@@ -35,6 +35,7 @@ pub struct RenderOptions {
     pub texture: Option<f32>,
     pub clarity: Option<f32>,
     pub dehaze: Option<f32>,
+    pub vignette: Option<f32>,
     pub temperature: Option<f32>,
     /// Color grading: hue (degrees), saturation (0..1) and luminance (-1..1) per range.
     pub grade_shadows: Option<[f32; 3]>,
@@ -65,7 +66,7 @@ pub enum Command {
     Render(Box<RenderOptions>),
 }
 
-pub const USAGE: &str = "usage: photolab [--darkroom] [file.dng]\n       photolab --render out.png file.dng [--size WxH] [--zoom fit|N] [--center X,Y] [--no-lens]\n                [--bilinear] [--exposure EV] [--contrast C] [--saturation S] [--vibrance V] [--temperature K] [--tint T]\n                [--highlights H] [--shadows S] [--whites W] [--blacks B] [--texture T] [--clarity C] [--dehaze D]\n                [--grade-shadows H,S,L] [--grade-midtones H,S,L] [--grade-highlights H,S,L]\n                [--grade-global H,S,L] [--grade-blending B] [--grade-balance B]\n                [--noise-luminance N] [--noise-color N]\n                [--profile standard|high-contrast]\n                [--rotate 90|180|270] [--flip horizontal|vertical] [--straighten DEG] [--crop X,Y,W,H]";
+pub const USAGE: &str = "usage: photolab [--darkroom] [file.dng]\n       photolab --render out.png file.dng [--size WxH] [--zoom fit|N] [--center X,Y] [--no-lens]\n                [--bilinear] [--exposure EV] [--contrast C] [--saturation S] [--vibrance V] [--temperature K] [--tint T]\n                [--highlights H] [--shadows S] [--whites W] [--blacks B] [--texture T] [--clarity C] [--dehaze D]\n                [--vignette V] [--grade-shadows H,S,L] [--grade-midtones H,S,L] [--grade-highlights H,S,L]\n                [--grade-global H,S,L] [--grade-blending B] [--grade-balance B]\n                [--noise-luminance N] [--noise-color N]\n                [--profile standard|high-contrast]\n                [--rotate 90|180|270] [--flip horizontal|vertical] [--straighten DEG] [--crop X,Y,W,H]";
 
 fn number(flag: &str, value: Option<OsString>) -> Result<f32> {
     let text = value.and_then(|v| v.into_string().ok());
@@ -120,6 +121,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
         texture: None,
         clarity: None,
         dehaze: None,
+        vignette: None,
         temperature: None,
         grade_shadows: None,
         grade_midtones: None,
@@ -178,6 +180,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
             Some("--texture") => options.texture = Some(number("--texture", args.next())?),
             Some("--clarity") => options.clarity = Some(number("--clarity", args.next())?),
             Some("--dehaze") => options.dehaze = Some(number("--dehaze", args.next())?),
+            Some("--vignette") => options.vignette = Some(number("--vignette", args.next())?),
             Some("--temperature") => options.temperature = Some(number("--temperature", args.next())?),
             Some("--grade-shadows") => options.grade_shadows = Some(triple("--grade-shadows", args.next())?),
             Some("--grade-midtones") => options.grade_midtones = Some(triple("--grade-midtones", args.next())?),
@@ -289,6 +292,8 @@ mod tests {
             "0.6",
             "--dehaze",
             "0.7",
+            "--vignette",
+            "-0.5",
             "--vibrance",
             "0.25",
             "--grade-shadows",
@@ -307,6 +312,7 @@ mod tests {
         assert_eq!(options.zoom, Zoom::Scale(0.5));
         assert_eq!(options.center, Some([100.0, 200.0]));
         assert_eq!(options.dehaze, Some(0.7));
+        assert_eq!(options.vignette, Some(-0.5));
         assert_eq!(options.vibrance, Some(0.25));
         assert_eq!(options.grade_shadows, Some([220.0, 0.5, -0.1]));
         assert_eq!(options.grade_global, Some([30.0, 0.1, 0.0]));

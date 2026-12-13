@@ -15,7 +15,7 @@ struct View {
     // Shadows and highlights (-1..1 gain amounts), then the black and white points as displayed
     // (sRGB-encoded) values: 0 and 1 leave the image alone.
     tone_zones: vec4<f32>,
-    presence: vec4<f32>,        // texture, clarity, dehaze (each -1..1); w unused
+    presence: vec4<f32>,        // texture, clarity, dehaze, vignette (each -1..1)
     camera_luma: vec4<f32>,     // luma of a camera-RGB pixel: weights for camera RGB
     // The haziest patches' color in camera RGB (only its brightness is used); w is its white-balanced
     // mean, the dark channel's unit, and 0 when there is none.
@@ -45,8 +45,10 @@ struct View {
     // width (degrees), then the strength; the lightness gate's low and high and its edge's half width,
     // then 1 when the slot holds a target; the exposure gain, contrast exponent, vibrance and
     // saturation gain; texture, clarity, dehaze and the grade's stops; the columns of the matrix from
-    // the photo's white balance to the target's; then the grade's tint gain.
-    targets: array<vec4<f32>, 32>,
+    // the photo's white balance to the target's; then the grade's tint gain. A fifth slot holds the key
+    // light: its circle's center and radius (working-image pixels) and 1, then the radius its edits are
+    // full within, its vignette, 0 and 1 when it is on; then its edits as a target's.
+    targets: array<vec4<f32>, 40>,
     // x: 1 when any slot holds a target; y: the slot whose mask is shown, or -1; z: the gray chroma;
     // w: 1 to dim what lies outside the shown mask (the X-ray), not only outline it.
     target_info: vec4<f32>,
@@ -445,7 +447,31 @@ fn apply_targets(scene: vec3<f32>, p: vec2<f32>, footprint: f32) -> Targeted {
             out.scene = mix(out.scene, edit_target(out.scene, slot, p, footprint), amount);
         }
     }
+    out.scene = apply_key_light(out.scene, p, footprint);
     return out;
+}
+
+const KEY_LIGHT_SLOT: u32 = 4u;
+// How many stops the key light's vignette moves what lies outside it, at full amount.
+const KEY_VIGNETTE_STOPS: f32 = 1.5;
+
+// How much of working-image position `p` the key light takes: full within its inner radius, fading to
+// none at its edge.
+fn key_light_mask(p: vec2<f32>) -> f32 {
+    let circle = view.targets[KEY_LIGHT_SLOT * TARGET_STRIDE];
+    let full = view.targets[KEY_LIGHT_SLOT * TARGET_STRIDE + 1u].x;
+    return 1.0 - smooth_between(full, circle.z, distance(p, circle.xy));
+}
+
+// The key light: its edits within its circle, and its vignette on what lies outside.
+fn apply_key_light(scene: vec3<f32>, p: vec2<f32>, footprint: f32) -> vec3<f32> {
+    let state = view.targets[KEY_LIGHT_SLOT * TARGET_STRIDE + 1u];
+    if (state.w == 0.0) { return scene; }
+    let mask = key_light_mask(p);
+    var lit = scene;
+    if (mask > 0.0) { lit = mix(scene, edit_target(scene, KEY_LIGHT_SLOT, p, footprint), mask); }
+    if (state.y == 0.0) { return lit; }
+    return lit * exp2(state.y * KEY_VIGNETTE_STOPS * (1.0 - mask));
 }
 
 // How bright the photo stays outside a shown mask.
@@ -477,6 +503,21 @@ fn scene_at(p: vec2<f32>, footprint: f32) -> vec3<f32> {
         scene *= detail_gain(warp_source(p, 1u), footprint);
     }
     return scene;
+}
+
+// The vignette, on the displayed color at result position `q`: toward the cropped frame's edges, an
+// amount below 0 darkens by up to VIGNETTE_STOPS and one above 0 lightens toward white. It follows the
+// frame's shape and starts VIGNETTE_START of the way from the center to an edge's middle.
+const VIGNETTE_STOPS: f32 = 2.0;
+const VIGNETTE_LIGHTEN: f32 = 0.6;
+const VIGNETTE_START: f32 = 0.45;
+fn vignette(color: vec3<f32>, q: vec2<f32>) -> vec3<f32> {
+    let amount = view.presence.w;
+    if (amount == 0.0) { return color; }
+    let from_center = length((q / view.frame_offset.zw - 0.5) * 2.0);
+    let falloff = smoothstep(VIGNETTE_START, sqrt(2.0), from_center);
+    if (amount < 0.0) { return color * exp2(amount * VIGNETTE_STOPS * falloff); }
+    return mix(color, vec3<f32>(1.0), amount * VIGNETTE_LIGHTEN * falloff);
 }
 
 // The displayed color at working-image position `p`, for a pixel covering `footprint` image pixels.

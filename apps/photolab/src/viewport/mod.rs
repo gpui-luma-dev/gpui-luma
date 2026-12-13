@@ -209,9 +209,34 @@ impl Viewport {
         self.image = Some(size);
     }
 
-    #[cfg(test)]
+    /// The shown photo's size, after the crop and turns.
     pub fn shown_size(&self) -> Option<[u32; 2]> {
         self.image
+    }
+
+    /// The point of the shown photo under window `position`, as fractions of its width and height
+    /// (outside 0..1 off the photo); `None` with no photo.
+    pub fn photo_point(&self, position: Point<Pixels>) -> Option<[f32; 2]> {
+        let image = self.image?;
+        let [x, y] = self.physical(position);
+        let Camera { center, zoom } = self.camera;
+        Some([(center[0] + x / zoom) / image[0] as f32, (center[1] + y / zoom) / image[1] as f32])
+    }
+
+    /// Where the point at these fractions of the shown photo's width and height is in the window;
+    /// `None` with no photo.
+    pub fn window_point(&self, photo: [f32; 2]) -> Option<Point<Pixels>> {
+        let image = self.image?;
+        let Camera { center, zoom } = self.camera;
+        let physical =
+            [(photo[0] * image[0] as f32 - center[0]) * zoom, (photo[1] * image[1] as f32 - center[1]) * zoom];
+        let middle = self.bounds.center();
+        Some(point(middle.x + px(physical[0] / self.scale), middle.y + px(physical[1] / self.scale)))
+    }
+
+    /// How long this many pixels of the shown photo are in the window.
+    pub fn window_length(&self, photo: f32) -> Pixels {
+        px(photo * self.camera.zoom / self.scale)
     }
 
     pub fn file_name(&self) -> Option<&SharedString> {

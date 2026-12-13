@@ -14,6 +14,68 @@ use xgpui_color::{RgbDefinition, RgbSpace};
 
 /// How many color targets a photo can have, besides the full frame.
 pub const MAX_TARGETS: usize = 4;
+/// The key light's slot in the view uniform, after the color targets'.
+pub const KEY_LIGHT_SLOT: usize = MAX_TARGETS;
+/// The key light's edits are full within this fraction of its radius and fade out to its edge.
+pub const KEY_LIGHT_FULL: f32 = 0.5;
+/// How far the key light's white balance shifts from the photo's, in kelvin.
+pub const KEY_TEMPERATURE_RANGE: (f32, f32) = (-3000.0, 3000.0);
+
+/// A white balance shifted from the photo's, held in the ranges and pulled to a white some light has.
+fn shifted_white(photo: WhiteBalance, temperature: f32, tint: f32) -> WhiteBalance {
+    WhiteBalance {
+        temperature: (photo.temperature + temperature).clamp(TEMPERATURE_RANGE.0, TEMPERATURE_RANGE.1),
+        tint: (photo.tint + tint).clamp(TINT_RANGE.0, TINT_RANGE.1),
+    }
+    .limited()
+}
+
+/// A radial local adjustment: its edits apply within a circle on the photo, full in its inner half and
+/// fading out to its edge, and its vignette darkens or lightens what lies outside.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct KeyLight {
+    /// The circle's center, as fractions of the shown photo's width and height.
+    pub center: [f32; 2],
+    /// Its radius, as a fraction of the shown photo's shorter side.
+    pub radius: f32,
+    pub exposure: f32,
+    /// The white balance within, as a shift from the photo's, in kelvin.
+    pub temperature: f32,
+    pub contrast: f32,
+    pub clarity: f32,
+    pub saturation: f32,
+    /// -1..1: darken (below 0) or lighten what lies outside the circle.
+    pub vignette: f32,
+}
+
+impl Default for KeyLight {
+    fn default() -> Self {
+        Self {
+            center: [0.62, 0.34],
+            radius: 0.18,
+            exposure: 0.0,
+            temperature: 0.0,
+            contrast: 0.0,
+            clarity: 0.0,
+            saturation: 0.0,
+            vignette: 0.0,
+        }
+    }
+}
+
+impl KeyLight {
+    /// Whether it changes nothing, wherever it sits.
+    pub fn is_neutral(&self) -> bool {
+        [self.exposure, self.temperature, self.contrast, self.clarity, self.saturation, self.vignette]
+            .iter()
+            .all(|value| *value == 0.0)
+    }
+
+    /// The white balance within it, on a photo balanced for `photo`.
+    pub fn white(self, photo: WhiteBalance) -> WhiteBalance {
+        shifted_white(photo, self.temperature, 0.0)
+    }
+}
 /// Hue tolerance, in degrees each side of the target's hue.
 pub const TOLERANCE_RANGE: (f32, f32) = (2.0, 90.0);
 pub const DEFAULT_TOLERANCE: f32 = 18.0;
@@ -81,11 +143,7 @@ impl ColorTarget {
     /// The white balance the target is shown with, on a photo balanced for `photo`: its shift held in
     /// the ranges and pulled to a white some light has.
     pub fn white(self, photo: WhiteBalance) -> WhiteBalance {
-        WhiteBalance {
-            temperature: (photo.temperature + self.temperature).clamp(TEMPERATURE_RANGE.0, TEMPERATURE_RANGE.1),
-            tint: (photo.tint + self.tint).clamp(TINT_RANGE.0, TINT_RANGE.1),
-        }
-        .limited()
+        shifted_white(photo, self.temperature, self.tint)
     }
 
     /// The half widths of the soft hue and lightness edges.
