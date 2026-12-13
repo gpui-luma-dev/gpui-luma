@@ -373,6 +373,38 @@ impl Develop {
                 }),
             }
         };
+        let probe = {
+            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("photolab probe"),
+                source: wgpu::ShaderSource::Wgsl(probe_shader().into()),
+            });
+            ProbePass {
+                pipeline: device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some("photolab probe"),
+                    layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                        label: Some("photolab probe"),
+                        bind_group_layouts: &[Some(&histogram.layout)],
+                        immediate_size: 0,
+                    })),
+                    module: &module,
+                    entry_point: Some("main"),
+                    compilation_options: Default::default(),
+                    cache: None,
+                }),
+                params: device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("photolab probe params"),
+                    size: std::mem::size_of::<ViewParams>() as u64,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                }),
+                probed: device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("photolab probe result"),
+                    size: PROBE_SIZE,
+                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+                    mapped_at_creation: false,
+                }),
+            }
+        };
         let view_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("photolab view"),
             size: std::mem::size_of::<ViewParams>() as u64,
@@ -400,6 +432,7 @@ impl Develop {
             display_layout,
             view_buffer,
             histogram,
+            probe,
             denoiser,
             loaded: None,
             lost,

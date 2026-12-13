@@ -41,6 +41,10 @@ pub(super) struct ViewParams {
     /// Color grading: see the shader's `View`.
     pub(super) grade: [[f32; 4]; 4],
     pub(super) grade_edges: [f32; 4],
+    /// The color targets: see the shader's `View`.
+    pub(super) targets: [[f32; 4]; TARGET_STRIDE * MAX_TARGETS],
+    pub(super) target_info: [f32; 4],
+    pub(super) display_to_lms: [[f32; 4]; 3],
 }
 
 /// The histogram pass's own pipeline and buffers: its grade parameters must not share the display
@@ -52,6 +56,71 @@ pub(super) struct HistogramPass {
     pub(super) bins: wgpu::Buffer,
 }
 
+/// The vec4 per color target in the view uniform: see the shader's `View`.
+pub(super) const TARGET_STRIDE: usize = 7;
+
+/// The probe's result: one vec4.
+pub(super) const PROBE_SIZE: u64 = 16;
+
+/// The probe pass: the color at one position, as a color target measures it. Like the histogram, it
+/// has its own uniform buffer.
+pub(super) struct ProbePass {
+    pub(super) pipeline: wgpu::ComputePipeline,
+    pub(super) params: wgpu::Buffer,
+    pub(super) probed: wgpu::Buffer,
+}
+
+/// What the probe found: the color as a color target measures it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Probe {
+    /// Oklab lightness, 0..1.
+    pub lightness: f32,
+    /// Oklch chroma.
+    pub chroma: f32,
+    /// Oklch hue, degrees 0..360.
+    pub hue: f32,
+}
+
+/// A probe on its way back from the GPU. `wait` blocks, so call it off the UI thread.
+pub struct ProbeJob {
+    device: wgpu::Device,
+    staging: wgpu::Buffer,
+    submission: wgpu::SubmissionIndex,
+}
+
+impl ProbeJob {
+    pub fn wait(self) -> Result<Probe> {
+        let [lightness, chroma, hue, _] = read_back::<f32>(&self.device, &self.staging, self.submission, "the probe")?
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("unexpected probe size"))?;
+        Ok(Probe { lightness, chroma, hue: hue.rem_euclid(360.0) })
+    }
+}
+
+/// Map `staging` once `submission` is done and copy out its contents.
+fn read_back<T: Pod>(
+    device: &wgpu::Device,
+    staging: &wgpu::Buffer,
+    submission: wgpu::SubmissionIndex,
+    what: &str,
+) -> Result<Vec<T>> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    staging.slice(..).map_async(wgpu::MapMode::Read, move |result| {
+        let _ = sender.send(result);
+    });
+    device
+        .poll(wgpu::PollType::Wait {
+            submission_index: Some(submission),
+            timeout: Some(std::time::Duration::from_secs(30)),
+        })
+        .with_context(|| format!("waiting for {what}"))?;
+    receiver
+        .recv()
+        .with_context(|| format!("{what}'s readback was dropped"))?
+        .with_context(|| format!("mapping {what}"))?;
+    Ok(bytemuck::cast_slice(&staging.slice(..).get_mapped_range()?).to_vec())
+}
+
 /// A histogram on its way back from the GPU. `wait` blocks, so call it off the UI thread.
 pub struct HistogramJob {
     device: wgpu::Device,
@@ -61,18 +130,7 @@ pub struct HistogramJob {
 
 impl HistogramJob {
     pub fn wait(self) -> Result<Histogram> {
-        let (sender, receiver) = std::sync::mpsc::channel();
-        self.staging.slice(..).map_async(wgpu::MapMode::Read, move |result| {
-            let _ = sender.send(result);
-        });
-        self.device
-            .poll(wgpu::PollType::Wait {
-                submission_index: Some(self.submission),
-                timeout: Some(std::time::Duration::from_secs(30)),
-            })
-            .context("waiting for the histogram")?;
-        receiver.recv().context("the histogram readback was dropped")?.context("mapping the histogram")?;
-        let counts: Vec<u32> = bytemuck::cast_slice(&self.staging.slice(..).get_mapped_range()?).to_vec();
+        let counts: Vec<u32> = read_back(&self.device, &self.staging, self.submission, "the histogram")?;
         Histogram::from_flat(&counts).context("unexpected histogram size")
     }
 }
@@ -81,16 +139,7 @@ impl Develop {
     /// The uniform for one grade: the display pass's view and the histogram's share this layout.
     pub(super) fn view_params(loaded: &Loaded, view: &View) -> Result<ViewParams> {
         let adjust = view.adjust;
-        // Rebalance only when the white moved; the as-shot pixels need no correction.
-        let correction = match loaded.as_shot {
-            Some((shot, white)) if adjust.white_balance() != white => {
-                let target = Cct::new(f64::from(adjust.temperature), adjust.duv())
-                    .context("the white balance is outside the supported range")?;
-                let _ = shot;
-                color::wb_correction(&loaded.calibration, loaded.neutral, target)?
-            }
-            _ => [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
-        };
+        let correction = Self::white_correction(loaded, adjust.white_balance())?;
         let frame = adjust.geometry.frame(loaded.size);
         // A turned image is read between pixels.
         let smooth = if adjust.geometry.straighten != 0.0 { 1.0 } else { 0.0 };
@@ -154,6 +203,50 @@ impl Develop {
                 let (low, high, width) = adjust.grading.ranges();
                 [low, high, width, if adjust.grading.is_neutral() { 0.0 } else { 1.0 }]
             },
+            targets: {
+                let mut packed = [[0.0; 4]; TARGET_STRIDE * MAX_TARGETS];
+                let photo = Self::white_correction(loaded, adjust.white_balance())?;
+                for (slot, target) in adjust.targets.iter().enumerate() {
+                    let Some(target) = target else { continue };
+                    let (hue_edge, lightness_edge) = target.edges();
+                    let (low, high) = target.lightness;
+                    // From the photo's white to the target's, on white-balanced scene light.
+                    let white = target.white(adjust.white_balance());
+                    let rebalance = color::mul(Self::white_correction(loaded, white)?, color::invert(photo)?);
+                    let [c0, c1, c2] = color::wgsl_matrix(rebalance)?;
+                    let slot = &mut packed[slot * TARGET_STRIDE..(slot + 1) * TARGET_STRIDE];
+                    slot[0] = [target.hue, target.tolerance, hue_edge, target.strength.clamp(0.0, 1.0)];
+                    slot[1] = [low, high, lightness_edge, 1.0];
+                    slot[2] = [
+                        target.exposure.exp2(),
+                        contrast_exponent(target.contrast),
+                        target.vibrance,
+                        saturation_gain(target.saturation),
+                    ];
+                    slot[3] = [target.texture, target.clarity, 0.0, 0.0];
+                    slot[4..7].copy_from_slice(&[c0, c1, c2]);
+                }
+                packed
+            },
+            target_info: {
+                let overlay =
+                    view.overlay.filter(|overlay| adjust.targets.get(overlay.slot).is_some_and(Option::is_some));
+                [
+                    if adjust.targets.iter().any(Option::is_some) {
+                        1.0
+                    } else {
+                        0.0
+                    },
+                    overlay.map_or(-1.0, |overlay| overlay.slot as f32),
+                    mask::GRAY_CHROMA,
+                    if overlay.is_some_and(|overlay| overlay.xray) {
+                        1.0
+                    } else {
+                        0.0
+                    },
+                ]
+            },
+            display_to_lms: color::wgsl_matrix(mask::display_to_lms())?,
         })
     }
 
@@ -165,7 +258,7 @@ impl Develop {
         // The grid to count is the coarse level; the shader reads `zoom` as 1 / image pixels per cell.
         let frame = adjust.geometry.frame(loaded.size);
         let grid = frame.size.map(|side| ((side as f32 / loaded.histogram_scale) as u32).max(1));
-        let view = View { viewport: grid, center: [0.0; 2], zoom: 1.0 / loaded.histogram_scale, adjust };
+        let view = View { viewport: grid, center: [0.0; 2], zoom: 1.0 / loaded.histogram_scale, adjust, overlay: None };
         let params = Self::view_params(loaded, &view)?;
         self.queue.write_buffer(&self.histogram.params, 0, bytemuck::bytes_of(&params));
         let size = (BINS * CHANNELS * 4) as u64;
@@ -187,6 +280,45 @@ impl Develop {
         encoder.copy_buffer_to_buffer(&self.histogram.bins, 0, &staging, 0, size);
         let submission = self.queue.submit([encoder.finish()]);
         Ok(HistogramJob { device: self.device.clone(), staging, submission })
+    }
+
+    /// The correction from the as-shot white to `white`; none when they are the same, since the
+    /// as-shot pixels need no correction.
+    fn white_correction(loaded: &Loaded, white: WhiteBalance) -> Result<color::Matrix> {
+        match loaded.as_shot {
+            Some((_, shot)) if white != shot => {
+                let target = Cct::new(f64::from(white.temperature), white.duv())
+                    .context("the white balance is outside the supported range")?;
+                color::wb_correction(&loaded.calibration, loaded.neutral, target)
+            }
+            _ => Ok([[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]]),
+        }
+    }
+
+    /// Measure the color at `position`, in the result's pixels, as a color target would: the pixel the
+    /// global edits give, sampled over `footprint` image pixels. The result arrives off the UI thread.
+    pub fn start_probe(&self, adjust: Adjustments, position: [f32; 2], footprint: f32) -> Result<ProbeJob> {
+        ensure!(!self.lost.load(Ordering::Acquire), "the GPU device was lost; restart photolab");
+        let loaded = self.loaded.as_ref().context("no image loaded")?;
+        let view = View { viewport: [1, 1], center: position, zoom: 1.0 / footprint.max(1.0), adjust, overlay: None };
+        let params = Self::view_params(loaded, &view)?;
+        self.queue.write_buffer(&self.probe.params, 0, bytemuck::bytes_of(&params));
+        let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("photolab probe readback"),
+            size: PROBE_SIZE,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_compute_pass(&Default::default());
+            pass.set_pipeline(&self.probe.pipeline);
+            pass.set_bind_group(0, &loaded.probe_bind, &[]);
+            pass.dispatch_workgroups(1, 1, 1);
+        }
+        encoder.copy_buffer_to_buffer(&self.probe.probed, 0, &staging, 0, PROBE_SIZE);
+        let submission = self.queue.submit([encoder.finish()]);
+        Ok(ProbeJob { device: self.device.clone(), staging, submission })
     }
 
     /// Encode the display pass into `target`, which must be `Rgba16Float` and render-attachable.

@@ -11,8 +11,8 @@ use std::{
 };
 
 use gpui::{
-    Bounds, Context, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Render,
-    ScrollEvent, SharedString, Task, Window, canvas, div, point, prelude::*, px,
+    Bounds, Context, CursorStyle, EventEmitter, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    Pixels, Point, Render, ScrollEvent, SharedString, Task, Window, canvas, div, point, prelude::*, px,
 };
 use xgpui_gpu_interop::EngineSurface;
 use xgpui_luma_look_radix::Look;
@@ -21,7 +21,7 @@ use crate::engine::{
     adjust::{Adjustments, WhiteBalance},
     decode::{self, RawFrame},
     geometry::{Geometry, Handle, Orientation, Rect},
-    gpu::{DemosaicMethod, Develop, View},
+    gpu::{DemosaicMethod, Develop, Overlay, Probe, View},
     histogram::Histogram,
     present::Presenter,
 };
@@ -39,6 +39,14 @@ pub(crate) enum State {
     Loading(SharedString),
     Ready { label: SharedString, size: [u32; 2] },
     Failed(SharedString),
+}
+
+/// The image pixels a pick samples at least, so one noisy pixel doesn't set a target's hue.
+const PICK_FOOTPRINT: f32 = 3.0;
+
+pub(crate) enum ViewportEvent {
+    /// A pick landed on the image: the color there, as a color target measures it.
+    Picked(Probe),
 }
 
 pub(crate) struct Viewport {
@@ -75,6 +83,11 @@ pub(crate) struct Viewport {
     preview: Option<Adjustments>,
     /// Show the file as it opened instead of with the current adjustments, for comparison.
     show_original: bool,
+    /// Show a color target's mask on the photo.
+    overlay: Option<Overlay>,
+    /// The next press on the image picks its color instead of panning.
+    picking: bool,
+    pick_task: Option<Task<()>>,
     as_shot: Option<WhiteBalance>,
     histogram: Option<Arc<Histogram>>,
     histogram_task: Option<Task<()>>,
@@ -112,6 +125,9 @@ impl Viewport {
             adjust: Adjustments::default(),
             preview: None,
             show_original: false,
+            overlay: None,
+            picking: false,
+            pick_task: None,
             as_shot: None,
             histogram: None,
             histogram_task: None,
@@ -225,6 +241,64 @@ impl Viewport {
         self.render_frame(cx);
         self.request_histogram(cx);
         cx.notify();
+    }
+
+    /// Show a color target's mask on the photo, or stop with `None`.
+    pub fn set_overlay(&mut self, overlay: Option<Overlay>, cx: &mut Context<Self>) {
+        if self.overlay != overlay {
+            self.overlay = overlay;
+            self.render_frame(cx);
+            cx.notify();
+        }
+    }
+
+    #[cfg(test)]
+    pub fn overlay(&self) -> Option<Overlay> {
+        self.overlay
+    }
+
+    /// Have the next press on the image pick its color, or stop waiting for one.
+    pub fn set_picking(&mut self, picking: bool, cx: &mut Context<Self>) {
+        let picking = picking && self.image.is_some();
+        if self.picking != picking {
+            self.picking = picking;
+            cx.notify();
+        }
+    }
+
+    pub fn picking(&self) -> bool {
+        self.picking
+    }
+
+    /// Measure the color under `position` on the GPU and report it as [`ViewportEvent::Picked`].
+    /// A press off the image keeps waiting for a pick.
+    fn pick(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(image) = self.image else { return };
+        let [x, y] = self.physical(position);
+        let at = [self.camera.center[0] + x / self.camera.zoom, self.camera.center[1] + y / self.camera.zoom];
+        if at[0] < 0.0 || at[1] < 0.0 || at[0] >= image[0] as f32 || at[1] >= image[1] as f32 {
+            return;
+        }
+        let Some(develop) = &self.develop else { return };
+        let footprint = (1.0 / self.camera.zoom).max(PICK_FOOTPRINT);
+        let job = match develop.start_probe(self.drawn_adjustments(), at, footprint) {
+            Ok(job) => job,
+            Err(error) => {
+                log::warn!("could not pick a color: {error:#}");
+                return;
+            }
+        };
+        self.set_picking(false, cx);
+        self.pick_task = Some(cx.spawn(async move |this, cx| {
+            let result = cx.background_executor().spawn(async move { job.wait() }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.pick_task = None;
+                match result {
+                    Ok(probe) => cx.emit(ViewportEvent::Picked(probe)),
+                    Err(error) => log::warn!("the picked color did not come back: {error:#}"),
+                }
+            });
+        }));
     }
 
     /// What the image is drawn with.
@@ -418,7 +492,9 @@ impl Viewport {
         let (Some(develop), true) = (&self.develop, self.image.is_some() && !self.extent.contains(&0)) else {
             return;
         };
-        let view = View { viewport: self.extent, center: self.camera.center, zoom: self.camera.zoom, adjust };
+        // The comparison shows the file as it opened, with no mask over it.
+        let overlay = self.overlay.filter(|_| !self.show_original);
+        let view = View { viewport: self.extent, center: self.camera.center, zoom: self.camera.zoom, adjust, overlay };
         match self.presenter.render(develop, &view) {
             Ok(Some(surface)) => {
                 *self.surface.lock().unwrap_or_else(|error| error.into_inner()) = Some(surface);
@@ -473,6 +549,10 @@ impl Viewport {
     }
 
     fn mouse_down(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
+        if self.picking {
+            self.pick(event.position, cx);
+            return;
+        }
         if self.cropping.is_some() {
             self.press_crop(event.position);
             return;
@@ -513,6 +593,8 @@ impl Viewport {
     }
 }
 
+impl EventEmitter<ViewportEvent> for Viewport {}
+
 impl Render for Viewport {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (entity, surface, retry) = (cx.entity(), self.surface.clone(), self.retry.clone());
@@ -530,6 +612,7 @@ impl Render for Viewport {
             .size_full()
             .relative()
             .bg(chrome.content_background)
+            .when(self.picking, |viewport| viewport.cursor(CursorStyle::Crosshair))
             .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| this.scroll(event, cx)))
             .on_mouse_down(
                 MouseButton::Left,

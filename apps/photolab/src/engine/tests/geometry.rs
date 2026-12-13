@@ -13,7 +13,7 @@ fn a_turned_and_cropped_view_is_the_same_pixels_moved() {
         let mut adjust = Adjustments::as_shot(Some(shot));
         edit(&mut adjust);
         let center = [size[0] as f32 / 2.0, size[1] as f32 / 2.0];
-        draw(develop, &View { viewport: size, center, zoom: 1.0, adjust })
+        draw(develop, &View { viewport: size, center, zoom: 1.0, adjust, overlay: None })
     };
     let plain = render(&develop, &|_| {}, [120, 56]);
     let at = |x: usize, y: usize| plain[y * 120 + x][0];

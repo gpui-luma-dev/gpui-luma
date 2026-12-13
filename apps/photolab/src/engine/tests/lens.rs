@@ -28,7 +28,7 @@ fn lens_correction_reads_each_plane_from_its_warped_position() {
     assert!(develop.has_lens_correction());
     let (width, height, camera) = readback(&develop);
     let adjust = Adjustments::as_shot(develop.as_shot_white());
-    let view = View { viewport: [width, height], center: [64.0, 64.0], zoom: 1.0, adjust };
+    let view = View { viewport: [width, height], center: [64.0, 64.0], zoom: 1.0, adjust, overlay: None };
     let shown = draw(&develop, &view);
     // The CPU statement: warp each plane's position, read that texel, run the same color chain.
     let m = color::mul(
@@ -81,7 +81,7 @@ fn lens_correction_off_is_the_uncorrected_image() {
     let mut develop = Develop::new().unwrap();
     develop.load(&warped_frame()).unwrap();
     let shot = Adjustments::as_shot(develop.as_shot_white());
-    let view = |adjust| View { viewport: [128, 128], center: [64.0, 64.0], zoom: 1.0, adjust };
+    let view = |adjust| View { viewport: [128, 128], center: [64.0, 64.0], zoom: 1.0, adjust, overlay: None };
     let off = draw(&develop, &view(Adjustments { lens_correction: false, ..shot }));
     let on = draw(&develop, &view(shot));
     // The same file without the opcode, drawn with correction on, is the reference for "off".

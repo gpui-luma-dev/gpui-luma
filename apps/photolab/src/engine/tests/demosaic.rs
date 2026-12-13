@@ -236,7 +236,7 @@ fn minified_view_averages_instead_of_aliasing() {
         .unwrap();
     let adjust = Adjustments::as_shot(develop.as_shot_white());
     // The 128x128 image at an eighth: each target pixel covers 8x8 pixels, two blocks each way.
-    let view = View { viewport: [16, 16], center: [64.0, 64.0], zoom: 0.125, adjust };
+    let view = View { viewport: [16, 16], center: [64.0, 64.0], zoom: 0.125, adjust, overlay: None };
     let expected = tone(0.3);
     for pixel in draw(&develop, &view) {
         // Reading single texels would give tone(0.1) = 0.09 or tone(0.5) = 0.35.

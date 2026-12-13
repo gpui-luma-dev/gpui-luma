@@ -9,7 +9,7 @@ use xgpui_color::cct::Cct;
 use xgpui_gpu_interop::{WgpuSurfaceTarget, wgpu};
 
 use super::{
-    adjust::{Adjustments, WhiteBalance, tint_from_duv},
+    adjust::{Adjustments, WhiteBalance, contrast_exponent, saturation_gain, tint_from_duv},
     color,
     decode::RawFrame,
     dehaze,
@@ -18,6 +18,7 @@ use super::{
     grading,
     histogram::{BINS, CHANNELS, Histogram},
     lens::WarpUniform,
+    mask::{self, MAX_TARGETS},
 };
 
 #[cfg(target_os = "macos")]
@@ -35,7 +36,8 @@ mod display;
 mod load;
 mod pipelines;
 
-use display::{HistogramPass, ViewParams};
+pub use display::Probe;
+use display::{HistogramPass, PROBE_SIZE, ProbePass, ViewParams};
 
 pub fn demosaic_shader() -> &'static str {
     include_str!("../shaders/demosaic.wgsl")
@@ -49,6 +51,11 @@ pub fn display_shader() -> String {
 /// The histogram pass: the same shared grade, then 256-bin counting.
 pub fn histogram_shader() -> String {
     format!("{}\n{}", include_str!("../shaders/common.wgsl"), include_str!("../shaders/histogram.wgsl"))
+}
+
+/// The probe pass: the same shared grade, then one pixel's color as a color target measures it.
+pub fn probe_shader() -> String {
+    format!("{}\n{}", include_str!("../shaders/common.wgsl"), include_str!("../shaders/probe.wgsl"))
 }
 
 pub fn refine_shader() -> &'static str {
@@ -116,6 +123,17 @@ pub struct View {
     /// Target pixels per image pixel.
     pub zoom: f32,
     pub adjust: Adjustments,
+    /// Show a color target's mask on the photo. Only the display pass shows it.
+    pub overlay: Option<Overlay>,
+}
+
+/// How a color target's mask is shown on the photo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Overlay {
+    /// The target's slot: its mask's edge is outlined.
+    pub slot: usize,
+    /// The X-ray: also dim what lies outside the mask.
+    pub xray: bool,
 }
 
 struct Loaded {
@@ -146,6 +164,7 @@ struct Loaded {
     denoise: denoise::Strength,
     display_bind: wgpu::BindGroup,
     histogram_bind: wgpu::BindGroup,
+    probe_bind: wgpu::BindGroup,
     /// Image pixels per counted cell, in each direction: about a megapixel of the whole image.
     histogram_scale: f32,
     size: [u32; 2],
@@ -178,6 +197,7 @@ pub struct Develop {
     display_layout: wgpu::BindGroupLayout,
     view_buffer: wgpu::Buffer,
     histogram: HistogramPass,
+    probe: ProbePass,
     denoiser: Denoiser,
     loaded: Option<Loaded>,
     lost: Arc<AtomicBool>,

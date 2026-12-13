@@ -24,6 +24,7 @@ pub mod gpu;
 pub mod grading;
 pub mod histogram;
 pub mod lens;
+pub mod mask;
 pub mod noise;
 pub mod present;
 

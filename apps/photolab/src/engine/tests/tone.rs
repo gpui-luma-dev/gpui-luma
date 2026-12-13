@@ -71,7 +71,7 @@ fn display_pass_draws_the_image_and_a_dark_surround() {
     });
     // The 24x24 image at 1:1 centered in a 64x32 target: surround at the left, image in the middle.
     let adjust = Adjustments::as_shot(develop.as_shot_white());
-    let view = View { viewport: [64, 32], center: [12.0, 12.0], zoom: 1.0, adjust };
+    let view = View { viewport: [64, 32], center: [12.0, 12.0], zoom: 1.0, adjust, overlay: None };
     let command = develop.encode(&texture, &view).unwrap();
     let row = (64 * 8_u32).div_ceil(256) * 256;
     let buffer = develop.device().create_buffer(&wgpu::BufferDescriptor {
@@ -132,7 +132,7 @@ fn saturation_scales_chroma_around_luma_and_keeps_neutrals() {
         develop.load(&frame(32, 32, |_, _, color| [0.30, 0.18, 0.10][color as usize] * scale)).unwrap();
         let shot = develop.as_shot_white().unwrap();
         let adjust = Adjustments { saturation, ..Adjustments::as_shot(Some(shot)) };
-        let view = View { viewport: [16, 16], center: [12.0, 12.0], zoom: 1.0, adjust };
+        let view = View { viewport: [16, 16], center: [12.0, 12.0], zoom: 1.0, adjust, overlay: None };
         draw(develop, &view)[8 * 16 + 8]
     };
     // A patch dim enough that its saturated version still fits in the display.
@@ -355,7 +355,7 @@ fn contrast_whites_and_blacks_keep_the_hue() {
         develop.load(&frame(32, 32, |_, _, c| NEUTRAL[c as usize] * 0.12 * tint[c as usize])).unwrap();
         let shot = Adjustments::as_shot(develop.as_shot_white());
         let show = |develop: &Develop, adjust| {
-            let view = View { viewport: [16, 16], center: [12.0, 12.0], zoom: 1.0, adjust };
+            let view = View { viewport: [16, 16], center: [12.0, 12.0], zoom: 1.0, adjust, overlay: None };
             draw(develop, &view)[8 * 16 + 8]
         };
         let base = hue_direction(show(&develop, shot));
