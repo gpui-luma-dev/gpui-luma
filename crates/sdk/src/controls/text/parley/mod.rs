@@ -209,8 +209,6 @@ mod layout;
 mod render;
 mod text;
 
-mod scroll;
-
 mod template;
 
 mod stacked;
