@@ -19,11 +19,12 @@ use std::{cell::Cell, ops::Range, sync::Arc, time::Duration};
 
 use anyhow::Result;
 use gpui::{
-    Div, Role, Stateful, AnyElement, App, Bounds, ClipboardItem, ContentMask, Context, ElementInputHandler,
-    EntityInputHandler, EventEmitter, DispatchPhase, FocusHandle, Focusable, Font, FontId, FontRun, Hsla, KeyDownEvent,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParagraphPosition, ParagraphShapeOptions, Pixels,
-    PlatformParagraphLayout, Point, Render, SharedString, ScrollEvent, Task, TextAffinity, TextDirection,
-    UTF16Selection, VisualDirection, Window, canvas, div, fill, point, prelude::*, px, size,
+    Div, DragMoveEvent, Role, Stateful, AnyElement, App, Bounds, ClipboardItem, ContentMask, Context,
+    ElementInputHandler, EntityInputHandler, EventEmitter, DispatchPhase, FocusHandle, Focusable, Font, FontId,
+    FontRun, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParagraphPosition,
+    ParagraphShapeOptions, Pixels, PlatformParagraphLayout, Point, Render, SharedString, ScrollEvent, Task,
+    TextAffinity, TextDirection, UTF16Selection, VisualDirection, Window, canvas, div, fill, point, prelude::*, px,
+    size,
 };
 use unicode_segmentation::UnicodeSegmentation;
 use xgpui_luma::{
@@ -142,11 +143,13 @@ struct Geometry {
 pub struct ParleyTextField {
     id: SharedString,
     theme: Arc<dyn TextFieldTheme>,
-    /// Draws a one-line field's chrome; a text area still draws its own.
+    /// Draws the chrome (a one-line field's, or a text area's) around the text.
     template: Arc<dyn ParleyFieldTemplate>,
     font: Font,
-    /// Visible lines of a text area; `None` for a one-line field.
+    /// Visible lines of a text area; `None` for a one-line field. A drag on the resize handle changes it.
     rows: Option<usize>,
+    /// A resize drag in progress: where the pointer started (window y) and the rows then.
+    resize: Option<(f32, usize)>,
     /// Base direction of every line; `Auto` takes each line's first strong character.
     direction: TextDirection,
     /// The text system honors `direction` (any paragraph layout: the native
@@ -277,6 +280,7 @@ impl ParleyTextField {
             template,
             font: builder.font,
             rows: builder.rows,
+            resize: None,
             direction: builder.direction,
             honors_direction: false,
             enabled: builder.enabled,
@@ -459,6 +463,11 @@ impl ParleyTextField {
     /// The text, with a text area's line breaks as `\n`.
     pub fn value(&self) -> String {
         self.value.clone()
+    }
+
+    /// The lines a text area shows; `None` for a one-line field.
+    pub fn visible_rows(&self) -> Option<usize> {
+        self.rows
     }
 
     pub fn is_multiline(&self) -> bool {
@@ -1332,7 +1341,6 @@ impl Render for ParleyTextField {
         let caret_visible = focused && self.caret_visible;
         let dragging = self.dragging;
         let canvas_look = look.clone();
-        let line_height = px(look.typography.line_height);
 
         let text = canvas(
             {
@@ -1414,70 +1422,31 @@ impl Render for ParleyTextField {
             return self.render_with_template(text, look, focus_gap, window, cx);
         }
 
-        // A text area shows `rows` lines inside the field's padding and border; it
-        // draws its own chrome until it moves to the SDK's text area template.
-        let rows = self.rows;
-        let viewport_height = line_height * rows.unwrap_or(1) as f32;
-        let control_height = viewport_height + px(2.0 * (look.padding_y + look.border_width));
-        let viewport = div().relative().min_w(px(0.0)).flex_1().h(viewport_height).child(text).when(
+        // A text area: the lab template draws the box, focus ring and resize handle around the text.
+        let state = self.state();
+        let style = self.style_in(state);
+        let chrome_model = AreaChrome {
+            id: &self.id,
+            placeholder: &self.placeholder,
             show_placeholder,
-            |viewport| {
-                viewport.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .flex()
-                        .overflow_hidden()
-                        .text_color(look.placeholder)
-                        .child(self.placeholder.clone()),
-                )
-            },
+            enabled,
+            full_width: self.options.full_width,
+            rows: self.rows.unwrap_or(1),
+            state,
+            style,
+        };
+        let handlers = AreaHandlers {
+            key_down: Box::new(cx.listener(Self::key_down)),
+            resize_down: Box::new(cx.listener(Self::resize_down)),
+            resize_up: Box::new(cx.listener(Self::resize_up)),
+            resize_drag: Box::new(cx.listener(Self::resize_drag)),
+        };
+        let chrome = self.accessible(
+            self.template
+                .render_area(&chrome_model, text.into_any_element(), handlers, window, cx)
+                .track_focus(&self.focus),
         );
-
-        let control = div()
-            .id("control")
-            .relative()
-            .w_full()
-            .h(control_height)
-            .flex()
-            .items_center()
-            .px(px(look.padding_x))
-            .py(px(look.padding_y))
-            .bg(look.background)
-            .border(px(look.border_width))
-            .border_color(look.border)
-            .rounded(px(look.radius))
-            .font_family(look.font_family.clone())
-            .text_size(px(look.typography.size))
-            .line_height(line_height)
-            .when(enabled, |control| control.cursor_text())
-            .when(!enabled, |control| control.cursor_not_allowed().opacity(look.opacity))
-            .when_some(look.shadow.clone().filter(|shadows| !shadows.is_empty()), |control, shadows| {
-                control.shadow(shadows)
-            })
-            .child(viewport);
-
-        div()
-            .id(self.id.clone())
-            .map(|root| self.accessible(root))
-            .relative()
-            .w_full()
-            .p(px(focus_gap))
-            .track_focus(&self.focus)
-            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                let hovered = *hovered && this.enabled;
-                if this.hovered != hovered {
-                    this.hovered = hovered;
-                    cx.emit(ParleyTextFieldEvent::HoverChanged { hovered });
-                }
-                cx.notify();
-            }))
-            .on_key_down(cx.listener(Self::key_down))
-            .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
-            .on_scroll(cx.listener(Self::scroll_wheel))
-            .child(control)
-            .child(adorner.overlay(look.focus_border, focused && enabled, look.radius, false))
-            .into_any_element()
+        self.pointer_wrapper(cx).on_scroll(cx.listener(Self::scroll_wheel)).child(chrome).into_any_element()
     }
 }
 
@@ -1529,6 +1498,12 @@ impl ParleyTextField {
                 .render(&chrome_model, text.into_any_element(), handlers, window, cx)
                 .track_focus(&self.focus),
         );
+        self.pointer_wrapper(cx).child(chrome).into_any_element()
+    }
+
+    /// The wrapper around the template's root: pointer input is the control's own, so hover and presses are handled
+    /// here rather than on the template.
+    fn pointer_wrapper(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         div()
             .id(SharedString::from(format!("{}-parley", self.id)))
             .relative()
@@ -1542,8 +1517,47 @@ impl ParleyTextField {
                 cx.notify();
             }))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
-            .child(chrome)
-            .into_any_element()
+    }
+
+    /// A press on the resize handle starts a resize and takes the press from the text selection under it.
+    fn resize_down(&mut self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.enabled {
+            self.end_drag(cx);
+            self.resize = Some((event.position.y.as_f32(), self.rows.unwrap_or(1)));
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    fn resize_up(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.resize.take().is_some() {
+            cx.stop_propagation();
+            cx.notify();
+        }
+    }
+
+    fn resize_drag(&mut self, event: &DragMoveEvent<AreaResizeDrag>, window: &mut Window, cx: &mut Context<Self>) {
+        if event.drag(cx).id != self.id || !self.enabled {
+            return;
+        }
+        let Some((start_y, start_rows)) = self.resize else {
+            return;
+        };
+        let line_height = self.look(window).typography.line_height;
+        self.resize_to(event.event.position.y.as_f32(), start_y, start_rows, line_height, cx);
+        cx.stop_propagation();
+    }
+
+    /// Size the area for a pointer at window `y`, dragged from `start_y` when it showed `start_rows`: a whole row per
+    /// line height, between 1 and 40 rows, as the SDK text area.
+    fn resize_to(&mut self, y: f32, start_y: f32, start_rows: usize, line_height: f32, cx: &mut Context<Self>) {
+        let delta = ((y - start_y) / line_height.max(1.0)).round() as isize;
+        let rows = (start_rows as isize + delta).clamp(1, 40) as usize;
+        if self.rows.is_some() && self.rows != Some(rows) {
+            self.rows = Some(rows);
+            self.reveal_caret = true;
+            cx.notify();
+        }
     }
 }
 
@@ -1653,7 +1667,10 @@ mod template;
 mod stacked;
 use stacked::StackedLayout;
 pub use builder::ParleyTextFieldBuilder;
-pub use template::{FieldChrome, FieldHandlers, ParleyFieldTemplate, ThemedParleyFieldTemplate, static_content};
+pub use template::{
+    AreaChrome, AreaHandlers, AreaResizeDrag, FieldChrome, FieldHandlers, ParleyFieldTemplate,
+    ThemedParleyFieldTemplate, static_content,
+};
 
 #[path = "text_field/page.rs"]
 pub(crate) mod page;

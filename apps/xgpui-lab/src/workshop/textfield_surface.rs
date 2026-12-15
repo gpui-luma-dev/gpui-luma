@@ -18,8 +18,8 @@ use xgpui_luma::style::ThemeSource;
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
 use crate::parley_lab::text_field::{
-    FieldChrome, FieldHandlers, ParleyFieldTemplate, ParleyTextField, ParleyTextFieldEvent, ThemedParleyFieldTemplate,
-    static_content,
+    AreaChrome, AreaHandlers, FieldChrome, FieldHandlers, ParleyFieldTemplate, ParleyTextField, ParleyTextFieldEvent,
+    ThemedParleyFieldTemplate, static_content,
 };
 use crate::theme::Look;
 
@@ -204,6 +204,32 @@ impl ParleyFieldTemplate for PinnedParleyTemplate {
             style: self.base.resolve_style(state, enabled, &xgpui_luma::style::lss::Overrides::new()),
         };
         self.base.render(&pinned, content, handlers, window, cx)
+    }
+
+    fn render_area(
+        &self,
+        chrome: &AreaChrome<'_>,
+        content: AnyElement,
+        handlers: AreaHandlers,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> gpui::Stateful<gpui::Div> {
+        let Some(states) = &self.pinned else {
+            return self.base.render_area(chrome, content, handlers, window, cx);
+        };
+        let state = pinned_state(chrome.state, states);
+        let enabled = !states.has("disabled");
+        let pinned = AreaChrome {
+            id: chrome.id,
+            placeholder: chrome.placeholder,
+            show_placeholder: chrome.show_placeholder,
+            enabled,
+            full_width: chrome.full_width,
+            rows: chrome.rows,
+            state,
+            style: self.base.resolve_style(state, enabled, &xgpui_luma::style::lss::Overrides::new()),
+        };
+        self.base.render_area(&pinned, content, handlers, window, cx)
     }
 }
 
