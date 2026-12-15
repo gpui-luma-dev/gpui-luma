@@ -64,8 +64,13 @@ impl Fixture {
         let events = Rc::new(RefCell::new(Vec::new()));
         let sink = events.clone();
         cx.update(|cx| {
-            cx.subscribe(&field, move |_, event: &ParleyTextFieldEvent, _| sink.borrow_mut().push(event.clone()))
-                .detach()
+            // Hover comes and goes with the pointer and is checked on its own; the rest are the field's edits.
+            cx.subscribe(&field, move |_, event: &ParleyTextFieldEvent, _| {
+                if !matches!(event, ParleyTextFieldEvent::HoverChanged { .. }) {
+                    sink.borrow_mut().push(event.clone());
+                }
+            })
+            .detach()
         });
         let visual = VisualTestContext::from_window(window.into(), &cx);
         let mut fixture = Self { field, visual, events, secondary };
@@ -1337,4 +1342,13 @@ fn multiline_ime_reads_lf_and_preserves_utf16_selection() {
     assert_eq!(f.value(), "a\n𝄞\n€");
     f.keys(&format!("{}-z", f.secondary));
     assert_eq!(f.value(), "a\n");
+}
+
+#[test]
+fn state_reports_focus_and_invalid_as_the_sdk_field_does() {
+    let mut f = Fixture::with("a", |builder| builder.validator(Arc::new(|text: &str| !text.contains('1'))));
+    assert!(f.read(|field| field.state().focused), "the fixture focuses the field");
+    assert!(!f.read(|field| field.state().invalid));
+    f.keys("1");
+    assert!(f.read(|field| field.state().invalid), "typing a one breaks the validator");
 }

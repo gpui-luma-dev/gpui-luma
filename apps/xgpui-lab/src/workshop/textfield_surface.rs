@@ -1,20 +1,23 @@
-//! The SDK text field on the design surface page (issue #383). Its `.lss` (`textfield`) reads hover,
-//! focus, invalid and disabled; the field is invalid while its text holds a digit, so `:invalid` can be
-//! reached by typing one. Test mode's key follows hover and focus from the field's events.
+//! The SDK text field on the design surface page (issue #383), with the lab's Parley text field beside it (#105). Its
+//! `.lss` (`textfield`) reads hover, focus, invalid and disabled; the fields are invalid while their text holds a
+//! digit, so `:invalid` can be reached by typing one. Test mode's key follows hover and focus from either field's
+//! events, so the two engines can be compared state by state. The State matrix draws the template's chrome only, so
+//! it shows the SDK's cells for both.
 
 use std::sync::Arc;
 
-use gpui::{AnyElement, AnyView, App, Context, SharedString, Subscription, Window, prelude::*};
+use gpui::{AnyElement, AnyView, App, Context, Entity, Render, SharedString, Subscription, Window, div, prelude::*, px};
 use xgpui_luma::controls::text::StyledTextFieldTheme;
 use xgpui_luma::controls::textfield::{
     self, TextField, TextFieldEvent, TextFieldRenderModel, TextFieldState, TextFieldTemplate,
-    TextFieldTemplateHandlers, ThemedTextFieldTemplate,
+    TextFieldTemplateHandlers, TextFieldTheme, ThemedTextFieldTemplate,
 };
 use xgpui_luma::style::lss::Theme;
 use xgpui_luma::style::ThemeSource;
 
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
+use crate::parley_lab::text_field::{ParleyTextField, ParleyTextFieldEvent};
 use crate::theme::Look;
 
 /// The live field's placeholder, with ascenders and descenders.
@@ -27,15 +30,53 @@ pub(super) const STATES: [&str; 4] = ["hover", "focused", "invalid", "disabled"]
 
 pub(super) struct TextFieldSurface {
     field: TextField,
+    /// The lab's Parley field, drawn under the SDK field and bound the same way.
+    parley: Entity<ParleyTextField>,
+    /// The stage view: both fields, each under a small caption.
+    stage: Entity<CompareFields>,
+}
+
+/// The two fields on one stage, each under a small caption naming its text engine.
+struct CompareFields {
+    sdk: TextField,
+    parley: Entity<ParleyTextField>,
+}
+
+impl Render for CompareFields {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let caption = |text: &'static str| div().text_size(px(11.)).text_color(gpui::rgb(0x6b6b6b)).child(text);
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(14.))
+            .child(div().flex().flex_col().gap(px(4.)).child(caption("SDK · shape_line")).child(self.sdk.clone()))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(caption("Parley · paragraph API"))
+                    .child(self.parley.clone()),
+            )
+    }
+}
+
+/// Invalid while the text holds a digit, so `:invalid` can be reached by typing one.
+pub(super) fn no_digits() -> Arc<dyn Fn(&str) -> bool + Send + Sync> {
+    Arc::new(|text: &str| !text.chars().any(|c| c.is_ascii_digit()))
 }
 
 impl TextFieldSurface {
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let field = textfield::new("workshop-sdk-textfield")
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let field = textfield::new("workshop-sdk-textfield").placeholder(PLACEHOLDER).validator(no_digits()).spawn(cx);
+        let parley = ParleyTextField::new("workshop-parley-textfield")
+            .look(look)
+            .full_width(false)
             .placeholder(PLACEHOLDER)
-            .validator(Arc::new(|text: &str| !text.chars().any(|c| c.is_ascii_digit())))
+            .validator(no_digits())
             .spawn(cx);
-        Box::new(Self { field })
+        let stage = cx.new(|_| CompareFields { sdk: field.clone(), parley: parley.clone() });
+        Box::new(Self { field, parley, stage })
     }
 
     /// The SDK text field, for tests.
@@ -43,12 +84,22 @@ impl TextFieldSurface {
     pub(super) fn field(&self) -> TextField {
         self.field.clone()
     }
+
+    /// The Parley text field, for tests.
+    #[cfg(all(test, feature = "test-support"))]
+    pub(super) fn parley(&self) -> Entity<ParleyTextField> {
+        self.parley.clone()
+    }
+}
+
+/// The text-field theme for the `textfield` control in `theme`.
+pub(super) fn text_theme(theme: Theme) -> Arc<dyn TextFieldTheme> {
+    Arc::new(StyledTextFieldTheme::new(ThemeSource::Fixed(theme)))
 }
 
 /// The text-field template for the `textfield` control in `theme`.
 pub(super) fn template(theme: Theme) -> ThemedTextFieldTemplate {
-    let theme = StyledTextFieldTheme::new(ThemeSource::Fixed(theme));
-    ThemedTextFieldTemplate::new(Arc::new(theme))
+    ThemedTextFieldTemplate::new(text_theme(theme))
 }
 
 /// `live` with the picked states in place of its hover, focus and invalid.
@@ -134,16 +185,21 @@ impl SurfaceControl for TextFieldSurface {
     }
 
     fn view(&self) -> AnyView {
-        self.field.clone().into()
+        self.stage.clone().into()
     }
 
     fn bind(&self, theme: Theme, pinned: Option<&StateSet>, cx: &mut App) {
-        let template = PinnedTextFieldTemplate { base: template(theme), pinned: pinned.cloned() };
-        self.field.update(cx, |field, cx| field.set_template(Arc::new(template), cx));
+        let sdk_template = PinnedTextFieldTemplate { base: template(theme.clone()), pinned: pinned.cloned() };
+        self.field.update(cx, |field, cx| field.set_template(Arc::new(sdk_template), cx));
+        // The Parley field takes the same theme for its text and the same template for its chrome.
+        let parley_template = PinnedTextFieldTemplate { base: template(theme.clone()), pinned: pinned.cloned() };
+        self.parley
+            .update(cx, |field, cx| field.set_theme_and_template(text_theme(theme), Arc::new(parley_template), cx));
     }
 
     fn set_enabled(&self, enabled: bool, cx: &mut App) {
         self.field.update(cx, |field, cx| field.set_enabled(enabled, cx));
+        self.parley.update(cx, |field, cx| field.set_enabled(enabled, cx));
     }
 
     fn template_states(&self) -> Vec<&'static str> {
@@ -155,15 +211,27 @@ impl SurfaceControl for TextFieldSurface {
     }
 
     fn subscribe(&self, cx: &mut Context<ControlSide>, on_event: OnSurfaceEvent) -> Subscription {
-        cx.subscribe(&self.field, move |side: &mut ControlSide, field, event: &TextFieldEvent, cx| {
+        let on_parley = on_event;
+        let sdk = cx.subscribe(&self.field, move |side: &mut ControlSide, field, event: &TextFieldEvent, cx| {
             let state = match event {
                 TextFieldEvent::ValueChanged { .. } => Some(("invalid", field.read(cx).state().invalid)),
                 TextFieldEvent::FocusChanged { focused } => Some(("focused", *focused)),
                 TextFieldEvent::HoverChanged { hovered } => Some(("hover", *hovered)),
                 _ => None,
             };
-            on_event(side, SurfaceEvent { line: format!("{event:?}"), state }, cx);
-        })
+            on_event(side, SurfaceEvent { line: format!("SDK {event:?}"), state }, cx);
+        });
+        let parley =
+            cx.subscribe(&self.parley, move |side: &mut ControlSide, field, event: &ParleyTextFieldEvent, cx| {
+                let state = match event {
+                    ParleyTextFieldEvent::ValueChanged { .. } => Some(("invalid", field.read(cx).is_invalid())),
+                    ParleyTextFieldEvent::FocusChanged { focused } => Some(("focused", *focused)),
+                    ParleyTextFieldEvent::HoverChanged { hovered } => Some(("hover", *hovered)),
+                    ParleyTextFieldEvent::Submit { .. } => None,
+                };
+                on_parley(side, SurfaceEvent { line: format!("Parley {event:?}"), state }, cx);
+            });
+        Subscription::join(sdk, parley)
     }
 
     fn cell(
@@ -239,5 +307,30 @@ mod tests {
         side.update(cx, |side, cx| side.show_matrix(cx));
         cx.run_until_parked();
         assert!(cx.debug_bounds("workshop-surface-matrix-cell-0-0").is_some(), "matrix cells draw fields");
+    }
+
+    #[test]
+    fn the_parley_field_edits_and_drives_the_state_key_beside_the_sdk_field() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "textfield");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (sdk, parley) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<TextFieldSurface>().expect("a text field");
+            (surface.field(), surface.parley())
+        });
+
+        // Typing a digit into the Parley field makes it invalid, logs its event and moves the key.
+        cx.update(|window, cx| parley.read(cx).focus_handle(cx).focus(window, cx));
+        cx.run_until_parked();
+        cx.simulate_input("Jumpy 4");
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(parley.read(cx).value(), "Jumpy 4");
+            assert!(parley.read(cx).state().invalid);
+            assert_eq!(sdk.read(cx).value(), "", "the SDK field beside it is untouched");
+        });
+        let text = cx.update(|_, cx| side.read(cx).events_text(cx));
+        assert!(text.contains("Parley ValueChanged"), "its edits are logged: {text}");
+        assert!(cx.update(|_, cx| side.read(cx).state_on("invalid")), "the key follows :invalid");
     }
 }
