@@ -48,9 +48,15 @@ const AUTOSCROLL_MAX_LINES: f32 = 6.0;
 
 /// Semantic events, named as the SDK's `TextFieldEvent` and `TextAreaEvent`.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ParleyTextFieldEvent {
     /// The text changed; line breaks are `\n`.
     ValueChanged {
+        value: String,
+    },
+    /// Focus left and the user had changed the value since it gained focus (or since the last `Submit`). Enter in a
+    /// one-line field reports `Submit` instead; leaving after that without further edits reports nothing.
+    Commit {
         value: String,
     },
     /// Enter in a one-line field.
@@ -173,6 +179,12 @@ pub struct ParleyTextField {
     enabled: bool,
     options: Options,
     invalid: bool,
+    /// The value when the field gained focus or last submitted, while focused; `Commit` compares against it.
+    value_to_commit: Option<String>,
+    change_count: usize,
+    submit_count: usize,
+    focus_count: usize,
+    blur_count: usize,
     validator: Option<Validator>,
     aria_label: Option<SharedString>,
     undo_stack: Vec<Snapshot>,
@@ -322,6 +334,11 @@ impl ParleyTextField {
             enabled: builder.enabled,
             options: builder.options.clone(),
             invalid: false,
+            value_to_commit: None,
+            change_count: 0,
+            submit_count: 0,
+            focus_count: 0,
+            blur_count: 0,
             validator: builder.validator.clone(),
             aria_label: builder.aria_label.clone(),
             undo_stack: Vec::new(),
@@ -410,8 +427,31 @@ impl ParleyTextField {
         self.marked = None;
         self.geometry = None;
         self.recompute_invalid();
+        if self.value_to_commit.is_some() {
+            self.value_to_commit = Some(self.value());
+        }
         self.anchor = at(self.value.len());
         self.set_caret(self.anchor, false, cx);
+    }
+
+    /// How many `ValueChanged` events the field has emitted.
+    pub fn change_count(&self) -> usize {
+        self.change_count
+    }
+
+    /// How many `Submit` events the field has emitted.
+    pub fn submit_count(&self) -> usize {
+        self.submit_count
+    }
+
+    /// How many times the field gained focus.
+    pub fn focus_count(&self) -> usize {
+        self.focus_count
+    }
+
+    /// How many times the field lost focus.
+    pub fn blur_count(&self) -> usize {
+        self.blur_count
     }
 
     pub fn set_placeholder(&mut self, placeholder: impl Into<SharedString>, cx: &mut Context<Self>) {
@@ -1036,7 +1076,7 @@ impl ParleyTextField {
         self.reveal_caret = true;
         if changed {
             self.recompute_invalid();
-            cx.emit(ParleyTextFieldEvent::ValueChanged { value: self.value() });
+            self.emit_change(cx);
         }
         self.pause_caret_blink(cx);
         cx.notify();
@@ -1091,7 +1131,7 @@ impl ParleyTextField {
         self.geometry = None;
         self.reveal_caret = true;
         self.recompute_invalid();
-        cx.emit(ParleyTextFieldEvent::ValueChanged { value: self.value() });
+        self.emit_change(cx);
         self.pause_caret_blink(cx);
         cx.notify();
     }
@@ -1295,6 +1335,8 @@ impl ParleyTextField {
                 true
             }
             "enter" => {
+                self.submit_count += 1;
+                self.value_to_commit = Some(self.value());
                 cx.emit(ParleyTextFieldEvent::Submit { value: self.value() });
                 true
             }
@@ -1380,8 +1422,14 @@ impl ParleyTextField {
                 self.caret = at(self.value.len());
             }
             self.reveal_caret = true;
+            self.focus_count += 1;
+            self.value_to_commit = Some(self.value());
             self.start_caret_blink(cx);
         } else {
+            self.blur_count += 1;
+            if self.value_to_commit.take().is_some_and(|before| before != self.value()) {
+                cx.emit(ParleyTextFieldEvent::Commit { value: self.value() });
+            }
             if self.options.select_all_on_tab_focus {
                 self.caret = at(self.value.len());
                 self.anchor = self.caret;
@@ -1390,6 +1438,11 @@ impl ParleyTextField {
             self.caret_visible = false;
         }
         cx.emit(ParleyTextFieldEvent::FocusChanged { focused });
+    }
+
+    fn emit_change(&mut self, cx: &mut Context<Self>) {
+        self.change_count += 1;
+        cx.emit(ParleyTextFieldEvent::ValueChanged { value: self.value() });
     }
 
     fn start_caret_blink(&mut self, cx: &mut Context<Self>) {

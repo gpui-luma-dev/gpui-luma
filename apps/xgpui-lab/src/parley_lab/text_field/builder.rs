@@ -283,6 +283,31 @@ impl ParleyTextFieldBuilder {
         })
     }
 
+    /// Focus left after the user changed the value; see [`ParleyTextFieldEvent::Commit`].
+    pub fn on_commit<M: 'static>(
+        self,
+        cx: &Context<M>,
+        callback: impl Fn(&mut M, &String, &mut Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let ParleyTextFieldEvent::Commit { value } = event {
+                callback(owner, value, cx);
+            }
+        })
+    }
+
+    pub fn on_hover_changed<M: 'static>(
+        self,
+        cx: &Context<M>,
+        callback: impl Fn(&mut M, bool, &mut Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let ParleyTextFieldEvent::HoverChanged { hovered } = event {
+                callback(owner, *hovered, cx);
+            }
+        })
+    }
+
     pub fn on_focus_changed<M: 'static>(
         self,
         cx: &Context<M>,
