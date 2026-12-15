@@ -215,6 +215,7 @@ impl AttachmentTarget for ParleyTextField {
 }
 
 mod builder;
+mod callback;
 mod control;
 mod editing;
 mod ime;
@@ -232,6 +233,7 @@ use editing::{EditGroup, Snapshot};
 use text::*;
 
 pub use builder::ParleyTextFieldBuilder;
+pub use callback::ParleyTextFieldEventExt;
 
 pub use template::{
     AreaChrome, AreaHandlers, AreaResizeDrag, FieldChrome, FieldHandlers, ParleyFieldTemplate,

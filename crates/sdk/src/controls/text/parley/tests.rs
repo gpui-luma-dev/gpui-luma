@@ -1700,3 +1700,81 @@ fn attached_help_is_the_accessible_description() {
         assert_eq!(description(&field, cx), None, "clearing the help removes the description");
     });
 }
+
+/// The SDK text field's `set_overrides`, `set_font_family` and `set_template`: each changes what the control draws
+/// with, and is applied on the next frame.
+#[test]
+fn set_overrides_font_family_and_template_change_the_control() {
+    use crate::style::PartRead;
+    let mut f = Fixture::new("hello");
+    let background =
+        |f: &mut Fixture| f.read(|field| field.style_in(TextFieldState::default()).root().color("background"));
+    let before = background(&mut f);
+    let red = gpui::red();
+    let overrides = crate::style::lss::Overrides::new().set(
+        crate::style::lss::PartId::ROOT,
+        crate::style::lss::Prop::<crate::style::lss::Color>::new("background"),
+        crate::style::lss_color(red),
+    );
+    let field = f.field.clone();
+    f.visual.update(|_, cx| field.update(cx, |field, cx| field.set_overrides(overrides, cx)));
+    assert_eq!(background(&mut f), gpui::Hsla::from(crate::style::lss_color(red)));
+    assert_ne!(background(&mut f), before);
+
+    f.visual
+        .update(|_, cx| field.update(cx, |field, cx| field.set_font_family("Noto Sans Hebrew".into(), cx)));
+    assert_eq!(f.read(|field| field.font.family.to_string()), "Noto Sans Hebrew");
+    assert_eq!(
+        f.read(|field| field.style_in(TextFieldState::default()).root().font_family_name().to_string()),
+        "Noto Sans Hebrew",
+        "the chrome's font family follows too"
+    );
+    f.draw();
+
+    // A new template draws the chrome from the next frame on.
+    let theme = f.read(|field| field.theme.clone());
+    let template: Arc<dyn ParleyFieldTemplate> = Arc::new(
+        ThemedParleyFieldTemplate::new(theme)
+            .with_modifiers(vec![Box::new(|root, _| root.debug_selector(|| "swapped-template".into()))]),
+    );
+    assert!(f.visual.debug_bounds("swapped-template").is_none());
+    f.visual.update(|_, cx| field.update(cx, |field, cx| field.set_template(template, cx)));
+    f.draw();
+    assert!(f.visual.debug_bounds("swapped-template").is_some(), "the new template drew the chrome");
+}
+
+/// `ParleyTextFieldEventExt`: the same callbacks as the builder's, on a spawned entity.
+#[test]
+fn event_callbacks_register_on_the_spawned_entity() {
+    struct Owner {
+        log: Vec<String>,
+    }
+    let mut cx = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, test_backend::backend());
+    cx.update(|cx| crate::init(cx).unwrap());
+    let owner = cx.new(|_| Owner { log: Vec::new() });
+    let field = owner.update(&mut cx, |_, cx| {
+        ParleyTextField::new("ext")
+            .value("a")
+            .spawn(cx)
+            .on_value_changed(cx, |owner: &mut Owner, value, _| owner.log.push(format!("change {value}")))
+            .on_submit(cx, |owner: &mut Owner, value, _| owner.log.push(format!("submit {value}")))
+            .on_commit(cx, |owner: &mut Owner, value, _| owner.log.push(format!("commit {value}")))
+            .on_focus_changed(cx, |owner: &mut Owner, focused, _| owner.log.push(format!("focus {focused}")))
+            .on_hover_changed(cx, |owner: &mut Owner, hovered, _| owner.log.push(format!("hover {hovered}")))
+    });
+    field.update(&mut cx, |_, cx| {
+        for event in [
+            ParleyTextFieldEvent::ValueChanged { value: "b".into() },
+            ParleyTextFieldEvent::Submit { value: "b".into() },
+            ParleyTextFieldEvent::Commit { value: "b".into() },
+            ParleyTextFieldEvent::FocusChanged { focused: true },
+            ParleyTextFieldEvent::HoverChanged { hovered: true },
+        ] {
+            cx.emit(event);
+        }
+    });
+    assert_eq!(
+        owner.read_with(&cx, |owner, _| owner.log.clone()),
+        ["change b", "submit b", "commit b", "focus true", "hover true"]
+    );
+}
