@@ -49,12 +49,12 @@ xgpui-luma-look-radix = { version = "1.1.0", path = "crates/look-radix" }
 xgpui-luma-plot = { version = "1.1.0", path = "crates/plot" }
 luma-app-common = { path = "apps/common" }
 # Published libraries accept compatible xgpui 7.x releases; Cargo.lock pins local validation.
-gpui = { package = "xgpui", version = "7.0.0" }
+gpui = { package = "xgpui", version = "8.1.0" }
 xgpui-color = "0.5.1"
 lucide-svg-static = { package = "lucide-static-svg", version = "1.45.0" }
 gpui_platform = {
   package = "xgpui-platform",
-  version = "6.0.0",
+  version = "7.0.0",
   features = ["font-kit"],
 }
 image = "0.25"

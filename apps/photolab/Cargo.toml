@@ -20,12 +20,12 @@ log = "0.4"
 pollster = "0.4"
 rawler = "0.8.0"
 xgpui-color = { workspace = true }
-xgpui-gpu-interop = { version = "0.7.0", features = ["wgpu"] }
+xgpui-gpu-interop = { version = "0.8.0", features = ["wgpu"] }
 lucide-svg-static.workspace = true
 xgpui-luma.workspace = true
 xgpui-luma-color.workspace = true
 xgpui-luma-look-radix.workspace = true
-xgpui-shell = "0.7.0"
+xgpui-shell = "0.8.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
