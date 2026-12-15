@@ -1,4 +1,4 @@
-use gpui::{Context, IntoElement, MouseButton, Render, Window, div, list, prelude::*, px};
+use gpui::{Context, IntoElement, MouseButton, MouseDownEvent, Render, Window, div, list, prelude::*, px};
 
 use super::super::layout::{
     body_rows_height as layout_body_rows_height, compute_shell_height, effective_visible_rows, visible_row_height,
@@ -245,6 +245,10 @@ where
             .template
             .render(&render_model, header, body, window, cx)
             .track_focus(&self.focus_handle)
+            // A preserving table claims the press before GPUI focuses it; see `PointerFocusPolicy::claim_press`.
+            .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, window, _| {
+                this.model.pointer_focus.claim_press(window);
+            }))
             .key_context("LumaTableControl")
             .on_drag_move(cx.listener(Self::handle_drag_move))
             .on_drag_move(cx.listener(Self::handle_column_resize_move))

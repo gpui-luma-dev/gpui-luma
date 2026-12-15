@@ -516,3 +516,40 @@ fn embedded_editor_focus_does_not_authorize_tree_keys_or_default_wheel() {
         assert_eq!(page.read(app).scroll.offset().y, px(0.0));
     });
 }
+
+/// A row press with focus elsewhere: whether the tree then has keyboard focus, and which node became active.
+fn press_row_while_unfocused(policy: crate::interaction::PointerFocusPolicy) -> (bool, Option<SharedString>) {
+    let mut app = TestAppContext::single();
+    let (tree, cx) = app.add_window_view(|window, cx| {
+        window.activate_window();
+        TreeViewControl::from_builder(
+            TreeViewBuilder::new("pointer-focus-tree")
+                .items((0..10).map(|i| node(&i.to_string())))
+                .motion_enabled(false)
+                .pointer_focus_policy(policy),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    cx.update(|window, app| window.blur(app));
+    cx.run_until_parked();
+    cx.simulate_click(point(px(20.0), px(30.0)), Default::default());
+    cx.run_until_parked();
+    cx.update(|window, app| {
+        let tree = tree.read(app);
+        (tree.focus_handle.is_focused(window), tree.active_node_id().cloned())
+    })
+}
+
+#[test]
+fn a_row_press_takes_keyboard_focus_unless_the_policy_preserves_it() {
+    use crate::interaction::PointerFocusPolicy;
+    let (focused, active) = press_row_while_unfocused(PointerFocusPolicy::Focus);
+    assert!(focused, "by default a press focuses the tree");
+    assert!(active.is_some());
+
+    // `Preserve` runs the press (the row still becomes active) but leaves keyboard focus where it was.
+    let (focused, active_after) = press_row_while_unfocused(PointerFocusPolicy::Preserve);
+    assert!(!focused, "a preserving tree does not take keyboard focus");
+    assert_eq!(active_after, active, "but the press still activated the row");
+}

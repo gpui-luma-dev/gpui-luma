@@ -957,3 +957,45 @@ fn a_state_override_draws_one_row_hovered_without_changing_state() {
     assert_eq!(hovered_rows(cx), before + 1, "only the mapped row draws hovered");
     cx.update(|_, app| assert!(table.read(app).selected_indices().is_empty(), "state is untouched"));
 }
+
+/// A row press with focus elsewhere: whether the table then has keyboard focus, and which row it selected.
+fn press_row_while_unfocused(policy: crate::interaction::PointerFocusPolicy) -> (bool, Vec<usize>) {
+    let mut app = TestAppContext::single();
+    let (table, cx) = app.add_window_view(|window, cx| {
+        window.activate_window();
+        let mut table = TableControl::from_builder(
+            TableBuilder::new_typed("pointer-focus-table")
+                .items(rows(5))
+                .row_label(|row| row.id.to_string())
+                .row_enabled(|row| row.enabled)
+                .visible_rows(5)
+                .visible_row_height(30.0_f32)
+                .pointer_focus_policy(policy),
+            cx,
+        );
+        table.set_row_key(|row| row.id.to_string(), cx).unwrap();
+        table
+    });
+    cx.run_until_parked();
+    cx.update(|window, app| window.blur(app));
+    cx.run_until_parked();
+    cx.simulate_click(point(px(20.0), px(45.0)), Modifiers::default());
+    cx.run_until_parked();
+    cx.update(|window, app| {
+        let table = table.read(app);
+        (table.focus_handle.is_focused(window), table.selected_indices().to_vec())
+    })
+}
+
+#[test]
+fn a_row_press_takes_keyboard_focus_unless_the_policy_preserves_it() {
+    use crate::interaction::PointerFocusPolicy;
+    let (focused, selected) = press_row_while_unfocused(PointerFocusPolicy::Focus);
+    assert!(focused, "by default a press focuses the table");
+    assert_eq!(selected, [1]);
+
+    // `Preserve` runs the press (the row is still selected) but leaves keyboard focus where it was.
+    let (focused, selected) = press_row_while_unfocused(PointerFocusPolicy::Preserve);
+    assert!(!focused, "a preserving table does not take keyboard focus");
+    assert_eq!(selected, [1], "but the press still selected the row");
+}

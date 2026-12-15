@@ -229,13 +229,9 @@ impl Render for TextArea {
 
         root.track_focus(&self.focus_handle)
             .tab_stop(self.model.enabled)
-            // GPUI focuses a pressed element that tracks a focus handle, unless the press is marked handled first,
-            // and it does so before this control's own press handler runs. A preserving area claims the press in
-            // the capture phase so `PointerFocusPolicy::Preserve` leaves keyboard focus where it was.
+            // A preserving area claims the press before GPUI focuses it; see `PointerFocusPolicy::claim_press`.
             .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, window, _| {
-                if this.model.pointer_focus == crate::interaction::PointerFocusPolicy::Preserve {
-                    window.prevent_default();
-                }
+                this.model.pointer_focus.claim_press(window);
             }))
             .on_hover(self.template_handlers(cx).hover)
             .on_mouse_down(MouseButton::Left, cx.listener(Self::handle_mouse_down))
