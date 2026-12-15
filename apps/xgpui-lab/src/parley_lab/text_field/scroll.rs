@@ -1,8 +1,16 @@
-//! The SDK's wheel policies, copied for the lab (#105): `WheelScrollPolicy`, `ScrollBoundaryPolicy` and
-//! `WheelFocusScope` are public but the methods that apply them are crate-private. The lab uses the SDK's types, so the
-//! setting names and meanings are the SDK text area's.
+//! The SDK's interaction policies, copied for the lab (#105): `WheelScrollPolicy`, `ScrollBoundaryPolicy`,
+//! `WheelFocusScope` and `PointerFocusPolicy` are public but the methods that apply them are crate-private. The lab uses
+//! the SDK's types, so the setting names and meanings are the SDK text area's.
 use gpui::{App, FocusHandle, Window};
-use xgpui_luma::interaction::{ScrollBoundaryPolicy, WheelFocusScope, WheelScrollPolicy};
+use xgpui_luma::interaction::{PointerFocusPolicy, ScrollBoundaryPolicy, WheelFocusScope, WheelScrollPolicy};
+
+/// Take keyboard focus for a pointer press, unless the policy leaves it with its owner. The press itself (placing the
+/// caret, selecting) happens either way.
+pub(super) fn apply_pointer_focus(policy: PointerFocusPolicy, focus: &FocusHandle, window: &mut Window, cx: &mut App) {
+    if policy == PointerFocusPolicy::Focus {
+        focus.focus(window, cx);
+    }
+}
 
 /// Whether wheel input applies, given whether the configured focus scope owns focus.
 pub(super) fn wheel_accepts(policy: WheelScrollPolicy, focused: bool) -> bool {

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use gpui::{App, AppContext, Context, Div, Entity, Font, SharedString, Stateful, TextDirection};
 use xgpui_luma::{
     controls::textfield::{TextFieldTheme, Validator},
-    interaction::{ScrollBoundaryPolicy, ScrollInteraction, WheelFocusScope, WheelScrollPolicy},
+    interaction::{PointerFocusPolicy, ScrollBoundaryPolicy, ScrollInteraction, WheelFocusScope, WheelScrollPolicy},
     controls::button::ControlIcon,
     infra::callbacks::EventCallbacks,
 };
@@ -37,6 +37,7 @@ pub struct ParleyTextFieldBuilder {
     pub(super) overrides: xgpui_luma::style::lss::Overrides,
     pub(super) options: Options,
     pub(super) scroll_interaction: ScrollInteraction,
+    pub(super) pointer_focus: PointerFocusPolicy,
     pub(super) validator: Option<Validator>,
     pub(super) aria_label: Option<SharedString>,
     modifiers: Vec<TemplateModifier>,
@@ -62,6 +63,7 @@ impl ParleyTextFieldBuilder {
             overrides: xgpui_luma::style::lss::Overrides::new(),
             options: Options::default(),
             scroll_interaction: ScrollInteraction::DOCUMENT,
+            pointer_focus: PointerFocusPolicy::default(),
             validator: None,
             aria_label: None,
             modifiers: Vec::new(),
@@ -130,6 +132,13 @@ impl ParleyTextFieldBuilder {
         Arc::new(
             ThemedParleyFieldTemplate::new(self.resolve_theme(cx)).with_modifiers(std::mem::take(&mut self.modifiers)),
         )
+    }
+
+    /// Whether a pointer press in a text area takes keyboard focus (`Focus`, the default) or leaves it where it is
+    /// (`Preserve`), as the SDK text area's. A one-line field always takes focus on a press, as the SDK field does.
+    pub fn pointer_focus_policy(mut self, policy: PointerFocusPolicy) -> Self {
+        self.pointer_focus = policy;
+        self
     }
 
     /// Wheel eligibility of a text area, independent of the other wheel settings, as the SDK text area's.
