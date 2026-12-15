@@ -210,12 +210,13 @@ impl ParleyFieldTemplate for PinnedParleyTemplate {
         &self,
         chrome: &AreaChrome<'_>,
         content: AnyElement,
+        scrollbar: Option<AnyElement>,
         handlers: AreaHandlers,
         window: &mut Window,
         cx: &mut App,
     ) -> gpui::Stateful<gpui::Div> {
         let Some(states) = &self.pinned else {
-            return self.base.render_area(chrome, content, handlers, window, cx);
+            return self.base.render_area(chrome, content, scrollbar, handlers, window, cx);
         };
         let state = pinned_state(chrome.state, states);
         let enabled = !states.has("disabled");
@@ -229,7 +230,7 @@ impl ParleyFieldTemplate for PinnedParleyTemplate {
             state,
             style: self.base.resolve_style(state, enabled, &xgpui_luma::style::lss::Overrides::new()),
         };
-        self.base.render_area(&pinned, content, handlers, window, cx)
+        self.base.render_area(&pinned, content, scrollbar, handlers, window, cx)
     }
 }
 

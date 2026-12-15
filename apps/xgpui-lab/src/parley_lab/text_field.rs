@@ -19,9 +19,9 @@ use std::{cell::Cell, ops::Range, sync::Arc, time::Duration};
 
 use anyhow::Result;
 use gpui::{
-    Div, DragMoveEvent, Role, Stateful, AnyElement, App, Bounds, ClipboardItem, ContentMask, Context,
-    ElementInputHandler, EntityInputHandler, EventEmitter, DispatchPhase, FocusHandle, Focusable, Font, FontId,
-    FontRun, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParagraphPosition,
+    Div, DragMoveEvent, Entity, Role, Subscription, Stateful, AnyElement, App, Bounds, ClipboardItem, ContentMask,
+    Context, ElementInputHandler, EntityInputHandler, EventEmitter, DispatchPhase, FocusHandle, Focusable, Font,
+    FontId, FontRun, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParagraphPosition,
     ParagraphShapeOptions, Pixels, PlatformParagraphLayout, Point, Render, SharedString, ScrollEvent, Task,
     TextAffinity, TextDirection, UTF16Selection, VisualDirection, Window, canvas, div, fill, point, prelude::*, px,
     size,
@@ -30,9 +30,11 @@ use unicode_segmentation::UnicodeSegmentation;
 use xgpui_luma::{
     controls::{
         button::ControlIcon,
+        scrollbar::{Scrollbar, ScrollbarEvent, ScrollbarOrientation},
         text::DEFAULT_MAX_CLIPBOARD_PASTE_BYTES,
         textfield::{TextFieldState, TextFieldTheme, Validator},
     },
+    interaction::{ScrollBoundaryPolicy, ScrollInteraction, WheelFocusScope, WheelScrollPolicy},
     style::lss::{Overrides, PartId, Prop, Resolved},
 };
 
@@ -150,6 +152,17 @@ pub struct ParleyTextField {
     rows: Option<usize>,
     /// A resize drag in progress: where the pointer started (window y) and the rows then.
     resize: Option<(f32, usize)>,
+    /// A text area's vertical scrollbar; `None` for a one-line field. It shows while the text overflows.
+    scrollbar: Option<Entity<Scrollbar>>,
+    /// Whether the text overflows its viewport, as of the last layout: the scrollbar and its gutter show.
+    scrollable: bool,
+    /// The furthest the text scrolls, as of the last layout, so the wheel knows whether it moved the text.
+    max_scroll: Pixels,
+    /// What the scrollbar was last told, so it is updated only when it changes: (content, visible, scroll, enabled).
+    scrollbar_sync: Option<(Pixels, Pixels, Pixels, bool)>,
+    /// Wheel settings, as the SDK text area's: eligibility, boundary and which focus counts.
+    scroll_interaction: ScrollInteraction,
+    _scrollbar_subscription: Option<Subscription>,
     /// Base direction of every line; `Auto` takes each line's first strong character.
     direction: TextDirection,
     /// The text system honors `direction` (any paragraph layout: the native
@@ -274,6 +287,20 @@ impl ParleyTextField {
     pub(crate) fn from_builder(mut builder: ParleyTextFieldBuilder, cx: &mut Context<Self>) -> Self {
         let theme = builder.resolve_theme(cx);
         let template = builder.take_template(cx);
+        let scrollbar = builder.rows.map(|_| {
+            Scrollbar::new(format!("{}-scrollbar", builder.id))
+                .orientation(ScrollbarOrientation::Vertical)
+                .spawn(cx)
+        });
+        // The bar scrolls the text; the text's own scroll position is the source of truth.
+        let scrollbar_subscription = scrollbar.as_ref().map(|bar| {
+            cx.subscribe(bar, |this: &mut Self, _, event: &ScrollbarEvent, cx| {
+                if let ScrollbarEvent::ValueChanged { value } = event {
+                    this.scroll = px(*value);
+                    cx.notify(); // The next prepare clamps the offset.
+                }
+            })
+        });
         let mut this = Self {
             id: builder.id,
             theme,
@@ -281,6 +308,12 @@ impl ParleyTextField {
             font: builder.font,
             rows: builder.rows,
             resize: None,
+            scrollbar,
+            scrollable: false,
+            max_scroll: px(0.0),
+            scrollbar_sync: None,
+            scroll_interaction: builder.scroll_interaction,
+            _scrollbar_subscription: scrollbar_subscription,
             direction: builder.direction,
             honors_direction: false,
             enabled: builder.enabled,
@@ -399,6 +432,29 @@ impl ParleyTextField {
 
     pub fn is_enabled(&self) -> bool {
         self.enabled
+    }
+
+    /// Current wheel settings, as the SDK text area's.
+    pub fn scroll_interaction(&self) -> ScrollInteraction {
+        self.scroll_interaction
+    }
+
+    /// Change wheel eligibility without resetting focus, selection or position.
+    pub fn set_wheel_scroll_policy(&mut self, policy: WheelScrollPolicy, cx: &mut Context<Self>) {
+        self.scroll_interaction.wheel = policy;
+        cx.notify();
+    }
+
+    /// Change the boundary policy without resetting focus, selection or position.
+    pub fn set_scroll_boundary_policy(&mut self, policy: ScrollBoundaryPolicy, cx: &mut Context<Self>) {
+        self.scroll_interaction.boundary = policy;
+        cx.notify();
+    }
+
+    /// Change the wheel focus scope without resetting focus, selection or position.
+    pub fn set_wheel_focus_scope(&mut self, policy: WheelFocusScope, cx: &mut Context<Self>) {
+        self.scroll_interaction.focus_scope = policy;
+        cx.notify();
     }
 
     /// The interaction state the field draws with, as the SDK's `TextField::state`.
@@ -631,7 +687,13 @@ impl ParleyTextField {
     }
 
     /// Lay out for this frame, keep the caret visible and record geometry.
-    fn prepare(&mut self, viewport: Bounds<Pixels>, look: &Face, window: &Window) -> Option<Geometry> {
+    fn prepare(
+        &mut self,
+        viewport: Bounds<Pixels>,
+        look: &Face,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Geometry> {
         self.honors_direction = window.text_system().paragraph_support().supports_layout();
         let layout = match self.layout(viewport.size.width, look, window) {
             Ok(layout) => {
@@ -682,6 +744,10 @@ impl ParleyTextField {
         };
         let geometry = Geometry { viewport, origin, layout, line_height: px(look.typography.line_height) };
         self.geometry = Some(geometry.clone());
+        self.max_scroll = max_scroll;
+        if multiline {
+            self.sync_scrollbar(content, visible, px(look.typography.line_height), cx);
+        }
         Some(geometry)
     }
 
@@ -841,14 +907,61 @@ impl ParleyTextField {
         self.preferred_x = Some(x);
     }
 
+    /// The wheel scrolls a text area the way the SDK's does: only when the wheel policy accepts it (a focus-required
+    /// policy needs the focus scope's handle focused), and the boundary policy decides whether an event that moved
+    /// nothing is consumed or passes on to an ancestor.
     fn scroll_wheel(&mut self, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.is_multiline() {
+        if !self.is_multiline() || !self.enabled {
+            return;
+        }
+        let policy = self.scroll_interaction;
+        let bar_focus = self.scrollbar.as_ref().map(|bar| bar.read(cx).focus_handle(cx));
+        let focused = scroll::scope_focused(policy.focus_scope, &self.focus, bar_focus.as_ref(), window, cx);
+        if !scroll::wheel_accepts(policy.wheel, focused) {
             return;
         }
         let line_height = px(self.look(window).typography.line_height);
-        self.scroll -= event.delta.pixel_delta(line_height).y;
-        cx.stop_propagation();
-        cx.notify(); // The next prepare clamps the offset.
+        let delta = event.delta.pixel_delta(line_height).y;
+        if !delta.as_f32().is_finite() || delta.as_f32() == 0.0 {
+            return;
+        }
+        let before = self.scroll;
+        self.scroll = (self.scroll - delta).clamp(px(0.0), self.max_scroll);
+        let moved = self.scroll != before;
+        if moved {
+            cx.notify(); // The next prepare lays the text out at the new offset.
+        }
+        if scroll::boundary_consumes(policy.boundary, moved) {
+            cx.stop_propagation();
+        }
+    }
+
+    /// Tell the scrollbar the text's extent, viewport and position, and show or hide it as the text overflows.
+    /// Called from layout; the bar is updated only when what it shows changes.
+    fn sync_scrollbar(&mut self, content: Pixels, visible: Pixels, line_height: Pixels, cx: &mut Context<Self>) {
+        let Some(bar) = self.scrollbar.clone() else {
+            return;
+        };
+        let scrollable = self.max_scroll > px(0.5);
+        let enabled = self.enabled && scrollable;
+        let synced = (content, visible, self.scroll, enabled);
+        if self.scrollbar_sync != Some(synced) {
+            self.scrollbar_sync = Some(synced);
+            let (visible_px, content_px, value) =
+                (visible.as_f32().max(1.0), content.as_f32().max(1.0), self.scroll.as_f32());
+            let step = line_height.as_f32().max(1.0);
+            bar.update(cx, |bar, cx| {
+                bar.set_length(visible_px, cx);
+                bar.set_step(step, cx);
+                bar.set_page_step((visible_px * 0.85).max(step), cx);
+                bar.set_viewport(0.0, content_px, value, value + visible_px, cx);
+                bar.set_enabled(enabled, cx);
+            });
+        }
+        if scrollable != self.scrollable {
+            self.scrollable = scrollable;
+            cx.notify(); // The gutter and bar appear or go.
+        }
     }
 
     fn set_caret(&mut self, caret: ParagraphPosition, extend: bool, cx: &mut Context<Self>) {
@@ -1071,6 +1184,10 @@ impl ParleyTextField {
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if !self.enabled {
             cx.stop_propagation();
+            return;
+        }
+        // A key the scrollbar owns (it can hold focus inside the area) is not text input.
+        if !self.focus.is_focused(window) {
             return;
         }
         if self.marked.is_some() {
@@ -1346,7 +1463,7 @@ impl Render for ParleyTextField {
             {
                 let entity = entity.clone();
                 let look = canvas_look.clone();
-                move |bounds, window, cx| entity.update(cx, |this, _| this.prepare(bounds, &look, window))
+                move |bounds, window, cx| entity.update(cx, |this, cx| this.prepare(bounds, &look, window, cx))
             },
             move |bounds, geometry, window, cx| {
                 if dragging {
@@ -1435,6 +1552,18 @@ impl Render for ParleyTextField {
             state,
             style,
         };
+        // The bar goes while the text fits; keep keyboard focus with the text then, as the SDK area does.
+        if !self.scrollable
+            && let Some(bar) = &self.scrollbar
+            && bar.read(cx).focus_handle(cx).is_focused(window)
+        {
+            if self.enabled {
+                self.focus.focus(window, cx);
+            } else {
+                window.blur(cx);
+            }
+        }
+        let scrollbar = self.scrollbar.clone().filter(|_| self.scrollable).map(IntoElement::into_any_element);
         let handlers = AreaHandlers {
             key_down: Box::new(cx.listener(Self::key_down)),
             resize_down: Box::new(cx.listener(Self::resize_down)),
@@ -1443,7 +1572,7 @@ impl Render for ParleyTextField {
         };
         let chrome = self.accessible(
             self.template
-                .render_area(&chrome_model, text.into_any_element(), handlers, window, cx)
+                .render_area(&chrome_model, text.into_any_element(), scrollbar, handlers, window, cx)
                 .track_focus(&self.focus),
         );
         self.pointer_wrapper(cx).on_scroll(cx.listener(Self::scroll_wheel)).child(chrome).into_any_element()
@@ -1662,6 +1791,7 @@ impl EntityInputHandler for ParleyTextField {
 
 #[path = "text_field/builder.rs"]
 mod builder;
+mod scroll;
 mod template;
 #[path = "text_field/stacked.rs"]
 mod stacked;

@@ -150,11 +150,13 @@ pub trait ParleyFieldTemplate: Send + Sync {
     ) -> Stateful<Div>;
 
     /// A text area's chrome with `content` in the text slot: the box, the focus ring and, while enabled, the resize
-    /// handle at the bottom-right corner.
+    /// handle at the bottom-right corner. `scrollbar` is the vertical bar while the text overflows: the box reserves a
+    /// gutter for it at the right edge.
     fn render_area(
         &self,
         chrome: &AreaChrome<'_>,
         content: AnyElement,
+        scrollbar: Option<AnyElement>,
         handlers: AreaHandlers,
         window: &mut Window,
         cx: &mut App,
@@ -278,6 +280,7 @@ impl ParleyFieldTemplate for ThemedParleyFieldTemplate {
         &self,
         chrome: &AreaChrome<'_>,
         content: AnyElement,
+        scrollbar: Option<AnyElement>,
         handlers: AreaHandlers,
         _window: &mut Window,
         _cx: &mut App,
@@ -309,6 +312,7 @@ impl ParleyFieldTemplate for ThemedParleyFieldTemplate {
             })
             .child(div().absolute().inset_0().overflow_hidden().child(content));
 
+        let scrollbar_width = px(geometry.textarea_scrollbar_width);
         let resize_color = look.border.opacity(geometry.textarea_resize_opacity);
         let resize_handle = div()
             .id("resize-handle")
@@ -348,7 +352,8 @@ impl ParleyFieldTemplate for ThemedParleyFieldTemplate {
             .h(control_height)
             .flex()
             .items_start()
-            .px(px(look.padding_x))
+            .pl(px(look.padding_x))
+            .pr(px(look.padding_x) + if scrollbar.is_some() { scrollbar_width } else { px(0.0) })
             .py(px(look.padding_y))
             .bg(look.background)
             .border(px(look.border_width))
@@ -361,6 +366,19 @@ impl ParleyFieldTemplate for ThemedParleyFieldTemplate {
             .when(!chrome.enabled, |control| control.cursor_not_allowed())
             .when(look.opacity < 1.0, |control| control.opacity(look.opacity))
             .child(text_viewport)
+            .when_some(scrollbar, |control, bar| {
+                control.child(
+                    div()
+                        .absolute()
+                        .top(px(geometry.textarea_scrollbar_inset))
+                        .right(px(geometry.textarea_scrollbar_inset))
+                        .bottom(px(geometry.textarea_scrollbar_inset))
+                        .w(scrollbar_width)
+                        .flex()
+                        .justify_center()
+                        .child(bar),
+                )
+            })
             .when(chrome.enabled, |control| control.child(resize_handle));
 
         if chrome.enabled

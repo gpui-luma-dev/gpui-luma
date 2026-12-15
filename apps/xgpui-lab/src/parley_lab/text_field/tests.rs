@@ -1398,3 +1398,115 @@ fn a_disabled_area_ignores_a_press_on_the_resize_handle() {
     });
     assert!(f.read(|field| field.resize.is_none()), "a disabled area does not start a resize");
 }
+
+/// An area with `rows` rows over `lines` short lines, with the caret at the top, drawn.
+fn scrolled_area(
+    lines: usize,
+    rows: usize,
+    configure: fn(ParleyTextFieldBuilder) -> ParleyTextFieldBuilder,
+) -> Fixture {
+    let text = (0..lines).map(|line| format!("line {line}")).collect::<Vec<_>>().join("\n");
+    let mut f = Fixture::with(&text, move |builder| configure(builder.rows(rows)));
+    let top = format!("{}-up", f.secondary);
+    f.keys(&top);
+    f.draw();
+    f
+}
+
+fn wheel_down(f: &mut Fixture, pixels: f32) {
+    let center = f.geometry().viewport.center();
+    f.visual.simulate_event(ScrollEvent {
+        position: center,
+        delta: gpui::ScrollDelta::Pixels(point(px(0.0), px(-pixels))),
+        ..Default::default()
+    });
+    f.draw();
+}
+
+#[test]
+fn the_scrollbar_shows_only_while_the_text_overflows() {
+    let mut f = scrolled_area(12, 3, |builder| builder);
+    assert!(f.read(|field| field.scrollable), "twelve lines overflow three rows");
+    assert!(f.read(|field| field.scrollbar.is_some()));
+    let mut f = scrolled_area(2, 3, |builder| builder);
+    assert!(!f.read(|field| field.scrollable), "two lines fit three rows");
+    let mut line = Fixture::new("one line");
+    assert!(line.read(|field| field.scrollbar.is_none()), "a one-line field has no scrollbar");
+}
+
+#[test]
+fn dragging_the_scrollbar_scrolls_the_text_and_the_bar_follows_the_wheel() {
+    let mut f = scrolled_area(12, 3, |builder| builder);
+    let (bar, line_height) =
+        f.read(|field| (field.scrollbar.clone().unwrap(), field.geometry.clone().unwrap().line_height));
+    // The bar reports a new position: the text scrolls to it.
+    f.visual.update(|_, cx| {
+        bar.update(cx, |_, cx| {
+            cx.emit(xgpui_luma::controls::scrollbar::ScrollbarEvent::ValueChanged { value: 2.0 * line_height.as_f32() })
+        })
+    });
+    f.draw();
+    assert_eq!(f.read(|field| field.scroll()), line_height * 2.0);
+    // The wheel moves the text, and the next layout tells the bar.
+    wheel_down(&mut f, 10.0);
+    assert_eq!(f.read(|field| field.scroll()), line_height * 2.0 + px(10.0));
+    let synced = f.read(|field| field.scrollbar_sync.expect("the bar was told").2);
+    assert_eq!(synced, line_height * 2.0 + px(10.0), "the bar's position follows the text");
+}
+
+#[test]
+fn the_wheel_policy_decides_whether_the_text_scrolls() {
+    use xgpui_luma::interaction::WheelScrollPolicy;
+    let mut pointer = scrolled_area(12, 3, |builder| builder);
+    wheel_down(&mut pointer, 20.0);
+    assert_eq!(pointer.read(|field| field.scroll()), px(20.0), "the default scrolls under the pointer");
+
+    let mut pass = scrolled_area(12, 3, |builder| builder.wheel_scroll_policy(WheelScrollPolicy::PassThrough));
+    wheel_down(&mut pass, 20.0);
+    assert_eq!(pass.read(|field| field.scroll()), px(0.0), "pass-through leaves the wheel to ancestors");
+
+    // Focus-required: the fixture focuses the field, so unfocus it and the wheel does nothing.
+    let mut focused = scrolled_area(12, 3, |builder| builder.wheel_scroll_policy(WheelScrollPolicy::RequireFocus));
+    wheel_down(&mut focused, 20.0);
+    assert_eq!(focused.read(|field| field.scroll()), px(20.0), "a focused area accepts a focus-required wheel");
+    focused.visual.update(|window, cx| window.blur(cx));
+    focused.draw();
+    wheel_down(&mut focused, 20.0);
+    assert_eq!(focused.read(|field| field.scroll()), px(20.0), "an unfocused area ignores it");
+}
+
+#[test]
+fn wheel_settings_change_without_resetting_the_area() {
+    use xgpui_luma::interaction::{ScrollBoundaryPolicy, WheelFocusScope, WheelScrollPolicy};
+    let mut f = scrolled_area(12, 3, |builder| builder);
+    assert_eq!(f.read(|field| field.scroll_interaction()), xgpui_luma::interaction::ScrollInteraction::DOCUMENT);
+    let field = f.field.clone();
+    f.visual.update(|_, cx| {
+        field.update(cx, |field, cx| {
+            field.set_wheel_scroll_policy(WheelScrollPolicy::RequireFocus, cx);
+            field.set_scroll_boundary_policy(ScrollBoundaryPolicy::Contain, cx);
+            field.set_wheel_focus_scope(WheelFocusScope::Owner, cx);
+        })
+    });
+    let interaction = f.read(|field| field.scroll_interaction());
+    assert_eq!(
+        (interaction.wheel, interaction.boundary, interaction.focus_scope),
+        (WheelScrollPolicy::RequireFocus, ScrollBoundaryPolicy::Contain, WheelFocusScope::Owner)
+    );
+}
+
+#[test]
+fn a_key_the_scrollbar_owns_is_not_typed_into_the_area() {
+    use gpui::Focusable as _;
+    let mut f = scrolled_area(12, 3, |builder| builder);
+    let before = f.value();
+    let bar = f.read(|field| field.scrollbar.clone().unwrap());
+    f.visual.update(|window, cx| {
+        let focus = bar.read(cx).focus_handle(cx);
+        focus.focus(window, cx);
+    });
+    f.draw();
+    // Enter is a key press the control handles itself (a text area inserts a line break).
+    f.keys("enter");
+    assert_eq!(f.value(), before, "keys while the scrollbar has focus do not edit the text");
+}
