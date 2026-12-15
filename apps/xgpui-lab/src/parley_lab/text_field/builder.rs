@@ -11,6 +11,7 @@ use std::sync::Arc;
 use gpui::{App, AppContext, Context, Div, Entity, Font, SharedString, Stateful, TextDirection};
 use xgpui_luma::{
     controls::textfield::{TextFieldTheme, Validator},
+    interaction::{ScrollBoundaryPolicy, ScrollInteraction, WheelFocusScope, WheelScrollPolicy},
     controls::button::ControlIcon,
     infra::callbacks::EventCallbacks,
 };
@@ -35,6 +36,7 @@ pub struct ParleyTextFieldBuilder {
     pub(super) enabled: bool,
     pub(super) overrides: xgpui_luma::style::lss::Overrides,
     pub(super) options: Options,
+    pub(super) scroll_interaction: ScrollInteraction,
     pub(super) validator: Option<Validator>,
     pub(super) aria_label: Option<SharedString>,
     modifiers: Vec<TemplateModifier>,
@@ -59,6 +61,7 @@ impl ParleyTextFieldBuilder {
             enabled: true,
             overrides: xgpui_luma::style::lss::Overrides::new(),
             options: Options::default(),
+            scroll_interaction: ScrollInteraction::DOCUMENT,
             validator: None,
             aria_label: None,
             modifiers: Vec::new(),
@@ -127,6 +130,25 @@ impl ParleyTextFieldBuilder {
         Arc::new(
             ThemedParleyFieldTemplate::new(self.resolve_theme(cx)).with_modifiers(std::mem::take(&mut self.modifiers)),
         )
+    }
+
+    /// Wheel eligibility of a text area, independent of the other wheel settings, as the SDK text area's.
+    pub fn wheel_scroll_policy(mut self, policy: WheelScrollPolicy) -> Self {
+        self.scroll_interaction.wheel = policy;
+        self
+    }
+
+    /// Whether the wheel chains to an ancestor at the text's ends (`Chain`, the default) or is always consumed
+    /// (`Contain`), as the SDK text area's.
+    pub fn scroll_boundary_policy(mut self, policy: ScrollBoundaryPolicy) -> Self {
+        self.scroll_interaction.boundary = policy;
+        self
+    }
+
+    /// Which focus qualifies for focus-required wheel input, as the SDK text area's.
+    pub fn wheel_focus_scope(mut self, policy: WheelFocusScope) -> Self {
+        self.scroll_interaction.focus_scope = policy;
+        self
     }
 
     pub fn value(mut self, value: impl Into<String>) -> Self {
