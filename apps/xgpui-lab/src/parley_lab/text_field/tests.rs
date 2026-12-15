@@ -1352,3 +1352,49 @@ fn state_reports_focus_and_invalid_as_the_sdk_field_does() {
     f.keys("1");
     assert!(f.read(|field| field.state().invalid), "typing a one breaks the validator");
 }
+
+#[test]
+fn dragging_the_resize_handle_sizes_the_area_by_whole_rows() {
+    // The SDK text area's rule: a row per line height of drag, between 1 and 40 rows.
+    let mut f = Fixture::area("a\nb\nc", 3);
+    let field = f.field.clone();
+    let resize = |f: &mut Fixture, y: f32| {
+        f.visual.update(|_, cx| field.update(cx, |field, cx| field.resize_to(y, 100.0, 3, 20.0, cx)));
+        f.draw();
+        f.read(|field| field.visible_rows())
+    };
+    assert_eq!(f.read(|field| field.visible_rows()), Some(3));
+    assert_eq!(resize(&mut f, 140.0), Some(5), "two line heights down: two more rows");
+    assert_eq!(resize(&mut f, 110.0), Some(4), "half a line height rounds to the nearest row");
+    assert_eq!(resize(&mut f, -900.0), Some(1), "never fewer than one row");
+    assert_eq!(resize(&mut f, 9000.0), Some(40), "never more than forty rows");
+}
+
+#[test]
+fn a_one_line_field_has_no_rows_to_resize() {
+    let mut f = Fixture::new("one line");
+    let field = f.field.clone();
+    f.visual.update(|_, cx| field.update(cx, |field, cx| field.resize_to(500.0, 100.0, 1, 20.0, cx)));
+    assert_eq!(f.read(|field| field.visible_rows()), None);
+}
+
+#[test]
+fn a_disabled_area_ignores_a_press_on_the_resize_handle() {
+    let mut f = Fixture::area("text", 3);
+    f.read(|field| assert!(field.resize.is_none()));
+    let field = f.field.clone();
+    f.visual.update(|_, cx| field.update(cx, |field, cx| field.set_enabled(false, cx)));
+    f.visual.update(|window, cx| {
+        field.update(cx, |field, cx| {
+            let event = gpui::MouseDownEvent {
+                button: MouseButton::Left,
+                position: point(px(10.0), px(10.0)),
+                modifiers: Default::default(),
+                click_count: 1,
+                first_mouse: false,
+            };
+            field.resize_down(&event, window, cx);
+        })
+    });
+    assert!(f.read(|field| field.resize.is_none()), "a disabled area does not start a resize");
+}
