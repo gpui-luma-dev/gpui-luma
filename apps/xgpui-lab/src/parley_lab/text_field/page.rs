@@ -171,6 +171,7 @@ impl TextFieldPage {
                         this.last_event = match event {
                             ParleyTextFieldEvent::ValueChanged { value } => format!("{label}: changed to {value:?}"),
                             ParleyTextFieldEvent::Submit { value } => format!("{label}: submitted {value:?}"),
+                            ParleyTextFieldEvent::Commit { value } => format!("{label}: committed {value:?}"),
                             ParleyTextFieldEvent::FocusChanged { focused } => format!("{label}: focused {focused}"),
                             // Hover is too noisy for the last-event line.
                             ParleyTextFieldEvent::HoverChanged { .. } => return,

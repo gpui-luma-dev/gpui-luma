@@ -176,6 +176,22 @@ impl<A: LookAxes> LookBuilder<A> {
         self.configure(|inner| inner.on_submit(cx, callback))
     }
 
+    pub fn on_commit<M: 'static>(
+        self,
+        cx: &Context<M>,
+        callback: impl Fn(&mut M, &String, &mut Context<M>) + 'static,
+    ) -> Self {
+        self.configure(|inner| inner.on_commit(cx, callback))
+    }
+
+    pub fn on_hover_changed<M: 'static>(
+        self,
+        cx: &Context<M>,
+        callback: impl Fn(&mut M, bool, &mut Context<M>) + 'static,
+    ) -> Self {
+        self.configure(|inner| inner.on_hover_changed(cx, callback))
+    }
+
     pub fn on_focus_changed<M: 'static>(
         self,
         cx: &Context<M>,

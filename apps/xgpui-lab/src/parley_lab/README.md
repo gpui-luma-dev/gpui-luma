@@ -65,7 +65,8 @@ Without `--text-system=parley`, the Text Field tab edits through the native fall
 | Content | `value`, `placeholder`, `font`, `rows(n)` (makes it a text area) |
 | Options (SDK names) | `enabled`, `prefix_icon`, `tab_stop`, `compact`, `full_width`, `clean_on_escape`, `select_all_on_tab_focus`, `propagate_home_end_to_parent`, `max_clipboard_paste_bytes`, `validator` |
 | Lab additions | `allow_tab_character`, `aria_label`, `direction(TextDirection)` (base direction of every line; `Auto` by default, so an empty or digits-only right-to-left field needs `RightToLeft`) |
-| Callbacks (SDK `EventCallbacks`) | `on_event`, `on_value_changed`, `on_submit`, `on_focus_changed` |
+| Callbacks (SDK `EventCallbacks`) | `on_event`, `on_value_changed`, `on_commit`, `on_submit`, `on_focus_changed`, `on_hover_changed` |
+| Counters (control) | `change_count`, `submit_count`, `focus_count`, `blur_count`, as the SDK text field's. `ParleyTextFieldEvent` is `#[non_exhaustive]`; `Commit` fires once when focus leaves after an edit (a `Submit` or `set_value` resets the baseline), in a text area too |
 
 The look resolves in this order: the explicit `look`, then the ambient `Look` global, then `Look::built_in()`.
 

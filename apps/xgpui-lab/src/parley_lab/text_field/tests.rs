@@ -1653,3 +1653,73 @@ fn the_pointer_focus_policy_changes_without_resetting_the_area() {
     assert_eq!(f.read(|field| field.pointer_focus_policy()), PointerFocusPolicy::Preserve);
     assert_eq!(f.value(), "abcdef");
 }
+
+/// SDK `TextField` commit and counters: `Commit` reports once when focus leaves after an edit, `Submit` resets the
+/// baseline, and the counters count what was emitted.
+#[test]
+fn commit_reports_an_edit_when_focus_leaves_and_the_counters_count() {
+    let commits =
+        |f: &Fixture| f.events.borrow().iter().filter(|e| matches!(e, ParleyTextFieldEvent::Commit { .. })).count();
+    let leave = |f: &mut Fixture| {
+        f.visual.update(|window, cx| window.blur(cx));
+        f.draw();
+    };
+    // Focus gained at construction; leaving without an edit commits nothing.
+    let mut f = Fixture::new("abc");
+    leave(&mut f);
+    assert_eq!(commits(&f), 0, "no edit, no commit");
+    assert_eq!(f.read(|field| (field.focus_count(), field.blur_count())), (1, 1));
+
+    // An edit commits once, with the value, before the focus change.
+    f.focus();
+    f.keys("x");
+    leave(&mut f);
+    assert_eq!(commits(&f), 1);
+    let events = f.events.borrow().clone();
+    let at = events.iter().position(|e| matches!(e, ParleyTextFieldEvent::Commit { .. })).unwrap();
+    assert_eq!(events[at], ParleyTextFieldEvent::Commit { value: f.value() });
+    assert_eq!(events[at + 1], ParleyTextFieldEvent::FocusChanged { focused: false });
+    assert_eq!(f.read(|field| (field.change_count(), field.focus_count(), field.blur_count())), (1, 2, 2));
+
+    // Leaving again without a further edit reports nothing.
+    f.focus();
+    leave(&mut f);
+    assert_eq!(commits(&f), 1);
+
+    // Enter submits and resets the baseline, so leaving afterwards is not a commit.
+    f.focus();
+    f.keys("y enter");
+    assert_eq!(f.read(|field| field.submit_count()), 1);
+    leave(&mut f);
+    assert_eq!(commits(&f), 1, "submitted, then left without further edits");
+
+    // `set_value` while focused moves the baseline: programmatic text is not an edit.
+    f.focus();
+    f.visual.update(|_, cx| f.field.update(cx, |field, cx| field.set_value("fresh", cx)));
+    leave(&mut f);
+    assert_eq!(commits(&f), 1, "set_value is not a user edit");
+}
+
+/// The builder's `on_commit` and `on_hover_changed` callbacks, through both look-owned builders' forwarding.
+#[test]
+fn commit_and_hover_callbacks_reach_the_owner() {
+    struct Owner {
+        log: Vec<String>,
+    }
+    let backend = crate::parley_lab::Engine::new().unwrap().backend.clone();
+    let mut cx = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, backend);
+    cx.update(|cx| xgpui_luma::init(cx).unwrap());
+    let owner = cx.new(|_| Owner { log: Vec::new() });
+    let field = owner.update(&mut cx, |_, cx| {
+        looks::radix::TextField::new("commit")
+            .value("a")
+            .on_commit(cx, |owner: &mut Owner, value, _| owner.log.push(format!("commit {value}")))
+            .on_hover_changed(cx, |owner: &mut Owner, hovered, _| owner.log.push(format!("hover {hovered}")))
+            .spawn(cx)
+    });
+    field.update(&mut cx, |field, cx| {
+        cx.emit(ParleyTextFieldEvent::Commit { value: field.value() });
+        cx.emit(ParleyTextFieldEvent::HoverChanged { hovered: true });
+    });
+    assert_eq!(owner.read_with(&cx, |owner, _| owner.log.clone()), ["commit a", "hover true"]);
+}
