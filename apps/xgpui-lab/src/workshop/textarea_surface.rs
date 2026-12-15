@@ -49,8 +49,10 @@ struct CompareAreas {
 impl Render for CompareAreas {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let caption = |text: &'static str| div().text_size(px(11.)).text_color(gpui::rgb(0x6b6b6b)).child(text);
+        // Fill the box the stage gives the area (its width, zoom and resize), as the SDK area did on its own.
         div()
-            .w(px(STAGE_WIDTH))
+            .debug_selector(|| "workshop-textarea-compare".into())
+            .w_full()
             .flex()
             .flex_col()
             .gap(px(14.))
@@ -323,5 +325,25 @@ mod tests {
         let text = cx.update(|_, cx| side.read(cx).events_text(cx));
         assert!(text.contains("Parley ValueChanged"), "its edits are logged: {text}");
         assert!(cx.update(|_, cx| side.read(cx).state_on("invalid")), "the key follows :invalid");
+    }
+
+    #[test]
+    fn both_areas_fill_the_stage_as_it_is_zoomed() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "textarea");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let widths = |cx: &mut gpui::VisualTestContext| {
+            cx.run_until_parked();
+            let stage = cx.debug_bounds("workshop-surface-control").expect("the stage control");
+            let compare = cx.debug_bounds("workshop-textarea-compare").expect("the two areas");
+            (f32::from(stage.size.width), f32::from(compare.size.width))
+        };
+        let (stage, compare) = widths(cx);
+        assert_eq!(stage, compare, "the areas fill the stage at actual size");
+
+        side.update(cx, |side, cx| side.choose_zoom(2., cx));
+        let (stage, compare) = widths(cx);
+        assert!(stage > 400., "the stage grows with the zoom: {stage}");
+        assert_eq!(stage, compare, "and the areas grow with it");
     }
 }
