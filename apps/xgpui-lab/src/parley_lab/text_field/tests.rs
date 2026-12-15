@@ -1510,3 +1510,50 @@ fn a_key_the_scrollbar_owns_is_not_typed_into_the_area() {
     f.keys("enter");
     assert_eq!(f.value(), before, "keys while the scrollbar has focus do not edit the text");
 }
+
+/// Press the text in `f` with the window's focus cleared, and say whether the field took keyboard focus and where
+/// the caret went.
+fn press_while_unfocused(f: &mut Fixture) -> (bool, usize) {
+    f.visual.update(|window, cx| window.blur(cx));
+    f.draw();
+    let point = f.point_at(3);
+    f.visual.simulate_click(point, Modifiers::default());
+    f.draw();
+    let field = f.field.clone();
+    let focused = f.visual.update(|window, cx| field.read(cx).focus.is_focused(window));
+    (focused, f.selection().1)
+}
+
+#[test]
+fn a_text_area_press_takes_focus_unless_the_policy_preserves_it() {
+    use xgpui_luma::interaction::PointerFocusPolicy;
+    let mut focus = Fixture::with("abcdef", |builder| builder.rows(2));
+    assert_eq!(focus.read(|field| field.pointer_focus_policy()), PointerFocusPolicy::Focus);
+    assert_eq!(press_while_unfocused(&mut focus), (true, 3), "by default a press focuses and places the caret");
+
+    let mut keep =
+        Fixture::with("abcdef", |builder| builder.rows(2).pointer_focus_policy(PointerFocusPolicy::Preserve));
+    assert_eq!(
+        press_while_unfocused(&mut keep),
+        (false, 3),
+        "a preserving area still places the caret but leaves keyboard focus where it was"
+    );
+}
+
+#[test]
+fn a_one_line_field_always_takes_focus_on_a_press() {
+    use xgpui_luma::interaction::PointerFocusPolicy;
+    let mut f = Fixture::with("abcdef", |builder| builder.pointer_focus_policy(PointerFocusPolicy::Preserve));
+    assert_eq!(press_while_unfocused(&mut f).0, true, "the SDK text field has no pointer-focus policy");
+}
+
+#[test]
+fn the_pointer_focus_policy_changes_without_resetting_the_area() {
+    use xgpui_luma::interaction::PointerFocusPolicy;
+    let mut f = Fixture::with("abcdef", |builder| builder.rows(2));
+    let field = f.field.clone();
+    f.visual
+        .update(|_, cx| field.update(cx, |field, cx| field.set_pointer_focus_policy(PointerFocusPolicy::Preserve, cx)));
+    assert_eq!(f.read(|field| field.pointer_focus_policy()), PointerFocusPolicy::Preserve);
+    assert_eq!(f.value(), "abcdef");
+}

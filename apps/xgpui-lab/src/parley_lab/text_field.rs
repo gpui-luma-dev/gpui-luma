@@ -34,7 +34,7 @@ use xgpui_luma::{
         text::DEFAULT_MAX_CLIPBOARD_PASTE_BYTES,
         textfield::{TextFieldState, TextFieldTheme, Validator},
     },
-    interaction::{ScrollBoundaryPolicy, ScrollInteraction, WheelFocusScope, WheelScrollPolicy},
+    interaction::{PointerFocusPolicy, ScrollBoundaryPolicy, ScrollInteraction, WheelFocusScope, WheelScrollPolicy},
     style::lss::{Overrides, PartId, Prop, Resolved},
 };
 
@@ -162,6 +162,8 @@ pub struct ParleyTextField {
     scrollbar_sync: Option<(Pixels, Pixels, Pixels, bool)>,
     /// Wheel settings, as the SDK text area's: eligibility, boundary and which focus counts.
     scroll_interaction: ScrollInteraction,
+    /// Whether a pointer press in a text area takes keyboard focus. A one-line field always does.
+    pointer_focus: PointerFocusPolicy,
     _scrollbar_subscription: Option<Subscription>,
     /// Base direction of every line; `Auto` takes each line's first strong character.
     direction: TextDirection,
@@ -313,6 +315,7 @@ impl ParleyTextField {
             max_scroll: px(0.0),
             scrollbar_sync: None,
             scroll_interaction: builder.scroll_interaction,
+            pointer_focus: builder.pointer_focus,
             _scrollbar_subscription: scrollbar_subscription,
             direction: builder.direction,
             honors_direction: false,
@@ -432,6 +435,17 @@ impl ParleyTextField {
 
     pub fn is_enabled(&self) -> bool {
         self.enabled
+    }
+
+    /// Whether a pointer press in a text area takes keyboard focus, as the SDK text area's.
+    pub fn pointer_focus_policy(&self) -> PointerFocusPolicy {
+        self.pointer_focus
+    }
+
+    /// Change the pointer-focus policy without resetting focus, selection or position.
+    pub fn set_pointer_focus_policy(&mut self, policy: PointerFocusPolicy, cx: &mut Context<Self>) {
+        self.pointer_focus = policy;
+        cx.notify();
     }
 
     /// Current wheel settings, as the SDK text area's.
@@ -1300,7 +1314,11 @@ impl ParleyTextField {
             cx.stop_propagation();
             return;
         }
-        window.focus(&self.focus, cx);
+        if self.is_multiline() {
+            scroll::apply_pointer_focus(self.pointer_focus, &self.focus, window, cx);
+        } else {
+            window.focus(&self.focus, cx);
+        }
         let Some(hit) = self.hit(event.position) else {
             return;
         };
@@ -1646,6 +1664,14 @@ impl ParleyTextField {
                 cx.notify();
             }))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
+            // GPUI focuses a focusable element when it is pressed, unless the press is marked handled first. That
+            // happens before this control's own press handler, so a preserving text area claims the press here,
+            // in the capture phase.
+            .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, window, _| {
+                if this.is_multiline() && this.pointer_focus == PointerFocusPolicy::Preserve {
+                    window.prevent_default();
+                }
+            }))
     }
 
     /// A press on the resize handle starts a resize and takes the press from the text selection under it.
