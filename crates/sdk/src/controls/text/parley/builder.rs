@@ -175,7 +175,7 @@ impl ParleyTextFieldBuilder {
         self
     }
 
-    /// Fill the width available (the default here; the SDK's default is `false`).
+    /// Fill the width available; `false` by default, as the SDK text field and text area.
     pub fn full_width(mut self, full_width: bool) -> Self {
         self.options.full_width = full_width;
         self

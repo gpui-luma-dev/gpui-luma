@@ -97,9 +97,8 @@ The look resolves in this order: the explicit `look`, then the ambient `Look` gl
 | The template draws the text from the render model | The lab's `ParleyFieldTemplate` draws the chrome and takes the Parley text as a content slot (`FieldChrome` carries only what the chrome draws). `render_area` does the same for a text area (`AreaChrome`), with the resize handle: a drag sizes it from 1 to 40 rows as the SDK's does. The area shows the SDK's vertical `Scrollbar` while its text overflows, synced both ways, and takes the SDK's three wheel settings (`wheel_scroll_policy`, `scroll_boundary_policy`, `wheel_focus_scope`; default `DOCUMENT`, so the wheel chains at the ends). `pointer_focus_policy` (`Focus` or `Preserve`) takes effect for a text area; a one-line field always focuses on a press, as the SDK field does. `Preserve` keeps focus here by claiming the press in the capture phase: GPUI focuses a pressed focusable element unless the press is marked handled first, and the SDK text area's setting did not keep focus for that reason (a probe test confirmed it; the SDK fix is #596, on `main` once merged) |
 | `AttachmentHost` for role, tooltips and description | Role, value, placeholder and label set directly on the focused element |
 | `observe_theme_revision` invalidates caches | The look is resolved every frame; layout caching is GPUI's frame cache plus a per-revision width cache |
-| `TextFieldEventExt`, `TextField` entity alias, `#[non_exhaustive]` events | none of these |
-| Control setters `set_template`, `set_font_family`, `set_look_override`; `state()`; change, submit, focus and blur counts | missing |
-| `full_width` defaults to `false` | defaults to `true` |
+| `TextFieldEventExt` and the `TextField` entity alias | neither |
+| Control setters `set_template`, `set_font_family`, `set_look_override` | missing |
 | Tests inside each module (`#[cfg(test)] mod tests`) | Tests in `tests.rs` and `sdk_parity_tests.rs` beside the module |
 | Disabled or invalid fields drop the focus ring's room (a known SDK bug, #105, #110) | A transparent ring keeps the room, so the size never changes |
 

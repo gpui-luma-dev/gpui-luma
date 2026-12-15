@@ -101,7 +101,7 @@ impl Default for Options {
             prefix_icon: None,
             tab_stop: true,
             compact: false,
-            full_width: true,
+            full_width: false,
             clean_on_escape: false,
             select_all_on_tab_focus: false,
             propagate_home_end_to_parent: false,
