@@ -11,7 +11,7 @@ use xgpui_luma::controls::{
 use xgpui_luma::prelude::HasPresenter;
 use xgpui_luma_look_radix::{self as radix, Look};
 
-use super::{ParleyTextField, ParleyTextFieldEvent};
+use super::{ParleyTextField, ParleyTextFieldEvent, looks};
 use crate::screen::{Hero, LabScreen, PanelShell, TextRole, properties, text};
 
 /// Index of the field that starts disabled.
@@ -158,7 +158,7 @@ impl TextFieldPage {
             .enumerate()
             .map(|(index, (label, value, placeholder, rows, _))| {
                 let label = *label;
-                let builder = ParleyTextField::new(format!("parley-text-field-{index}"))
+                let builder = looks::radix::TextField::new(format!("parley-text-field-{index}"))
                     .look(&look)
                     .surface()
                     .font(font())

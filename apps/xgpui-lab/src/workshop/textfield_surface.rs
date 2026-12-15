@@ -72,7 +72,7 @@ pub(super) fn no_digits() -> Arc<dyn Fn(&str) -> bool + Send + Sync> {
 impl TextFieldSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
         let field = textfield::new("workshop-sdk-textfield").placeholder(PLACEHOLDER).validator(no_digits()).spawn(cx);
-        let parley = ParleyTextField::new("workshop-parley-textfield")
+        let parley = crate::parley_lab::text_field::looks::radix::TextField::new("workshop-parley-textfield")
             .look(look)
             .full_width(false)
             .placeholder(PLACEHOLDER)

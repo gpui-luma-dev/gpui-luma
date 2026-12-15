@@ -288,7 +288,7 @@ impl ParleyTextField {
     /// The control a builder describes; `spawn` also binds its callbacks.
     pub(crate) fn from_builder(mut builder: ParleyTextFieldBuilder, cx: &mut Context<Self>) -> Self {
         let theme = builder.resolve_theme(cx);
-        let template = builder.take_template(cx);
+        let template = builder.take_template(theme.clone());
         let scrollbar = builder.rows.map(|_| {
             Scrollbar::new(format!("{}-scrollbar", builder.id))
                 .orientation(ScrollbarOrientation::Vertical)
@@ -1817,6 +1817,8 @@ impl EntityInputHandler for ParleyTextField {
 
 #[path = "text_field/builder.rs"]
 mod builder;
+#[allow(dead_code)] // Mirrors the look crates; the lab page uses one look.
+pub mod looks;
 mod scroll;
 mod template;
 #[path = "text_field/stacked.rs"]
