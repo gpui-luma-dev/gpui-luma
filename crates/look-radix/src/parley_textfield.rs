@@ -6,13 +6,14 @@
 //! `Look::built_in()`.
 use std::sync::Arc;
 
-use gpui::{App, AppContext, Context, Div, Entity, Font, SharedString, Stateful, TextDirection};
+use gpui::{App, Context, Div, Entity, Font, SharedString, Stateful, TextDirection};
 use xgpui_luma::{
     controls::{
         button::ControlIcon,
         parley_text as sdk,
         textfield::{TextFieldTheme, Validator},
     },
+    infra::attachments::TooltipEntityExt as _,
     interaction::{PointerFocusPolicy, ScrollBoundaryPolicy, WheelFocusScope, WheelScrollPolicy},
 };
 
@@ -26,15 +27,18 @@ struct Axes {
 }
 
 impl Axes {
-    /// The theme for these axes, resolved when the control is built.
-    fn theme(&self, cx: &App) -> Arc<dyn TextFieldTheme> {
-        let look = self
-            .look
+    /// The explicit, ambient or built-in look, at these axes' size.
+    fn resolve_look(&self, cx: &App) -> Look {
+        self.look
             .clone()
             .or_else(|| cx.try_global::<Look>().cloned())
             .unwrap_or_else(Look::built_in)
-            .with_size(self.size.control_size());
-        textfield_theme_with(&look, self.variant)
+            .with_size(self.size.control_size())
+    }
+
+    /// The theme for these axes, resolved when the control is built.
+    fn theme(&self, cx: &App) -> Arc<dyn TextFieldTheme> {
+        textfield_theme_with(&self.resolve_look(cx), self.variant)
     }
 }
 
@@ -84,8 +88,10 @@ impl ParleyTextField {
         self.inner.theme_from(move |cx| axes.theme(cx))
     }
 
-    pub fn spawn(self, cx: &mut impl AppContext) -> Entity<sdk::ParleyTextField> {
-        self.into_sdk_builder().spawn(cx)
+    /// Spawn the control, with this look's tooltip theme bound for help attached to it.
+    pub fn spawn(self, cx: &mut App) -> Entity<sdk::ParleyTextField> {
+        let tooltip = crate::tooltip::tooltip_theme(&self.axes.resolve_look(cx));
+        self.into_sdk_builder().spawn(cx).with_tooltip_theme(tooltip, cx)
     }
 
     /// Adjust the SDK builder, for an option not forwarded here.

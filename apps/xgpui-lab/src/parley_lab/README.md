@@ -95,16 +95,13 @@ The look resolves in this order: the explicit `look`, then the ambient `Look` gl
 | Shared editing in `text/editing.rs` (`handle_key_down`, `EditableTextPolicy`, `KeyHandlingResult`) on character indices | Editing written inline, on byte positions with direction affinity |
 | Look-neutral SDK builder (`template(..)`, `size(ControlSize)`), with a look-owned builder on top (`radix::TextField`) | The same split: a look-neutral builder (`theme(..)`, no look or size) with `ParleyTextField` in each look crate on top; the template is the lab's, not `template(..)` |
 | The template draws the text from the render model | The lab's `ParleyFieldTemplate` draws the chrome and takes the Parley text as a content slot (`FieldChrome` carries only what the chrome draws). `render_area` does the same for a text area (`AreaChrome`), with the resize handle: a drag sizes it from 1 to 40 rows as the SDK's does. The area shows the SDK's vertical `Scrollbar` while its text overflows, synced both ways, and takes the SDK's three wheel settings (`wheel_scroll_policy`, `scroll_boundary_policy`, `wheel_focus_scope`; default `DOCUMENT`, so the wheel chains at the ends). `pointer_focus_policy` (`Focus` or `Preserve`) takes effect for a text area; a one-line field always focuses on a press, as the SDK field does. `Preserve` keeps focus here by claiming the press in the capture phase: GPUI focuses a pressed focusable element unless the press is marked handled first, and the SDK text area's setting did not keep focus for that reason (a probe test confirmed it; the SDK fix is #596, on `main` once merged) |
-| `AttachmentHost` for role, tooltips and description | Role, value, placeholder and label set directly on the focused element |
-| `observe_theme_revision` invalidates caches | The look is resolved every frame; layout caching is GPUI's frame cache plus a per-revision width cache |
+| `AttachmentHost` for role, tooltips and description | The same: `help`, `tooltip` and `clear_tooltip` work on the entity (`TooltipEntityExt`) and the help text is the accessible description; the role, value, placeholder and label are set directly on the focused element |
+| `observe_theme_revision` invalidates caches | The same: a theme revision change clears the width cache and repaints; the look is otherwise resolved every frame |
 | `TextFieldEventExt` and the `TextField` entity alias | neither |
 | Control setters `set_template`, `set_font_family`, `set_look_override` | missing |
 | Tests inside each module (`#[cfg(test)] mod tests`) | Tests in `tests.rs` and `sdk_parity_tests.rs` beside the module |
 | Disabled or invalid fields drop the focus ring's room (a known SDK bug, #105, #110) | A transparent ring keeps the room, so the size never changes |
 
-Before migrating into the SDK, it needs restructuring to that layout, with behaviour and tests unchanged:
-- separate field and area controls;
-- a model / state / control split;
-- shared editing on byte positions;
-- a look-neutral builder;
-- a text slot in `TextFieldTemplate`.
+Now in the SDK, the control follows the SDK's layout except for these, recorded on #105:
+- One control: `rows(n)` makes a text area, instead of separate field and area controls.
+- Its own editing core. The SDK's shared `handle_key_down` and editing helpers work on character indices and logical movement; this control works on byte positions with direction affinity and moves visually. Sharing would need a position-model-agnostic core extracted from the SDK's existing text field and text area, which is a separate design decision.
