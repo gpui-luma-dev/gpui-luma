@@ -39,7 +39,7 @@ impl Fixture {
     /// A field with builder options applied on top of the standard ones.
     pub(super) fn with(
         value: &str,
-        configure: impl FnOnce(ParleyTextFieldBuilder) -> ParleyTextFieldBuilder + 'static,
+        configure: impl FnOnce(looks::radix::TextField) -> looks::radix::TextField + 'static,
     ) -> Self {
         let mut cx = if native_text_system() {
             TestAppContext::single()
@@ -56,8 +56,9 @@ impl Fixture {
         let look = crate::theme::default_look();
         let value = value.to_owned();
         let window = cx.open_window(size(px(WIDTH), px(200.0)), move |_, cx| {
-            let builder = ParleyTextField::new("test-field").look(&look).surface().font(page::font()).value(value);
-            let builder = configure(builder);
+            let builder =
+                looks::radix::TextField::new("test-field").look(&look).surface().font(page::font()).value(value);
+            let builder = configure(builder).into_neutral();
             ParleyTextField::from_builder(builder, cx)
         });
         let field = window.root(&mut cx).unwrap();
@@ -488,29 +489,86 @@ fn disabled_control_ignores_input_and_gives_up_focus() {
 }
 
 /// Background a builder's resolved theme gives a resting, enabled field.
-fn resolved_background(builder: &ParleyTextFieldBuilder, cx: &App) -> Hsla {
+fn resolved_background(mut builder: ParleyTextFieldBuilder, cx: &App) -> Hsla {
     let theme = builder.resolve_theme(cx);
     use xgpui_luma::style::PartRead;
     theme.resolve_style(TextFieldState::default(), true).root().color("background")
 }
 
 #[test]
-fn look_resolves_explicit_then_ambient_then_built_in() {
+fn radix_look_resolves_explicit_then_ambient_then_built_in() {
+    use super::looks::radix::TextField;
     use xgpui_luma_look_radix::Look;
     let cx = TestAppContext::single();
     cx.update(|cx| {
         xgpui_luma::init(cx).unwrap();
         let lab = crate::theme::default_look().as_ref().clone();
         let built_in = Look::built_in();
-        let builder = || ParleyTextField::new("look");
-        let built_in_background = resolved_background(&builder(), cx);
-        let lab_background = resolved_background(&builder().look(&lab), cx);
+        let background = |field: TextField, cx: &App| resolved_background(field.into_neutral(), cx);
+        let built_in_background = background(TextField::new("look"), cx);
+        let lab_background = background(TextField::new("look").look(&lab), cx);
         assert_ne!(built_in_background, lab_background, "the two looks must differ for this test");
-        assert_eq!(built_in_background, resolved_background(&builder().look(&built_in), cx));
+        assert_eq!(built_in_background, background(TextField::new("look").look(&built_in), cx));
         // A shell installs its look as the ambient one.
         cx.set_global(lab.clone());
-        assert_eq!(resolved_background(&builder(), cx), lab_background, "ambient look");
-        assert_eq!(resolved_background(&builder().look(&built_in), cx), built_in_background, "explicit wins");
+        assert_eq!(background(TextField::new("look"), cx), lab_background, "ambient look");
+        assert_eq!(background(TextField::new("look").look(&built_in), cx), built_in_background, "explicit wins");
+    });
+}
+
+#[test]
+fn shadcn_look_resolves_explicit_then_ambient_then_built_in() {
+    use super::looks::shadcn::TextField;
+    use xgpui_luma::theme::ThemeMode;
+    use xgpui_luma_look_shadcn::{ShadcnLook, ShadcnTextFieldStyle};
+    let cx = TestAppContext::single();
+    cx.update(|cx| {
+        xgpui_luma::init(cx).unwrap();
+        let background = |field: TextField, cx: &App| resolved_background(field.into_neutral(), cx);
+        // The built-in look is shared, so each look here is its own copy of the bundled CSS.
+        let light = ShadcnLook::from_css_str(xgpui_luma_look_shadcn::FALLBACK_CSS).unwrap();
+        light.set_mode(ThemeMode::Light);
+        let dark = ShadcnLook::from_css_str(xgpui_luma_look_shadcn::FALLBACK_CSS).unwrap();
+        dark.set_mode(ThemeMode::Dark);
+        let style = |style| TextField::new("look").style(style);
+        let primary_light = background(style(ShadcnTextFieldStyle::Primary).look(&light), cx);
+        let primary_dark = background(style(ShadcnTextFieldStyle::Primary).look(&dark), cx);
+        assert_ne!(primary_light, primary_dark, "the two looks must differ for this test");
+        // The style axis picks a different theme within one look.
+        let surface_light = background(style(ShadcnTextFieldStyle::Surface).look(&light), cx);
+        assert_ne!(primary_light, surface_light, "style axis");
+        // A shell installs its look as the ambient one; an explicit look wins.
+        cx.set_global(dark.clone());
+        assert_eq!(background(style(ShadcnTextFieldStyle::Primary), cx), primary_dark, "ambient look");
+        assert_eq!(background(style(ShadcnTextFieldStyle::Primary).look(&light), cx), primary_light, "explicit wins");
+    });
+}
+
+#[test]
+fn a_neutral_builder_draws_with_a_given_theme_or_the_sdk_default() {
+    let cx = TestAppContext::single();
+    cx.update(|cx| {
+        xgpui_luma::init(cx).unwrap();
+        let default = resolved_background(ParleyTextField::new("neutral"), cx);
+        let sdk_default = {
+            use xgpui_luma::style::PartRead;
+            xgpui_luma::controls::textfield::default_textfield_theme()
+                .resolve_style(TextFieldState::default(), true)
+                .root()
+                .color("background")
+        };
+        assert_eq!(default, sdk_default, "no theme: the SDK's default");
+        // A theme from either look goes through the same neutral entry point.
+        let radix = xgpui_luma_look_radix::textfield_theme_with(
+            crate::theme::default_look().as_ref(),
+            xgpui_luma_look_radix::TextFieldVariant::Surface,
+        );
+        let given = resolved_background(ParleyTextField::new("neutral").theme(radix.clone()), cx);
+        let expected = {
+            use xgpui_luma::style::PartRead;
+            radix.resolve_style(TextFieldState::default(), true).root().color("background")
+        };
+        assert_eq!(given, expected, "a given theme");
     });
 }
 
@@ -539,12 +597,13 @@ fn one_line_chrome_comes_from_the_lab_template_with_modifiers() {
     cx.update(|cx| xgpui_luma::init(cx).unwrap());
     let look = crate::theme::default_look();
     let window = cx.open_window(size(px(WIDTH), px(80.0)), move |_, cx| {
-        let builder = ParleyTextField::new("templated")
+        let builder = looks::radix::TextField::new("templated")
             .look(&look)
             .surface()
             .font(page::font())
             .value("hello")
-            .with_template_modifier(|root, _| root.debug_selector(|| "template-root".into()));
+            .with_template_modifier(|root, _| root.debug_selector(|| "template-root".into()))
+            .into_neutral();
         ParleyTextField::from_builder(builder, cx)
     });
     let field = window.root(&mut cx).unwrap();
@@ -565,6 +624,43 @@ fn one_line_chrome_comes_from_the_lab_template_with_modifiers() {
     assert_eq!(viewport.left(), chrome.left() + inset);
     assert_eq!(viewport.right(), chrome.right() - inset);
     assert!(viewport.top() > chrome.top() && viewport.bottom() < chrome.bottom());
+}
+
+/// The control is look-neutral: a Shadcn-themed field lays out its text inside the template's content slot, as a
+/// Radix-themed one does, for a one-line field and an area.
+#[test]
+fn a_shadcn_themed_field_and_area_draw_their_text_in_the_template_slot() {
+    use super::looks::shadcn::TextField;
+    use xgpui_luma_look_shadcn::ShadcnLook;
+    let backend = crate::parley_lab::Engine::new().unwrap().backend.clone();
+    let mut cx = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, backend);
+    cx.update(|cx| xgpui_luma::init(cx).unwrap());
+    let look = ShadcnLook::from_css_str(xgpui_luma_look_shadcn::FALLBACK_CSS).unwrap();
+    for (rows, selector) in [(None, "shadcn-line"), (Some(3), "shadcn-area")] {
+        let look = look.clone();
+        let window = cx.open_window(size(px(WIDTH), px(160.0)), move |_, cx| {
+            let field = TextField::new(selector)
+                .look(&look)
+                .font(page::font())
+                .value("hello\nworld")
+                .with_template_modifier(move |root, _| root.debug_selector(move || selector.into()));
+            let field = match rows {
+                Some(rows) => field.rows(rows),
+                None => field,
+            };
+            ParleyTextField::from_builder(field.into_neutral(), cx)
+        });
+        let field = window.root(&mut cx).unwrap();
+        let mut visual = VisualTestContext::from_window(window.into(), &cx);
+        let drawn = field.clone();
+        visual.draw(point(px(0.0), px(0.0)), size(px(WIDTH), px(160.0)), move |_, _| div().w(px(WIDTH)).child(drawn));
+        let viewport = visual.update(|_, cx| field.read(cx).geometry.as_ref().expect("painted").viewport);
+        assert!(viewport.size.width > px(0.0) && viewport.size.height > px(0.0), "{selector}: {viewport:?}");
+        if rows.is_none() {
+            let chrome = visual.debug_bounds(selector).expect("the modifier ran on the template's root");
+            assert!(viewport.left() > chrome.left() && viewport.right() < chrome.right(), "{selector}");
+        }
+    }
 }
 
 /// Layout-local caret rectangle at a byte offset, with the given side.
@@ -1403,7 +1499,7 @@ fn a_disabled_area_ignores_a_press_on_the_resize_handle() {
 fn scrolled_area(
     lines: usize,
     rows: usize,
-    configure: fn(ParleyTextFieldBuilder) -> ParleyTextFieldBuilder,
+    configure: fn(looks::radix::TextField) -> looks::radix::TextField,
 ) -> Fixture {
     let text = (0..lines).map(|line| format!("line {line}")).collect::<Vec<_>>().join("\n");
     let mut f = Fixture::with(&text, move |builder| configure(builder.rows(rows)));

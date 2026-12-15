@@ -116,18 +116,24 @@ fn template_modifier_forwards_style_resolution() {
         xgpui_luma::init(cx).unwrap();
         let look = crate::theme::default_look();
         let resolve = |mut builder: ParleyTextFieldBuilder, cx: &mut App| {
-            let template = builder.take_template(cx);
+            let theme = builder.resolve_theme(cx);
+            let template = builder.take_template(theme);
             {
                 use xgpui_luma::style::PartRead;
-                let _ = cx;
                 template
                     .resolve_style(TextFieldState::default(), true, &xgpui_luma::style::lss::Overrides::new())
                     .root()
                     .color("background")
             }
         };
-        let plain = resolve(ParleyTextField::new("plain").look(&look), cx);
-        let modified = resolve(ParleyTextField::new("modified").look(&look).with_template_modifier(|root, _| root), cx);
+        let plain = resolve(looks::radix::TextField::new("plain").look(&look).into_neutral(), cx);
+        let modified = resolve(
+            looks::radix::TextField::new("modified")
+                .look(&look)
+                .with_template_modifier(|root, _| root)
+                .into_neutral(),
+            cx,
+        );
         assert_eq!(plain, modified);
     });
 }
