@@ -300,6 +300,7 @@ impl SurfaceControl for TextFieldSurface {
                     ParleyTextFieldEvent::FocusChanged { focused } => Some(("focused", *focused)),
                     ParleyTextFieldEvent::HoverChanged { hovered } => Some(("hover", *hovered)),
                     ParleyTextFieldEvent::Submit { .. } | ParleyTextFieldEvent::Commit { .. } => None,
+                    _ => None,
                 };
                 on_parley(side, SurfaceEvent { line: format!("Parley {event:?}"), state }, cx);
             });

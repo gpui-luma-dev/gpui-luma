@@ -8,7 +8,6 @@
 use super::tests::Fixture;
 use super::*;
 use gpui::{Entity, InputHandler, Modifiers, ScrollDelta, TestAppContext, TestDispatcher};
-use xgpui_luma_look_radix::TextFieldSize;
 
 /// SDK `editing::typed_text_ignores_secondary_shortcuts` and
 /// `typed_text_ignores_tab_control_character`.
@@ -108,52 +107,6 @@ fn composition_spans_wrapped_rows_and_disappears_when_unmarked() {
     assert_eq!(f.value(), composing, "unmarking keeps the text");
 }
 
-/// SDK `textfield::model::with_template_modifier_forwards_resolve_look`.
-#[test]
-fn template_modifier_forwards_style_resolution() {
-    let cx = TestAppContext::single();
-    cx.update(|cx| {
-        xgpui_luma::init(cx).unwrap();
-        let look = crate::theme::default_look();
-        let resolve = |mut builder: ParleyTextFieldBuilder, cx: &mut App| {
-            let theme = builder.resolve_theme(cx);
-            let template = builder.take_template(theme);
-            {
-                use xgpui_luma::style::PartRead;
-                template
-                    .resolve_style(TextFieldState::default(), true, &xgpui_luma::style::lss::Overrides::new())
-                    .root()
-                    .color("background")
-            }
-        };
-        let plain = resolve(looks::radix::TextField::new("plain").look(&look).into_neutral(), cx);
-        let modified = resolve(
-            looks::radix::TextField::new("modified")
-                .look(&look)
-                .with_template_modifier(|root, _| root)
-                .into_neutral(),
-            cx,
-        );
-        assert_eq!(plain, modified);
-    });
-}
-
-/// SDK `textfield::theme::default_theme_scales_typography_with_control_size`.
-#[test]
-fn size_scales_typography_and_height() {
-    let measure = |size: TextFieldSize| {
-        let mut f = Fixture::with("text", move |builder| builder.size(size));
-        let field = f.field.clone();
-        f.visual.update(|window, cx| {
-            let look = field.read(cx).look(window);
-            (look.typography.size, look.min_height)
-        })
-    };
-    let (one, two, three) = (measure(TextFieldSize::One), measure(TextFieldSize::Two), measure(TextFieldSize::Three));
-    assert!(one.0 <= two.0 && two.0 <= three.0 && one.0 < three.0, "{one:?} {two:?} {three:?}");
-    assert!(one.1 < two.1 && two.1 < three.1, "{one:?} {two:?} {three:?}");
-}
-
 /// SDK `textarea::control::layout::max_vertical_scroll_uses_content_minus_viewport_height`,
 /// `clamped_vertical_scroll_stays_inside_scrollable_range` and
 /// `vertical_scroll_to_reveal_cursor_scrolls_{down,up}_to_caret_line`.
@@ -214,9 +167,9 @@ fn measure_parley_text_area_hot_paths() {
                             }
                             "resize" => {
                                 let padding = if step % 2 == 0 { 5.0 } else { 25.0 };
-                                field.overrides = xgpui_luma::style::lss::Overrides::new().set(
-                                    xgpui_luma::style::lss::PartId::ROOT,
-                                    xgpui_luma::style::lss::Prop::<f32>::new("padding_x"),
+                                field.overrides = crate::style::lss::Overrides::new().set(
+                                    crate::style::lss::PartId::ROOT,
+                                    crate::style::lss::Prop::<f32>::new("padding_x"),
                                     padding,
                                 );
                             }
@@ -255,9 +208,9 @@ impl Render for Pair {
 /// SDK `editing` focus navigation (`FocusNavigation::{Next, Prev}` on Tab).
 #[test]
 fn tab_and_shift_tab_move_focus_between_fields() {
-    let backend = crate::parley_lab::Engine::new().unwrap().backend.clone();
+    let backend = test_backend::backend();
     let mut cx = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, backend);
-    cx.update(|cx| xgpui_luma::init(cx).unwrap());
+    cx.update(|cx| crate::init(cx).unwrap());
     let window = cx.open_window(size(px(240.0), px(120.0)), |_, cx| {
         let field =
             |id: &str, cx: &mut Context<Pair>| ParleyTextField::new(id.to_owned()).value(id.to_owned()).spawn(cx);
@@ -292,4 +245,27 @@ fn allow_tab_character_types_tabs_instead_of_moving_focus() {
     f.visual.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string("1\t2".into())));
     f.keys(&paste);
     assert_eq!(f.value(), "ab\t1\t2", "pasted tabs are kept too");
+}
+
+/// SDK `textfield::model::with_template_modifier_forwards_resolve_look`.
+#[test]
+fn template_modifier_forwards_style_resolution() {
+    let cx = TestAppContext::single();
+    cx.update(|cx| {
+        crate::init(cx).unwrap();
+        let resolve = |mut builder: ParleyTextFieldBuilder, cx: &mut App| {
+            let theme = builder.resolve_theme(cx);
+            let template = builder.take_template(theme);
+            {
+                use crate::style::PartRead;
+                template
+                    .resolve_style(TextFieldState::default(), true, &crate::style::lss::Overrides::new())
+                    .root()
+                    .color("background")
+            }
+        };
+        let plain = resolve(ParleyTextField::new("plain"), cx);
+        let modified = resolve(ParleyTextField::new("modified").with_template_modifier(|root, _| root), cx);
+        assert_eq!(plain, modified);
+    });
 }

@@ -1,5 +1,5 @@
 //! The look-neutral builder, in the shape of the SDK's `TextFieldBuilder` (#105): the SDK builder's options and
-//! callbacks, drawn from an SDK [`TextFieldTheme`] and the lab's template. It knows no look. The look-owned
+//! callbacks, drawn from an SDK [`TextFieldTheme`] and this module's template. It knows no look. The look-owned
 //! builders (`looks::radix::TextField`, `looks::shadcn::TextField`) sit above it: each resolves a theme from its
 //! look's axes and spawns this builder, as the look crates' text fields do over the SDK's.
 //!
@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use gpui::{App, AppContext, Context, Div, Entity, Font, SharedString, Stateful, TextDirection};
-use xgpui_luma::{
+use crate::{
     controls::textfield::{TextFieldTheme, Validator, default_textfield_theme},
     interaction::{PointerFocusPolicy, ScrollBoundaryPolicy, ScrollInteraction, WheelFocusScope, WheelScrollPolicy},
     controls::button::ControlIcon,
@@ -36,7 +36,7 @@ pub struct ParleyTextFieldBuilder {
     pub(super) value: String,
     pub(super) placeholder: SharedString,
     pub(super) enabled: bool,
-    pub(super) overrides: xgpui_luma::style::lss::Overrides,
+    pub(super) overrides: crate::style::lss::Overrides,
     pub(super) options: Options,
     pub(super) scroll_interaction: ScrollInteraction,
     pub(super) pointer_focus: PointerFocusPolicy,
@@ -45,8 +45,6 @@ pub struct ParleyTextFieldBuilder {
     modifiers: Vec<TemplateModifier>,
 }
 
-// Mirrors the SDK `TextFieldBuilder`; the lab page uses only part of it.
-#[allow(dead_code)]
 impl ParleyTextFieldBuilder {
     pub fn new(id: impl Into<SharedString>) -> Self {
         Self {
@@ -59,7 +57,7 @@ impl ParleyTextFieldBuilder {
             value: String::new(),
             placeholder: SharedString::default(),
             enabled: true,
-            overrides: xgpui_luma::style::lss::Overrides::new(),
+            overrides: crate::style::lss::Overrides::new(),
             options: Options::default(),
             scroll_interaction: ScrollInteraction::DOCUMENT,
             pointer_focus: PointerFocusPolicy::default(),
@@ -70,7 +68,7 @@ impl ParleyTextFieldBuilder {
     }
 
     /// Style overrides for this field, as `TextFieldBuilder::overrides`.
-    pub fn overrides(mut self, overrides: xgpui_luma::style::lss::Overrides) -> Self {
+    pub fn overrides(mut self, overrides: crate::style::lss::Overrides) -> Self {
         self.overrides = overrides;
         self
     }
@@ -93,7 +91,7 @@ impl ParleyTextFieldBuilder {
 
     /// Draw with the theme `resolve` returns when the control is built, so it can read the application's ambient look.
     /// For look-owned builders.
-    pub(super) fn theme_from(mut self, resolve: impl FnOnce(&App) -> Arc<dyn TextFieldTheme> + 'static) -> Self {
+    pub fn theme_from(mut self, resolve: impl FnOnce(&App) -> Arc<dyn TextFieldTheme> + 'static) -> Self {
         self.theme = ThemeChoice::Resolve(Box::new(resolve));
         self
     }
@@ -107,7 +105,7 @@ impl ParleyTextFieldBuilder {
         }
     }
 
-    /// The lab template that draws the field's chrome around its text, from this builder's theme, with its modifiers
+    /// The template that draws the field's chrome around its text, from this builder's theme, with its modifiers
     /// applied.
     pub(super) fn take_template(&mut self, theme: Arc<dyn TextFieldTheme>) -> Arc<dyn ParleyFieldTemplate> {
         Arc::new(ThemedParleyFieldTemplate::new(theme).with_modifiers(std::mem::take(&mut self.modifiers)))

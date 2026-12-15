@@ -1,8 +1,8 @@
-# Parley text field (lab prototype)
+# Parley text field
 
-`ParleyTextField` is a text field and text area edited through GPUI's paragraph API on the Parley text system. It's a prototype for replacing the SDK `TextField` and `TextArea` (#105). This README covers how to test it, its public API, and how it differs from the SDK's conventions.
+`ParleyTextField` is a text field and text area edited through GPUI's paragraph API on the Parley text system. It lives in the SDK as a new control beside `TextField` and `TextArea` (#105), so an application can use either text system's controls or swap between them. This README covers how to test it, its public API, and how it differs from the SDK's conventions.
 
-The code is in `text_field.rs` and `text_field/` here; the lab's screens are in `native.rs` and `text_field/page.rs`.
+The control is `crates/sdk/src/controls/text/parley/`, exported as `xgpui_luma::controls::parley_text`. This lab keeps the Radix and Shadcn builders (`text_field/looks.rs`, until the look crates take them over) and the screens (`native.rs`, `text_field/page.rs`).
 
 ## Testing
 
@@ -10,19 +10,21 @@ The code is in `text_field.rs` and `text_field/` here; the lab's screens are in 
 They run on a Parley-backed `TestAppContext`, and no window opens:
 
 ```bash
+cargo test -p xgpui-luma --features test-support --lib controls::text::parley
 cargo test -p xgpui-lab --features test-support --bin xgpui-lab text_field
 ```
 
-The same tests on GPUI's headless native text system (`just lab-parley-test-native`), whose fallback paragraphs align to the base direction but don't reorder mixed text (xgpui#325). Checks of bidirectional reordering skip there:
+The first runs the control's tests in the SDK on a Parley backend with sample fonts (`crates/sdk/tests/fonts`); the second runs the lab's look builders and page. The same tests on GPUI's headless native text system (`just lab-parley-test-native`), whose fallback paragraphs align to the base direction but don't reorder mixed text (xgpui#325). Checks of bidirectional reordering skip there:
 
 ```bash
-LAB_FIELD_TEXT_SYSTEM=native cargo test -p xgpui-lab --features test-support --bin xgpui-lab text_field
+PARLEY_FIELD_TEXT_SYSTEM=native cargo test -p xgpui-luma --features test-support --lib controls::text::parley
 ```
 
 | File | Covers |
 |---|---|
-| `text_field/tests.rs` | editing, IME, selection, drag capture and autoscroll, text areas, per-line direction, options, look resolution, template chrome, accessibility, undo and redo, the lab page |
-| `text_field/sdk_parity_tests.rs` | the SDK's text field and text area tests, ported; each names the SDK test it covers |
+| SDK `parley/tests.rs` | editing, IME, selection, drag capture and autoscroll, text areas, per-line direction, options, theme resolution, template chrome, accessibility, undo and redo |
+| SDK `parley/sdk_parity_tests.rs` | the SDK's text field and text area tests, ported; each names the SDK test it covers |
+| lab `text_field/looks.rs`, `text_field/page.rs` | the Radix and Shadcn builders' look resolution and painting, and the lab page's screens |
 
 Test-writing notes:
 - The `Fixture` window is `WIDTH` (240px) wide. The field is also the window's root view, so both frames lay it out at the same width.
@@ -87,7 +89,7 @@ The look resolves in this order: the explicit `look`, then the ambient `Look` gl
 
 | SDK convention | This prototype |
 |---|---|
-| One directory per control: `mod`, `model`, `state`, `template`, `theme`, `control`, `callback` | `text_field.rs` holds the model, state and event types; `control`, `layout`, `editing`, `input`, `render`, `ime` and `text` (under `text_field/`) hold the control, layout and hit testing, edits and undo, keys and pointer, painting, IME and text helpers, as the SDK's `control/{mod,layout,input,chrome}` do |
+| One directory per control: `mod`, `model`, `state`, `template`, `theme`, `control`, `callback` | `mod.rs` holds the model, state and event types; `control`, `layout`, `editing`, `input`, `render`, `ime` and `text` hold the control, layout and hit testing, edits and undo, keys and pointer, painting, IME and text helpers, as the SDK's `control/{mod,layout,input,chrome}` do |
 | A separate `textfield` and `textarea`, each with its own model, template and control | One control; `rows(n)` makes a text area, and `stacked.rs` is roughly the counterpart of `textarea/control/layout.rs` |
 | Shared editing in `text/editing.rs` (`handle_key_down`, `EditableTextPolicy`, `KeyHandlingResult`) on character indices | Editing written inline, on byte positions with direction affinity |
 | Look-neutral SDK builder (`template(..)`, `size(ControlSize)`), with a look-owned builder on top (`radix::TextField`) | The same split: a look-neutral builder (`theme(..)`, no look or size) with `looks::radix::TextField` and `looks::shadcn::TextField` on top; the template is the lab's, not `template(..)` |
@@ -97,7 +99,7 @@ The look resolves in this order: the explicit `look`, then the ambient `Look` gl
 | `TextFieldEventExt`, `TextField` entity alias, `#[non_exhaustive]` events | none of these |
 | Control setters `set_template`, `set_font_family`, `set_look_override`; `state()`; change, submit, focus and blur counts | missing |
 | `full_width` defaults to `false` | defaults to `true` |
-| Tests inside each module (`#[cfg(test)] mod tests`) | Tests in separate files under `text_field/` |
+| Tests inside each module (`#[cfg(test)] mod tests`) | Tests in `tests.rs` and `sdk_parity_tests.rs` beside the module |
 | Disabled or invalid fields drop the focus ring's room (a known SDK bug, #105, #110) | A transparent ring keeps the room, so the size never changes |
 
 Before migrating into the SDK, it needs restructuring to that layout, with behaviour and tests unchanged:

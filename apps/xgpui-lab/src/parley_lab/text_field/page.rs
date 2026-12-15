@@ -175,6 +175,7 @@ impl TextFieldPage {
                             ParleyTextFieldEvent::FocusChanged { focused } => format!("{label}: focused {focused}"),
                             // Hover is too noisy for the last-event line.
                             ParleyTextFieldEvent::HoverChanged { .. } => return,
+                            _ => return,
                         };
                         cx.notify();
                     });
@@ -285,5 +286,88 @@ impl Render for TextFieldPage {
             page = page.action(self.toggle.clone());
         }
         page.into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{TestAppContext, TestDispatcher, VisualTestContext, div, point, px, size};
+
+    use super::*;
+
+    /// Draws the lab page; reports whether its first field was laid out, and
+    /// whether it tried and failed.
+    fn page_lays_out_fields(parley: bool) -> (bool, bool) {
+        let mut cx = if parley {
+            let backend = crate::parley_lab::Engine::new().unwrap().backend.clone();
+            TestAppContext::build_with_text_system(TestDispatcher::new(0), None, backend)
+        } else {
+            TestAppContext::single()
+        };
+        cx.update(|cx| xgpui_luma::init(cx).unwrap());
+        let look = crate::theme::default_look();
+        let window =
+            cx.open_window(size(px(600.0), px(900.0)), move |_, cx| TextFieldPage::new(look, false, false, cx));
+        let page = window.root(&mut cx).unwrap();
+        let mut visual = VisualTestContext::from_window(window.into(), &cx);
+        visual.run_until_parked();
+        let page = page.clone();
+        visual.draw(point(px(0.0), px(0.0)), size(px(600.0), px(900.0)), move |_, _| {
+            div().size_full().child(page.clone())
+        });
+        window
+            .update(&mut cx, |page, _, cx| {
+                let field = page.fields[0].read(cx);
+                (field.is_laid_out(), field.layout_error().is_some())
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn lab_page_edits_on_parley_and_on_the_native_text_system() {
+        assert_eq!(page_lays_out_fields(true), (true, false), "on Parley, the fields are live");
+        // xgpui#325 A4: native backends lay out left-to-right paragraphs.
+        assert_eq!(page_lays_out_fields(false), (true, false), "on the native text system, the fields are live too");
+    }
+
+    /// Opens the lab page on Parley at `screen` and reports which fields were laid
+    /// out, plus whether the long text area can scroll.
+    fn screen_layout(screen: Screen) -> (Vec<usize>, bool) {
+        let backend = crate::parley_lab::Engine::new().unwrap().backend.clone();
+        let mut cx = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, backend);
+        cx.update(|cx| xgpui_luma::init(cx).unwrap());
+        let look = crate::theme::default_look();
+        let window = cx.open_window(size(px(600.0), px(1200.0)), move |_, cx| {
+            let mut page = TextFieldPage::new(look, false, false, cx);
+            page.screen = screen;
+            page
+        });
+        let mut visual = VisualTestContext::from_window(window.into(), &cx);
+        visual.run_until_parked();
+        visual.update(|window, _| window.refresh());
+        visual.run_until_parked();
+        window
+            .update(&mut cx, |page, _, cx| {
+                let shown = (0..page.fields.len()).filter(|index| page.fields[*index].read(cx).is_laid_out()).collect();
+                let long = page.fields.last().unwrap().read(cx);
+                let scrolls = long.max_scroll() > px(0.0);
+                (shown, scrolls)
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn each_screen_shows_only_its_own_fields() {
+        for (screen, ..) in Screen::ALL {
+            let expected: Vec<usize> = (0..FIELDS.len()).filter(|index| FIELDS[*index].4 == screen).collect();
+            assert!(!expected.is_empty(), "{screen:?} has fields");
+            let (shown, scrolls) = screen_layout(screen);
+            assert_eq!(shown, expected, "{screen:?}");
+            assert_eq!(
+                scrolls,
+                screen == Screen::Scrolling,
+                "{screen:?}: the long area is on Text Scrolling and scrolls"
+            );
+        }
     }
 }
