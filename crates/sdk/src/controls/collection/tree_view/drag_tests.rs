@@ -154,6 +154,9 @@ fn accepted_drag_auto_scrolls_unfocused_destination_and_stops_on_cancel() {
     cx.update(|window, app| assert!(!target.read(app).focus_handle.contains_focused(window, app)));
     cx.simulate_mouse_move(point(px(450.0), px(118.0)), MouseButton::Left, Default::default());
     cx.run_until_parked();
+    // Frame callbacks (the drag autoscroll) run when the test simulates a frame.
+    cx.update(|window, app| window.simulate_next_frame(app));
+    cx.run_until_parked();
     cx.update(|_, app| assert!(target.read(app).list_state.scroll_px_offset_for_scrollbar().y < px(0.0)));
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();

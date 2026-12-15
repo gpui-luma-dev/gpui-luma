@@ -120,6 +120,7 @@ fn typeset_covers_styled_text_api() {
         font_family: _,
         font_features: _,
         font_variations: _,
+        overflow_wrap: _,
         font_fallbacks: _,
         font_palette: _,
         font_size: _,
