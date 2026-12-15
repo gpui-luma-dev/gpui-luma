@@ -8,22 +8,16 @@
 //! `Look::built_in()`.
 use std::sync::Arc;
 
-use gpui::{App, AppContext, Context, Div, Entity, Font, SharedString, Stateful, TextDirection, Window};
+use gpui::{App, AppContext, Context, Div, Entity, Font, SharedString, Stateful, TextDirection};
 use xgpui_luma::{
-    controls::textfield::{
-        TextFieldRenderModel, TextFieldState, TextFieldTemplate, TextFieldTemplateHandlers, TextFieldTheme,
-        ThemedTextFieldTemplate, Validator,
-    },
+    controls::textfield::{TextFieldTheme, Validator},
     controls::button::ControlIcon,
     infra::callbacks::EventCallbacks,
 };
-use xgpui_luma_look_radix::{Look, TextFieldSize, TextFieldVariant, textfield_template, textfield_theme_with};
+use xgpui_luma_look_radix::{Look, TextFieldSize, TextFieldVariant, textfield_theme_with};
 
-/// Adjusts the template's root element, as `TextFieldBuilder::with_template_modifier`.
-pub type TemplateModifier =
-    Box<dyn Fn(Stateful<Div>, &TextFieldRenderModel<'_>) -> Stateful<Div> + Send + Sync + 'static>;
-
-use super::{Options, ParleyTextField, ParleyTextFieldEvent};
+use super::{FieldChrome, Options, ParleyFieldTemplate, ParleyTextField, ParleyTextFieldEvent, ThemedParleyFieldTemplate};
+pub use super::template::TemplateModifier;
 
 pub struct ParleyTextFieldBuilder {
     callbacks: EventCallbacks<ParleyTextFieldEvent>,
@@ -103,7 +97,7 @@ impl ParleyTextFieldBuilder {
     /// Adjust the template's root element on every frame, in registration order.
     pub fn with_template_modifier<F>(mut self, modifier: F) -> Self
     where
-        F: Fn(Stateful<Div>, &TextFieldRenderModel<'_>) -> Stateful<Div> + Send + Sync + 'static,
+        F: Fn(Stateful<Div>, &FieldChrome<'_>) -> Stateful<Div> + Send + Sync + 'static,
     {
         self.modifiers.push(Box::new(modifier));
         self
@@ -127,17 +121,12 @@ impl ParleyTextFieldBuilder {
         }
     }
 
-    /// The SDK template that draws the field's chrome, as the look's own text
-    /// field uses it, with this builder's modifiers applied.
-    pub(super) fn take_template(&mut self, cx: &App) -> Arc<dyn TextFieldTemplate> {
-        let base: Arc<dyn TextFieldTemplate> = match &self.theme {
-            Some(theme) => Arc::new(ThemedTextFieldTemplate::new(theme.clone())),
-            None => textfield_template(&self.resolve_look(cx), self.variant),
-        };
-        if self.modifiers.is_empty() {
-            return base;
-        }
-        Arc::new(ModifiedTemplate { base, modifiers: std::mem::take(&mut self.modifiers) })
+    /// The lab template that draws the field's chrome around its text, from this builder's theme, with its modifiers
+    /// applied.
+    pub(super) fn take_template(&mut self, cx: &App) -> Arc<dyn ParleyFieldTemplate> {
+        Arc::new(
+            ThemedParleyFieldTemplate::new(self.resolve_theme(cx)).with_modifiers(std::mem::take(&mut self.modifiers)),
+        )
     }
 
     pub fn value(mut self, value: impl Into<String>) -> Self {
@@ -312,37 +301,5 @@ impl ParleyTextFieldBuilder {
         let control = cx.new(|cx| ParleyTextField::from_builder(self, cx));
         callbacks.bind(&control, cx);
         control
-    }
-}
-
-/// A template with root modifiers, as the SDK's private `ModifiedTextFieldTemplate`.
-struct ModifiedTemplate {
-    base: Arc<dyn TextFieldTemplate>,
-    modifiers: Vec<TemplateModifier>,
-}
-
-impl TextFieldTemplate for ModifiedTemplate {
-    fn style(&self) -> xgpui_luma::style::StyleBinding {
-        self.base.style()
-    }
-
-    fn resolve_style(
-        &self,
-        state: TextFieldState,
-        enabled: bool,
-        overrides: &xgpui_luma::style::lss::Overrides,
-    ) -> std::sync::Arc<xgpui_luma::style::lss::Resolved> {
-        self.base.resolve_style(state, enabled, overrides)
-    }
-
-    fn render(
-        &self,
-        model: &TextFieldRenderModel<'_>,
-        handlers: TextFieldTemplateHandlers,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Stateful<Div> {
-        let root = self.base.render(model, handlers, window, cx);
-        self.modifiers.iter().fold(root, |root, modifier| modifier(root, model))
     }
 }

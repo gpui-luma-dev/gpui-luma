@@ -30,10 +30,7 @@ use xgpui_luma::{
     controls::{
         button::ControlIcon,
         text::DEFAULT_MAX_CLIPBOARD_PASTE_BYTES,
-        textfield::{
-            TextFieldRenderModel, TextFieldState, TextFieldTemplate, TextFieldTemplateHandlers, TextFieldTheme,
-            Validator,
-        },
+        textfield::{TextFieldState, TextFieldTheme, Validator},
     },
     style::lss::{Overrides, PartId, Prop, Resolved},
 };
@@ -146,7 +143,7 @@ pub struct ParleyTextField {
     id: SharedString,
     theme: Arc<dyn TextFieldTheme>,
     /// Draws a one-line field's chrome; a text area still draws its own.
-    template: Arc<dyn TextFieldTemplate>,
+    template: Arc<dyn ParleyFieldTemplate>,
     font: Font,
     /// Visible lines of a text area; `None` for a one-line field.
     rows: Option<usize>,
@@ -416,7 +413,7 @@ impl ParleyTextField {
     pub fn set_theme_and_template(
         &mut self,
         theme: Arc<dyn TextFieldTheme>,
-        template: Arc<dyn TextFieldTemplate>,
+        template: Arc<dyn ParleyFieldTemplate>,
         cx: &mut Context<Self>,
     ) {
         self.theme = theme;
@@ -1500,88 +1497,38 @@ impl ParleyTextField {
             .when_some(self.aria_label.clone(), |root, label| root.aria_label(label))
     }
 
-    /// A one-line field: the SDK template draws the chrome (background, border,
-    /// padding, focus ring, placeholder, modifiers) around an empty value, and the
-    /// Parley text is laid over its text area.
-    ///
-    /// The template paints text itself with `shape_line` and has no slot for text
-    /// it does not draw, so the overlay repeats its geometry: focus ring, border
-    /// and horizontal padding. That missing slot is what the SDK template needs
-    /// before this control can move into the SDK.
+    /// A one-line field: the lab template draws the chrome (background, border, padding, focus ring, placeholder,
+    /// modifiers) and the Parley text goes in its content slot, so the control repeats none of the template's
+    /// geometry.
     fn render_with_template(
         &self,
         text: impl IntoElement,
-        look: Face,
-        focus_gap: f32,
+        _look: Face,
+        _focus_gap: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let empty = SharedString::default();
-        // The template shows its placeholder for an empty value; hide it under real text.
-        let placeholder = if self.value.is_empty() {
-            self.placeholder.clone()
-        } else {
-            empty.clone()
-        };
-        let state = TextFieldState {
-            hovered: self.hovered,
-            focused: self.focused,
-            focus_visible: self.focused,
-            invalid: self.invalid,
-            ..TextFieldState::default()
-        };
+        let state = self.state();
         let style = self.style_in(state);
-        let model = TextFieldRenderModel {
+        let chrome_model = FieldChrome {
             id: &self.id,
-            placeholder: &placeholder,
-            value: &empty,
+            placeholder: &self.placeholder,
+            show_placeholder: self.value.is_empty() && !self.focused,
             prefix_icon: self.options.prefix_icon.as_ref(),
             enabled: self.enabled,
             full_width: self.options.full_width,
             state,
-            marked_range: None,
-            caret_visible: false,
-            horizontal_scroll: 0.0,
-            character_offsets: vec![0.0],
             style,
         };
-        // Pointer input is handled on the wrapper below: in headless tests the
-        // template root's mouse-down listener never fired under the text overlay,
-        // while the wrapper's did. Drags are captured window-wide; see `drag_to`.
-        let handlers = TextFieldTemplateHandlers {
-            hover: Box::new(|_, _, _| {}),
-            mouse_down: Box::new(|_, _, _| {}),
-            mouse_move: Box::new(|_, _, _| {}),
-            mouse_up: Box::new(|_, _, _| {}),
-            mouse_up_out: Box::new(|_, _, _| {}),
-            click: Box::new(|_, _, _| {}),
-            key_down: Box::new(cx.listener(Self::key_down)),
-            drag_move: Box::new(|_, _, _| {}),
-        };
+        // Pointer input is handled on the wrapper below: in headless tests the template root's mouse-down listener
+        // never fired under the text, while the wrapper's did. Drags are captured window-wide; see `drag_to`.
+        let handlers = FieldHandlers { key_down: Box::new(cx.listener(Self::key_down)) };
         // As the SDK text field does, the template's root is the focused element.
-        let chrome = self.accessible(self.template.render(&model, handlers, window, cx).track_focus(&self.focus));
-        let inset = px(focus_gap + look.border_width.max(0.0) + look.padding_x);
-        // The template puts a prefix icon before the text, on the left.
-        let icon = if self.options.prefix_icon.is_some() {
-            px(look.icon_size + look.gap)
-        } else {
-            px(0.0)
-        };
-        let line_height = px(look.typography.line_height);
-        // The overlay belongs to the template's root, so it follows the root's own
-        // width (with or without `full_width`) and height, not the wrapper's.
-        let overlay = div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .right_0()
-            .h(px(look.min_height + 2.0 * focus_gap))
-            .pl(inset + icon)
-            .pr(inset)
-            .flex()
-            .items_center()
-            .when(!self.enabled, |overlay| overlay.opacity(look.opacity))
-            .child(div().w_full().h(line_height).child(text));
+        let chrome = self.accessible(
+            self.template
+                .render(&chrome_model, text.into_any_element(), handlers, window, cx)
+                .track_focus(&self.focus),
+        );
         div()
             .id(SharedString::from(format!("{}-parley", self.id)))
             .relative()
@@ -1595,7 +1542,7 @@ impl ParleyTextField {
                 cx.notify();
             }))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
-            .child(chrome.child(overlay))
+            .child(chrome)
             .into_any_element()
     }
 }
@@ -1701,10 +1648,12 @@ impl EntityInputHandler for ParleyTextField {
 
 #[path = "text_field/builder.rs"]
 mod builder;
+mod template;
 #[path = "text_field/stacked.rs"]
 mod stacked;
 use stacked::StackedLayout;
 pub use builder::ParleyTextFieldBuilder;
+pub use template::{FieldChrome, FieldHandlers, ParleyFieldTemplate, ThemedParleyFieldTemplate, static_content};
 
 #[path = "text_field/page.rs"]
 pub(crate) mod page;
@@ -1728,6 +1677,7 @@ pub(super) struct Face {
     pub(super) border: gpui::Hsla,
     pub(super) focus_border: gpui::Hsla,
     pub(super) placeholder: gpui::Hsla,
+    pub(super) icon: gpui::Hsla,
     pub(super) selection_background: gpui::Hsla,
     pub(super) selection_foreground: gpui::Hsla,
     pub(super) caret: gpui::Hsla,
@@ -1757,6 +1707,7 @@ impl Face {
             border: root.color("border"),
             focus_border: root.color("focus_border"),
             placeholder: root.color("placeholder"),
+            icon: root.color("icon"),
             selection_background: root.color("selection_background"),
             selection_foreground: root.color("selection_foreground"),
             caret: root.color("caret"),

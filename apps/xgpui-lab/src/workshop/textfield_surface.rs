@@ -1,8 +1,8 @@
 //! The SDK text field on the design surface page (issue #383), with the lab's Parley text field beside it (#105). Its
 //! `.lss` (`textfield`) reads hover, focus, invalid and disabled; the fields are invalid while their text holds a
 //! digit, so `:invalid` can be reached by typing one. Test mode's key follows hover and focus from either field's
-//! events, so the two engines can be compared state by state. The State matrix draws the template's chrome only, so
-//! it shows the SDK's cells for both.
+//! events, so the two engines can be compared state by state. Each State matrix cell draws the SDK template, then
+//! the lab's template with the sample as its text content.
 
 use std::sync::Arc;
 
@@ -17,7 +17,10 @@ use xgpui_luma::style::ThemeSource;
 
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
-use crate::parley_lab::text_field::{ParleyTextField, ParleyTextFieldEvent};
+use crate::parley_lab::text_field::{
+    FieldChrome, FieldHandlers, ParleyFieldTemplate, ParleyTextField, ParleyTextFieldEvent, ThemedParleyFieldTemplate,
+    static_content,
+};
 use crate::theme::Look;
 
 /// The live field's placeholder, with ascenders and descenders.
@@ -165,6 +168,45 @@ impl TextFieldTemplate for PinnedTextFieldTemplate {
     }
 }
 
+/// Draws the lab's chrome template with the picked states (Design mode), or as the field is. The lab template resolves
+/// its own style for the pinned states, as the SDK template's `resolve_style` does for the SDK field.
+pub(super) struct PinnedParleyTemplate {
+    pub(super) base: ThemedParleyFieldTemplate,
+    pub(super) pinned: Option<StateSet>,
+}
+
+impl ParleyFieldTemplate for PinnedParleyTemplate {
+    fn style(&self) -> xgpui_luma::style::StyleBinding {
+        self.base.style()
+    }
+
+    fn render(
+        &self,
+        chrome: &FieldChrome<'_>,
+        content: AnyElement,
+        handlers: FieldHandlers,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> gpui::Stateful<gpui::Div> {
+        let Some(states) = &self.pinned else {
+            return self.base.render(chrome, content, handlers, window, cx);
+        };
+        let state = pinned_state(chrome.state, states);
+        let enabled = !states.has("disabled");
+        let pinned = FieldChrome {
+            id: chrome.id,
+            placeholder: chrome.placeholder,
+            show_placeholder: chrome.show_placeholder,
+            prefix_icon: chrome.prefix_icon,
+            enabled,
+            full_width: chrome.full_width,
+            state,
+            style: self.base.resolve_style(state, enabled, &xgpui_luma::style::lss::Overrides::new()),
+        };
+        self.base.render(&pinned, content, handlers, window, cx)
+    }
+}
+
 /// Handlers that do nothing, for a State matrix cell.
 fn inert_handlers() -> TextFieldTemplateHandlers {
     TextFieldTemplateHandlers {
@@ -192,7 +234,10 @@ impl SurfaceControl for TextFieldSurface {
         let sdk_template = PinnedTextFieldTemplate { base: template(theme.clone()), pinned: pinned.cloned() };
         self.field.update(cx, |field, cx| field.set_template(Arc::new(sdk_template), cx));
         // The Parley field takes the same theme for its text and the same template for its chrome.
-        let parley_template = PinnedTextFieldTemplate { base: template(theme.clone()), pinned: pinned.cloned() };
+        let parley_template = PinnedParleyTemplate {
+            base: ThemedParleyFieldTemplate::new(text_theme(theme.clone())),
+            pinned: pinned.cloned(),
+        };
         self.parley
             .update(cx, |field, cx| field.set_theme_and_template(text_theme(theme), Arc::new(parley_template), cx));
     }
@@ -262,7 +307,30 @@ impl SurfaceControl for TextFieldSurface {
             character_offsets: Vec::new(),
             style,
         };
-        template.render(&model, inert_handlers(), window, cx).into_any_element()
+        let sdk_cell = template.render(&model, inert_handlers(), window, cx);
+
+        // The same state drawn by the lab's template, with the sample as its text content.
+        let parley_template = ThemedParleyFieldTemplate::new(text_theme(theme.clone()));
+        let parley_style = parley_template.resolve_style(state, enabled, &xgpui_luma::style::lss::Overrides::new());
+        let parley_id = SharedString::from(format!("{id}-parley"));
+        let chrome = FieldChrome {
+            id: &parley_id,
+            placeholder: &placeholder,
+            show_placeholder: false,
+            prefix_icon: None,
+            enabled,
+            full_width: false,
+            state,
+            style: parley_style.clone(),
+        };
+        let parley_cell = parley_template.render(
+            &chrome,
+            static_content(&parley_style, value.clone()),
+            FieldHandlers::inert(),
+            window,
+            cx,
+        );
+        div().flex().flex_col().gap(px(4.)).child(sdk_cell).child(parley_cell).into_any_element()
     }
 
     #[cfg(all(test, feature = "test-support"))]
