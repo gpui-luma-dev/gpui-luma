@@ -87,7 +87,7 @@ The look resolves in this order: the explicit `look`, then the ambient `Look` gl
 
 | SDK convention | This prototype |
 |---|---|
-| One directory per control: `mod`, `model`, `state`, `template`, `theme`, `control`, `callback` | `text_field.rs` holds model, state, editing, keys, IME, layout and rendering in one file |
+| One directory per control: `mod`, `model`, `state`, `template`, `theme`, `control`, `callback` | `text_field.rs` holds the model, state and event types; `control`, `layout`, `editing`, `input`, `render`, `ime` and `text` (under `text_field/`) hold the control, layout and hit testing, edits and undo, keys and pointer, painting, IME and text helpers, as the SDK's `control/{mod,layout,input,chrome}` do |
 | A separate `textfield` and `textarea`, each with its own model, template and control | One control; `rows(n)` makes a text area, and `stacked.rs` is roughly the counterpart of `textarea/control/layout.rs` |
 | Shared editing in `text/editing.rs` (`handle_key_down`, `EditableTextPolicy`, `KeyHandlingResult`) on character indices | Editing written inline, on byte positions with direction affinity |
 | Look-neutral SDK builder (`template(..)`, `size(ControlSize)`), with a look-owned builder on top (`radix::TextField`) | The same split: a look-neutral builder (`theme(..)`, no look or size) with `looks::radix::TextField` and `looks::shadcn::TextField` on top; the template is the lab's, not `template(..)` |
