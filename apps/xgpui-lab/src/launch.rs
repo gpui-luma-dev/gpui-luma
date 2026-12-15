@@ -5,6 +5,7 @@
 //! xgpui-lab --open Typography --theme light           unique page names work alone
 //! xgpui-lab --open Typography --hide-nav              start with the navigation panel closed
 //! xgpui-lab --open "Color Spaces" --size 1280x900 --capture out.png [--settle 3000]
+//! xgpui-lab --workshop tabs                           start in the Control Workshop on a page
 //! xgpui-lab --list-pages                              print every page
 //! ```
 //!
@@ -28,6 +29,8 @@ pub(crate) struct LaunchOptions {
     pub custom_controls: Option<usize>,
     /// `--activate Vertical`: activate that design's panel at start (Custom Control Examples).
     pub activate: Option<String>,
+    /// `--workshop tabs`: start in the Control Workshop on that page (a catalog id, such as `slider`).
+    pub workshop: Option<&'static str>,
     pub theme: Option<ThemeMode>,
     pub size: Option<Size<Pixels>>,
     /// `--hide-nav`: start with the navigation panel closed (the titlebar toggle reopens it).
@@ -54,6 +57,7 @@ impl Default for LaunchOptions {
             route: None,
             custom_controls: None,
             activate: None,
+            workshop: None,
             theme: None,
             size: None,
             hide_nav: false,
@@ -79,6 +83,12 @@ impl LaunchOptions {
             .transpose()
             .map_err(|error| anyhow!(error))?;
         let activate = value(args, "--activate")?.map(str::to_owned);
+        let workshop = value(args, "--workshop")?
+            .map(|id| {
+                crate::workshop::Workshop::page_id(id)
+                    .ok_or_else(|| anyhow!("--workshop {id:?} is not a Workshop page (ids are in workshop/catalog.rs)"))
+            })
+            .transpose()?;
         let theme = value(args, "--theme")?
             .map(|theme| match theme.to_ascii_lowercase().as_str() {
                 "light" => Ok(ThemeMode::Light),
@@ -102,10 +112,10 @@ impl LaunchOptions {
             .map(|ms| ms.parse::<u64>().map(Duration::from_millis).context("--settle is milliseconds"))
             .transpose()?
             .unwrap_or(DEFAULT_SETTLE);
-        if capture.is_some() && route.is_none() && custom_controls.is_none() {
-            bail!("--capture needs --open <page>");
+        if capture.is_some() && route.is_none() && custom_controls.is_none() && workshop.is_none() {
+            bail!("--capture needs --open <page> or --workshop <page>");
         }
-        Ok(Self { route, custom_controls, activate, theme, size, hide_nav, capture, settle })
+        Ok(Self { route, custom_controls, activate, workshop, theme, size, hide_nav, capture, settle })
     }
 }
 

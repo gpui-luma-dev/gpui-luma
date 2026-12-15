@@ -1,5 +1,5 @@
 //! Headless tests on an application whose text system is Parley, as in the lab's
-//! `--native-text-backend=parley` process. With `LAB_FIELD_TEXT_SYSTEM=native`
+//! `--native-text-backend=parley` process. With `PARLEY_FIELD_TEXT_SYSTEM=native`
 //! the fixture uses GPUI's headless native text system instead, whose
 //! paragraphs are left-to-right only (xgpui#325 A4); tests of bidirectional
 //! behavior then skip those checks.
@@ -44,19 +44,18 @@ impl Fixture {
         let mut cx = if native_text_system() {
             TestAppContext::single()
         } else {
-            let backend = crate::parley_lab::Engine::new().unwrap().backend.clone();
+            let backend = test_backend::backend();
             TestAppContext::build_with_text_system(TestDispatcher::new(0), None, backend)
         };
-        cx.update(|cx| xgpui_luma::init(cx).unwrap());
+        cx.update(|cx| crate::init(cx).unwrap());
         let secondary = if cx.update(|cx| cx.platform_info().is_mac()) {
             "cmd"
         } else {
             "ctrl"
         };
-        let look = crate::theme::default_look();
         let value = value.to_owned();
         let window = cx.open_window(size(px(WIDTH), px(200.0)), move |_, cx| {
-            let builder = ParleyTextField::new("test-field").look(&look).surface().font(page::font()).value(value);
+            let builder = ParleyTextField::new("test-field").font(test_backend::font()).value(value);
             let builder = configure(builder);
             ParleyTextField::from_builder(builder, cx)
         });
@@ -64,8 +63,13 @@ impl Fixture {
         let events = Rc::new(RefCell::new(Vec::new()));
         let sink = events.clone();
         cx.update(|cx| {
-            cx.subscribe(&field, move |_, event: &ParleyTextFieldEvent, _| sink.borrow_mut().push(event.clone()))
-                .detach()
+            // Hover comes and goes with the pointer and is checked on its own; the rest are the field's edits.
+            cx.subscribe(&field, move |_, event: &ParleyTextFieldEvent, _| {
+                if !matches!(event, ParleyTextFieldEvent::HoverChanged { .. }) {
+                    sink.borrow_mut().push(event.clone());
+                }
+            })
+            .detach()
         });
         let visual = VisualTestContext::from_window(window.into(), &cx);
         let mut fixture = Self { field, visual, events, secondary };
@@ -420,9 +424,9 @@ fn builder_callbacks_receive_sdk_named_events() {
     struct Owner {
         log: Vec<String>,
     }
-    let backend = crate::parley_lab::Engine::new().unwrap().backend.clone();
+    let backend = test_backend::backend();
     let mut cx = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, backend);
-    cx.update(|cx| xgpui_luma::init(cx).unwrap());
+    cx.update(|cx| crate::init(cx).unwrap());
     let owner = cx.new(|_| Owner { log: Vec::new() });
     let field = owner.update(&mut cx, |_, cx| {
         ParleyTextField::new("callbacks")
@@ -483,61 +487,38 @@ fn disabled_control_ignores_input_and_gives_up_focus() {
 }
 
 /// Background a builder's resolved theme gives a resting, enabled field.
-fn resolved_background(builder: &ParleyTextFieldBuilder, cx: &App) -> Hsla {
+fn resolved_background(mut builder: ParleyTextFieldBuilder, cx: &App) -> Hsla {
     let theme = builder.resolve_theme(cx);
-    use xgpui_luma::style::PartRead;
+    use crate::style::PartRead;
     theme.resolve_style(TextFieldState::default(), true).root().color("background")
 }
 
 #[test]
-fn look_resolves_explicit_then_ambient_then_built_in() {
-    use xgpui_luma_look_radix::Look;
-    let cx = TestAppContext::single();
-    cx.update(|cx| {
-        xgpui_luma::init(cx).unwrap();
-        let lab = crate::theme::default_look().as_ref().clone();
-        let built_in = Look::built_in();
-        let builder = || ParleyTextField::new("look");
-        let built_in_background = resolved_background(&builder(), cx);
-        let lab_background = resolved_background(&builder().look(&lab), cx);
-        assert_ne!(built_in_background, lab_background, "the two looks must differ for this test");
-        assert_eq!(built_in_background, resolved_background(&builder().look(&built_in), cx));
-        // A shell installs its look as the ambient one.
-        cx.set_global(lab.clone());
-        assert_eq!(resolved_background(&builder(), cx), lab_background, "ambient look");
-        assert_eq!(resolved_background(&builder().look(&built_in), cx), built_in_background, "explicit wins");
-    });
-}
-
-#[test]
 fn overrides_adjust_the_resolved_look() {
-    let backend = crate::parley_lab::Engine::new().unwrap().backend.clone();
+    let backend = test_backend::backend();
     let mut cx = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, backend);
-    cx.update(|cx| xgpui_luma::init(cx).unwrap());
+    cx.update(|cx| crate::init(cx).unwrap());
     let red = gpui::red();
     let window = cx.open_window(size(px(WIDTH), px(80.0)), move |_, cx| {
-        let builder = ParleyTextField::new("override").overrides(xgpui_luma::style::lss::Overrides::new().set(
-            xgpui_luma::style::lss::PartId::ROOT,
-            xgpui_luma::style::lss::Prop::<xgpui_luma::style::lss::Color>::new("background"),
-            xgpui_luma::style::lss_color(red),
+        let builder = ParleyTextField::new("override").overrides(crate::style::lss::Overrides::new().set(
+            crate::style::lss::PartId::ROOT,
+            crate::style::lss::Prop::<crate::style::lss::Color>::new("background"),
+            crate::style::lss_color(red),
         ));
         ParleyTextField::from_builder(builder, cx)
     });
     let background = window.update(&mut cx, |field, window, _| field.look(window).background).unwrap();
-    assert_eq!(background, gpui::Hsla::from(xgpui_luma::style::lss_color(red)));
+    assert_eq!(background, gpui::Hsla::from(crate::style::lss_color(red)));
 }
 
 #[test]
-fn one_line_chrome_comes_from_the_sdk_template_with_modifiers() {
-    let backend = crate::parley_lab::Engine::new().unwrap().backend.clone();
+fn one_line_chrome_comes_from_the_template_with_modifiers() {
+    let backend = test_backend::backend();
     let mut cx = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, backend);
-    cx.update(|cx| xgpui_luma::init(cx).unwrap());
-    let look = crate::theme::default_look();
+    cx.update(|cx| crate::init(cx).unwrap());
     let window = cx.open_window(size(px(WIDTH), px(80.0)), move |_, cx| {
         let builder = ParleyTextField::new("templated")
-            .look(&look)
-            .surface()
-            .font(page::font())
+            .font(test_backend::font())
             .value("hello")
             .with_template_modifier(|root, _| root.debug_selector(|| "template-root".into()));
         ParleyTextField::from_builder(builder, cx)
@@ -556,7 +537,7 @@ fn one_line_chrome_comes_from_the_sdk_template_with_modifiers() {
         let inset = field.theme.metrics().focus.gap + 2.0 * look.border_width.max(0.0) + look.padding_x;
         (field.geometry.as_ref().expect("painted").viewport, px(inset))
     });
-    // The Parley text sits inside the template's focus ring, border and padding.
+    // The Parley text fills the template's content slot, inside its focus ring, border and padding.
     assert_eq!(viewport.left(), chrome.left() + inset);
     assert_eq!(viewport.right(), chrome.right() - inset);
     assert!(viewport.top() > chrome.top() && viewport.bottom() < chrome.bottom());
@@ -737,14 +718,14 @@ impl Render for Host {
 #[test]
 fn home_and_end_reach_the_parent_only_when_asked() {
     for propagate in [false, true] {
-        let backend = crate::parley_lab::Engine::new().unwrap().backend.clone();
+        let backend = test_backend::backend();
         let mut cx = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, backend);
-        cx.update(|cx| xgpui_luma::init(cx).unwrap());
+        cx.update(|cx| crate::init(cx).unwrap());
         let homes = Rc::new(RefCell::new(0));
         let seen = homes.clone();
         let window = cx.open_window(size(px(WIDTH), px(80.0)), move |_, cx| {
             let field = ParleyTextField::new("host-field")
-                .font(page::font())
+                .font(test_backend::font())
                 .value("text")
                 .propagate_home_end_to_parent(propagate)
                 .spawn(cx);
@@ -805,9 +786,9 @@ fn width_by_every_caret(layout: &dyn PlatformParagraphLayout, text: &str) -> Pix
     right - left
 }
 
-/// `LAB_FIELD_TEXT_SYSTEM=native`: run on GPUI's headless native text system.
+/// `PARLEY_FIELD_TEXT_SYSTEM=native`: run on GPUI's headless native text system.
 fn native_text_system() -> bool {
-    std::env::var("LAB_FIELD_TEXT_SYSTEM").is_ok_and(|value| value == "native")
+    std::env::var("PARLEY_FIELD_TEXT_SYSTEM").is_ok_and(|value| value == "native")
 }
 
 #[test]
@@ -851,7 +832,7 @@ fn wrapped(layout: &dyn PlatformParagraphLayout, text: &str) -> bool {
 fn content_width_matches_every_caret() {
     let mut f = Fixture::new("");
     let window_system = f.visual.update(|window, _| window.text_system().clone());
-    let font_id = window_system.resolve_font(&page::font());
+    let font_id = window_system.resolve_font(&test_backend::font());
     for text in ["office café", "שלום עולם", "abc אבג 123 مرحبا", "👍🏽 emoji 🇮🇹 flags", "שלום office עולם"]
     {
         let runs = [FontRun { len: text.len(), font_id }];
@@ -937,86 +918,6 @@ fn an_unbreakable_word_wider_than_the_field_scrolls_both_ways() {
         f.keys("end");
         let end = f.read(|field| field.scroll());
         assert_ne!(start, end, "{text}: scrolling moves between the ends");
-    }
-}
-
-/// Draws the lab page; reports whether its first field was laid out, and
-/// whether it tried and failed.
-fn page_lays_out_fields(parley: bool) -> (bool, bool) {
-    let mut cx = if parley {
-        let backend = crate::parley_lab::Engine::new().unwrap().backend.clone();
-        TestAppContext::build_with_text_system(TestDispatcher::new(0), None, backend)
-    } else {
-        TestAppContext::single()
-    };
-    cx.update(|cx| xgpui_luma::init(cx).unwrap());
-    let look = crate::theme::default_look();
-    let window =
-        cx.open_window(size(px(600.0), px(900.0)), move |_, cx| page::TextFieldPage::new(look, false, false, cx));
-    let page = window.root(&mut cx).unwrap();
-    let mut visual = VisualTestContext::from_window(window.into(), &cx);
-    visual.run_until_parked();
-    let page = page.clone();
-    visual.draw(point(px(0.0), px(0.0)), size(px(600.0), px(900.0)), move |_, _| {
-        div().size_full().child(page.clone())
-    });
-    window
-        .update(&mut cx, |page, _, cx| {
-            let field = page.fields[0].read(cx);
-            (field.geometry.is_some(), field.layout_error().is_some())
-        })
-        .unwrap()
-}
-
-#[test]
-fn lab_page_edits_on_parley_and_on_the_native_text_system() {
-    assert_eq!(page_lays_out_fields(true), (true, false), "on Parley, the fields are live");
-    // xgpui#325 A4: native backends lay out left-to-right paragraphs.
-    assert_eq!(page_lays_out_fields(false), (true, false), "on the native text system, the fields are live too");
-}
-
-/// Opens the lab page on Parley at `screen` and reports which fields were laid
-/// out, plus whether the long text area can scroll.
-fn screen_layout(screen: page::Screen) -> (Vec<usize>, bool) {
-    let backend = crate::parley_lab::Engine::new().unwrap().backend.clone();
-    let mut cx = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, backend);
-    cx.update(|cx| xgpui_luma::init(cx).unwrap());
-    let look = crate::theme::default_look();
-    let window = cx.open_window(size(px(600.0), px(1200.0)), move |_, cx| {
-        let mut page = page::TextFieldPage::new(look, false, false, cx);
-        page.screen = screen;
-        page
-    });
-    let mut visual = VisualTestContext::from_window(window.into(), &cx);
-    visual.run_until_parked();
-    visual.update(|window, _| window.refresh());
-    visual.run_until_parked();
-    window
-        .update(&mut cx, |page, _, cx| {
-            let shown =
-                (0..page.fields.len()).filter(|index| page.fields[*index].read(cx).geometry.is_some()).collect();
-            let long = page.fields.last().unwrap().read(cx);
-            let scrolls = long
-                .geometry
-                .as_ref()
-                .is_some_and(|geometry| geometry.layout.size().height > geometry.viewport.size.height * 3.0);
-            (shown, scrolls)
-        })
-        .unwrap()
-}
-
-#[test]
-fn each_screen_shows_only_its_own_fields() {
-    for (screen, ..) in page::Screen::ALL {
-        let expected: Vec<usize> = (0..page::FIELDS.len()).filter(|index| page::FIELDS[*index].4 == screen).collect();
-        assert!(!expected.is_empty(), "{screen:?} has fields");
-        let (shown, scrolls) = screen_layout(screen);
-        assert_eq!(shown, expected, "{screen:?}");
-        assert_eq!(
-            scrolls,
-            screen == page::Screen::Scrolling,
-            "{screen:?}: the long area is on Text Scrolling and scrolls"
-        );
     }
 }
 
@@ -1337,4 +1238,354 @@ fn multiline_ime_reads_lf_and_preserves_utf16_selection() {
     assert_eq!(f.value(), "a\n𝄞\n€");
     f.keys(&format!("{}-z", f.secondary));
     assert_eq!(f.value(), "a\n");
+}
+
+#[test]
+fn state_reports_focus_and_invalid_as_the_sdk_field_does() {
+    let mut f = Fixture::with("a", |builder| builder.validator(Arc::new(|text: &str| !text.contains('1'))));
+    assert!(f.read(|field| field.state().focused), "the fixture focuses the field");
+    assert!(!f.read(|field| field.state().invalid));
+    f.keys("1");
+    assert!(f.read(|field| field.state().invalid), "typing a one breaks the validator");
+}
+
+#[test]
+fn dragging_the_resize_handle_sizes_the_area_by_whole_rows() {
+    // The SDK text area's rule: a row per line height of drag, between 1 and 40 rows.
+    let mut f = Fixture::area("a\nb\nc", 3);
+    let field = f.field.clone();
+    let resize = |f: &mut Fixture, y: f32| {
+        f.visual.update(|_, cx| field.update(cx, |field, cx| field.resize_to(y, 100.0, 3, 20.0, cx)));
+        f.draw();
+        f.read(|field| field.visible_rows())
+    };
+    assert_eq!(f.read(|field| field.visible_rows()), Some(3));
+    assert_eq!(resize(&mut f, 140.0), Some(5), "two line heights down: two more rows");
+    assert_eq!(resize(&mut f, 110.0), Some(4), "half a line height rounds to the nearest row");
+    assert_eq!(resize(&mut f, -900.0), Some(1), "never fewer than one row");
+    assert_eq!(resize(&mut f, 9000.0), Some(40), "never more than forty rows");
+}
+
+#[test]
+fn a_one_line_field_has_no_rows_to_resize() {
+    let mut f = Fixture::new("one line");
+    let field = f.field.clone();
+    f.visual.update(|_, cx| field.update(cx, |field, cx| field.resize_to(500.0, 100.0, 1, 20.0, cx)));
+    assert_eq!(f.read(|field| field.visible_rows()), None);
+}
+
+#[test]
+fn a_disabled_area_ignores_a_press_on_the_resize_handle() {
+    let mut f = Fixture::area("text", 3);
+    f.read(|field| assert!(field.resize.is_none()));
+    let field = f.field.clone();
+    f.visual.update(|_, cx| field.update(cx, |field, cx| field.set_enabled(false, cx)));
+    f.visual.update(|window, cx| {
+        field.update(cx, |field, cx| {
+            let event = gpui::MouseDownEvent {
+                button: MouseButton::Left,
+                position: point(px(10.0), px(10.0)),
+                modifiers: Default::default(),
+                click_count: 1,
+                first_mouse: false,
+            };
+            field.resize_down(&event, window, cx);
+        })
+    });
+    assert!(f.read(|field| field.resize.is_none()), "a disabled area does not start a resize");
+}
+
+/// An area with `rows` rows over `lines` short lines, with the caret at the top, drawn.
+fn scrolled_area(
+    lines: usize,
+    rows: usize,
+    configure: fn(ParleyTextFieldBuilder) -> ParleyTextFieldBuilder,
+) -> Fixture {
+    let text = (0..lines).map(|line| format!("line {line}")).collect::<Vec<_>>().join("\n");
+    let mut f = Fixture::with(&text, move |builder| configure(builder.rows(rows)));
+    let top = format!("{}-up", f.secondary);
+    f.keys(&top);
+    f.draw();
+    f
+}
+
+fn wheel_down(f: &mut Fixture, pixels: f32) {
+    let center = f.geometry().viewport.center();
+    f.visual.simulate_event(ScrollEvent {
+        position: center,
+        delta: gpui::ScrollDelta::Pixels(point(px(0.0), px(-pixels))),
+        ..Default::default()
+    });
+    f.draw();
+}
+
+#[test]
+fn the_scrollbar_shows_only_while_the_text_overflows() {
+    let mut f = scrolled_area(12, 3, |builder| builder);
+    assert!(f.read(|field| field.scrollable), "twelve lines overflow three rows");
+    assert!(f.read(|field| field.scrollbar.is_some()));
+    let mut f = scrolled_area(2, 3, |builder| builder);
+    assert!(!f.read(|field| field.scrollable), "two lines fit three rows");
+    let mut line = Fixture::new("one line");
+    assert!(line.read(|field| field.scrollbar.is_none()), "a one-line field has no scrollbar");
+}
+
+#[test]
+fn dragging_the_scrollbar_scrolls_the_text_and_the_bar_follows_the_wheel() {
+    let mut f = scrolled_area(12, 3, |builder| builder);
+    let (bar, line_height) =
+        f.read(|field| (field.scrollbar.clone().unwrap(), field.geometry.clone().unwrap().line_height));
+    // The bar reports a new position: the text scrolls to it.
+    f.visual.update(|_, cx| {
+        bar.update(cx, |_, cx| {
+            cx.emit(crate::controls::scrollbar::ScrollbarEvent::ValueChanged { value: 2.0 * line_height.as_f32() })
+        })
+    });
+    f.draw();
+    assert_eq!(f.read(|field| field.scroll()), line_height * 2.0);
+    // The wheel moves the text, and the next layout tells the bar.
+    wheel_down(&mut f, 10.0);
+    assert_eq!(f.read(|field| field.scroll()), line_height * 2.0 + px(10.0));
+    let synced = f.read(|field| field.scrollbar_sync.expect("the bar was told").2);
+    assert_eq!(synced, line_height * 2.0 + px(10.0), "the bar's position follows the text");
+}
+
+#[test]
+fn the_wheel_policy_decides_whether_the_text_scrolls() {
+    use crate::interaction::WheelScrollPolicy;
+    let mut pointer = scrolled_area(12, 3, |builder| builder);
+    wheel_down(&mut pointer, 20.0);
+    assert_eq!(pointer.read(|field| field.scroll()), px(20.0), "the default scrolls under the pointer");
+
+    let mut pass = scrolled_area(12, 3, |builder| builder.wheel_scroll_policy(WheelScrollPolicy::PassThrough));
+    wheel_down(&mut pass, 20.0);
+    assert_eq!(pass.read(|field| field.scroll()), px(0.0), "pass-through leaves the wheel to ancestors");
+
+    // Focus-required: the fixture focuses the field, so unfocus it and the wheel does nothing.
+    let mut focused = scrolled_area(12, 3, |builder| builder.wheel_scroll_policy(WheelScrollPolicy::RequireFocus));
+    wheel_down(&mut focused, 20.0);
+    assert_eq!(focused.read(|field| field.scroll()), px(20.0), "a focused area accepts a focus-required wheel");
+    focused.visual.update(|window, cx| window.blur(cx));
+    focused.draw();
+    wheel_down(&mut focused, 20.0);
+    assert_eq!(focused.read(|field| field.scroll()), px(20.0), "an unfocused area ignores it");
+}
+
+#[test]
+fn wheel_settings_change_without_resetting_the_area() {
+    use crate::interaction::{ScrollBoundaryPolicy, WheelFocusScope, WheelScrollPolicy};
+    let mut f = scrolled_area(12, 3, |builder| builder);
+    assert_eq!(f.read(|field| field.scroll_interaction()), crate::interaction::ScrollInteraction::DOCUMENT);
+    let field = f.field.clone();
+    f.visual.update(|_, cx| {
+        field.update(cx, |field, cx| {
+            field.set_wheel_scroll_policy(WheelScrollPolicy::RequireFocus, cx);
+            field.set_scroll_boundary_policy(ScrollBoundaryPolicy::Contain, cx);
+            field.set_wheel_focus_scope(WheelFocusScope::Owner, cx);
+        })
+    });
+    let interaction = f.read(|field| field.scroll_interaction());
+    assert_eq!(
+        (interaction.wheel, interaction.boundary, interaction.focus_scope),
+        (WheelScrollPolicy::RequireFocus, ScrollBoundaryPolicy::Contain, WheelFocusScope::Owner)
+    );
+}
+
+#[test]
+fn a_key_the_scrollbar_owns_is_not_typed_into_the_area() {
+    use gpui::Focusable as _;
+    let mut f = scrolled_area(12, 3, |builder| builder);
+    let before = f.value();
+    let bar = f.read(|field| field.scrollbar.clone().unwrap());
+    f.visual.update(|window, cx| {
+        let focus = bar.read(cx).focus_handle(cx);
+        focus.focus(window, cx);
+    });
+    f.draw();
+    // Enter is a key press the control handles itself (a text area inserts a line break).
+    f.keys("enter");
+    assert_eq!(f.value(), before, "keys while the scrollbar has focus do not edit the text");
+}
+
+/// Press the text in `f` with the window's focus cleared, and say whether the field took keyboard focus and where
+/// the caret went.
+fn press_while_unfocused(f: &mut Fixture) -> (bool, usize) {
+    f.visual.update(|window, cx| window.blur(cx));
+    f.draw();
+    let point = f.point_at(3);
+    f.visual.simulate_click(point, Modifiers::default());
+    f.draw();
+    let field = f.field.clone();
+    let focused = f.visual.update(|window, cx| field.read(cx).focus.is_focused(window));
+    (focused, f.selection().1)
+}
+
+#[test]
+fn a_text_area_press_takes_focus_unless_the_policy_preserves_it() {
+    use crate::interaction::PointerFocusPolicy;
+    let mut focus = Fixture::with("abcdef", |builder| builder.rows(2));
+    assert_eq!(focus.read(|field| field.pointer_focus_policy()), PointerFocusPolicy::Focus);
+    assert_eq!(press_while_unfocused(&mut focus), (true, 3), "by default a press focuses and places the caret");
+
+    let mut keep =
+        Fixture::with("abcdef", |builder| builder.rows(2).pointer_focus_policy(PointerFocusPolicy::Preserve));
+    assert_eq!(
+        press_while_unfocused(&mut keep),
+        (false, 3),
+        "a preserving area still places the caret but leaves keyboard focus where it was"
+    );
+}
+
+#[test]
+fn a_one_line_field_always_takes_focus_on_a_press() {
+    use crate::interaction::PointerFocusPolicy;
+    let mut f = Fixture::with("abcdef", |builder| builder.pointer_focus_policy(PointerFocusPolicy::Preserve));
+    assert_eq!(press_while_unfocused(&mut f).0, true, "the SDK text field has no pointer-focus policy");
+}
+
+#[test]
+fn the_pointer_focus_policy_changes_without_resetting_the_area() {
+    use crate::interaction::PointerFocusPolicy;
+    let mut f = Fixture::with("abcdef", |builder| builder.rows(2));
+    let field = f.field.clone();
+    f.visual
+        .update(|_, cx| field.update(cx, |field, cx| field.set_pointer_focus_policy(PointerFocusPolicy::Preserve, cx)));
+    assert_eq!(f.read(|field| field.pointer_focus_policy()), PointerFocusPolicy::Preserve);
+    assert_eq!(f.value(), "abcdef");
+}
+
+/// SDK `TextField` commit and counters: `Commit` reports once when focus leaves after an edit, `Submit` resets the
+/// baseline, and the counters count what was emitted.
+#[test]
+fn commit_reports_an_edit_when_focus_leaves_and_the_counters_count() {
+    let commits =
+        |f: &Fixture| f.events.borrow().iter().filter(|e| matches!(e, ParleyTextFieldEvent::Commit { .. })).count();
+    let leave = |f: &mut Fixture| {
+        f.visual.update(|window, cx| window.blur(cx));
+        f.draw();
+    };
+    // Focus gained at construction; leaving without an edit commits nothing.
+    let mut f = Fixture::new("abc");
+    leave(&mut f);
+    assert_eq!(commits(&f), 0, "no edit, no commit");
+    assert_eq!(f.read(|field| (field.focus_count(), field.blur_count())), (1, 1));
+
+    // An edit commits once, with the value, before the focus change.
+    f.focus();
+    f.keys("x");
+    leave(&mut f);
+    assert_eq!(commits(&f), 1);
+    let events = f.events.borrow().clone();
+    let at = events.iter().position(|e| matches!(e, ParleyTextFieldEvent::Commit { .. })).unwrap();
+    assert_eq!(events[at], ParleyTextFieldEvent::Commit { value: f.value() });
+    assert_eq!(events[at + 1], ParleyTextFieldEvent::FocusChanged { focused: false });
+    assert_eq!(f.read(|field| (field.change_count(), field.focus_count(), field.blur_count())), (1, 2, 2));
+
+    // Leaving again without a further edit reports nothing.
+    f.focus();
+    leave(&mut f);
+    assert_eq!(commits(&f), 1);
+
+    // Enter submits and resets the baseline, so leaving afterwards is not a commit.
+    f.focus();
+    f.keys("y enter");
+    assert_eq!(f.read(|field| field.submit_count()), 1);
+    leave(&mut f);
+    assert_eq!(commits(&f), 1, "submitted, then left without further edits");
+
+    // `set_value` while focused moves the baseline: programmatic text is not an edit.
+    f.focus();
+    f.visual.update(|_, cx| f.field.update(cx, |field, cx| field.set_value("fresh", cx)));
+    leave(&mut f);
+    assert_eq!(commits(&f), 1, "set_value is not a user edit");
+}
+
+/// The builder's `on_commit` and `on_hover_changed` callbacks, through both look-owned builders' forwarding.
+#[test]
+fn commit_and_hover_callbacks_reach_the_owner() {
+    struct Owner {
+        log: Vec<String>,
+    }
+    let backend = test_backend::backend();
+    let mut cx = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, backend);
+    cx.update(|cx| crate::init(cx).unwrap());
+    let owner = cx.new(|_| Owner { log: Vec::new() });
+    let field = owner.update(&mut cx, |_, cx| {
+        ParleyTextField::new("commit")
+            .value("a")
+            .on_commit(cx, |owner: &mut Owner, value, _| owner.log.push(format!("commit {value}")))
+            .on_hover_changed(cx, |owner: &mut Owner, hovered, _| owner.log.push(format!("hover {hovered}")))
+            .spawn(cx)
+    });
+    field.update(&mut cx, |field, cx| {
+        cx.emit(ParleyTextFieldEvent::Commit { value: field.value() });
+        cx.emit(ParleyTextFieldEvent::HoverChanged { hovered: true });
+    });
+    assert_eq!(owner.read_with(&cx, |owner, _| owner.log.clone()), ["commit a", "hover true"]);
+}
+
+#[test]
+fn a_neutral_builder_draws_with_a_given_theme_or_the_sdk_default() {
+    use crate::{controls::textfield::default_textfield_theme, style::PartRead};
+    let cx = TestAppContext::single();
+    cx.update(|cx| {
+        crate::init(cx).unwrap();
+        let expected = |theme: &Arc<dyn TextFieldTheme>| {
+            theme.resolve_style(TextFieldState::default(), true).root().color("background")
+        };
+        let sdk_default = expected(&default_textfield_theme());
+        assert_eq!(
+            resolved_background(ParleyTextField::new("neutral"), cx),
+            sdk_default,
+            "no theme: the SDK's default"
+        );
+        // A theme from a look is an SDK theme handed in as it is.
+        struct Wrapped(Arc<dyn TextFieldTheme>);
+        impl TextFieldTheme for Wrapped {
+            fn resolve(&self, state: TextFieldState, enabled: bool) -> crate::controls::textfield::TextFieldPalette {
+                self.0.resolve(state, enabled)
+            }
+            fn metrics(&self) -> crate::theme::MetricTokens {
+                self.0.metrics()
+            }
+        }
+        let given: Arc<dyn TextFieldTheme> = Arc::new(Wrapped(default_textfield_theme()));
+        assert!(
+            Arc::ptr_eq(&ParleyTextField::new("neutral").theme(given.clone()).resolve_theme(cx), &given),
+            "a given theme"
+        );
+        // `theme_from` resolves when the control is built, with the application as context.
+        let from = resolved_background(ParleyTextField::new("neutral").theme_from(|_| default_textfield_theme()), cx);
+        assert_eq!(from, sdk_default, "a theme resolved at build time");
+    });
+}
+
+/// The template draws the chrome and the Parley text fills its content slot, for a one-line field and an area.
+#[test]
+fn a_field_and_an_area_draw_their_text_in_the_template_slot() {
+    let mut cx = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, test_backend::backend());
+    cx.update(|cx| crate::init(cx).unwrap());
+    for (rows, selector) in [(None, "line"), (Some(3), "area")] {
+        let window = cx.open_window(size(px(WIDTH), px(160.0)), move |_, cx| {
+            let field = ParleyTextField::new(selector)
+                .font(test_backend::font())
+                .value("hello\nworld")
+                .with_template_modifier(move |root, _| root.debug_selector(move || selector.into()));
+            let field = match rows {
+                Some(rows) => field.rows(rows),
+                None => field,
+            };
+            ParleyTextField::from_builder(field, cx)
+        });
+        let field = window.root(&mut cx).unwrap();
+        let mut visual = VisualTestContext::from_window(window.into(), &cx);
+        let drawn = field.clone();
+        visual.draw(point(px(0.0), px(0.0)), size(px(WIDTH), px(160.0)), move |_, _| div().w(px(WIDTH)).child(drawn));
+        let viewport = visual.update(|_, cx| field.read(cx).geometry.as_ref().expect("painted").viewport);
+        assert!(viewport.size.width > px(0.0) && viewport.size.height > px(0.0), "{selector}: {viewport:?}");
+        if rows.is_none() {
+            let chrome = visual.debug_bounds(selector).expect("the modifier ran on the template's root");
+            assert!(viewport.left() > chrome.left() && viewport.right() < chrome.right(), "{selector}");
+        }
+    }
 }

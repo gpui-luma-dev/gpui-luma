@@ -8205,6 +8205,7 @@ dependencies = [
  "xgpui-luma",
  "xgpui-luma-color",
  "xgpui-luma-look-radix",
+ "xgpui-luma-look-shadcn",
  "xgpui-luma-plot",
  "xgpui-macos",
  "xgpui-media",
@@ -8269,6 +8270,7 @@ dependencies = [
  "anyhow",
  "fasteval",
  "lucide-static-svg",
+ "parley",
  "pest",
  "pest_derive",
  "serde",
@@ -8276,9 +8278,11 @@ dependencies = [
  "thiserror 2.0.21",
  "toml 0.8.23",
  "ttf-parser",
+ "unicode-segmentation",
  "web-time",
  "xgpui",
  "xgpui-color",
+ "xgpui-parley",
 ]
 
 [[package]]

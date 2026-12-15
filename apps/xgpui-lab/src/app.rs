@@ -382,6 +382,11 @@ impl XgpuiLabApp {
             active_page: "gradients",
         };
         this.activate(start.workspace, start.page, cx);
+        if let Some(id) = launch.workshop {
+            this.switch_destination(Destination::Workshop, cx);
+            let workshop = this.workshop(cx);
+            workshop.update(cx, |workshop, cx| workshop.open_page(id, cx));
+        }
         if let Some(index) = launch.custom_controls {
             this.switch_destination(Destination::CustomControls, cx);
             this.select_custom_page(index, cx);
