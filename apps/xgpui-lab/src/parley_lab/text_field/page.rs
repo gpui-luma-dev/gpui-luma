@@ -11,7 +11,7 @@ use xgpui_luma::controls::{
 use xgpui_luma::prelude::HasPresenter;
 use xgpui_luma_look_radix::{self as radix, Look};
 
-use super::{ParleyTextField, ParleyTextFieldEvent, looks};
+use super::{ParleyTextField, ParleyTextFieldEvent};
 use crate::screen::{Hero, LabScreen, PanelShell, TextRole, properties, text};
 
 /// Index of the field that starts disabled.
@@ -158,7 +158,7 @@ impl TextFieldPage {
             .enumerate()
             .map(|(index, (label, value, placeholder, rows, _))| {
                 let label = *label;
-                let builder = looks::radix::TextField::new(format!("parley-text-field-{index}"))
+                let builder = radix::ParleyTextField::new(format!("parley-text-field-{index}"))
                     .look(&look)
                     .surface()
                     .font(font())
@@ -291,7 +291,7 @@ impl Render for TextFieldPage {
 
 #[cfg(test)]
 mod tests {
-    use gpui::{TestAppContext, TestDispatcher, VisualTestContext, div, point, px, size};
+    use gpui::{Context, Entity, Render, TestAppContext, TestDispatcher, VisualTestContext, Window, div, point, px, size};
 
     use super::*;
 
@@ -369,5 +369,45 @@ mod tests {
                 "{screen:?}: the long area is on Text Scrolling and scrolls"
             );
         }
+    }
+
+    /// Each look crate's builder spawns a control that lays out and paints on Parley, as a one-line field and as an
+    /// area.
+    #[test]
+    fn both_look_crates_builders_spawn_fields_and_areas_that_paint() {
+        struct Host(Vec<Entity<ParleyTextField>>);
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().w(px(400.0)).children(self.0.clone())
+            }
+        }
+        let backend = crate::parley_lab::Engine::new().unwrap().backend.clone();
+        let mut cx = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, backend);
+        cx.update(|cx| xgpui_luma::init(cx).unwrap());
+        let shadcn_look =
+            xgpui_luma_look_shadcn::ShadcnLook::from_css_str(xgpui_luma_look_shadcn::FALLBACK_CSS).unwrap();
+        let window = cx.open_window(size(px(400.0), px(600.0)), move |_, cx| {
+            let fields = vec![
+                radix::ParleyTextField::new("radix-line").value("hello").spawn(cx),
+                radix::ParleyTextField::new("radix-area").value("hello").rows(3).spawn(cx),
+                xgpui_luma_look_shadcn::ParleyTextField::new("shadcn-line")
+                    .look(&shadcn_look)
+                    .value("hello")
+                    .spawn(cx),
+                xgpui_luma_look_shadcn::ParleyTextField::new("shadcn-area")
+                    .look(&shadcn_look)
+                    .value("hello")
+                    .rows(3)
+                    .spawn(cx),
+            ];
+            Host(fields)
+        });
+        let host = window.root(&mut cx).unwrap();
+        let mut visual = VisualTestContext::from_window(window.into(), &cx);
+        let drawn = host.clone();
+        visual.draw(point(px(0.0), px(0.0)), size(px(400.0), px(600.0)), move |_, _| div().child(drawn));
+        let painted: Vec<bool> =
+            visual.update(|_, cx| host.read(cx).0.iter().map(|field| field.read(cx).is_laid_out()).collect());
+        assert_eq!(painted, [true; 4]);
     }
 }
