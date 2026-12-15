@@ -248,8 +248,8 @@ impl ParleyTextField {
             // happens before this control's own press handler, so a preserving text area claims the press here,
             // in the capture phase.
             .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, window, _| {
-                if this.is_multiline() && this.pointer_focus == PointerFocusPolicy::Preserve {
-                    window.prevent_default();
+                if this.is_multiline() {
+                    this.pointer_focus.claim_press(window);
                 }
             }))
     }

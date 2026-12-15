@@ -1210,6 +1210,10 @@ where
             .role(gpui::Role::Tree)
             .cancel_drag_on_escape()
             .track_focus(&self.focus_handle)
+            // A preserving tree claims the press before GPUI focuses it; see `PointerFocusPolicy::claim_press`.
+            .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, window, _| {
+                this.model.pointer_focus.claim_press(window);
+            }))
             .key_context(if self.model.selection_policy.mode == TreeViewSelectionMode::Extended {
                 ControlKeyProfile::TreeViewExtended.context()
             } else {
