@@ -256,6 +256,39 @@ impl ParleyTextField {
         cx.notify();
     }
 
+    /// Replace the template that draws the control's chrome, as the SDK text field's `set_template`.
+    pub fn set_template(&mut self, template: Arc<dyn ParleyFieldTemplate>, cx: &mut Context<Self>) {
+        self.template = template;
+        self.invalidate_layout();
+        cx.notify();
+    }
+
+    /// Set the font family of the text and of the chrome's placeholder, as the SDK text field's `set_font_family`.
+    pub fn set_font_family(&mut self, family: SharedString, cx: &mut Context<Self>) {
+        self.font.family = family.clone();
+        self.overrides = std::mem::take(&mut self.overrides).set(
+            PartId::ROOT,
+            Prop::<Arc<str>>::new("font_family"),
+            Arc::<str>::from(family.as_ref()),
+        );
+        self.invalidate_layout();
+        cx.notify();
+    }
+
+    /// Replace the control's style overrides, as the SDK text field's `set_overrides`.
+    pub fn set_overrides(&mut self, overrides: Overrides, cx: &mut Context<Self>) {
+        self.overrides = overrides;
+        self.invalidate_layout();
+        cx.notify();
+    }
+
+    /// Drop what depends on the font, size or chrome: the measured width and the last laid-out geometry.
+    fn invalidate_layout(&mut self) {
+        self.revision += 1;
+        self.measured.set(None);
+        self.geometry = None;
+    }
+
     pub fn is_focused(&self) -> bool {
         self.focused
     }
