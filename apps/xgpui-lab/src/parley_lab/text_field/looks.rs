@@ -321,3 +321,123 @@ pub mod shadcn {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use gpui::{
+        Context, Entity, Hsla, Render, TestAppContext, TestDispatcher, VisualTestContext, Window, div, point,
+        prelude::*, px, size,
+    };
+    use xgpui_luma::controls::textfield::TextFieldState;
+    use xgpui_luma::style::PartRead;
+
+    use super::*;
+
+    /// Background a look builder's theme gives a resting, enabled field.
+    fn resolved_background(axes: &impl LookAxes, cx: &App) -> Hsla {
+        axes.theme(cx).resolve_style(TextFieldState::default(), true).root().color("background")
+    }
+
+    #[test]
+    fn radix_look_resolves_explicit_then_ambient_then_built_in() {
+        use radix::TextField;
+        use xgpui_luma_look_radix::Look;
+        let cx = TestAppContext::single();
+        cx.update(|cx| {
+            xgpui_luma::init(cx).unwrap();
+            let lab = crate::theme::default_look().as_ref().clone();
+            let built_in = Look::built_in();
+            let background = |field: TextField, cx: &App| resolved_background(&field.axes, cx);
+            let built_in_background = background(TextField::new("look"), cx);
+            let lab_background = background(TextField::new("look").look(&lab), cx);
+            assert_ne!(built_in_background, lab_background, "the two looks must differ for this test");
+            assert_eq!(built_in_background, background(TextField::new("look").look(&built_in), cx));
+            // A shell installs its look as the ambient one.
+            cx.set_global(lab.clone());
+            assert_eq!(background(TextField::new("look"), cx), lab_background, "ambient look");
+            assert_eq!(background(TextField::new("look").look(&built_in), cx), built_in_background, "explicit wins");
+        });
+    }
+
+    #[test]
+    fn radix_size_scales_typography_and_height() {
+        use radix::TextField;
+        use xgpui_luma_look_radix::TextFieldSize;
+        let cx = TestAppContext::single();
+        cx.update(|cx| {
+            xgpui_luma::init(cx).unwrap();
+            let measure = |size: TextFieldSize| {
+                let theme = TextField::new("size").size(size).axes.theme(cx);
+                let root = theme.resolve_style(TextFieldState::default(), true);
+                (root.root().number("font_size"), root.root().height().unwrap_or(0.0))
+            };
+            let (one, two, three) =
+                (measure(TextFieldSize::One), measure(TextFieldSize::Two), measure(TextFieldSize::Three));
+            assert!(one.1 < two.1 && two.1 < three.1, "{one:?} {two:?} {three:?}");
+        });
+    }
+
+    #[test]
+    fn shadcn_look_resolves_explicit_then_ambient_then_built_in() {
+        use shadcn::TextField;
+        use xgpui_luma::theme::ThemeMode;
+        use xgpui_luma_look_shadcn::{ShadcnLook, ShadcnTextFieldStyle};
+        let cx = TestAppContext::single();
+        cx.update(|cx| {
+            xgpui_luma::init(cx).unwrap();
+            let background = |field: TextField, cx: &App| resolved_background(&field.axes, cx);
+            // The built-in look is shared, so each look here is its own copy of the bundled CSS.
+            let light = ShadcnLook::from_css_str(xgpui_luma_look_shadcn::FALLBACK_CSS).unwrap();
+            light.set_mode(ThemeMode::Light);
+            let dark = ShadcnLook::from_css_str(xgpui_luma_look_shadcn::FALLBACK_CSS).unwrap();
+            dark.set_mode(ThemeMode::Dark);
+            let style = |style| TextField::new("look").style(style);
+            let primary_light = background(style(ShadcnTextFieldStyle::Primary).look(&light), cx);
+            let primary_dark = background(style(ShadcnTextFieldStyle::Primary).look(&dark), cx);
+            assert_ne!(primary_light, primary_dark, "the two looks must differ for this test");
+            // The style axis picks a different theme within one look.
+            let surface_light = background(style(ShadcnTextFieldStyle::Surface).look(&light), cx);
+            assert_ne!(primary_light, surface_light, "style axis");
+            // A shell installs its look as the ambient one; an explicit look wins.
+            cx.set_global(dark.clone());
+            assert_eq!(background(style(ShadcnTextFieldStyle::Primary), cx), primary_dark, "ambient look");
+            assert_eq!(
+                background(style(ShadcnTextFieldStyle::Primary).look(&light), cx),
+                primary_light,
+                "explicit wins"
+            );
+        });
+    }
+
+    /// Each look-owned builder spawns a control that lays out and paints, as a one-line field and as an area.
+    #[test]
+    fn both_look_builders_spawn_fields_and_areas_that_paint() {
+        struct Host(Vec<Entity<ParleyTextField>>);
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().w(px(400.0)).children(self.0.clone())
+            }
+        }
+        let backend = crate::parley_lab::Engine::new().unwrap().backend.clone();
+        let mut cx = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, backend);
+        cx.update(|cx| xgpui_luma::init(cx).unwrap());
+        let shadcn_look =
+            xgpui_luma_look_shadcn::ShadcnLook::from_css_str(xgpui_luma_look_shadcn::FALLBACK_CSS).unwrap();
+        let window = cx.open_window(size(px(400.0), px(600.0)), move |_, cx| {
+            let fields = vec![
+                radix::TextField::new("radix-line").value("hello").spawn(cx),
+                radix::TextField::new("radix-area").value("hello").rows(3).spawn(cx),
+                shadcn::TextField::new("shadcn-line").look(&shadcn_look).value("hello").spawn(cx),
+                shadcn::TextField::new("shadcn-area").look(&shadcn_look).value("hello").rows(3).spawn(cx),
+            ];
+            Host(fields)
+        });
+        let host = window.root(&mut cx).unwrap();
+        let mut visual = VisualTestContext::from_window(window.into(), &cx);
+        let drawn = host.clone();
+        visual.draw(point(px(0.0), px(0.0)), size(px(400.0), px(600.0)), move |_, _| div().child(drawn));
+        let painted: Vec<bool> =
+            visual.update(|_, cx| host.read(cx).0.iter().map(|f| f.read(cx).is_laid_out()).collect());
+        assert_eq!(painted, [true; 4]);
+    }
+}

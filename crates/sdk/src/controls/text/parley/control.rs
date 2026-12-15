@@ -2,10 +2,8 @@
 
 use super::*;
 
-// Public API mirrors the SDK text field; the lab page uses only part of it.
-#[allow(dead_code)]
 impl ParleyTextField {
-    /// Start building a field, as `xgpui_luma::controls::textfield::new(id)`.
+    /// Start building a field, as `crate::controls::textfield::new(id)`.
     #[allow(clippy::new_ret_no_self)]
     pub fn new(id: impl Into<SharedString>) -> ParleyTextFieldBuilder {
         ParleyTextFieldBuilder::new(id)
@@ -321,6 +319,16 @@ impl ParleyTextField {
 
     pub fn scroll(&self) -> Pixels {
         self.scroll
+    }
+
+    /// Whether the field has been laid out and painted, so its geometry (hit testing, the caret) is known.
+    pub fn is_laid_out(&self) -> bool {
+        self.geometry.is_some()
+    }
+
+    /// How far a text area can scroll, in pixels; zero while its text fits.
+    pub fn max_scroll(&self) -> Pixels {
+        self.max_scroll
     }
 
     pub fn layout_error(&self) -> Option<&str> {

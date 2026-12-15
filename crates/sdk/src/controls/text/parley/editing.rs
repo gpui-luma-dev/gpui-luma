@@ -22,8 +22,6 @@ pub(super) enum EditGroup {
 /// Undo steps kept; older steps are dropped.
 pub(super) const MAX_UNDO_STEPS: usize = 100;
 
-// Public API mirrors the SDK text field (undo state); the lab page uses only part of it.
-#[allow(dead_code)]
 impl ParleyTextField {
     pub(super) fn set_caret(&mut self, caret: ParagraphPosition, extend: bool, cx: &mut Context<Self>) {
         self.group = None; // Moving the caret ends a run of typing or deleting.

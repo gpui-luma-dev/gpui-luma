@@ -1,4 +1,4 @@
-//! The Parley text field's chrome template (#105): a lab copy of the SDK's `ThemedTextFieldTemplate` that draws the
+//! The Parley text field's chrome template (#105): a counterpart of the SDK's `ThemedTextFieldTemplate` that draws the
 //! field's box, placeholder, prefix icon and focus ring, and leaves the text to a **content slot**.
 //!
 //! The SDK template draws the text itself, with a `shape_line` canvas inside its text viewport. The Parley control
@@ -11,7 +11,7 @@ use gpui::{
     AnyElement, App, Div, DragMoveEvent, MouseButton, MouseDownEvent, MouseUpEvent, SharedString, Stateful, Window,
     div, prelude::*, px, svg,
 };
-use xgpui_luma::{
+use crate::{
     controls::{
         button::ControlIcon,
         text::resolve_text_field,

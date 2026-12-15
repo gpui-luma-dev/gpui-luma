@@ -46,7 +46,7 @@ impl Render for ParleyTextField {
         let look = self.look(window);
         let enabled = self.enabled;
         let focused = self.focused;
-        let adorner = xgpui_luma::infra::focus_adorner::FocusAdorner::new(self.theme.metrics().focus);
+        let adorner = crate::infra::focus_adorner::FocusAdorner::new(self.theme.metrics().focus);
         let focus_gap = adorner.extent();
         let show_placeholder = self.value.is_empty() && !focused;
         let entity = cx.entity();
@@ -137,7 +137,7 @@ impl Render for ParleyTextField {
             return self.render_with_template(text, look, focus_gap, window, cx);
         }
 
-        // A text area: the lab template draws the box, focus ring and resize handle around the text.
+        // A text area: the template draws the box, focus ring and resize handle around the text.
         let state = self.state();
         let style = self.style_in(state);
         let chrome_model = AreaChrome {
@@ -193,7 +193,7 @@ impl ParleyTextField {
             .when_some(self.aria_label.clone(), |root, label| root.aria_label(label))
     }
 
-    /// A one-line field: the lab template draws the chrome (background, border, padding, focus ring, placeholder,
+    /// A one-line field: the template draws the chrome (background, border, padding, focus ring, placeholder,
     /// modifiers) and the Parley text goes in its content slot, so the control repeats none of the template's
     /// geometry.
     pub(super) fn render_with_template(

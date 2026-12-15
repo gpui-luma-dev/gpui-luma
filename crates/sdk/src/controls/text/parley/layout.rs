@@ -8,7 +8,7 @@ impl ParleyTextField {
     pub(super) fn style_in(&self, state: TextFieldState) -> Arc<Resolved> {
         let mut overrides = Overrides::new();
         if self.options.compact {
-            let geometry = xgpui_luma::theme::stylesheet::SharedGeometry::sdk();
+            let geometry = crate::theme::stylesheet::SharedGeometry::sdk();
             overrides = overrides
                 .set(PartId::ROOT, Prop::<f32>::new("padding_y"), geometry.compact_textfield_padding_y)
                 .set(PartId::ROOT, Prop::<f32>::new("height"), geometry.compact_textfield_height);
@@ -16,24 +16,24 @@ impl ParleyTextField {
         if !self.enabled || self.invalid {
             overrides = overrides.set(
                 PartId::ROOT,
-                Prop::<xgpui_luma::style::lss::Color>::new("focus_border"),
-                xgpui_luma::style::lss_color(gpui::transparent_black()),
+                Prop::<crate::style::lss::Color>::new("focus_border"),
+                crate::style::lss_color(gpui::transparent_black()),
             );
         }
         let mut overrides = overrides.merge(&self.overrides);
         let resolve = |overrides: &Overrides| {
-            xgpui_luma::controls::text::resolve_text_field(
+            crate::controls::text::resolve_text_field(
                 &self.theme.style().with_overrides(overrides),
                 state,
                 self.enabled,
             )
         };
         if self.options.invert_colors {
-            use xgpui_luma::style::PartRead;
+            use crate::style::PartRead;
             let base = resolve(&overrides);
             let (background, foreground) = (base.root().color("background"), base.root().color("foreground"));
             let color = |name: &'static str, value| {
-                (Prop::<xgpui_luma::style::lss::Color>::new(name), xgpui_luma::style::lss_color(value))
+                (Prop::<crate::style::lss::Color>::new(name), crate::style::lss_color(value))
             };
             for (prop, value) in [
                 color("background", foreground),
