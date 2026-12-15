@@ -693,3 +693,44 @@ fn wrapping_shapes_logical_lines_once_and_selection_decorates_only_visible_lines
 
 #[cfg(all(test, feature = "test-support"))]
 mod perf_tests;
+
+/// A press in the area with the focus left where it was, or taken, under `policy`: whether the area then has keyboard
+/// focus, and where the caret went.
+#[cfg(all(test, feature = "test-support"))]
+fn press_while_unfocused(policy: crate::interaction::PointerFocusPolicy) -> (bool, usize) {
+    use gpui::{Modifiers, point, px};
+    let mut app = gpui::TestAppContext::single();
+    let (editor, cx) = app.add_window_view(|window, cx| {
+        window.activate_window();
+        TextArea::from_builder(
+            TextAreaBuilder::new("pointer-focus").value("hello world").rows(3).pointer_focus_policy(policy),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    cx.update(|window, app| window.blur(app));
+    cx.run_until_parked();
+    cx.simulate_click(point(px(60.0), px(20.0)), Modifiers::default());
+    cx.run_until_parked();
+    cx.update(|window, app| {
+        let area = editor.read(app);
+        (area.focus_handle.is_focused(window), area.state.cursor)
+    })
+}
+
+#[cfg(all(test, feature = "test-support"))]
+#[test]
+fn a_press_takes_keyboard_focus_unless_the_policy_preserves_it() {
+    use crate::interaction::PointerFocusPolicy;
+    let (focused, _) = press_while_unfocused(PointerFocusPolicy::Focus);
+    assert!(focused, "by default a press focuses the area");
+
+    // `Preserve` runs the press (the caret still moves) but leaves keyboard focus where it was. GPUI focuses a
+    // pressed focusable element unless the press is marked handled first, so the policy has to claim the press.
+    let (focused, cursor) = press_while_unfocused(PointerFocusPolicy::Preserve);
+    assert!(!focused, "a preserving area does not take keyboard focus");
+    assert!(
+        cursor > 0 && cursor < "hello world".chars().count(),
+        "but the press still placed the caret: {cursor}"
+    );
+}
