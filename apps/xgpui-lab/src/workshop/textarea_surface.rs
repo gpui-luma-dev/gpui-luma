@@ -76,7 +76,7 @@ impl TextAreaSurface {
             .full_width(true)
             .validator(no_digits())
             .spawn(cx);
-        let parley = crate::parley_lab::text_field::looks::radix::TextField::new("workshop-parley-textarea")
+        let parley = xgpui_luma_look_radix::ParleyTextField::new("workshop-parley-textarea")
             .look(look)
             .placeholder(PLACEHOLDER)
             .rows(ROWS)

@@ -2,7 +2,7 @@
 
 `ParleyTextField` is a text field and text area edited through GPUI's paragraph API on the Parley text system. It lives in the SDK as a new control beside `TextField` and `TextArea` (#105), so an application can use either text system's controls or swap between them. This README covers how to test it, its public API, and how it differs from the SDK's conventions.
 
-The control is `crates/sdk/src/controls/text/parley/`, exported as `xgpui_luma::controls::parley_text`. This lab keeps the Radix and Shadcn builders (`text_field/looks.rs`, until the look crates take them over) and the screens (`native.rs`, `text_field/page.rs`).
+The control is `crates/sdk/src/controls/text/parley/`, exported as `xgpui_luma::controls::parley_text`. The Radix and Shadcn builders are `ParleyTextField` in `xgpui-luma-look-radix` and `xgpui-luma-look-shadcn`. This lab keeps the screens (`native.rs`, `text_field/page.rs`).
 
 ## Testing
 
@@ -14,7 +14,7 @@ cargo test -p xgpui-luma --features test-support --lib controls::text::parley
 cargo test -p xgpui-lab --features test-support --bin xgpui-lab text_field
 ```
 
-The first runs the control's tests in the SDK on a Parley backend with sample fonts (`crates/sdk/tests/fonts`); the second runs the lab's look builders and page. The same tests on GPUI's headless native text system (`just lab-parley-test-native`), whose fallback paragraphs align to the base direction but don't reorder mixed text (xgpui#325). Checks of bidirectional reordering skip there:
+The first runs the control's tests in the SDK on a Parley backend with sample fonts (`crates/sdk/tests/fonts`); the second runs the lab page and the look builders' paint check; the look crates test their own resolution (`cargo test -p xgpui-luma-look-radix -p xgpui-luma-look-shadcn parley_textfield`). The same tests on GPUI's headless native text system (`just lab-parley-test-native`), whose fallback paragraphs align to the base direction but don't reorder mixed text (xgpui#325). Checks of bidirectional reordering skip there:
 
 ```bash
 PARLEY_FIELD_TEXT_SYSTEM=native cargo test -p xgpui-luma --features test-support --lib controls::text::parley
@@ -24,7 +24,8 @@ PARLEY_FIELD_TEXT_SYSTEM=native cargo test -p xgpui-luma --features test-support
 |---|---|
 | SDK `parley/tests.rs` | editing, IME, selection, drag capture and autoscroll, text areas, per-line direction, options, theme resolution, template chrome, accessibility, undo and redo |
 | SDK `parley/sdk_parity_tests.rs` | the SDK's text field and text area tests, ported; each names the SDK test it covers |
-| lab `text_field/looks.rs`, `text_field/page.rs` | the Radix and Shadcn builders' look resolution and painting, and the lab page's screens |
+| look crates `parley_textfield*.rs` | each look's resolution (explicit, ambient, built-in), its variant, style and size axes, and option forwarding |
+| lab `text_field/page.rs` | the lab page's screens, and that both look crates' builders paint on Parley |
 
 Test-writing notes:
 - The `Fixture` window is `WIDTH` (240px) wide. The field is also the window's root view, so both frames lay it out at the same width.
@@ -57,13 +58,13 @@ Without `--text-system=parley`, the Text Field tab edits through the native fall
 ## Public API
 
 ### Building
-`ParleyTextField::new(id)` returns the look-neutral `ParleyTextFieldBuilder`, and `.spawn(cx)` returns an `Entity<ParleyTextField>`. The control, its template and this builder know no look: they draw from an SDK `TextFieldTheme` (the SDK's default when none is given). A look contributes only the theme, through a look-owned builder in `text_field/looks.rs` that forwards every option below: `looks::radix::TextField` (Radix look, variant, size) or `looks::shadcn::TextField` (Shadcn look, style, size). Each resolves explicit look, else ambient global, else built-in, when the control is built, then spawns the neutral builder (`into_neutral()` gives it without spawning).
+`ParleyTextField::new(id)` returns the look-neutral `ParleyTextFieldBuilder`, and `.spawn(cx)` returns an `Entity<ParleyTextField>`. The control, its template and this builder know no look: they draw from an SDK `TextFieldTheme` (the SDK's default when none is given). A look contributes only the theme, through a look-owned builder in the look crate that forwards every option below: `xgpui_luma_look_radix::ParleyTextField` (Radix look, variant, size) or `xgpui_luma_look_shadcn::ParleyTextField` (Shadcn look, style, size). Each resolves explicit look, else ambient global, else built-in, when the control is built, then spawns the neutral builder (`into_neutral()` gives it without spawning).
 
 | Group | Methods |
 |---|---|
 | Theme (neutral) | `theme(Arc<dyn TextFieldTheme>)`, `overrides`, `with_template_modifier` |
-| Look (Radix-owned) | `radix::TextField`: `look(&Look)`, `variant`, `classic`, `surface`, `soft`, `size(TextFieldSize)` |
-| Look (Shadcn-owned) | `shadcn::TextField`: `look(&ShadcnLook)`, `style(ShadcnTextFieldStyle)`, `size(ShadcnSize)` |
+| Look (Radix-owned) | `xgpui_luma_look_radix::ParleyTextField`: `look(&Look)`, `variant`, `classic`, `surface`, `soft`, `size(TextFieldSize)` |
+| Look (Shadcn-owned) | `xgpui_luma_look_shadcn::ParleyTextField`: `look(&ShadcnLook)`, `style(ShadcnTextFieldStyle)`, `size(ShadcnSize)` |
 | Content | `value`, `placeholder`, `font`, `rows(n)` (makes it a text area) |
 | Options (SDK names) | `enabled`, `prefix_icon`, `tab_stop`, `compact`, `full_width`, `clean_on_escape`, `select_all_on_tab_focus`, `propagate_home_end_to_parent`, `max_clipboard_paste_bytes`, `validator` |
 | Lab additions | `allow_tab_character`, `aria_label`, `direction(TextDirection)` (base direction of every line; `Auto` by default, so an empty or digits-only right-to-left field needs `RightToLeft`) |
@@ -92,7 +93,7 @@ The look resolves in this order: the explicit `look`, then the ambient `Look` gl
 | One directory per control: `mod`, `model`, `state`, `template`, `theme`, `control`, `callback` | `mod.rs` holds the model, state and event types; `control`, `layout`, `editing`, `input`, `render`, `ime` and `text` hold the control, layout and hit testing, edits and undo, keys and pointer, painting, IME and text helpers, as the SDK's `control/{mod,layout,input,chrome}` do |
 | A separate `textfield` and `textarea`, each with its own model, template and control | One control; `rows(n)` makes a text area, and `stacked.rs` is roughly the counterpart of `textarea/control/layout.rs` |
 | Shared editing in `text/editing.rs` (`handle_key_down`, `EditableTextPolicy`, `KeyHandlingResult`) on character indices | Editing written inline, on byte positions with direction affinity |
-| Look-neutral SDK builder (`template(..)`, `size(ControlSize)`), with a look-owned builder on top (`radix::TextField`) | The same split: a look-neutral builder (`theme(..)`, no look or size) with `looks::radix::TextField` and `looks::shadcn::TextField` on top; the template is the lab's, not `template(..)` |
+| Look-neutral SDK builder (`template(..)`, `size(ControlSize)`), with a look-owned builder on top (`radix::TextField`) | The same split: a look-neutral builder (`theme(..)`, no look or size) with `ParleyTextField` in each look crate on top; the template is the lab's, not `template(..)` |
 | The template draws the text from the render model | The lab's `ParleyFieldTemplate` draws the chrome and takes the Parley text as a content slot (`FieldChrome` carries only what the chrome draws). `render_area` does the same for a text area (`AreaChrome`), with the resize handle: a drag sizes it from 1 to 40 rows as the SDK's does. The area shows the SDK's vertical `Scrollbar` while its text overflows, synced both ways, and takes the SDK's three wheel settings (`wheel_scroll_policy`, `scroll_boundary_policy`, `wheel_focus_scope`; default `DOCUMENT`, so the wheel chains at the ends). `pointer_focus_policy` (`Focus` or `Preserve`) takes effect for a text area; a one-line field always focuses on a press, as the SDK field does. `Preserve` keeps focus here by claiming the press in the capture phase: GPUI focuses a pressed focusable element unless the press is marked handled first, and the SDK text area's setting did not keep focus for that reason (a probe test confirmed it; the SDK fix is #596, on `main` once merged) |
 | `AttachmentHost` for role, tooltips and description | Role, value, placeholder and label set directly on the focused element |
 | `observe_theme_revision` invalidates caches | The look is resolved every frame; layout caching is GPUI's frame cache plus a per-revision width cache |

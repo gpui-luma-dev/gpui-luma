@@ -1,6 +1,6 @@
 //! The look-neutral builder, in the shape of the SDK's `TextFieldBuilder` (#105): the SDK builder's options and
 //! callbacks, drawn from an SDK [`TextFieldTheme`] and this module's template. It knows no look. The look-owned
-//! builders (`looks::radix::TextField`, `looks::shadcn::TextField`) sit above it: each resolves a theme from its
+//! builders (`ParleyTextField` in `xgpui-luma-look-radix` and `xgpui-luma-look-shadcn`) sit above it: each resolves a theme from its
 //! look's axes and spawns this builder, as the look crates' text fields do over the SDK's.
 //!
 //! Without a theme the control draws with the SDK's default text field theme.
