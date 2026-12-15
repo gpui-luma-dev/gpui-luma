@@ -88,7 +88,7 @@ The look resolves in this order: the explicit `look`, then the ambient `Look` gl
 | A separate `textfield` and `textarea`, each with its own model, template and control | One control; `rows(n)` makes a text area, and `stacked.rs` is roughly the counterpart of `textarea/control/layout.rs` |
 | Shared editing in `text/editing.rs` (`handle_key_down`, `EditableTextPolicy`, `KeyHandlingResult`) on character indices | Editing written inline, on byte positions with direction affinity |
 | Look-neutral SDK builder (`template(..)`, `size(ControlSize)`), with a look-owned builder on top (`radix::TextField`) | One builder that is both, Radix-flavoured; no `template(..)` |
-| The template draws the text from the render model | The template draws chrome around an empty value, and the Parley text is an overlay that repeats the template's geometry (`TextFieldTemplate` has no text slot) |
+| The template draws the text from the render model | The lab's `ParleyFieldTemplate` draws the chrome and takes the Parley text as a content slot (`FieldChrome` carries only what the chrome draws). One-line fields only: a text area still draws its own chrome in `stacked.rs` |
 | `AttachmentHost` for role, tooltips and description | Role, value, placeholder and label set directly on the focused element |
 | `observe_theme_revision` invalidates caches | The look is resolved every frame; layout caching is GPUI's frame cache plus a per-revision width cache |
 | `TextFieldEventExt`, `TextField` entity alias, `#[non_exhaustive]` events | none of these |

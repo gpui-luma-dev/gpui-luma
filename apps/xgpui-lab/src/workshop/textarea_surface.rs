@@ -17,7 +17,7 @@ use xgpui_luma::style::lss::Theme;
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
 use super::textfield_surface::{no_digits, text_theme};
-use crate::parley_lab::text_field::{ParleyTextField, ParleyTextFieldEvent};
+use crate::parley_lab::text_field::{ParleyTextField, ParleyTextFieldEvent, ThemedParleyFieldTemplate};
 use crate::theme::Look;
 
 /// The placeholder, with ascenders and descenders.
@@ -185,7 +185,7 @@ impl SurfaceControl for TextAreaSurface {
 
     fn bind(&self, theme: Theme, pinned: Option<&StateSet>, cx: &mut App) {
         // The Parley area draws its own chrome; it takes the field theme for its text, colours and metrics.
-        let field_template = super::textfield_surface::template(theme.clone());
+        let field_template = ThemedParleyFieldTemplate::new(text_theme(theme.clone()));
         self.parley.update(cx, |area, cx| {
             area.set_theme_and_template(text_theme(theme.clone()), Arc::new(field_template), cx)
         });

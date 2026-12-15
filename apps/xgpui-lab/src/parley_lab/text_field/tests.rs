@@ -533,7 +533,7 @@ fn overrides_adjust_the_resolved_look() {
 }
 
 #[test]
-fn one_line_chrome_comes_from_the_sdk_template_with_modifiers() {
+fn one_line_chrome_comes_from_the_lab_template_with_modifiers() {
     let backend = crate::parley_lab::Engine::new().unwrap().backend.clone();
     let mut cx = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, backend);
     cx.update(|cx| xgpui_luma::init(cx).unwrap());
@@ -561,7 +561,7 @@ fn one_line_chrome_comes_from_the_sdk_template_with_modifiers() {
         let inset = field.theme.metrics().focus.gap + 2.0 * look.border_width.max(0.0) + look.padding_x;
         (field.geometry.as_ref().expect("painted").viewport, px(inset))
     });
-    // The Parley text sits inside the template's focus ring, border and padding.
+    // The Parley text fills the template's content slot, inside its focus ring, border and padding.
     assert_eq!(viewport.left(), chrome.left() + inset);
     assert_eq!(viewport.right(), chrome.right() - inset);
     assert!(viewport.top() > chrome.top() && viewport.bottom() < chrome.bottom());
