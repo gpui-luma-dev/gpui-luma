@@ -125,7 +125,7 @@ impl ParleyTextField {
             return;
         }
         if self.is_multiline() {
-            scroll::apply_pointer_focus(self.pointer_focus, &self.focus, window, cx);
+            self.pointer_focus.apply(&self.focus, window, cx);
         } else {
             window.focus(&self.focus, cx);
         }

@@ -352,8 +352,8 @@ impl ParleyTextField {
         }
         let policy = self.scroll_interaction;
         let bar_focus = self.scrollbar.as_ref().map(|bar| bar.read(cx).focus_handle(cx));
-        let focused = scroll::scope_focused(policy.focus_scope, &self.focus, bar_focus.as_ref(), window, cx);
-        if !scroll::wheel_accepts(policy.wheel, focused) {
+        let focused = policy.focus_scope.focused(&self.focus, bar_focus.as_ref(), window, cx);
+        if !policy.wheel.accepts(focused) {
             return;
         }
         let line_height = px(self.look(window).typography.line_height);
@@ -367,7 +367,7 @@ impl ParleyTextField {
         if moved {
             cx.notify(); // The next prepare lays the text out at the new offset.
         }
-        if scroll::boundary_consumes(policy.boundary, moved) {
+        if policy.boundary.consumes(moved) {
             cx.stop_propagation();
         }
     }
