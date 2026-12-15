@@ -46,6 +46,7 @@ impl ParleyTextField {
             enabled: builder.enabled,
             options: builder.options.clone(),
             invalid: false,
+            attachments: AttachmentHost::default(),
             value_to_commit: None,
             change_count: 0,
             submit_count: 0,
@@ -84,6 +85,13 @@ impl ParleyTextField {
         this.anchor = at(this.value.len());
         this.caret = this.anchor;
         this.recompute_invalid();
+        // A theme change re-resolves the look and repaints, even when no ancestor re-renders; the measured width of a
+        // one-line field depends on the font and size the look gives.
+        crate::theme::observe_theme_revision(cx, |this, cx| {
+            this.measured.set(None);
+            cx.notify();
+        })
+        .detach();
         this
     }
 

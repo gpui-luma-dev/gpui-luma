@@ -168,10 +168,13 @@ impl Render for ParleyTextField {
             resize_up: Box::new(cx.listener(Self::resize_up)),
             resize_drag: Box::new(cx.listener(Self::resize_drag)),
         };
-        let chrome = self.accessible(
-            self.template
-                .render_area(&chrome_model, text.into_any_element(), scrollbar, handlers, window, cx)
-                .track_focus(&self.focus),
+        let chrome = self.attached(
+            self.accessible(
+                self.template
+                    .render_area(&chrome_model, text.into_any_element(), scrollbar, handlers, window, cx)
+                    .track_focus(&self.focus),
+            ),
+            cx,
         );
         self.pointer_wrapper(cx).on_scroll(cx.listener(Self::scroll_wheel)).child(chrome).into_any_element()
     }
@@ -191,6 +194,20 @@ impl ParleyTextField {
             .aria_value(self.value())
             .when(!self.placeholder.is_empty(), |root| root.aria_placeholder(self.placeholder.clone()))
             .when_some(self.aria_label.clone(), |root, label| root.aria_label(label))
+    }
+
+    /// Attached help: the tooltip, and its text as the accessible description.
+    pub(super) fn attached(&self, root: Stateful<Div>, cx: &Context<Self>) -> Stateful<Div> {
+        self.attachments.render(
+            root,
+            InteractionState {
+                hovered: self.hovered,
+                focused: self.focused,
+                disabled: !self.enabled,
+                ..Default::default()
+            },
+            cx,
+        )
     }
 
     /// A one-line field: the template draws the chrome (background, border, padding, focus ring, placeholder,
@@ -220,10 +237,13 @@ impl ParleyTextField {
         // never fired under the text, while the wrapper's did. Drags are captured window-wide; see `drag_to`.
         let handlers = FieldHandlers { key_down: Box::new(cx.listener(Self::key_down)) };
         // As the SDK text field does, the template's root is the focused element.
-        let chrome = self.accessible(
-            self.template
-                .render(&chrome_model, text.into_any_element(), handlers, window, cx)
-                .track_focus(&self.focus),
+        let chrome = self.attached(
+            self.accessible(
+                self.template
+                    .render(&chrome_model, text.into_any_element(), handlers, window, cx)
+                    .track_focus(&self.focus),
+            ),
+            cx,
         );
         self.pointer_wrapper(cx).child(chrome).into_any_element()
     }

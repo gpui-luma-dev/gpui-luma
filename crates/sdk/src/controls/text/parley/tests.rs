@@ -1632,3 +1632,71 @@ fn full_width_defaults_to_false_as_the_sdk_controls() {
         assert!(content < filled, "rows {rows:?}: {content:?} should be narrower than {filled:?}");
     }
 }
+
+/// A theme change (`bump_luma_theme_revision`) invalidates the control's caches and repaints it, as the SDK text field.
+#[test]
+fn a_theme_revision_change_repaints_the_control() {
+    use crate::theme::LumaThemeSyncExt as _;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Host(Entity<ParleyTextField>);
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().flex().w(px(300.0)).child(self.0.clone())
+        }
+    }
+    let mut cx = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, test_backend::backend());
+    cx.update(|cx| crate::init(cx).unwrap());
+    let renders = Arc::new(AtomicUsize::new(0));
+    let counted = renders.clone();
+    let window = cx.open_window(size(px(300.0), px(100.0)), move |_, cx| {
+        Host(
+            ParleyTextField::new("theme")
+                .font(test_backend::font())
+                .value("hi")
+                .with_template_modifier(move |root, _| {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    root
+                })
+                .spawn(cx),
+        )
+    });
+    let mut visual = VisualTestContext::from_window(window.into(), &cx);
+    let settle = |visual: &mut VisualTestContext| {
+        for _ in 0..4 {
+            visual.run_until_parked();
+            visual.update(|window, app| window.simulate_next_frame(app));
+        }
+    };
+    settle(&mut visual);
+    let before = renders.load(Ordering::SeqCst);
+    assert!(before > 0, "the field rendered");
+    settle(&mut visual);
+    assert_eq!(renders.load(Ordering::SeqCst), before, "an idle window does not re-render the field");
+    visual.update(|_, app| app.bump_luma_theme_revision());
+    settle(&mut visual);
+    assert!(renders.load(Ordering::SeqCst) > before, "a theme revision change re-renders the field");
+}
+
+/// As the SDK text field, help attached to the entity gives the control a tooltip and exposes its text as the
+/// accessible description; clearing it removes both.
+#[test]
+fn attached_help_is_the_accessible_description() {
+    use crate::infra::attachments::TooltipEntityExt as _;
+    use gpui::Element as _;
+    let cx = TestAppContext::single();
+    cx.update(|cx| {
+        crate::init(cx).unwrap();
+        let field = ParleyTextField::new("help").value("hi").spawn(cx).help("Your full name", cx);
+        let description = |field: &Entity<ParleyTextField>, cx: &mut gpui::App| {
+            field.update(cx, |field, cx| {
+                let root = field.attached(div().id("probe"), cx);
+                let mut node = gpui::accesskit::Node::new(Role::TextInput);
+                root.write_a11y_info(&mut node);
+                node.description().map(str::to_owned)
+            })
+        };
+        assert_eq!(description(&field, cx).as_deref(), Some("Your full name"));
+        let field = field.clear_tooltip(cx);
+        assert_eq!(description(&field, cx), None, "clearing the help removes the description");
+    });
+}

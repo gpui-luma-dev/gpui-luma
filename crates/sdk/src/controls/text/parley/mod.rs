@@ -37,8 +37,10 @@ use crate::{
         text::DEFAULT_MAX_CLIPBOARD_PASTE_BYTES,
         textfield::{TextFieldState, TextFieldTheme, Validator},
     },
+    infra::attachments::{AttachmentHost, AttachmentTarget},
     interaction::{PointerFocusPolicy, ScrollBoundaryPolicy, ScrollInteraction, WheelFocusScope, WheelScrollPolicy},
     style::lss::{Overrides, PartId, Prop, Resolved},
+    theme::InteractionState,
 };
 
 /// Keep this much room between the caret and the viewport edge when scrolling.
@@ -155,6 +157,8 @@ pub struct ParleyTextField {
     enabled: bool,
     options: Options,
     invalid: bool,
+    /// Role, tooltip and description storage, as the SDK text field's.
+    attachments: AttachmentHost,
     /// The value when the field gained focus or last submitted, while focused; `Commit` compares against it.
     value_to_commit: Option<String>,
     change_count: usize,
@@ -199,6 +203,16 @@ pub struct ParleyTextField {
 }
 
 impl EventEmitter<ParleyTextFieldEvent> for ParleyTextField {}
+
+impl AttachmentTarget for ParleyTextField {
+    fn attachments(&self) -> &AttachmentHost {
+        &self.attachments
+    }
+
+    fn attachments_mut(&mut self) -> &mut AttachmentHost {
+        &mut self.attachments
+    }
+}
 
 mod builder;
 mod control;
