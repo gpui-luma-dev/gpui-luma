@@ -60,6 +60,10 @@ pub enum ParleyTextFieldEvent {
     FocusChanged {
         focused: bool,
     },
+    /// The pointer entered or left the field (never while it is disabled).
+    HoverChanged {
+        hovered: bool,
+    },
 }
 
 /// Builder options with the SDK `TextFieldBuilder`'s meanings.
@@ -394,6 +398,31 @@ impl ParleyTextField {
 
     pub fn is_enabled(&self) -> bool {
         self.enabled
+    }
+
+    /// The interaction state the field draws with, as the SDK's `TextField::state`.
+    pub fn state(&self) -> TextFieldState {
+        TextFieldState {
+            hovered: self.hovered,
+            focused: self.focused,
+            focus_visible: self.focused,
+            invalid: self.invalid,
+            ..TextFieldState::default()
+        }
+    }
+
+    /// Draw with another theme and chrome template, as the Workshop binds a stylesheet. The theme gives the text's
+    /// colours and metrics and the template draws the chrome, so they are replaced together.
+    pub fn set_theme_and_template(
+        &mut self,
+        theme: Arc<dyn TextFieldTheme>,
+        template: Arc<dyn TextFieldTemplate>,
+        cx: &mut Context<Self>,
+    ) {
+        self.theme = theme;
+        self.template = template;
+        self.revision += 1;
+        cx.notify();
     }
 
     pub fn is_focused(&self) -> bool {
@@ -1439,7 +1468,11 @@ impl Render for ParleyTextField {
             .p(px(focus_gap))
             .track_focus(&self.focus)
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                this.hovered = *hovered && this.enabled;
+                let hovered = *hovered && this.enabled;
+                if this.hovered != hovered {
+                    this.hovered = hovered;
+                    cx.emit(ParleyTextFieldEvent::HoverChanged { hovered });
+                }
                 cx.notify();
             }))
             .on_key_down(cx.listener(Self::key_down))
@@ -1554,7 +1587,11 @@ impl ParleyTextField {
             .relative()
             .when(self.options.full_width, |wrapper| wrapper.w_full())
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                this.hovered = *hovered && this.enabled;
+                let hovered = *hovered && this.enabled;
+                if this.hovered != hovered {
+                    this.hovered = hovered;
+                    cx.emit(ParleyTextFieldEvent::HoverChanged { hovered });
+                }
                 cx.notify();
             }))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))

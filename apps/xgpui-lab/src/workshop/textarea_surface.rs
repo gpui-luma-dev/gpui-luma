@@ -1,11 +1,11 @@
-//! The SDK textarea on the design surface page (issue #383). Its `.lss` (`textarea`, which extends
-//! `textfield`) reads hover, focus, invalid and disabled; the textarea is invalid while its text holds a
-//! digit. Test mode's key follows hover and focus from its events. State matrix cells show the
-//! placeholder only: the template draws text from line measurements only the live control makes.
+//! The SDK textarea on the design surface page (issue #383), with the lab's Parley text area beside it (#105). Its
+//! `.lss` (`textarea`, which extends `textfield`) reads hover, focus, invalid and disabled; the areas are invalid
+//! while their text holds a digit. Test mode's key follows hover and focus from either area's events. State matrix
+//! cells show the placeholder only: the template draws text from line measurements only the live control makes.
 
 use std::sync::Arc;
 
-use gpui::{AnyElement, AnyView, App, Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
+use gpui::{AnyElement, AnyView, App, Context, Entity, Render, SharedString, Subscription, Window, div, prelude::*, px};
 use xgpui_luma::controls::text::StyledTextAreaTheme;
 use xgpui_luma::controls::textarea::{
     TextArea, TextAreaBuilder, TextAreaEvent, TextAreaRenderModel, TextAreaState, TextAreaTemplate,
@@ -16,6 +16,8 @@ use xgpui_luma::style::lss::Theme;
 
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
+use super::textfield_surface::{no_digits, text_theme};
+use crate::parley_lab::text_field::{ParleyTextField, ParleyTextFieldEvent};
 use crate::theme::Look;
 
 /// The placeholder, with ascenders and descenders.
@@ -32,17 +34,61 @@ const CELL_WIDTH: f32 = 300.;
 
 pub(super) struct TextAreaSurface {
     area: Entity<TextArea>,
+    /// The lab's Parley text area, drawn under the SDK one and bound the same way.
+    parley: Entity<ParleyTextField>,
+    /// The stage view: both areas, each under a small caption.
+    stage: Entity<CompareAreas>,
+}
+
+/// The two areas on one stage, each under a small caption naming its text engine.
+struct CompareAreas {
+    sdk: Entity<TextArea>,
+    parley: Entity<ParleyTextField>,
+}
+
+impl Render for CompareAreas {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let caption = |text: &'static str| div().text_size(px(11.)).text_color(gpui::rgb(0x6b6b6b)).child(text);
+        div()
+            .w(px(STAGE_WIDTH))
+            .flex()
+            .flex_col()
+            .gap(px(14.))
+            .child(div().flex().flex_col().gap(px(4.)).child(caption("SDK · shape_line")).child(self.sdk.clone()))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(caption("Parley · paragraph API"))
+                    .child(self.parley.clone()),
+            )
+    }
 }
 
 impl TextAreaSurface {
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
         let area = TextAreaBuilder::new("workshop-sdk-textarea")
             .placeholder(PLACEHOLDER)
             .rows(ROWS)
             .full_width(true)
-            .validator(Arc::new(|text: &str| !text.chars().any(|c| c.is_ascii_digit())))
+            .validator(no_digits())
             .spawn(cx);
-        Box::new(Self { area })
+        let parley = ParleyTextField::new("workshop-parley-textarea")
+            .look(look)
+            .placeholder(PLACEHOLDER)
+            .rows(ROWS)
+            .full_width(true)
+            .validator(no_digits())
+            .spawn(cx);
+        let stage = cx.new(|_| CompareAreas { sdk: area.clone(), parley: parley.clone() });
+        Box::new(Self { area, parley, stage })
+    }
+
+    /// The Parley text area, for tests.
+    #[cfg(all(test, feature = "test-support"))]
+    pub(super) fn parley(&self) -> Entity<ParleyTextField> {
+        self.parley.clone()
     }
 
     /// The SDK textarea, for tests.
@@ -127,7 +173,7 @@ impl SurfaceControl for TextAreaSurface {
     }
 
     fn view(&self) -> AnyView {
-        self.area.clone().into()
+        self.stage.clone().into()
     }
 
     /// The textarea fills the width it's given.
@@ -136,6 +182,11 @@ impl SurfaceControl for TextAreaSurface {
     }
 
     fn bind(&self, theme: Theme, pinned: Option<&StateSet>, cx: &mut App) {
+        // The Parley area draws its own chrome; it takes the field theme for its text, colours and metrics.
+        let field_template = super::textfield_surface::template(theme.clone());
+        self.parley.update(cx, |area, cx| {
+            area.set_theme_and_template(text_theme(theme.clone()), Arc::new(field_template), cx)
+        });
         let theme = theme_for(theme);
         let template =
             PinnedTextAreaTemplate { base: ThemedTextAreaTemplate::new(theme.clone()), theme, pinned: pinned.cloned() };
@@ -144,6 +195,7 @@ impl SurfaceControl for TextAreaSurface {
 
     fn set_enabled(&self, enabled: bool, cx: &mut App) {
         self.area.update(cx, |area, cx| area.set_enabled(enabled, cx));
+        self.parley.update(cx, |area, cx| area.set_enabled(enabled, cx));
     }
 
     fn template_states(&self) -> Vec<&'static str> {
@@ -155,15 +207,27 @@ impl SurfaceControl for TextAreaSurface {
     }
 
     fn subscribe(&self, cx: &mut Context<ControlSide>, on_event: OnSurfaceEvent) -> Subscription {
-        cx.subscribe(&self.area, move |side: &mut ControlSide, area, event: &TextAreaEvent, cx| {
+        let on_parley = on_event;
+        let sdk = cx.subscribe(&self.area, move |side: &mut ControlSide, area, event: &TextAreaEvent, cx| {
             let state = match event {
                 TextAreaEvent::ValueChanged { .. } => Some(("invalid", area.read(cx).state().invalid)),
                 TextAreaEvent::FocusChanged { focused } => Some(("focused", *focused)),
                 TextAreaEvent::HoverChanged { hovered } => Some(("hover", *hovered)),
                 _ => None,
             };
-            on_event(side, SurfaceEvent { line: format!("{event:?}"), state }, cx);
-        })
+            on_event(side, SurfaceEvent { line: format!("SDK {event:?}"), state }, cx);
+        });
+        let parley =
+            cx.subscribe(&self.parley, move |side: &mut ControlSide, area, event: &ParleyTextFieldEvent, cx| {
+                let state = match event {
+                    ParleyTextFieldEvent::ValueChanged { .. } => Some(("invalid", area.read(cx).is_invalid())),
+                    ParleyTextFieldEvent::FocusChanged { focused } => Some(("focused", *focused)),
+                    ParleyTextFieldEvent::HoverChanged { hovered } => Some(("hover", *hovered)),
+                    ParleyTextFieldEvent::Submit { .. } => None,
+                };
+                on_parley(side, SurfaceEvent { line: format!("Parley {event:?}"), state }, cx);
+            });
+        Subscription::join(sdk, parley)
     }
 
     fn cell(
@@ -233,5 +297,31 @@ mod tests {
         side.update(cx, |side, cx| side.show_matrix(cx));
         cx.run_until_parked();
         assert!(cx.debug_bounds("workshop-surface-matrix-cell-0-0").is_some(), "matrix cells draw textareas");
+    }
+
+    #[test]
+    fn the_parley_area_edits_and_drives_the_state_key_beside_the_sdk_area() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "textarea");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (sdk, parley) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<TextAreaSurface>().expect("a textarea");
+            (surface.area(), surface.parley())
+        });
+
+        cx.update(|window, cx| parley.read(cx).focus_handle(cx).focus(window, cx));
+        cx.run_until_parked();
+        cx.simulate_input("Quietly");
+        cx.simulate_keystrokes("enter");
+        cx.simulate_input("typed 2");
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(parley.read(cx).value(), "Quietly\ntyped 2");
+            assert!(parley.read(cx).state().invalid);
+            assert_eq!(sdk.read(cx).value(), "", "the SDK area beside it is untouched");
+        });
+        let text = cx.update(|_, cx| side.read(cx).events_text(cx));
+        assert!(text.contains("Parley ValueChanged"), "its edits are logged: {text}");
+        assert!(cx.update(|_, cx| side.read(cx).state_on("invalid")), "the key follows :invalid");
     }
 }

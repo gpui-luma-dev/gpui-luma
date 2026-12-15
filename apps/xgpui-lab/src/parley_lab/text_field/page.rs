@@ -172,6 +172,8 @@ impl TextFieldPage {
                             ParleyTextFieldEvent::ValueChanged { value } => format!("{label}: changed to {value:?}"),
                             ParleyTextFieldEvent::Submit { value } => format!("{label}: submitted {value:?}"),
                             ParleyTextFieldEvent::FocusChanged { focused } => format!("{label}: focused {focused}"),
+                            // Hover is too noisy for the last-event line.
+                            ParleyTextFieldEvent::HoverChanged { .. } => return,
                         };
                         cx.notify();
                     });
