@@ -1589,3 +1589,46 @@ fn a_field_and_an_area_draw_their_text_in_the_template_slot() {
         }
     }
 }
+
+/// `full_width` defaults to `false`, as the SDK text field and text area, so the same builder call lays out alike:
+/// without it the control sizes to its content, with it the control fills its container.
+#[test]
+fn full_width_defaults_to_false_as_the_sdk_controls() {
+    assert!(!Options::default().full_width);
+    struct Host(Entity<ParleyTextField>);
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            // A flex row, where a child sizes to its content unless it asks to fill.
+            div().flex().w(px(CONTAINER)).child(self.0.clone())
+        }
+    }
+    const CONTAINER: f32 = 600.0;
+    let mut cx = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, test_backend::backend());
+    cx.update(|cx| crate::init(cx).unwrap());
+    for rows in [None, Some(3)] {
+        let mut chrome_width = |full_width: Option<bool>| {
+            let window = cx.open_window(size(px(CONTAINER), px(200.0)), move |_, cx| {
+                let mut builder = ParleyTextField::new("width")
+                    .font(test_backend::font())
+                    .value("hi")
+                    .with_template_modifier(|root, _| root.debug_selector(|| "template-root".into()));
+                if let Some(rows) = rows {
+                    builder = builder.rows(rows);
+                }
+                if let Some(full_width) = full_width {
+                    builder = builder.full_width(full_width);
+                }
+                Host(builder.spawn(cx))
+            });
+            let mut visual = VisualTestContext::from_window(window.into(), &cx);
+            visual.run_until_parked();
+            visual.update(|window, _| window.refresh());
+            visual.run_until_parked();
+            visual.debug_bounds("template-root").expect("painted").size.width
+        };
+        let (default, content, filled) = (chrome_width(None), chrome_width(Some(false)), chrome_width(Some(true)));
+        assert_eq!(default, content, "rows {rows:?}: the default is the content-sized layout");
+        assert_eq!(filled, px(CONTAINER), "rows {rows:?}: full_width(true) fills the container");
+        assert!(content < filled, "rows {rows:?}: {content:?} should be narrower than {filled:?}");
+    }
+}

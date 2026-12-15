@@ -162,6 +162,7 @@ impl TextFieldPage {
                     .look(&look)
                     .surface()
                     .font(font())
+                    .full_width(true)
                     .value(*value)
                     .placeholder(*placeholder)
                     .aria_label(label)
