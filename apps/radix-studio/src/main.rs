@@ -19,9 +19,10 @@ fn quit(_: &Quit, cx: &mut App) {
 }
 
 fn main() {
-    let app = gpui_platform::application().with_assets(Assets);
+    let app = luma_app_parley::application().with_assets(Assets);
 
     app.run(|cx| {
+        luma_app_parley::install(cx);
         // Keep the pointer visible for keyboard actions such as tooltip dismissal.
         cx.set_cursor_hide_mode(gpui::CursorHideMode::OnTyping);
         cx.on_action(quit);

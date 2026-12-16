@@ -8,6 +8,7 @@ publish.workspace = true
 description = "SDK-only sample application for the XGPUI-Luma plotting SDK"
 
 [dependencies]
+luma-app-parley = { path = "../parley" }
 anyhow.workspace = true
 lucide-svg-static.workspace = true
 gpui.workspace = true

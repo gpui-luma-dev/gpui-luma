@@ -6,6 +6,7 @@ license = "Apache-2.0"
 publish = false
 
 [dependencies]
+luma-app-parley = { path = "../parley" }
 anyhow = { workspace = true }
 gpui = { workspace = true }
 xgpui-luma.workspace = true
