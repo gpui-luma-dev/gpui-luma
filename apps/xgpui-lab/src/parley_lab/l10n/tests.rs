@@ -3,8 +3,8 @@ use gpui::{TestAppContext, TestDispatcher, VisualTestContext, point, size};
 use super::*;
 
 /// The page's findings on the lab's Parley backend. `provider` lays plain text out with Parley's
-/// paragraphs (`install_text_layout`), as the lab will after luma#220; without it plain text uses
-/// GPUI's flat lines, as the lab does today. The provider is installed only in this test's app.
+/// paragraphs (`install_text_layout`), as the lab does; without it plain text uses GPUI's flat
+/// lines. The provider is installed only in this test's app.
 fn findings(provider: bool) -> Vec<Finding> {
     let backend = crate::parley_lab::application_text_system().expect("the lab's Parley backend");
     let mut cx = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, backend.clone());
@@ -73,10 +73,12 @@ fn gpui_lines_break_thai_inside_words() {
 #[test]
 fn parley_paragraphs_break_every_locale_at_allowed_points() {
     let findings = findings(true);
-    let breaks: Vec<_> = findings.iter().filter(|finding| finding.problem != Problem::Overflow).collect();
-    assert!(breaks.is_empty(), "{breaks:#?}");
-    // Parley doesn't break inside a word, so the German compound overflows.
-    assert!(has(&findings, "de", Problem::Overflow), "{findings:#?}");
+    // The German compound is too long for its row, so it breaks inside the word
+    // (`overflow_wrap_anywhere`) instead of overflowing. Nothing else is reported.
+    assert!(
+        matches!(findings.as_slice(), [Finding { locale: "de", problem: Problem::BadBreak, .. }]),
+        "{findings:#?}"
+    );
 }
 
 #[cfg(feature = "test-support")]

@@ -8,9 +8,8 @@
 //! - overflow: a line wider than its box, measured by shaping the line.
 //!
 //! The panels are the specimen: plain GPUI text in a hand-built settings screen, laid out by
-//! whatever the lab's plain text uses. Today that is GPUI's flat lines; switching plain text to
-//! Parley (`install_text_layout`) is app-wide and belongs to luma#220, after which this page checks
-//! Parley's layout unchanged.
+//! whatever the lab's plain text uses: Parley's paragraphs (`install_text_layout`), or GPUI's flat
+//! lines under `--text-system=native`.
 #[path = "l10n/locales.rs"]
 mod locales;
 
@@ -248,7 +247,7 @@ impl L10nLab {
                 row()
                     .items_start()
                     .justify_between()
-                    .child(div().flex_1().min_w_0().child(label))
+                    .child(div().flex_1().min_w_0().overflow_wrap_anywhere().child(label))
                     .child(div().flex_none().whitespace_nowrap().text_color(rgb(ACCENT)).child(*value)),
             );
         }
@@ -363,7 +362,7 @@ impl L10nLab {
     /// How the lab's plain text is laid out, which is what the page checks.
     fn text_path(&self) -> &'static str {
         if self.parley_shaping {
-            "GPUI lines, shaped by Parley"
+            "Parley paragraphs"
         } else {
             "GPUI lines on the platform's text system"
         }
@@ -414,7 +413,7 @@ impl Render for L10nLab {
                 ]),
             ])
             .note(NOTE)
-            .credits("Switching plain text to Parley's paragraph layout (install_text_layout) is app-wide, so it lands with luma#220; this page then checks Parley's layout without changes. Thai, Khmer, Japanese and Devanagari use the system's fonts where it has them.")
+            .credits("A word too long for its row breaks inside the word rather than overflow, and is reported as a bad break. Thai, Khmer, Japanese and Devanagari use the system's fonts where it has them.")
     }
 }
 
