@@ -10,6 +10,7 @@ name = "photolab"
 path = "src/main.rs"
 
 [dependencies]
+luma-app-parley = { path = "../parley" }
 anyhow = { workspace = true }
 bytemuck = { version = "1", features = ["derive"] }
 env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
