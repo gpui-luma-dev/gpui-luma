@@ -137,7 +137,9 @@ fn run_lab(launch: launch::LaunchOptions, text_system: cli::TextSystem) {
 
     app.run(move |cx| {
         if let Some(backend) = parley_text_system {
-            parley_lab::paragraph_api::install_typeset(backend, cx);
+            parley_lab::paragraph_api::install_typeset(backend.clone(), cx);
+            // Plain text too is laid out as Parley paragraphs, not only `typeset()` elements.
+            xgpui_parley::install_text_layout(backend, cx);
         }
         cx.on_action(quit);
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
