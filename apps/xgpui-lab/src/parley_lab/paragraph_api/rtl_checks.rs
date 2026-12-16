@@ -24,9 +24,11 @@ use xgpui_parley::ParleyTextSystem;
 const FAMILY: &str = "Noto Sans Hebrew";
 
 fn parley() -> Arc<ParleyTextSystem> {
-    let mut fonts = parley::FontContext::new();
+    let mut fonts = xgpui_parley::parley::FontContext::new();
     for data in std::iter::once(samples::PLEX).chain(paragraph::FONTS) {
-        fonts.collection.register_fonts(parley::fontique::Blob::new(Arc::new(data.to_vec())), None);
+        fonts
+            .collection
+            .register_fonts(xgpui_parley::parley::fontique::Blob::new(Arc::new(data.to_vec())), None);
     }
     Arc::new(ParleyTextSystem::new(fonts, "IBM Plex Sans").unwrap())
 }
