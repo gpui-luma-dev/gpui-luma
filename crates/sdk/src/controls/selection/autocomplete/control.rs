@@ -539,7 +539,10 @@ impl Render for AutocompleteControl {
                         underline: None,
                         strikethrough: None,
                     };
-                    window.text_system().shape_line(label.clone(), px(panel.item_typography.size), &[run], None).width()
+                    let shaped =
+                        window.text_system().shape_line(label.clone(), px(panel.item_typography.size), &[run], None);
+                    // The menu draws the label as plain text, so size it for the width it is drawn at.
+                    px(crate::controls::text::plain_text_width(shaped.width().as_f32()))
                 })
                 .max_by(|a, b| a.as_f32().total_cmp(&b.as_f32()))
                 .unwrap_or(px(0.0));
