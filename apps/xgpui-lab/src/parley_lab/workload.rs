@@ -361,11 +361,11 @@ mod tests {
 
     #[test]
     fn corpus_styles_are_supported_by_parley() {
-        let mut fonts = parley::FontContext::new();
+        let mut fonts = xgpui_parley::parley::FontContext::new();
         for data in [crate::parley_lab::samples::INTER, crate::parley_lab::samples::PLEX] {
             fonts
                 .collection
-                .register_fonts(parley::fontique::Blob::new(std::sync::Arc::new(data.to_vec())), None);
+                .register_fonts(xgpui_parley::parley::fontique::Blob::new(std::sync::Arc::new(data.to_vec())), None);
         }
         let backend = xgpui_parley::ParleyTextSystem::new(fonts, "IBM Plex Sans").unwrap();
         let base = crate::parley_lab::samples::samples().unwrap().remove(2).font;

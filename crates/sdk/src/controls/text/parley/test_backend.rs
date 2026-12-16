@@ -11,9 +11,11 @@ const HEBREW: &[u8] = include_bytes!("../../../../tests/fonts/NotoSansHebrew.ttf
 
 /// The Parley text system the tests run on.
 pub(super) fn backend() -> Arc<xgpui_parley::ParleyTextSystem> {
-    let mut fonts = parley::FontContext::new();
+    let mut fonts = xgpui_parley::parley::FontContext::new();
     for data in [PLEX, INTER, ARABIC, HEBREW] {
-        fonts.collection.register_fonts(parley::fontique::Blob::new(Arc::new(data.to_vec())), None);
+        fonts
+            .collection
+            .register_fonts(xgpui_parley::parley::fontique::Blob::new(Arc::new(data.to_vec())), None);
     }
     Arc::new(xgpui_parley::ParleyTextSystem::new(fonts, "IBM Plex Sans").expect("Parley text system"))
 }
