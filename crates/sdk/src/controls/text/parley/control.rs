@@ -407,6 +407,8 @@ impl ParleyTextField {
             self.value_to_commit = Some(self.value());
             self.start_caret_blink(cx);
         } else {
+            // A composition ends with the focus; its text stays.
+            self.marked = None;
             self.blur_count += 1;
             if self.value_to_commit.take().is_some_and(|before| before != self.value()) {
                 cx.emit(ParleyTextFieldEvent::Commit { value: self.value() });

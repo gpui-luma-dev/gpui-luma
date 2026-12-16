@@ -410,6 +410,8 @@ impl TextFieldControl {
             self.start_caret_blink(cx);
         } else {
             self.mouse_selecting = false;
+            // A composition ends with the focus; its text stays.
+            self.marked_range = None;
             if self.model.select_all_on_tab_focus {
                 self.state.clear_selection();
                 self.state.cursor = self.model.value.chars().count();
@@ -1011,5 +1013,40 @@ impl AttachmentTarget for TextFieldControl {
     }
     fn attachments_mut(&mut self) -> &mut AttachmentHost {
         &mut self.attachments
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{AppContext as _, EntityInputHandler as _, Focusable as _, TestAppContext, VisualTestContext, px, size};
+
+    use super::{TextFieldBuilder, TextFieldControl};
+
+    #[test]
+    fn losing_focus_ends_the_composition_and_keeps_its_text() {
+        let mut cx = TestAppContext::single();
+        cx.update(|cx| crate::init(cx).unwrap());
+        let window = cx.open_window(size(px(300.0), px(100.0)), |_, cx| {
+            TextFieldControl::from_builder(TextFieldBuilder::new("field"), cx)
+        });
+        let field = window.root(&mut cx).unwrap();
+        let mut visual = VisualTestContext::from_window(window.into(), &cx);
+        visual.update(|window, cx| {
+            let handle = field.read(cx).focus_handle(cx);
+            window.focus(&handle, cx);
+        });
+        visual.run_until_parked();
+        visual.update(|window, cx| {
+            field.update(cx, |field, cx| field.replace_and_mark_text_in_range(None, "\u{b4}", None, window, cx))
+        });
+        visual.run_until_parked();
+        assert!(cx.read_entity(&field, |field, _| field.marked_range.is_some()));
+
+        visual.update(|window, cx| window.blur(cx));
+        visual.run_until_parked();
+        cx.read_entity(&field, |field, _| {
+            assert_eq!(field.marked_range, None);
+            assert_eq!(field.model.value.as_ref(), "\u{b4}");
+        });
     }
 }

@@ -324,6 +324,8 @@ impl TextArea {
             if !self.mouse_selecting {
                 self.stop_selection_autoscroll();
             }
+            // A composition ends with the focus; its text stays.
+            self.marked_range = None;
             if self.model.select_all_on_tab_focus {
                 self.state.clear_selection();
                 self.state.cursor = self.model.value.chars().count();
@@ -733,4 +735,35 @@ fn a_press_takes_keyboard_focus_unless_the_policy_preserves_it() {
         cursor > 0 && cursor < "hello world".chars().count(),
         "but the press still placed the caret: {cursor}"
     );
+}
+
+#[cfg(all(test, feature = "test-support"))]
+#[test]
+fn losing_focus_ends_the_composition_and_keeps_its_text() {
+    use gpui::EntityInputHandler as _;
+
+    let mut app = gpui::TestAppContext::single();
+    app.update(|cx| crate::init(cx).unwrap());
+    let (area, cx) = app.add_window_view(|window, cx| {
+        window.activate_window();
+        TextArea::from_builder(TextAreaBuilder::new("composition-blur"), cx)
+    });
+    cx.update(|window, app| {
+        let focus = area.read(app).focus_handle.clone();
+        focus.focus(window, app);
+    });
+    cx.run_until_parked();
+    cx.update(|window, app| {
+        area.update(app, |area, cx| area.replace_and_mark_text_in_range(None, "\u{b4}", None, window, cx))
+    });
+    cx.run_until_parked();
+    cx.update(|_, app| assert!(area.read(app).marked_range.is_some()));
+
+    cx.update(|window, app| window.blur(app));
+    cx.run_until_parked();
+    cx.update(|_, app| {
+        let area = area.read(app);
+        assert_eq!(area.marked_range, None);
+        assert_eq!(area.model.value.as_ref(), "\u{b4}");
+    });
 }
