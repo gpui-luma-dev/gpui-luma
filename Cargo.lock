@@ -4327,7 +4327,7 @@ version = "0.7.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "680998035259dcfcafe653688bf2aa6d3e2dc05e98be6ab46afb089dc84f1df8"
 dependencies = [
- "proc-macro-crate 3.5.0",
+ "proc-macro-crate 1.3.1",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -8351,9 +8351,9 @@ dependencies = [
 
 [[package]]
 name = "xgpui-macos"
-version = "10.0.0"
+version = "10.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ecca1446c02cd5e6d5e11593e9eb3f28c2df8c62d633a2c00d33ccd05b249b07"
+checksum = "c6569d97c28e61fc354526fd77bed1e1374ebc34427c4729f28dd41f9661590a"
 dependencies = [
  "accesskit",
  "accesskit_macos",
