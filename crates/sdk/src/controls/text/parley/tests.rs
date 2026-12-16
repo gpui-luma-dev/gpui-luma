@@ -666,6 +666,21 @@ fn paste_is_capped_on_a_character_boundary() {
 }
 
 #[test]
+fn losing_focus_ends_the_composition_and_keeps_its_text() {
+    let mut f = Fixture::new("");
+    f.focus();
+    let mut handler = f.handler();
+    f.visual
+        .update(|window, cx| handler.replace_and_mark_text_in_range(None, "\u{b4}", None, window, cx));
+    f.draw();
+    assert!(f.read(|field| field.marked.is_some()));
+    f.visual.update(|window, cx| window.blur(cx));
+    f.draw();
+    assert!(f.read(|field| field.marked.is_none()));
+    assert_eq!(f.value(), "\u{b4}");
+}
+
+#[test]
 fn keyboard_focus_selects_all_and_blur_collapses_to_the_end() {
     let mut f = Fixture::with("select me", |builder| builder.select_all_on_tab_focus(true));
     f.visual.update(|window, cx| window.blur(cx));
