@@ -436,7 +436,9 @@ pub fn resolve_tabs_uniform_item_width(
             } else {
                 0.0
             };
-        let width = line.x_for_index(item.label.len()).as_f32() + part.number("padding_x") * 2.0 + accessory_width;
+        // The label is plain text, so size the tab for the width it is drawn at.
+        let label_width = crate::controls::text::plain_text_width(line.x_for_index(item.label.len()).as_f32());
+        let width = label_width + part.number("padding_x") * 2.0 + accessory_width;
         max_width = max_width.max(width);
     }
 
