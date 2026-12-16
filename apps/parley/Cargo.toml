@@ -1,0 +1,19 @@
+[package]
+name = "luma-app-parley"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Starts a Luma app on the Parley text system. Not an SDK crate."
+
+[lib]
+name = "luma_app_parley"
+
+[dependencies]
+anyhow = { workspace = true }
+gpui = { workspace = true }
+gpui_platform = { workspace = true }
+xgpui-parley = { version = "0.15.0", features = ["system-fonts"] }
+
+[lints]
+workspace = true

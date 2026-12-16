@@ -3676,6 +3676,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "luma-app-parley"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "xgpui",
+ "xgpui-parley",
+ "xgpui-platform",
+]
+
+[[package]]
 name = "luma-docs-embed"
 version = "0.1.0"
 dependencies = [
@@ -3700,6 +3710,7 @@ dependencies = [
  "anyhow",
  "gtk",
  "lucide-static-svg",
+ "luma-app-parley",
  "xgpui",
  "xgpui-luma",
  "xgpui-platform",
@@ -3716,6 +3727,7 @@ dependencies = [
  "image",
  "log",
  "lucide-static-svg",
+ "luma-app-parley",
  "naga",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -3738,6 +3750,7 @@ version = "1.1.0"
 dependencies = [
  "anyhow",
  "lucide-static-svg",
+ "luma-app-parley",
  "xgpui",
  "xgpui-luma",
  "xgpui-luma-plot",
@@ -3752,6 +3765,7 @@ dependencies = [
  "gtk",
  "image",
  "lucide-static-svg",
+ "luma-app-parley",
  "smallvec",
  "tiny-skia",
  "xgpui",
@@ -3801,6 +3815,7 @@ dependencies = [
  "anyhow",
  "gtk",
  "lucide-static-svg",
+ "luma-app-parley",
  "luma-shell-common",
  "xgpui",
  "xgpui-luma",
@@ -3829,6 +3844,7 @@ dependencies = [
  "anyhow",
  "gtk",
  "lucide-static-svg",
+ "luma-app-parley",
  "luma-shell-common",
  "xgpui",
  "xgpui-luma",
@@ -3843,6 +3859,7 @@ dependencies = [
  "anyhow",
  "gtk",
  "lucide-static-svg",
+ "luma-app-parley",
  "luma-shell-common",
  "objc2-app-kit 0.3.2",
  "raw-window-handle",
@@ -3859,6 +3876,7 @@ dependencies = [
  "anyhow",
  "gtk",
  "lucide-static-svg",
+ "luma-app-parley",
  "luma-shell-common",
  "xgpui",
  "xgpui-luma",
@@ -3874,6 +3892,7 @@ dependencies = [
  "gtk",
  "lucide-static-svg",
  "luma-app-common",
+ "luma-app-parley",
  "serde",
  "thiserror 2.0.21",
  "tracing",

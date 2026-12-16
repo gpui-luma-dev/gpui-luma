@@ -12,6 +12,7 @@ members = [
   "crates/plot",
   "crates/l10n",
   "apps/common",
+  "apps/parley",
   "apps/luma-studio",
   "apps/radix-studio",
   "apps/luma-plot-viz",

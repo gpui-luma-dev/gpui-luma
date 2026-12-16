@@ -10,6 +10,7 @@ publish = false
 test-support = ["xgpui-luma/test-support", "luma-app-common/test-support"]
 
 [dependencies]
+luma-app-parley = { path = "../parley" }
 anyhow = { workspace = true }
 gpui = { workspace = true }
 xgpui-luma.workspace = true
