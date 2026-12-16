@@ -1539,6 +1539,12 @@ impl ControlSide {
         self.set_work_mode(mode, cx);
     }
 
+    /// Zoom the Control stage as the slider would, for tests.
+    #[cfg(all(test, feature = "test-support"))]
+    pub(super) fn choose_zoom(&mut self, zoom: f32, cx: &mut Context<Self>) {
+        self.set_zoom(zoom, cx);
+    }
+
     /// Test or Design, for tests.
     #[cfg(all(test, feature = "test-support"))]
     pub(super) fn work_mode(&self) -> WorkMode {

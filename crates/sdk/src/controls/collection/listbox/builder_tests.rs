@@ -129,3 +129,38 @@ fn build_default_draws_the_sdk_listbox_lss() {
     assert!(fills.contains(&surface), "the surface: {fills:?}");
     assert!(fills.contains(&selected), "the selected row: {fills:?}");
 }
+
+/// A press on the first row with focus elsewhere: whether anything in the window then has keyboard focus, and
+/// whether the press selected the row.
+fn press_row_while_unfocused(policy: crate::interaction::PointerFocusPolicy) -> (bool, bool) {
+    let mut app = TestAppContext::single();
+    let (view, cx) = app.add_window_view(|window, cx| {
+        window.activate_window();
+        let mut harness = Harness::new(cx);
+        harness.list = harness.list.pointer_focus_policy(policy);
+        harness
+    });
+    settle(cx);
+    cx.update(|window, app| window.blur(app));
+    settle(cx);
+    let row = cx.debug_bounds("custom-list-item-0").unwrap();
+    cx.simulate_click(row.center(), Default::default());
+    settle(cx);
+    cx.update(|window, app| {
+        let selected = view.read(app).rendered.borrow().iter().any(|(key, state)| *key == 1 && state.selected);
+        (window.focused(app).is_some(), selected)
+    })
+}
+
+#[test]
+fn a_row_press_takes_keyboard_focus_unless_the_policy_preserves_it() {
+    use crate::interaction::PointerFocusPolicy;
+    let (focused, selected) = press_row_while_unfocused(PointerFocusPolicy::Focus);
+    assert!(focused, "by default a press focuses the list");
+    assert!(selected, "and selects the row");
+
+    // `Preserve` runs the press (the row is still selected) but leaves keyboard focus where it was.
+    let (focused, selected) = press_row_while_unfocused(PointerFocusPolicy::Preserve);
+    assert!(!focused, "a preserving list does not take keyboard focus");
+    assert!(selected, "but the press still selected the row");
+}

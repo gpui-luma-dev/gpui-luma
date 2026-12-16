@@ -210,6 +210,7 @@ fn rasterize_signup_mesh_with_world(
         let shader_tx = world.pre_concat(grad_tx);
         let shader = RadialGradient::new(
             Point::from_xy(0.0, 0.0),
+            0.0,
             Point::from_xy(0.0, 0.0),
             1.0,
             stops,
@@ -623,6 +624,7 @@ mod tests {
         );
         let shader = RadialGradient::new(
             Point::from_xy(0.0, 0.0),
+            0.0,
             Point::from_xy(0.0, 0.0),
             1.0,
             stops,

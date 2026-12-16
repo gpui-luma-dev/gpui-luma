@@ -229,6 +229,10 @@ impl Render for TextArea {
 
         root.track_focus(&self.focus_handle)
             .tab_stop(self.model.enabled)
+            // A preserving area claims the press before GPUI focuses it; see `PointerFocusPolicy::claim_press`.
+            .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, window, _| {
+                this.model.pointer_focus.claim_press(window);
+            }))
             .on_hover(self.template_handlers(cx).hover)
             .on_mouse_down(MouseButton::Left, cx.listener(Self::handle_mouse_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::handle_mouse_up))

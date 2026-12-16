@@ -9,6 +9,7 @@ pub use styled::{
     resolve_text_input,
 };
 
+pub mod parley;
 pub mod textarea;
 pub mod textfield;
 

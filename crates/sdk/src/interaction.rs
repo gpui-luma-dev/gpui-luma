@@ -100,6 +100,15 @@ impl PointerFocusPolicy {
             focus.focus(window, cx);
         }
     }
+
+    /// Claim a press in the capture phase, for a control that tracks a focus handle on its root. GPUI focuses a
+    /// pressed element that tracks a focus handle unless the press is marked handled first, and it does so before the
+    /// control's own press handler runs, so `Preserve` has to claim the press before that.
+    pub(crate) fn claim_press(self, window: &mut Window) {
+        if self == Self::Preserve {
+            window.prevent_default();
+        }
+    }
 }
 
 /// Use only the supported axis. Invalid, zero and unsupported-axis input passes through.

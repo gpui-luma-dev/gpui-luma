@@ -257,17 +257,18 @@ lab-parley-field *args:
 lab-parley *args:
     set -- --text-system=parley "$@"; {{ app-run }} -p xgpui-lab "${app_args[@]}"
 
-# Run the Parley text field headless tests; extra args filter or pass through.
+# Run the Parley text field headless tests (the SDK control, then the lab's look builders and page).
 lab-parley-test *args:
+    cargo test --locked -p xgpui-luma --features test-support --lib controls::text::parley "$@"
     cargo test --locked -p xgpui-lab --features test-support --bin xgpui-lab text_field "$@"
 
-# Run the text field headless tests on GPUI's native text system (left-to-right paragraphs).
+# Run the control's headless tests on GPUI's native text system (left-to-right paragraphs).
 lab-parley-test-native *args:
-    LAB_FIELD_TEXT_SYSTEM=native cargo test --locked -p xgpui-lab --features test-support --bin xgpui-lab text_field "$@"
+    PARLEY_FIELD_TEXT_SYSTEM=native cargo test --locked -p xgpui-luma --features test-support --lib controls::text::parley "$@"
 
 # Run the ignored Parley text field performance measurements in release.
 lab-parley-perf:
-    cargo test --release --locked -p xgpui-lab --features test-support --bin xgpui-lab measure_ -- --ignored --nocapture
+    cargo test --release --locked -p xgpui-luma --features test-support --lib measure_ -- --ignored --nocapture
 
 lab-coverage-report:
     {{ python }} apps/xgpui-lab/scripts/render_objc2_coverage.py

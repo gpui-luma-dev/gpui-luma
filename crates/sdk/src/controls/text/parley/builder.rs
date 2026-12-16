@@ -1,101 +1,74 @@
-//! Look-owned builder in the shape of `xgpui_luma_look_radix::TextField`: Radix
-//! look, variant and size axes plus the SDK `TextFieldBuilder`'s options and
-//! callbacks, so the control can later replace the SDK text field and text area
-//! without changing call sites.
+//! The look-neutral builder, in the shape of the SDK's `TextFieldBuilder` (#105): the SDK builder's options and
+//! callbacks, drawn from an SDK [`TextFieldTheme`] and this module's template. It knows no look. The look-owned
+//! builders (`ParleyTextField` in `xgpui-luma-look-radix` and `xgpui-luma-look-shadcn`) sit above it: each resolves a theme from its
+//! look's axes and spawns this builder, as the look crates' text fields do over the SDK's.
 //!
-//! The look resolves as Radix's does: an explicit [`look`](ParleyTextFieldBuilder::look),
-//! else the application's ambient `Look` global (as a shell installs it), else
-//! `Look::built_in()`.
+//! Without a theme the control draws with the SDK's default text field theme.
 use std::sync::Arc;
 
-use gpui::{App, AppContext, Context, Div, Entity, Font, SharedString, Stateful, TextDirection, Window};
-use xgpui_luma::{
-    controls::textfield::{
-        TextFieldRenderModel, TextFieldState, TextFieldTemplate, TextFieldTemplateHandlers, TextFieldTheme,
-        ThemedTextFieldTemplate, Validator,
-    },
+use gpui::{App, AppContext, Context, Div, Entity, Font, SharedString, Stateful, TextDirection};
+use crate::{
+    controls::textfield::{TextFieldTheme, Validator, default_textfield_theme},
+    interaction::{PointerFocusPolicy, ScrollBoundaryPolicy, ScrollInteraction, WheelFocusScope, WheelScrollPolicy},
     controls::button::ControlIcon,
     infra::callbacks::EventCallbacks,
 };
-use xgpui_luma_look_radix::{Look, TextFieldSize, TextFieldVariant, textfield_template, textfield_theme_with};
 
-/// Adjusts the template's root element, as `TextFieldBuilder::with_template_modifier`.
-pub type TemplateModifier =
-    Box<dyn Fn(Stateful<Div>, &TextFieldRenderModel<'_>) -> Stateful<Div> + Send + Sync + 'static>;
+use super::{FieldChrome, Options, ParleyFieldTemplate, ParleyTextField, ParleyTextFieldEvent, ThemedParleyFieldTemplate};
+pub use super::template::TemplateModifier;
 
-use super::{Options, ParleyTextField, ParleyTextFieldEvent};
+type ThemeResolver = Box<dyn FnOnce(&App) -> Arc<dyn TextFieldTheme>>;
+
+enum ThemeChoice {
+    Default,
+    Fixed(Arc<dyn TextFieldTheme>),
+    Resolve(ThemeResolver),
+}
 
 pub struct ParleyTextFieldBuilder {
     callbacks: EventCallbacks<ParleyTextFieldEvent>,
     pub(super) id: SharedString,
-    look: Option<Look>,
-    variant: TextFieldVariant,
-    /// SDK-level theme that bypasses look resolution.
-    theme: Option<Arc<dyn TextFieldTheme>>,
+    /// The theme the field draws with: one given, one a look resolves when the control is built, or the SDK's default.
+    theme: ThemeChoice,
     pub(super) font: Font,
     pub(super) rows: Option<usize>,
     pub(super) direction: TextDirection,
     pub(super) value: String,
     pub(super) placeholder: SharedString,
-    pub(super) size: TextFieldSize,
     pub(super) enabled: bool,
-    pub(super) overrides: xgpui_luma::style::lss::Overrides,
+    pub(super) overrides: crate::style::lss::Overrides,
     pub(super) options: Options,
+    pub(super) scroll_interaction: ScrollInteraction,
+    pub(super) pointer_focus: PointerFocusPolicy,
     pub(super) validator: Option<Validator>,
     pub(super) aria_label: Option<SharedString>,
     modifiers: Vec<TemplateModifier>,
 }
 
-// Mirrors the SDK `TextFieldBuilder`; the lab page uses only part of it.
-#[allow(dead_code)]
 impl ParleyTextFieldBuilder {
     pub fn new(id: impl Into<SharedString>) -> Self {
         Self {
             callbacks: EventCallbacks::default(),
             id: id.into(),
-            look: None,
-            variant: TextFieldVariant::default(),
-            theme: None,
+            theme: ThemeChoice::Default,
             font: gpui::font(".SystemUIFont"),
             rows: None,
             direction: TextDirection::Auto,
             value: String::new(),
             placeholder: SharedString::default(),
-            size: TextFieldSize::default(),
             enabled: true,
-            overrides: xgpui_luma::style::lss::Overrides::new(),
+            overrides: crate::style::lss::Overrides::new(),
             options: Options::default(),
+            scroll_interaction: ScrollInteraction::DOCUMENT,
+            pointer_focus: PointerFocusPolicy::default(),
             validator: None,
             aria_label: None,
             modifiers: Vec::new(),
         }
     }
 
-    /// The Radix look to draw with, instead of the ambient or built-in one.
-    pub fn look(mut self, look: &Look) -> Self {
-        self.look = Some(look.clone());
-        self
-    }
-
-    pub fn variant(mut self, variant: TextFieldVariant) -> Self {
-        self.variant = variant;
-        self
-    }
-
-    pub fn classic(self) -> Self {
-        self.variant(TextFieldVariant::Classic)
-    }
-
-    pub fn surface(self) -> Self {
-        self.variant(TextFieldVariant::Surface)
-    }
-
-    pub fn soft(self) -> Self {
-        self.variant(TextFieldVariant::Soft)
-    }
-
     /// Style overrides for this field, as `TextFieldBuilder::overrides`.
-    pub fn overrides(mut self, overrides: xgpui_luma::style::lss::Overrides) -> Self {
+    pub fn overrides(mut self, overrides: crate::style::lss::Overrides) -> Self {
         self.overrides = overrides;
         self
     }
@@ -103,41 +76,65 @@ impl ParleyTextFieldBuilder {
     /// Adjust the template's root element on every frame, in registration order.
     pub fn with_template_modifier<F>(mut self, modifier: F) -> Self
     where
-        F: Fn(Stateful<Div>, &TextFieldRenderModel<'_>) -> Stateful<Div> + Send + Sync + 'static,
+        F: Fn(Stateful<Div>, &FieldChrome<'_>) -> Stateful<Div> + Send + Sync + 'static,
     {
         self.modifiers.push(Box::new(modifier));
         self
     }
 
-    /// The explicit, ambient or built-in look, sized to this builder's Radix size.
-    fn resolve_look(&self, cx: &App) -> Look {
-        self.look
-            .clone()
-            .or_else(|| cx.try_global::<Look>().cloned())
-            .unwrap_or_else(Look::built_in)
-            .with_size(self.size.control_size())
+    /// Draw with this SDK text field theme: the look-neutral way to style the field. A look-owned builder resolves
+    /// one from its look, variant and size.
+    pub fn theme(mut self, theme: Arc<dyn TextFieldTheme>) -> Self {
+        self.theme = ThemeChoice::Fixed(theme);
+        self
     }
 
-    /// The SDK theme this builder draws with: an explicit theme, else the
-    /// variant of the explicit, ambient or built-in look.
-    pub(super) fn resolve_theme(&self, cx: &App) -> Arc<dyn TextFieldTheme> {
-        match &self.theme {
-            Some(theme) => theme.clone(),
-            None => textfield_theme_with(&self.resolve_look(cx), self.variant),
+    /// Draw with the theme `resolve` returns when the control is built, so it can read the application's ambient look.
+    /// For look-owned builders.
+    pub fn theme_from(mut self, resolve: impl FnOnce(&App) -> Arc<dyn TextFieldTheme> + 'static) -> Self {
+        self.theme = ThemeChoice::Resolve(Box::new(resolve));
+        self
+    }
+
+    /// The SDK theme this builder draws with, resolved once when the control is built.
+    pub(super) fn resolve_theme(&mut self, cx: &App) -> Arc<dyn TextFieldTheme> {
+        match std::mem::replace(&mut self.theme, ThemeChoice::Default) {
+            ThemeChoice::Fixed(theme) => theme,
+            ThemeChoice::Resolve(resolve) => resolve(cx),
+            ThemeChoice::Default => default_textfield_theme(),
         }
     }
 
-    /// The SDK template that draws the field's chrome, as the look's own text
-    /// field uses it, with this builder's modifiers applied.
-    pub(super) fn take_template(&mut self, cx: &App) -> Arc<dyn TextFieldTemplate> {
-        let base: Arc<dyn TextFieldTemplate> = match &self.theme {
-            Some(theme) => Arc::new(ThemedTextFieldTemplate::new(theme.clone())),
-            None => textfield_template(&self.resolve_look(cx), self.variant),
-        };
-        if self.modifiers.is_empty() {
-            return base;
-        }
-        Arc::new(ModifiedTemplate { base, modifiers: std::mem::take(&mut self.modifiers) })
+    /// The template that draws the field's chrome around its text, from this builder's theme, with its modifiers
+    /// applied.
+    pub(super) fn take_template(&mut self, theme: Arc<dyn TextFieldTheme>) -> Arc<dyn ParleyFieldTemplate> {
+        Arc::new(ThemedParleyFieldTemplate::new(theme).with_modifiers(std::mem::take(&mut self.modifiers)))
+    }
+
+    /// Whether a pointer press in a text area takes keyboard focus (`Focus`, the default) or leaves it where it is
+    /// (`Preserve`), as the SDK text area's. A one-line field always takes focus on a press, as the SDK field does.
+    pub fn pointer_focus_policy(mut self, policy: PointerFocusPolicy) -> Self {
+        self.pointer_focus = policy;
+        self
+    }
+
+    /// Wheel eligibility of a text area, independent of the other wheel settings, as the SDK text area's.
+    pub fn wheel_scroll_policy(mut self, policy: WheelScrollPolicy) -> Self {
+        self.scroll_interaction.wheel = policy;
+        self
+    }
+
+    /// Whether the wheel chains to an ancestor at the text's ends (`Chain`, the default) or is always consumed
+    /// (`Contain`), as the SDK text area's.
+    pub fn scroll_boundary_policy(mut self, policy: ScrollBoundaryPolicy) -> Self {
+        self.scroll_interaction.boundary = policy;
+        self
+    }
+
+    /// Which focus qualifies for focus-required wheel input, as the SDK text area's.
+    pub fn wheel_focus_scope(mut self, policy: WheelFocusScope) -> Self {
+        self.scroll_interaction.focus_scope = policy;
+        self
     }
 
     pub fn value(mut self, value: impl Into<String>) -> Self {
@@ -147,11 +144,6 @@ impl ParleyTextFieldBuilder {
 
     pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
         self.placeholder = placeholder.into();
-        self
-    }
-
-    pub fn size(mut self, size: TextFieldSize) -> Self {
-        self.size = size;
         self
     }
 
@@ -183,7 +175,7 @@ impl ParleyTextFieldBuilder {
         self
     }
 
-    /// Fill the width available (the default here; the SDK's default is `false`).
+    /// Fill the width available; `false` by default, as the SDK text field and text area.
     pub fn full_width(mut self, full_width: bool) -> Self {
         self.options.full_width = full_width;
         self
@@ -249,12 +241,6 @@ impl ParleyTextFieldBuilder {
         self
     }
 
-    /// Escape hatch: draw with an SDK text field theme directly, skipping the look.
-    pub fn theme(mut self, theme: Arc<dyn TextFieldTheme>) -> Self {
-        self.theme = Some(theme);
-        self
-    }
-
     /// Font and fallbacks; size and weight come from the theme's typography.
     pub fn font(mut self, font: Font) -> Self {
         self.font = font;
@@ -295,6 +281,31 @@ impl ParleyTextFieldBuilder {
         })
     }
 
+    /// Focus left after the user changed the value; see [`ParleyTextFieldEvent::Commit`].
+    pub fn on_commit<M: 'static>(
+        self,
+        cx: &Context<M>,
+        callback: impl Fn(&mut M, &String, &mut Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let ParleyTextFieldEvent::Commit { value } = event {
+                callback(owner, value, cx);
+            }
+        })
+    }
+
+    pub fn on_hover_changed<M: 'static>(
+        self,
+        cx: &Context<M>,
+        callback: impl Fn(&mut M, bool, &mut Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let ParleyTextFieldEvent::HoverChanged { hovered } = event {
+                callback(owner, *hovered, cx);
+            }
+        })
+    }
+
     pub fn on_focus_changed<M: 'static>(
         self,
         cx: &Context<M>,
@@ -312,37 +323,5 @@ impl ParleyTextFieldBuilder {
         let control = cx.new(|cx| ParleyTextField::from_builder(self, cx));
         callbacks.bind(&control, cx);
         control
-    }
-}
-
-/// A template with root modifiers, as the SDK's private `ModifiedTextFieldTemplate`.
-struct ModifiedTemplate {
-    base: Arc<dyn TextFieldTemplate>,
-    modifiers: Vec<TemplateModifier>,
-}
-
-impl TextFieldTemplate for ModifiedTemplate {
-    fn style(&self) -> xgpui_luma::style::StyleBinding {
-        self.base.style()
-    }
-
-    fn resolve_style(
-        &self,
-        state: TextFieldState,
-        enabled: bool,
-        overrides: &xgpui_luma::style::lss::Overrides,
-    ) -> std::sync::Arc<xgpui_luma::style::lss::Resolved> {
-        self.base.resolve_style(state, enabled, overrides)
-    }
-
-    fn render(
-        &self,
-        model: &TextFieldRenderModel<'_>,
-        handlers: TextFieldTemplateHandlers,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Stateful<Div> {
-        let root = self.base.render(model, handlers, window, cx);
-        self.modifiers.iter().fold(root, |root, modifier| modifier(root, model))
     }
 }

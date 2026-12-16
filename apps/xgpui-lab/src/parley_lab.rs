@@ -37,9 +37,11 @@ struct Engine {
 }
 impl Engine {
     fn new() -> Result<Rc<Self>> {
-        let mut fonts = parley::FontContext::new();
+        let mut fonts = xgpui_parley::parley::FontContext::new();
         for data in [samples::PLEX, samples::INTER, paragraph::FONTS[0], paragraph::FONTS[1]] {
-            fonts.collection.register_fonts(parley::fontique::Blob::new(Arc::new(data.to_vec())), None);
+            fonts
+                .collection
+                .register_fonts(xgpui_parley::parley::fontique::Blob::new(Arc::new(data.to_vec())), None);
         }
         let backend = Arc::new(xgpui_parley::ParleyTextSystem::new(fonts, "IBM Plex Sans")?);
         let system = Arc::new(TextSystem::new(backend.clone()));

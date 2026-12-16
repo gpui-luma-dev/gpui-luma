@@ -215,6 +215,18 @@ impl Workshop {
         this
     }
 
+    /// Whether `id` names a Workshop page, as the command line's `--workshop` takes it.
+    pub(crate) fn page_id(id: &str) -> Option<&'static str> {
+        catalog::entry(id).map(|(_, entry)| entry.id)
+    }
+
+    /// Show the page `id`, if it is one (the command line's `--workshop`).
+    pub(crate) fn open_page(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(id) = Self::page_id(id) {
+            self.select(id, cx);
+        }
+    }
+
     fn select(&mut self, id: &'static str, cx: &mut Context<Self>) {
         let Some((_, entry)) = catalog::entry(id) else {
             return;
