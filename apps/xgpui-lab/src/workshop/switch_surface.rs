@@ -1,35 +1,38 @@
-//! The SDK switch on the design surface page (issue #376).
+//! The SDK switch on the design surface page.
 
 use std::sync::Arc;
 
-use gpui::{AnyElement, AnyView, App, Context, SharedString, Subscription, Window, div, prelude::*};
-use xgpui_luma::controls::button::{ButtonRenderModel, ButtonTemplate};
-use xgpui_luma::controls::switch::{self, StyledSwitchTemplate, SwitchData, SwitchEvent};
-use xgpui_luma::prelude::HasPresenter;
+use gpui::{AnyElement, AnyView, App, Context, IntoElement, SharedString, Subscription, Window};
+use xgpui_luma::controls::button::ButtonRenderModel;
+use xgpui_luma::controls::switch::{self, SwitchControl, SwitchData, SwitchEvent, StyledSwitchTemplate};
 use xgpui_luma::style::lss::Theme;
 
+use super::choice_labels::{ChoiceExamples, LabelText, messages};
 use super::pinned_template::{Pin, PinnedTemplate};
-use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
+use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl};
 use super::surface_page::ControlSide;
 use crate::theme::Look;
 
-/// The switch's text, on the stage and in each State matrix cell, with ascenders and descenders.
-const LABEL: &str = "Display";
-
 pub(super) struct SwitchSurface {
-    switch: switch::Switch,
+    pub(super) examples: ChoiceExamples<SwitchControl>,
 }
 
 impl SwitchSurface {
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let switch = switch::new("workshop-sdk-switch").content(|_, _| div().child(LABEL)).spawn(cx);
-        Box::new(Self { switch })
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let text = LabelText { title: messages::msg_display, description: messages::msg_display_description };
+        let examples = ChoiceExamples::new("switch", look, text, cx, |label, cx| {
+            let builder = switch::new("workshop-sdk-switch");
+            match label {
+                Some(label) => builder.label(label).spawn(cx),
+                None => builder.spawn(cx),
+            }
+        });
+        Box::new(Self { examples })
     }
 
-    /// The SDK switch, for tests.
     #[cfg(all(test, feature = "test-support"))]
     pub(super) fn switch(&self) -> switch::Switch {
-        self.switch.clone()
+        self.examples.current().clone()
     }
 }
 
@@ -38,8 +41,16 @@ impl SurfaceControl for SwitchSurface {
         "Switch"
     }
 
+    fn options(&self) -> Option<AnyElement> {
+        Some(self.examples.language.clone().into_any_element())
+    }
+
+    fn design_options(&self) -> Option<AnyElement> {
+        Some(self.examples.design_options())
+    }
+
     fn view(&self) -> AnyView {
-        self.switch.clone().into()
+        self.examples.current().clone().into()
     }
 
     fn bind(&self, theme: Theme, pinned: Option<&StateSet>, cx: &mut App) {
@@ -51,12 +62,19 @@ impl SurfaceControl for SwitchSurface {
                 data: Arc::new(move |_: &SwitchData| SwitchData::new(checked)),
             }
         });
+        let previous = self.examples.select(cx).map(|control| *control.read(cx).data());
         let template = PinnedTemplate::new(Arc::new(StyledSwitchTemplate::new(theme)), pin);
-        self.switch.update(cx, |switch, cx| switch.set_template(Arc::new(template), cx));
+        self.examples.current().update(cx, |control, cx| {
+            if let Some(value) = previous {
+                control.set_data(value, cx);
+                control.set_enabled(pinned.is_none(), cx);
+            }
+            control.set_template(Arc::new(template), cx);
+        });
     }
 
     fn set_enabled(&self, enabled: bool, cx: &mut App) {
-        self.switch.update(cx, |switch, cx| switch.set_enabled(enabled, cx));
+        self.examples.current().update(cx, |control, cx| control.set_enabled(enabled, cx));
     }
 
     fn template_states(&self) -> Vec<&'static str> {
@@ -68,24 +86,20 @@ impl SurfaceControl for SwitchSurface {
         (state == "checked").then_some("on")
     }
 
-    /// `SwitchBuilder` has no way to make a switch invalid.
     fn unreachable_states(&self) -> &'static [&'static str] {
         &["invalid"]
     }
 
     fn lasting_states(&self, cx: &App) -> Vec<(&'static str, bool)> {
-        vec![("checked", *self.switch.read(cx).data())]
+        vec![("checked", *self.examples.current().read(cx).data())]
     }
 
     fn subscribe(&self, cx: &mut Context<ControlSide>, on_event: OnSurfaceEvent) -> Subscription {
-        cx.subscribe(&self.switch, move |side: &mut ControlSide, _, event: &SwitchEvent, cx| {
-            let state = match event {
-                SwitchEvent::ValueChanged { on } => Some(("checked", *on)),
-                SwitchEvent::HoverChanged { hovered } => Some(("hover", *hovered)),
-                SwitchEvent::FocusChanged { focused } => Some(("focused", *focused)),
-                _ => None,
-            };
-            on_event(side, SurfaceEvent { line: format!("{event:?}"), state }, cx);
+        self.examples.subscribe(cx, on_event, |event| match event {
+            SwitchEvent::ValueChanged { on } => Some(("checked", *on)),
+            SwitchEvent::HoverChanged { hovered } => Some(("hover", *hovered)),
+            SwitchEvent::FocusChanged { focused } => Some(("focused", *focused)),
+            _ => None,
         })
     }
 
@@ -101,10 +115,9 @@ impl SurfaceControl for SwitchSurface {
             id,
             data: SwitchData::new(states.has("checked")),
             state: states.interaction(),
-            content: Arc::new(|_, _| div().child(LABEL).into_any_element()),
             ..Default::default()
         };
-        StyledSwitchTemplate::new(theme.clone()).render(&model, window, cx).into_any_element()
+        self.examples.cell(StyledSwitchTemplate::new(theme.clone()), model, window, cx)
     }
 
     #[cfg(all(test, feature = "test-support"))]

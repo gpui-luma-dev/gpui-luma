@@ -73,3 +73,40 @@ fn localizer_is_send_and_sync_for_gpui_global() {
     fn check<T: Send + Sync>() {}
     check::<Localizer>();
 }
+
+#[cfg(all(feature = "sdk", feature = "test-support"))]
+#[test]
+fn retained_text_owns_borrowed_arguments_and_resolves_attributes_again_after_locale_changes() {
+    use xgpui_luma::prelude::UiText;
+    use xgpui_luma::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
+    use xgpui_luma_l10n::{Message, install, set_locale};
+    let text: UiText = {
+        let project = String::from("Luma");
+        let mut args = FluentArgs::new();
+        args.set("project", project.as_str());
+        Message::new("updates", Some("description"), args).into()
+    };
+    let app = gpui::TestAppContext::single();
+    app.update(|cx| {
+        assert_eq!(text.resolve(cx).as_ref(), "updates.description");
+        let mut localizer = Localizer::new(locale("en"));
+        localizer
+            .add_resource(&locale("en"), "updates = Updates\n    .description = Follow { $project }")
+            .unwrap();
+        localizer
+            .add_resource(&locale("fr"), "updates = Actualités\n    .description = Suivre { $project }")
+            .unwrap();
+        install(localizer, cx).unwrap();
+        // English fallback must not change the reading direction of an Arabic locale.
+        for (tag, prefix) in [("en", "Follow"), ("fr", "Suivre"), ("ar", "Follow"), ("de", "Follow")] {
+            assert!(set_locale(locale(tag), cx));
+            let expected = if tag == "ar" {
+                LayoutDirection::RightToLeft
+            } else {
+                LayoutDirection::LeftToRight
+            };
+            assert_eq!(ReadingDirection::of(cx), expected);
+            assert_eq!(text.resolve(cx).as_ref(), format!("{prefix} \u{2068}Luma\u{2069}"));
+        }
+    });
+}

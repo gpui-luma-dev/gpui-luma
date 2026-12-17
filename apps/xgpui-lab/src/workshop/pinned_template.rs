@@ -41,6 +41,18 @@ impl<D: Clone + 'static> ButtonTemplate<D> for PinnedTemplate<D> {
         }
     }
 
+    fn render_labeled(
+        &self,
+        model: &mut ButtonRenderModel<D>,
+        label: &xgpui_luma::infra::label::ResolvedLabel,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Stateful<Div> {
+        let mut pinned = self.pin.as_ref().map(|pin| pinned_model(model, pin));
+        let model = pinned.as_mut().unwrap_or(model);
+        self.base.render_labeled(model, label, window, cx)
+    }
+
     fn transition(&self, data: &D) -> Option<xgpui_luma::motion::Transition> {
         self.base.transition(data)
     }

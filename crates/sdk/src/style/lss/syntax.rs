@@ -96,7 +96,14 @@ pub(crate) struct Decl {
     pub name: Ident,
     pub kind: Option<Ident>,
     pub owning: bool,
-    pub value: Arc<Expr>,
+    pub value: PropertyValue,
+}
+
+/// Keep the entire assignment value editable even when only one branch is evaluated.
+#[derive(Clone, Debug)]
+pub(crate) enum PropertyValue {
+    Fixed(Arc<Expr>),
+    Directional { ltr: Arc<Expr>, rtl: Arc<Expr>, span: Span },
 }
 
 #[derive(Clone, Debug)]
@@ -121,6 +128,7 @@ pub(crate) struct Expr {
 
 #[derive(Clone, Debug)]
 pub(crate) enum ExprKind {
+    InlinePosition(super::InlinePosition),
     Number(f32),
     Hex(String),
     Str(String),
@@ -178,6 +186,9 @@ fn syntax_error(err: pest::error::Error<Rule>, text: &str) -> Diagnostic {
 fn rule_name(rule: &Rule) -> String {
     match rule {
         Rule::expr | Rule::postfix => "a value".into(),
+        Rule::directional => "{ ltr: …, rtl: … }".into(),
+        Rule::ltr => "ltr: …".into(),
+        Rule::rtl => "rtl: …".into(),
         Rule::ident | Rule::path => "a name".into(),
         Rule::key => "a key".into(),
         Rule::assign => "\"=\" or \":=\"".into(),
@@ -380,7 +391,20 @@ impl Cx {
                 Rule::ident => name = Some(self.ident(p)),
                 Rule::kind_ann => kind = Some(self.ident(p.into_inner().next().expect("kind name"))),
                 Rule::assign => owning = p.as_str() == ":=",
-                Rule::expr => value = Some(Arc::new(self.expr(p))),
+                Rule::expr => value = Some(PropertyValue::Fixed(Arc::new(self.expr(p)))),
+                Rule::directional => {
+                    let span = self.span(&p);
+                    let mut arms = p.into_inner();
+                    let first = arms.next().expect("first direction");
+                    let second = arms.next().expect("second direction");
+                    let (ltr, rtl) = if first.as_rule() == Rule::ltr {
+                        (first, second)
+                    } else {
+                        (second, first)
+                    };
+                    let branch = |arm: Pair<'_, Rule>| Arc::new(self.expr(arm.into_inner().next().expect("value")));
+                    value = Some(PropertyValue::Directional { ltr: branch(ltr), rtl: branch(rtl), span });
+                }
                 _ => {}
             }
         }
@@ -493,7 +517,10 @@ mod tests {
             panic!("decl")
         };
         assert_eq!(decl.kind.as_ref().map(|k| k.text.as_str()), Some("length"));
-        assert!(matches!(decl.value.kind, ExprKind::Bin(BinOp::Mul, _, _)));
+        let PropertyValue::Fixed(expr) = &decl.value else {
+            panic!()
+        };
+        assert!(matches!(expr.kind, ExprKind::Bin(BinOp::Mul, _, _)));
         let Item::Scope(scope) = &control.items[2] else {
             panic!("scope")
         };
@@ -512,8 +539,9 @@ mod tests {
         let file = parse("t { x: number = -a + b * -2 }", 0).expect("parses");
         let Top::Control(c) = &file.items[0] else { panic!() };
         let Item::Decl(d) = &c.items[0] else { panic!() };
-        let ExprKind::Bin(BinOp::Add, lhs, rhs) = &d.value.kind else {
-            panic!("add at top: {:?}", d.value.kind)
+        let PropertyValue::Fixed(expr) = &d.value else { panic!() };
+        let ExprKind::Bin(BinOp::Add, lhs, rhs) = &expr.kind else {
+            panic!("add at top: {:?}", expr.kind)
         };
         assert!(matches!(lhs.kind, ExprKind::Neg(_)));
         assert!(matches!(rhs.kind, ExprKind::Bin(BinOp::Mul, _, _)));
@@ -540,11 +568,12 @@ mod tests {
         let file = parse(src, 0).expect("parses");
         let Top::Control(c) = &file.items[0] else { panic!() };
         let Item::Decl(d) = &c.items[0] else { panic!() };
-        let ExprKind::Bin(BinOp::Mul, lhs, _) = &d.value.kind else {
-            panic!("{:?}", d.value.kind)
+        let PropertyValue::Fixed(expr) = &d.value else { panic!() };
+        let ExprKind::Bin(BinOp::Mul, lhs, _) = &expr.kind else {
+            panic!("{:?}", expr.kind)
         };
         assert_eq!(&src[lhs.span.start as usize..lhs.span.end as usize], "(2 + 3)");
-        assert_eq!(d.value.span.start, lhs.span.start);
+        assert_eq!(expr.span.start, lhs.span.start);
     }
 
     #[test]

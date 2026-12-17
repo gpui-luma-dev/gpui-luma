@@ -12,9 +12,10 @@ use crate::controls::button::{
 };
 use crate::controls::button_family::ButtonFamilyRole;
 use crate::controls::choice::styled::{
-    ChoiceData, StyledChoiceTemplate, focus_adorner, hsl, label_style, length, transparent,
+    ChoiceData, StyledChoiceTemplate, focus_adorner, hsl, label_style, labeled_row, length, place_label, transparent,
 };
 use crate::controls::switch::{SwitchData, SwitchOrientation};
+use crate::infra::label::{ReadingDirection, ResolvedLabel};
 use crate::infra::shadow_layout::should_paint_shadow;
 use crate::infra::template::TemplateWithModifiers;
 use crate::theme::snap_to_pixel;
@@ -48,9 +49,32 @@ impl ChoiceData for SwitchData {
         window: &mut Window,
         cx: &mut App,
     ) -> Stateful<Div> {
+        Self::render_switch(template, model, None, window, cx)
+    }
+
+    fn render_labeled(
+        template: &StyledChoiceTemplate<Self>,
+        model: &mut ButtonRenderModel<Self>,
+        label: &ResolvedLabel,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Stateful<Div> {
+        Self::render_switch(template, model, Some(label), window, cx)
+    }
+}
+
+impl SwitchData {
+    fn render_switch(
+        template: &StyledChoiceTemplate<Self>,
+        model: &ButtonRenderModel<Self>,
+        label: Option<&ResolvedLabel>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Stateful<Div> {
         let progress = model.data.progress.clamp(0.0, 1.0);
         let scale_factor = window.scale_factor();
-        let (animated, settled) = template.resolve_pair(model, scale_factor);
+        let direction = label.map_or_else(|| ReadingDirection::of(cx), |label| label.direction);
+        let (animated, settled) = template.resolve_pair(model, scale_factor, direction);
         let root = settled.root();
         let focus = focus_adorner(root);
         let focus_ring_extent = focus.extent();
@@ -174,17 +198,28 @@ impl ChoiceData for SwitchData {
         if matches!(model.role, ButtonFamilyRole::Icon) {
             control = control.child(track);
         } else {
-            let baseline = length(root, "label_baseline_shift");
-            let label = div().mt(px(baseline)).child((model.content)(&content_model, cx));
             control = control
                 .gap(px(gap))
                 .text_color(label_color)
                 .text_size(px(typography.size))
                 .line_height(px(typography.line_height))
                 .font_family(font_family)
-                .font_weight(typography.weight)
-                .child(track)
-                .child(label);
+                .font_weight(typography.weight);
+            control = if let Some(label) = label {
+                labeled_row(
+                    control,
+                    track,
+                    track_height + 2.0 * focus_ring_extent,
+                    label,
+                    &model.id,
+                    &settled,
+                    typography.line_height,
+                )
+            } else {
+                let baseline = length(root, "label_baseline_shift");
+                let content = div().mt(px(baseline)).child((model.content)(&content_model, cx));
+                place_label(control, track, content, root)
+            };
         }
 
         let mut root_element = template.apply_modifiers(control, model);

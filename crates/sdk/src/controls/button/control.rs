@@ -22,6 +22,8 @@ pub struct Button<D = ()> {
     /// press, so neither ends the other.
     key_held: Option<SharedString>,
     attachments: AttachmentHost,
+    // Keep the retained message on the UI thread. Only resolved strings enter a presenter.
+    pub(crate) label: Option<Box<crate::infra::label::Label>>,
     pub(super) callback_subscriptions: Vec<Subscription>,
     focus_subscriptions: crate::infra::focus_report::FocusSubscriptions,
 }
@@ -49,6 +51,7 @@ impl<D: Clone + 'static> Button<D> {
         observe_theme_revision(cx, |_, cx| cx.notify()).detach();
         Self {
             model: builder.model,
+            label: None,
             attachments: AttachmentHost::with_accessible_role(gpui::Role::Button),
             command: CommandCore::new_with_tab_stop(enabled, tab_stop, cx),
             key_held: None,
@@ -58,6 +61,7 @@ impl<D: Clone + 'static> Button<D> {
     }
 
     pub fn set_presenter(&mut self, content: ControlPresenter<ButtonContentContext<D>>, cx: &mut Context<Self>) {
+        self.label = None;
         self.model.content = content;
         cx.notify();
     }
@@ -66,6 +70,7 @@ impl<D: Clone + 'static> Button<D> {
     where
         D: Default + 'static,
     {
+        self.label = None;
         let label = label.into();
         self.model.content = Arc::new(move |_, _| div().child(label.clone()).into_any_element());
         cx.notify();
@@ -218,17 +223,24 @@ impl<D: Clone + 'static> Render for Button<D> {
         self.focus_subscriptions
             .ensure(&focus_handle, window, cx, Self::handle_focus_in, Self::handle_focus_out);
 
-        let model = self.render_model(window);
+        let mut model = self.render_model(window);
+        let label = self.label.as_ref().map(|label| label.resolve(cx));
+        let root = if let Some(label) = &label {
+            self.model.template.render_labeled(&mut model, label, window, cx)
+        } else {
+            self.model.template.render(&model, window, cx)
+        };
+        let mut root = self.attachments.render(root, self.command.attachment_state(self.model.enabled, window), cx);
+        if let Some(label) = label {
+            root = root.aria_label(label.title);
+            if let Some(description) = label.description {
+                root = root.aria_description(description);
+            }
+        }
 
         div()
             .child(
-                self.attachments
-                    .render(
-                        self.model.template.render(&model, window, cx),
-                        self.command.attachment_state(self.model.enabled, window),
-                        cx,
-                    )
-                    .track_focus(self.command.focus_handle())
+                root.track_focus(self.command.focus_handle())
                     .key_context(ControlKeyProfile::Command.context())
                     .on_action(cx.listener(Self::handle_activate_control))
                     .on_key_up(cx.listener(Self::handle_key_up))

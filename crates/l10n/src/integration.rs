@@ -6,6 +6,14 @@ impl gpui::Global for Localizer {}
 /// Install a localizer and refresh windows.
 pub fn install(localizer: Localizer, cx: &mut App) -> Result<(), Error> {
     cx.set_global(localizer);
+    #[cfg(feature = "sdk")]
+    {
+        use xgpui_luma::infra::{label::ReadingDirection, popup_placement::LayoutDirection as SdkDirection};
+        cx.set_global(ReadingDirection(|cx| match cx.layout_direction() {
+            LayoutDirection::Ltr => SdkDirection::LeftToRight,
+            LayoutDirection::Rtl => SdkDirection::RightToLeft,
+        }));
+    }
     cx.refresh_windows();
     Ok(())
 }
@@ -59,5 +67,21 @@ impl L10nExt for App {
 
     fn layout_direction(&self) -> LayoutDirection {
         self.locale().map_or(LayoutDirection::Ltr, Locale::direction)
+    }
+}
+
+#[cfg(feature = "sdk")]
+impl From<Message<'_>> for xgpui_luma::prelude::UiText {
+    fn from(message: Message<'_>) -> Self {
+        // Fluent arguments may borrow the caller's strings. A control outlives that call.
+        let mut args = FluentArgs::new();
+        for (name, value) in message.args.iter() {
+            args.set(name.to_owned(), value.into_owned());
+        }
+        let message = Message::new(message.id, message.attribute, args);
+        Self::localized(move |cx| match cx.try_global::<Localizer>() {
+            Some(localizer) => localizer.format_ref(&message).into(),
+            None => message.attribute.map_or_else(|| message.id.into(), |attr| format!("{}.{attr}", message.id).into()),
+        })
     }
 }

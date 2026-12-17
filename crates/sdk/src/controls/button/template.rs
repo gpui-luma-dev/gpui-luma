@@ -12,6 +12,19 @@ pub type ButtonTemplateModifier<D> = Modifier<ButtonRenderModel<D>>;
 pub trait ButtonTemplate<D = ()>: Send + Sync {
     fn render(&self, model: &ButtonRenderModel<D>, window: &mut Window, cx: &mut App) -> Stateful<Div>;
 
+    /// Render a structured label. Existing templates get a title and description via `model.content`.
+    fn render_labeled(
+        &self,
+        model: &mut ButtonRenderModel<D>,
+        label: &crate::infra::label::ResolvedLabel,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Stateful<Div> {
+        // Legacy templates only know the content presenter. The native template skips this allocation.
+        model.content = label.presenter();
+        self.render(model, window, cx)
+    }
+
     /// The transition a control animates with when it moves to `data` (e.g. a checkbox becoming
     /// checked), from the template's style. `None` leaves the choice to the control.
     fn transition(&self, _data: &D) -> Option<crate::motion::Transition> {
@@ -51,6 +64,16 @@ impl<D: 'static> ButtonTemplate<D> for ModifiedTemplate<dyn ButtonTemplate<D>> {
     fn render(&self, model: &ButtonRenderModel<D>, window: &mut Window, cx: &mut App) -> Stateful<Div> {
         let root = self.base.render(model, window, cx);
         self.apply(root, model)
+    }
+
+    fn render_labeled(
+        &self,
+        model: &mut ButtonRenderModel<D>,
+        label: &crate::infra::label::ResolvedLabel,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Stateful<Div> {
+        self.apply(self.base.render_labeled(model, label, window, cx), model)
     }
 
     fn transition(&self, data: &D) -> Option<crate::motion::Transition> {

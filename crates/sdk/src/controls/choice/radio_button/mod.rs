@@ -13,6 +13,8 @@ use crate::motion::{Transition, VisualTransition};
 use crate::controls::button_family::ButtonFamilyRole;
 use crate::controls::button::{Button, ButtonBuilder, ButtonContentContext, ButtonEvent, ButtonTemplate};
 use crate::infra::presenter::{ControlPresenter, HasPresenter};
+use crate::infra::label::Label;
+use super::ChoiceContent;
 
 pub type RadioButton = Entity<RadioButtonControl>;
 
@@ -66,6 +68,8 @@ pub struct RadioButtonControl {
     /// The button's template, kept here so transitions resolve without reading the button.
     template: Arc<dyn ButtonTemplate<RadioButtonData>>,
     button: Entity<Button<RadioButtonData>>,
+    // Restore the configured role if a bare control later receives a presenter.
+    content_role: ButtonFamilyRole,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -99,12 +103,8 @@ impl RadioButtonControl {
 
         let mut button_builder = builder.button;
         button_builder.model.data = RadioButtonData { selected, progress };
-        let button = button_builder.spawn(cx);
-        button.update(cx, |button, _| {
-            let host = crate::infra::attachments::AttachmentTarget::attachments_mut(button);
-            host.set_accessible_role(gpui::Role::RadioButton);
-            host.set_checked(selected);
-        });
+        let content_role = button_builder.model.role;
+        let button = builder.content.spawn(button_builder, gpui::Role::RadioButton, selected, cx);
         let subscription = cx.subscribe(&button, Self::handle_button_event);
 
         Self {
@@ -114,6 +114,7 @@ impl RadioButtonControl {
             transition_override,
             template,
             button,
+            content_role,
             _subscriptions: vec![subscription],
         }
     }
@@ -169,7 +170,10 @@ impl RadioButtonControl {
         content: ControlPresenter<ButtonContentContext<RadioButtonData>>,
         cx: &mut Context<Self>,
     ) {
-        self.button.update(cx, |button, cx| button.set_presenter(content, cx));
+        self.button.update(cx, |button, cx| {
+            button.model.role = self.content_role;
+            button.set_presenter(content, cx);
+        });
         cx.notify();
     }
 
@@ -231,11 +235,18 @@ pub struct RadioButtonBuilder {
     callbacks: crate::infra::callbacks::EventCallbacks<crate::controls::radio_button::RadioButtonEvent>,
 
     button: ButtonBuilder<RadioButtonData>,
+    content: ChoiceContent<RadioButtonData>,
     motion_enabled: bool,
     transition: Option<Transition>,
 }
 
 impl RadioButtonBuilder {
+    /// A literal, localized message or title with supporting text. The last label or content wins.
+    pub fn label(mut self, label: impl Into<Label>) -> Self {
+        self.content = ChoiceContent::Label(Box::new(label.into()));
+        self
+    }
+
     /// Animate selection changes with `transition` instead of the template's `transition` (`.lss`).
     pub fn transition(mut self, transition: Transition) -> Self {
         self.transition = Some(transition);
@@ -349,14 +360,20 @@ impl RadioButtonBuilder {
 
 impl HasPresenter<ButtonContentContext<RadioButtonData>> for RadioButtonBuilder {
     fn set_presenter(&mut self, content: ControlPresenter<ButtonContentContext<RadioButtonData>>) {
-        self.button.set_presenter(content);
+        self.content = ChoiceContent::Custom(content);
+    }
+
+    fn label(self, text: impl Into<SharedString>) -> Self {
+        Self::label(self, text)
     }
 }
 
+/// With no label or custom content the control draws only its indicator.
 pub fn new(id: impl Into<SharedString>) -> RadioButtonBuilder {
     RadioButtonBuilder {
         callbacks: Default::default(),
 
+        content: ChoiceContent::Empty,
         button: ButtonBuilder::new(id).typed(RadioButtonData::default()).template(default_radio_button_template()),
         motion_enabled: true,
         transition: None,
