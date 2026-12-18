@@ -29,6 +29,13 @@ impl UiText {
         Self(Source::Localized(Rc::new(resolve)))
     }
 
+    pub(crate) fn literal(&self) -> Option<&SharedString> {
+        match &self.0 {
+            Source::Literal(text) => Some(text),
+            Source::Localized(_) => None,
+        }
+    }
+
     /// Resolve once for both visible text and accessibility in this render.
     pub fn resolve(&self, cx: &App) -> SharedString {
         match &self.0 {
@@ -83,17 +90,11 @@ impl Label {
     }
 
     pub(crate) fn literal_title(&self) -> Option<&SharedString> {
-        match &self.title.0 {
-            Source::Literal(title) => Some(title),
-            Source::Localized(_) => None,
-        }
+        self.title.literal()
     }
 
     pub(crate) fn literal_description(&self) -> Option<&SharedString> {
-        match &self.description.as_ref()?.0 {
-            Source::Literal(text) => Some(text),
-            Source::Localized(_) => None,
-        }
+        self.description.as_ref()?.literal()
     }
 
     /// Resolve the title and description for the current render.

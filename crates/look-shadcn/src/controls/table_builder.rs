@@ -484,10 +484,26 @@ where
         self
     }
 
+    /// Accessible name for the table, resolved in the current locale.
+    pub fn aria_label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.builder = self.builder.aria_label(label);
+        self
+    }
+
+    /// Format a multi-row drag preview at drag start. Defaults to the count alone.
+    pub fn group_label<U: Into<xgpui_luma::prelude::UiText>>(
+        mut self,
+        label: impl Fn(usize) -> U + Send + Sync + 'static,
+    ) -> Self {
+        self.builder = self.builder.group_label(label);
+        self
+    }
+
+    /// Accessible row label and single-row drag title. Also drawn when there are no columns.
     pub fn row_label<F, S>(mut self, label: F) -> Self
     where
         F: Fn(&T) -> S + Send + Sync + 'static,
-        S: Into<SharedString>,
+        S: Into<xgpui_luma::prelude::Label>,
     {
         self.builder = self.builder.row_label(label);
         self

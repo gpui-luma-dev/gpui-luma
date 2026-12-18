@@ -4,7 +4,12 @@
 //! `:selected` keeps the selection, and without it no row is selected. A table lays out a virtualized list,
 //! so each State matrix cell is a small table of its own, drawn in that cell's states.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use crate::lab_controls::{Choice, labels};
+use super::choice_labels::{language_picker, messages};
+use xgpui_luma_l10n::Localizer;
+use xgpui_luma::prelude::Label;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -35,38 +40,99 @@ const ROWS: usize = 48;
 const CELL_ROWS: usize = 3;
 
 /// The live table's size on the stage at actual size, which can be dragged: the paging table's fits eight
-/// rows and its pager, the scrolling table's eight rows (#397).
+/// rows and its pager. Scrolling rows grow to fit their descriptions.
 const PAGING_STAGE: (f32, f32) = (610., 385.);
-const SCROLLING_STAGE: (f32, f32) = (360., 321.);
+const SCROLLING_STAGE: (f32, f32) = (460., 321.);
 
 pub(super) struct Row {
     id: usize,
-    name: String,
-    category: &'static str,
+    descriptions: Option<Rc<Cell<bool>>>,
 }
 
-fn rows(count: usize) -> Vec<Row> {
-    (1..=count)
-        .map(|id| Row {
-            id,
-            name: format!("{} {id:02}", NAMES[(id - 1) % NAMES.len()]),
-            category: if id % 2 == 0 { "Spreadsheet" } else { "Image" },
-        })
-        .collect()
+fn paging_name(row: &Row) -> String {
+    format!("{} {:02}", NAMES[(row.id - 1) % NAMES.len()], row.id)
 }
 
 fn table_builder(id: impl Into<SharedString>, count: usize) -> table::TableBuilder<Row> {
     table::TableBuilder::new_typed(id)
-        .items(rows(count))
-        .row_label(|row: &Row| row.name.clone())
+        .items((1..=count).map(|id| Row { id, descriptions: None }))
+        .row_label(paging_name)
         .grid_view([
             table::TableColumn::fixed(
                 "ID",
                 64.,
                 table::default_numeric_column_template(|row: &Row| row.id.to_string()),
             ),
-            table::TableColumn::fill("Name", table::default_text_column_template(|row: &Row| row.name.clone())),
-            table::TableColumn::fixed("Category", 120., table::default_text_column_template(|row: &Row| row.category)),
+            table::TableColumn::fill("Name", table::default_text_column_template(paging_name)),
+            table::TableColumn::fixed(
+                "Category",
+                120.,
+                table::default_text_column_template(|row: &Row| {
+                    if row.id.is_multiple_of(2) {
+                        "Spreadsheet"
+                    } else {
+                        "Image"
+                    }
+                }),
+            ),
+        ])
+}
+
+impl Row {
+    fn display_label(&self) -> Label {
+        use messages::*;
+        let id = self.id;
+        let label = Label::new(match (id - 1) % 6 {
+            0 => msg_table_budget(id),
+            1 => msg_table_typography(id),
+            2 => msg_table_shipping(id),
+            3 => msg_table_sketch(id),
+            4 => msg_table_backup(id),
+            _ => msg_table_photo(id),
+        });
+        if self.descriptions.as_ref().is_some_and(|details| details.get()) {
+            label.description(match id % 3 {
+                0 => msg_table_review(),
+                1 => msg_table_today(),
+                _ => msg_table_yesterday(),
+            })
+        } else {
+            label
+        }
+    }
+}
+
+fn scrolling_builder(
+    id: impl Into<SharedString>,
+    count: usize,
+    descriptions: &Rc<Cell<bool>>,
+) -> table::TableBuilder<Row> {
+    use messages::*;
+    table::TableBuilder::new_typed(id)
+        .items((1..=count).map(|id| Row { id, descriptions: Some(descriptions.clone()) }))
+        .aria_label(msg_table_files())
+        .row_label(Row::display_label)
+        .group_label(msg_table_moving)
+        .selection_mode(table::TableSelectionMode::Extended)
+        .column_resizing(true)
+        .grid_view([
+            table::TableColumn::fixed(
+                msg_table_id(),
+                64.,
+                table::default_numeric_column_template(|row: &Row| row.id.to_string()),
+            ),
+            table::TableColumn::fill(msg_table_name(), table::default_text_column_template(Row::display_label)),
+            table::TableColumn::fixed(
+                msg_table_category(),
+                120.,
+                table::default_text_column_template(|row: &Row| {
+                    if row.id.is_multiple_of(2) {
+                        msg_table_spreadsheet()
+                    } else {
+                        msg_table_image()
+                    }
+                }),
+            ),
         ])
 }
 
@@ -120,10 +186,9 @@ impl TableTheme for PinnedTableTheme {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
 enum TableKind {
     Paging,
-    Scrolling,
+    Scrolling { language: Choice, content: Choice, descriptions: Rc<Cell<bool>> },
 }
 
 pub(super) struct TableSurface {
@@ -146,18 +211,44 @@ impl TableSurface {
         Box::new(Self { kind: TableKind::Paging, view: paging.into(), table, cells: RefCell::default() })
     }
 
-    pub(super) fn make_scrolling(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let table = table_builder("workshop-sdk-scrolling-table", ROWS)
+    pub(super) fn make_scrolling(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let language = language_picker("scrolling-table", look, cx);
+        let descriptions = Rc::new(Cell::new(true));
+        let details = descriptions.clone();
+        let content = Choice::new(
+            "scrolling-table-content",
+            "Content",
+            look,
+            labels(&["Label only", "Label + description"]),
+            1,
+            cx,
+            move |side, index, cx| {
+                details.set(index == 1);
+                side.bind_control(cx);
+                cx.notify();
+            },
+        );
+        let table = scrolling_builder("workshop-sdk-scrolling-table", ROWS, &descriptions)
             .scroll_mode(table::TableScrollMode::ScrollSmooth)
             .fill_height()
             .spawn(cx);
-        Box::new(Self { kind: TableKind::Scrolling, view: table.clone().into(), table, cells: RefCell::default() })
+        table.update(cx, |table, cx| {
+            table.set_row_key(|row| row.id.to_string(), cx).expect("unique file IDs");
+            table.set_row_reordering(true, cx).expect("file IDs configured");
+        });
+        cx.observe_global::<Localizer>(|side, cx| side.bind_control(cx)).detach();
+        Box::new(Self {
+            kind: TableKind::Scrolling { language, content, descriptions },
+            view: table.clone().into(),
+            table,
+            cells: RefCell::default(),
+        })
     }
 
     fn stage(&self) -> (f32, f32) {
         match self.kind {
             TableKind::Paging => PAGING_STAGE,
-            TableKind::Scrolling => SCROLLING_STAGE,
+            TableKind::Scrolling { .. } => SCROLLING_STAGE,
         }
     }
 
@@ -172,12 +263,26 @@ impl SurfaceControl for TableSurface {
     fn title(&self) -> &'static str {
         match self.kind {
             TableKind::Paging => "Paging Table",
-            TableKind::Scrolling => "Scrolling Table",
+            TableKind::Scrolling { .. } => "Scrolling Table",
         }
     }
 
     fn view(&self) -> AnyView {
         self.view.clone()
+    }
+
+    fn options(&self) -> Option<AnyElement> {
+        let TableKind::Scrolling { language, .. } = &self.kind else {
+            return None;
+        };
+        Some(language.clone().into_any_element())
+    }
+
+    fn design_options(&self) -> Option<AnyElement> {
+        let TableKind::Scrolling { content, .. } = &self.kind else {
+            return None;
+        };
+        Some(content.clone().into_any_element())
     }
 
     /// The table fills the size the stage gives it, which can be dragged.
@@ -237,12 +342,22 @@ impl SurfaceControl for TableSurface {
             .borrow_mut()
             .entry(id.clone())
             .or_insert_with(|| {
-                table_builder(id, CELL_ROWS)
-                    .selected_index(1)
-                    .visible_rows(CELL_ROWS)
-                    .enabled(false)
-                    .theme(Arc::new(PinnedTableTheme::new(theme.clone(), Some(states.clone()))))
-                    .spawn(cx)
+                match &self.kind {
+                    TableKind::Paging => table_builder(id, CELL_ROWS),
+                    TableKind::Scrolling { descriptions, .. } => {
+                        let builder = scrolling_builder(id, CELL_ROWS, descriptions);
+                        if descriptions.get() {
+                            builder.visible_row_height(64_f32)
+                        } else {
+                            builder
+                        }
+                    }
+                }
+                .selected_index(1)
+                .visible_rows(CELL_ROWS)
+                .enabled(false)
+                .theme(Arc::new(PinnedTableTheme::new(theme.clone(), Some(states.clone()))))
+                .spawn(cx)
             })
             .clone();
         div().w(px(360.)).child(table).into_any_element()
@@ -261,6 +376,66 @@ mod tests {
     use super::*;
     use crate::workshop::surface_page::WorkMode;
     use crate::workshop::tests_support::open_surface;
+
+    #[test]
+    fn scrolling_table_mirrors_resizing_and_keeps_keyed_rows_when_labels_change() {
+        use gpui::{MouseButton::Left, point};
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "scrolling-table");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (table, language, content) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<TableSurface>().unwrap();
+            let TableKind::Scrolling { language, content, .. } = &surface.kind else {
+                unreachable!()
+            };
+            (surface.table(), language.clone(), content.clone())
+        });
+        let first = cx.debug_bounds("table-column-0").unwrap();
+        let tall = cx.debug_bounds("table-motion-1").unwrap().size.height;
+        assert!(first.left() < cx.debug_bounds("table-column-1").unwrap().left());
+        cx.update(|_, cx| language.select(1, cx));
+        cx.run_until_parked();
+        let rtl = cx.debug_bounds("table-column-0").unwrap();
+        assert!(rtl.left() > cx.debug_bounds("table-column-1").unwrap().left());
+        let handle = cx.debug_bounds("table-column-resize-0").unwrap().center();
+        assert!((handle.x - rtl.left()).abs() < px(1.));
+        let end = handle - point(px(26.), px(0.));
+        cx.simulate_mouse_down(handle, Left, Default::default());
+        cx.simulate_mouse_move(handle - point(px(10.), px(0.)), Left, Default::default());
+        cx.simulate_mouse_move(end, Left, Default::default());
+        cx.simulate_mouse_up(end, Left, Default::default());
+        cx.run_until_parked();
+        let resized = cx.debug_bounds("table-column-0").unwrap();
+        let cell = cx.debug_bounds("table-cell-0-0").unwrap();
+        assert_eq!(resized.size.width, first.size.width + px(26.));
+        assert_eq!((resized.left(), resized.right()), (cell.left(), cell.right()));
+
+        let start = cx.debug_bounds("table-motion-1").unwrap().center();
+        let second = cx.debug_bounds("table-motion-2").unwrap();
+        let target = point(start.x, second.bottom() - px(5.));
+        cx.simulate_click(start, Default::default());
+        cx.simulate_mouse_down(start, Left, Default::default());
+        cx.simulate_mouse_move(start + point(px(15.), px(0.)), Left, Default::default());
+        cx.simulate_mouse_move(target, Left, Default::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("table-row-drag-preview").unwrap().right() < target.x);
+        cx.simulate_mouse_up(target, Left, Default::default());
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(table.read(cx).items()[0].id, 2);
+            assert_eq!(table.read(cx).selected_keys(), [SharedString::from("1")]);
+            language.select(0, cx);
+        });
+        side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+        cx.update(|_, cx| content.select(0, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("table-motion-1").unwrap().size.height < tall);
+        assert_eq!(cx.debug_bounds("table-column-0").unwrap().size.width, resized.size.width);
+        cx.update(|_, cx| {
+            assert_eq!(table.read(cx).items()[1].id, 1);
+            assert_eq!(table.read(cx).selected_indices(), [1]);
+        });
+    }
 
     #[test]
     fn the_table_pages_select_rows_and_pin_their_states() {

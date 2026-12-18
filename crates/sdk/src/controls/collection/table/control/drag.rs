@@ -16,16 +16,23 @@ struct RowPreview {
     geometry: TableGeometry,
 }
 impl Render for RowPreview {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // GPUI positions the preview at pointer - native grab offset. Compensate
         // so a compact preview stays beside the pointer even on very wide rows.
         let root = self.style.root();
         let geometry = &self.geometry;
+        let rtl = super::super::is_rtl(cx);
+        let x = if rtl {
+            -geometry.drag_offset - geometry.drag_width
+        } else {
+            geometry.drag_offset
+        };
         div().relative().child(
             div()
                 .debug_selector(|| "table-row-drag-preview".to_string())
                 .relative()
-                .left(self.offset.x + px(geometry.drag_offset))
+                .left(self.offset.x + px(x))
+                .when(rtl, |preview| preview.flex().justify_end().text_right())
                 .top(self.offset.y + px(geometry.drag_offset))
                 .w(px(geometry.drag_width))
                 .px(px(geometry.drag_padding_x))
@@ -42,15 +49,17 @@ impl Render for RowPreview {
 }
 
 impl<T: 'static> TableControl<T> {
-    pub(super) fn bind_row_drag(&self, mut row: Stateful<Div>, index: usize, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn bind_row_drag(
+        &self,
+        mut row: Stateful<Div>,
+        index: usize,
+        label: Option<SharedString>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let scope = cx.entity_id();
         if let Some(drag) = self.row_drag(index, scope) {
             let owner = cx.entity().downgrade();
-            let label = if drag.keys().len() == 1 {
-                self.model.label_for_row(&self.model.items[index])
-            } else {
-                format!("{} rows", drag.keys().len()).into()
-            };
+            let group_label = self.model.group_label.clone();
             let style = self.model.theme.drag_style();
             let geometry = self.model.theme.drag_geometry();
             row = bind_drag_source(
@@ -63,7 +72,13 @@ impl<T: 'static> TableControl<T> {
                         table.schedule_drag_scroll(window, cx, None);
                         cx.notify();
                     });
-                    app.new(|_| RowPreview { label: label.clone(), offset, style: style.clone(), geometry })
+                    let count = drag.keys().len();
+                    let label = if count == 1 {
+                        label.clone().unwrap_or_default()
+                    } else {
+                        group_label.as_ref().map_or_else(|| count.to_string().into(), |label| label(count).resolve(app))
+                    };
+                    app.new(|_| RowPreview { label, offset, style: style.clone(), geometry })
                 },
                 cx,
                 Self::handle_row_drag_event,

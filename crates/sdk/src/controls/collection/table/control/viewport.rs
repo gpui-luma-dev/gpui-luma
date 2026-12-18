@@ -38,13 +38,18 @@ where
         model.visible_row_height.filter(|height| height.is_finite() && *height > 0.0)
     }
 
+    pub(super) fn measure_all_rows(model: &TableModel<T>) -> bool {
+        // Keep exact extents for pages and arbitrary row templates. Standard scrolling
+        // rows are measured by GPUI only around the viewport, including descriptions.
+        (model.visible_rows.is_some() || model.fill_height)
+            && (model.scroll_mode.is_paged() || model.row_template.is_some())
+    }
+
     pub(super) fn new_list_state(model: &TableModel<T>, page: usize) -> ListState {
         let state = ListState::new(Self::visible_list_item_count(model, page), model.alignment, px(model.overdraw));
         if let Some(height) = Self::fixed_row_height(model) {
             state.with_uniform_item_height(px(height))
-        } else if model.visible_rows.is_some() || model.fill_height {
-            // Arbitrary row/cell content can grow. Preserve exact extents for
-            // variable-height fixed viewports instead of assuming a row size.
+        } else if Self::measure_all_rows(model) {
             state.measure_all()
         } else {
             state
@@ -53,13 +58,26 @@ where
 
     pub(super) fn sync_row_measurement_policy(&mut self) {
         let height = Self::fixed_row_height(&self.model);
-        if self.uniform_row_height != height {
+        let measure_all = Self::measure_all_rows(&self.model);
+        if self.uniform_row_height != height || self.measure_all_rows != measure_all {
+            self.measure_all_rows = measure_all;
             let top = self.list_state.logical_scroll_top();
             self.list_state = Self::new_list_state(&self.model, self.current_page);
             self.list_state.scroll_to(top);
             self.uniform_row_height = height;
             self.uniform_hint_width = None;
         }
+    }
+
+    /// Refresh row heights after the application changes localized or external label content.
+    /// Keep an already visible active row in view without undoing manual scrolling.
+    pub fn invalidate_measurements(&mut self, cx: &mut Context<Self>) {
+        if !self.is_paged() && self.uniform_row_height.is_none() {
+            self.reveal_active_after_measurement |=
+                self.model.active_index.is_some_and(|i| self.is_active_index_in_viewport(i));
+        }
+        self.list_state.remeasure();
+        cx.notify();
     }
 
     pub(super) fn sync_uniform_row_hints(&mut self, cx: &mut Context<Self>) {
@@ -174,6 +192,13 @@ where
     }
 
     pub(super) fn is_active_index_in_viewport(&self, index: usize) -> bool {
+        if !self.is_paged() && self.uniform_row_height.is_none() {
+            let viewport = self.list_state.viewport_bounds();
+            return self
+                .list_state
+                .bounds_for_item(index)
+                .is_some_and(|row| row.top() >= viewport.top() && row.bottom() <= viewport.bottom());
+        }
         let scroll_top = self.list_state.logical_scroll_top();
         let visible_rows = self.visible_row_capacity().max(1);
         let first = scroll_top.item_ix;
@@ -189,8 +214,15 @@ where
         direction: Option<TableDirection>,
         cx: &mut Context<Self>,
     ) {
-        let visible_rows = self.visible_row_capacity().max(1);
+        if self.uniform_row_height.is_none() && !self.is_paged() {
+            if !self.is_active_index_in_viewport(index) {
+                self.reveal_row(index);
+                self.emit_scroll_changed_if_needed(cx);
+            }
+            return;
+        }
 
+        let visible_rows = self.visible_row_capacity().max(1);
         if direction == Some(TableDirection::Previous) && index < visible_rows {
             self.list_state.scroll_to(ListOffset { item_ix: 0, offset_in_item: px(0.0) });
             self.emit_scroll_changed_if_needed(cx);
@@ -211,8 +243,11 @@ where
 
     pub(super) fn snap_scroll_position(&mut self) {
         let layout = self.row_layout(1.0);
-        let row_height = self.row_scroll_increment(&layout);
         let offset = self.list_state.logical_scroll_top();
+        let row_height = self
+            .list_state
+            .bounds_for_item(offset.item_ix)
+            .map_or_else(|| self.row_scroll_increment(&layout), |bounds| bounds.size.height.as_f32());
         let mut item_ix = offset.item_ix;
         if row_height > 0.0 && offset.offset_in_item >= px(row_height * 0.5) {
             item_ix += 1;

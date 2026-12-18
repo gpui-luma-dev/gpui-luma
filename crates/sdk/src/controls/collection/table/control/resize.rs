@@ -12,6 +12,7 @@ const MIN_COLUMN_WIDTH: f32 = 48.0;
 pub(super) struct ColumnResize {
     index: usize,
     start_x: f32,
+    pub(super) rtl: bool,
     viewport_width: f32,
     widths: Vec<f32>,
     original: Vec<(TableColumnWidth, f32)>,
@@ -37,37 +38,43 @@ impl<T: 'static> TableControl<T> {
         );
         let (active_color, border) =
             (style.part(crate::style::lss::PartId::new("header")).color("foreground"), root.color("border"));
-        let mut row = div().w_full().flex().items_center();
+        let rtl = super::super::is_rtl(cx);
+        let mut row = div().w_full().flex().items_center().when(rtl, |row| row.flex_row_reverse());
         for (index, column) in self.model.columns.iter().enumerate() {
+            let label = column.resolve_header(cx);
             let slot = render_grid_view_header_column_slot(
                 column.width(),
                 column.fill_weight,
                 column.cell_layout(),
                 column_padding_x,
-                column.header().clone().into_any_element(),
-            )
-            .id(("table-column", index));
+                label.clone().into_any_element(),
+            );
+            let slot = super::super::accessibility::header(slot, index, label);
             #[cfg(any(test, feature = "test-support"))]
             let slot = slot.debug_selector(move || format!("table-column-{index}"));
             row = row.child(slot);
         }
         let owner = cx.entity().downgrade();
-        let row = row.on_children_prepainted(move |bounds, _, cx| {
-            let changed = owner
-                .update(cx, |table, _| {
-                    let widths = bounds.iter().map(|bounds| bounds.size.width.as_f32()).collect::<Vec<_>>();
-                    let changed = table.measured_column_widths != widths;
-                    table.measured_column_widths = widths;
-                    changed && table.model.column_resizing
-                })
-                .unwrap_or(false);
-            if changed {
-                let owner = owner.clone();
-                cx.defer(move |cx| {
-                    let _ = owner.update(cx, |_, cx| cx.notify());
-                });
-            }
-        });
+        let row = row
+            .on_children_prepainted(move |bounds, _, cx| {
+                let changed = owner
+                    .update(cx, |table, _| {
+                        let widths = bounds.iter().map(|bounds| bounds.size.width.as_f32()).collect::<Vec<_>>();
+                        let changed = table.measured_column_widths != widths;
+                        table.measured_column_widths = widths;
+                        changed && table.model.column_resizing
+                    })
+                    .unwrap_or(false);
+                if changed {
+                    let owner = owner.clone();
+                    cx.defer(move |cx| {
+                        let _ = owner.update(cx, |_, cx| cx.notify());
+                    });
+                }
+            })
+            .id("table-header-row")
+            .role(gpui::Role::Row)
+            .aria_row_index(0);
         // Paint handles above all labels, outside the column slots. A zero-width
         // column must not clip its own resize handle or let labels cover it.
         let mut header = div().w_full().relative().child(row);
@@ -85,7 +92,8 @@ impl<T: 'static> TableControl<T> {
                         .absolute()
                         // Center the hit target on the divider. A target ending
                         // at the divider excludes clicks on its right edge.
-                        .left(px(divider_x - hit_width * 0.5))
+                        .when(rtl, |handle| handle.right(px(divider_x - hit_width * 0.5)))
+                        .when(!rtl, |handle| handle.left(px(divider_x - hit_width * 0.5)))
                         .top(px(-extension))
                         .bottom(px(-extension))
                         .w(px(hit_width))
@@ -168,6 +176,7 @@ impl<T: 'static> TableControl<T> {
         self.column_resize = Some(ColumnResize {
             index,
             start_x: event.position.x.as_f32(),
+            rtl: super::super::is_rtl(cx),
             viewport_width: self.measured_header_width,
             widths: self.measured_column_widths.clone(),
             original: self.model.columns.iter().map(|column| (column.width, column.fill_weight)).collect(),
@@ -189,11 +198,12 @@ impl<T: 'static> TableControl<T> {
             return;
         };
         let index = resize.index;
-        let left = resize.widths[index];
-        let right = resize.widths[index + 1];
-        // Already narrow columns may grow, but cannot be made narrower.
-        let delta = (event.event.position.x.as_f32() - resize.start_x)
-            .clamp(MIN_COLUMN_WIDTH.min(left) - left, right - MIN_COLUMN_WIDTH.min(right));
+        let first = resize.widths[index];
+        let next = resize.widths[index + 1];
+        let movement = event.event.position.x.as_f32() - resize.start_x;
+        // Dragging towards the next column grows the first one in either direction.
+        let delta = (if resize.rtl { -movement } else { movement })
+            .clamp(MIN_COLUMN_WIDTH.min(first) - first, next - MIN_COLUMN_WIDTH.min(next));
         for (i, column) in self.model.columns.iter_mut().enumerate() {
             let width = resize.widths[i]
                 + if i == index {
@@ -215,9 +225,8 @@ impl<T: 'static> TableControl<T> {
                 _ => {}
             }
         }
-        self.list_state.remeasure();
+        self.invalidate_measurements(cx);
         cx.stop_propagation();
-        cx.notify();
     }
 
     pub(super) fn finish_column_resize(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -233,8 +242,7 @@ impl<T: 'static> TableControl<T> {
                 column.width = width;
                 column.fill_weight = weight;
             }
-            self.list_state.remeasure();
-            cx.notify();
+            self.invalidate_measurements(cx);
         }
     }
 }

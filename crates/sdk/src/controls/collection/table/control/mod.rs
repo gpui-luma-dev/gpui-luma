@@ -84,6 +84,8 @@ where
     list_state: ListState,
     /// Height used to seed offscreen rows; None retains variable-height measurement.
     uniform_row_height: Option<f32>,
+    measure_all_rows: bool,
+    reveal_active_after_measurement: bool,
     uniform_hint_width: Option<gpui::Pixels>,
     focus_handle: gpui::FocusHandle,
     focus_subscriptions: crate::infra::focus_report::FocusSubscriptions,
@@ -178,6 +180,8 @@ where
         Self {
             list_state,
             uniform_row_height,
+            measure_all_rows: Self::measure_all_rows(&builder.model),
+            reveal_active_after_measurement: false,
             uniform_hint_width: None,
             focus_handle: cx.focus_handle().tab_stop(builder.model.enabled),
             focus_subscriptions: Default::default(),
@@ -503,15 +507,13 @@ where
 
     pub fn set_theme(&mut self, theme: std::sync::Arc<dyn TableTheme>, cx: &mut Context<Self>) {
         self.model.theme = theme;
-        self.list_state.remeasure();
-        cx.notify();
+        self.invalidate_measurements(cx);
     }
 
     /// Values set on the theme's style, over its `.lss` (#433).
     pub fn set_style_overrides(&mut self, overrides: Option<crate::style::lss::Overrides>, cx: &mut Context<Self>) {
         self.model.style_overrides = overrides;
-        self.list_state.remeasure();
-        cx.notify();
+        self.invalidate_measurements(cx);
     }
 
     pub fn set_header_template(&mut self, header_template: Option<TableHeaderTemplate>, cx: &mut Context<Self>) {
@@ -550,15 +552,13 @@ where
         E: IntoElement + 'static,
     {
         self.model.row_template = Some(make_table_row_template(template));
-        self.list_state.remeasure();
-        cx.notify();
+        self.invalidate_measurements(cx);
     }
 
     pub fn clear_row_template(&mut self, cx: &mut Context<Self>) {
         if self.model.row_template.is_some() {
             self.model.row_template = None;
-            self.list_state.remeasure();
-            cx.notify();
+            self.invalidate_measurements(cx);
         }
     }
 }

@@ -263,6 +263,49 @@ Custom rows can keep using `FlatTreeNode::label` for the resolved title or read
 `FlatTreeNode::display_label` and `TreeViewPalette` description fields. The
 source node and stored data formats are unchanged.
 
+## Scrolling Table
+
+Keep row keys independent of the localized headers and cells. Use the same
+function for a file's accessible row label, drag title and visible name.
+
+```rust
+fn file_label(file: &File) -> Label {
+    Label::new(file.name.clone()).description(file.status.message())
+}
+
+let files = TableBuilder::new_typed("files")
+    .items(rows)
+    .aria_label(msg_table_files())
+    .row_label(file_label)
+    .group_label(msg_table_moving)
+    .grid_view([
+        TableColumn::fixed(msg_table_id(), 64.,
+            default_numeric_column_template(|file: &File| file.id.to_string())),
+        TableColumn::fill(msg_table_name(), default_text_column_template(file_label)),
+    ])
+    .column_resizing(true)
+    .fill_height()
+    .spawn(cx);
+```
+
+Enable reordering with `set_row_key` and `set_row_reordering` on the control.
+Group previews default to the count. In RTL the first column moves to the
+right. Resize handles and numeric alignment mirror with the columns. Selection,
+accessible indices and drop targets keep their logical order.
+
+The LSS `description` part and `description_gap` control supporting text.
+Call `invalidate_measurements(cx)` when changing language or external content.
+Standard scrolling rows measure near the viewport. Use `visible_row_height`
+for a fixed height that fits all content. Custom row templates retain their
+existing measurement policy.
+
+Literal constructors still work. For a localized column, use
+`resolve_header(cx)` to get the current title. `header()` returns only literal
+text and is empty for a message. Explicit `TableLabelFn` callbacks now return
+`Label` and can convert strings with `.into()`. Build `TableColumn` and
+`TableLabel` on the UI thread. The SDK owns these semantics across looks,
+with no change to serialized row data.
+
 ## SearchSelector
 
 ```rust
