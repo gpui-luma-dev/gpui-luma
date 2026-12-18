@@ -426,7 +426,7 @@ impl StyleBinding {
     }
 
     /// Resolve directional properties using the reading direction for this render.
-    pub(crate) fn reading_direction(mut self, direction: crate::infra::popup_placement::LayoutDirection) -> Self {
+    pub fn reading_direction(mut self, direction: crate::infra::popup_placement::LayoutDirection) -> Self {
         self.direction = direction;
         self
     }

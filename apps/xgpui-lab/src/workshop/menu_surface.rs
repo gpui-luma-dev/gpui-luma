@@ -14,10 +14,17 @@ use xgpui_luma::controls::context_menu::{
     ThemedContextMenuTemplate,
 };
 use xgpui_luma::controls::floating_menu::{
-    FloatingMenuClickHandler, FloatingMenuHoverHandler, FloatingMenuRenderModel, FloatingMenuTemplateHandlers,
+    FloatingMenuActivateResult, FloatingMenuHoverHandler, FloatingMenuRenderModel, FloatingMenuState,
+    FloatingMenuStepDirection, FloatingMenuTemplateHandlers, ThemedFloatingMenuTemplate,
     default_floating_menu_template, floating_menu_source,
 };
+use xgpui_luma::focus::EscapeFocus;
 use xgpui_luma::infra::icon::DisclosureIcons;
+use xgpui_luma::infra::label::ReadingDirection;
+use xgpui_luma::key_handling::{
+    ActivateControl, CloseSubmenu, ControlKeyProfile, OpenSubmenu, SelectFirstItem, SelectLastItem, SelectNextItem,
+    SelectPreviousItem,
+};
 use xgpui_luma::infra::menu_item::MenuItem;
 use xgpui_luma::infra::state::MenuPath;
 use xgpui_luma::motion::overlay_presence::OverlayPresence;
@@ -34,19 +41,6 @@ use xgpui_luma::style::lss::ControlId;
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
 use crate::theme::Look;
-
-/// The menu: items with ascenders and descenders, a submenu, a separator and a disabled item.
-fn items() -> Vec<MenuItem> {
-    vec![
-        MenuItem::new("duplicate").label("Duplicate page"),
-        MenuItem::new("export")
-            .label("Export")
-            .submenu([MenuItem::new("pdf").label("PDF"), MenuItem::new("png").label("PNG graphic")]),
-        MenuItem::separator("separator"),
-        MenuItem::new("legacy").label("Legacy layout").enabled(false),
-        MenuItem::new("copy").label("Copy styling"),
-    ]
-}
 
 /// Matrix cells, made with the theme last bound and cleared when the page binds again.
 #[derive(Default)]
@@ -67,126 +61,237 @@ impl Cells {
 // The menu panel every SDK menu draws (context menus, popup menus, selector popups) from `floating_menu.lss`,
 // drawn open, inline on the stage. Rows hover live in Test mode; Design pins `:hover` on the first row or `:disabled` on every row.
 
-/// What the live menu panel reports: a row hovered or left, or chosen.
-#[derive(Debug)]
 enum MenuPanelEvent {
     Hover { item: SharedString, hovered: bool },
-    Click { item: SharedString },
+    Select { item_id: SharedString, label: SharedString },
 }
 
-/// The menu panel drawn from `theme`, in the picked states if any, with live handlers if given.
-fn menu_panel(
-    id: &SharedString,
+fn panel_model<'a>(
+    id: &'a SharedString,
     theme: &Theme,
-    pinned: Option<&StateSet>,
-    handlers: Option<(Vec<FloatingMenuHoverHandler>, Vec<FloatingMenuClickHandler>)>,
-) -> AnyElement {
-    let disabled = pinned.is_some_and(|states| states.has("disabled"));
-    let items: Vec<MenuItem> = items()
-        .into_iter()
-        .map(|item| {
-            if disabled && !item.is_separator() {
-                item.enabled(false)
-            } else {
-                item
-            }
-        })
-        .collect();
-    let active_path = pinned.is_some_and(|states| states.has("hover")).then_some(MenuPath::Root(0));
-    let style = StyleBinding::new("floating_menu", ThemeSource::Fixed(theme.clone()));
-    let icons = DisclosureIcons::default();
-    let live = handlers.is_some();
-    let (item_hovers, item_clicks) = handlers.unwrap_or_else(|| {
-        let noop: Vec<FloatingMenuHoverHandler> =
-            items.iter().map(|_| Box::new(|_: &bool, _: &mut Window, _: &mut App| {}) as _).collect();
-        (noop, Vec::new())
-    });
-    let model = FloatingMenuRenderModel {
+    items: &'a mut [MenuItem],
+    icons: &'a DisclosureIcons,
+    cx: &App,
+) -> FloatingMenuRenderModel<'a> {
+    MenuItem::resolve_labels(items, cx);
+    FloatingMenuRenderModel {
         id,
-        items: &items,
+        items,
         open_submenu: None,
-        active_path,
+        active_path: None,
         highlight: None,
         submenu_presence: OverlayPresence::new(true, false),
-        style,
-        disclosure_icons: &icons,
+        style: StyleBinding::new("floating_menu", ThemeSource::Fixed(theme.clone()))
+            .reading_direction(ReadingDirection::of(cx)),
+        disclosure_icons: icons,
         submenu_transition: None,
-    };
-    // Only the live, unpinned panel follows the pointer; cells and Design draw just the picked states.
+    }
+}
+
+/// Design and the matrix show only the picked row states, without live input.
+fn preview_panel(
+    id: &SharedString,
+    theme: &Theme,
+    mut items: [MenuItem; 5],
+    states: Option<&StateSet>,
+    cx: &App,
+) -> AnyElement {
+    if states.is_some_and(|states| states.has("disabled")) {
+        items = items.map(|item| item.enabled(false));
+    }
+    let icons = DisclosureIcons::default();
+    let mut model = panel_model(id, theme, &mut items, &icons, cx);
+    model.active_path = states.is_some_and(|states| states.has("hover")).then_some(MenuPath::Root(0));
     let handlers = FloatingMenuTemplateHandlers {
-        item_hovers,
+        item_hovers: model.items.iter().map(|_| Box::new(|_: &bool, _: &mut Window, _: &mut App| {}) as _).collect(),
         submenu_hovers: Vec::new(),
-        controlled_hover: !live || pinned.is_some(),
-        item_clicks,
+        controlled_hover: true,
+        item_clicks: Vec::new(),
     };
     default_floating_menu_template().render(&model, handlers).into_any_element()
 }
 
-/// Hosts the live menu panel, a view so the page can show and subscribe to it.
 struct MenuPanel {
     id: SharedString,
     theme: Option<Theme>,
     pinned: Option<StateSet>,
     enabled: bool,
+    items: [MenuItem; 5],
+    state: FloatingMenuState,
+    focus: gpui::FocusHandle,
+    blur: Option<Subscription>,
 }
 
 impl gpui::EventEmitter<MenuPanelEvent> for MenuPanel {}
 
+impl MenuPanel {
+    fn clear(&mut self, cx: &mut Context<Self>) {
+        if self.state.active_path().is_some() {
+            self.state.clear();
+            cx.notify();
+        }
+    }
+
+    fn select(&mut self, item_id: SharedString, label: SharedString, cx: &mut Context<Self>) {
+        self.clear(cx);
+        cx.emit(MenuPanelEvent::Select { item_id, label });
+    }
+
+    fn hover_handler(path: MenuPath, item: &MenuItem, cx: &Context<Self>) -> FloatingMenuHoverHandler {
+        let item = item.id().clone();
+        Box::new(cx.listener(move |panel, hovered: &bool, _, cx| {
+            cx.emit(MenuPanelEvent::Hover { item: item.clone(), hovered: *hovered });
+            if *hovered {
+                let changed = match path {
+                    MenuPath::Root(index) => panel.state.hover_root_item(&panel.items, index),
+                    MenuPath::Submenu { parent, child } => panel.state.hover_submenu_item(&panel.items, parent, child),
+                };
+                if changed {
+                    cx.notify();
+                }
+            } else if panel.state.active_path() == Some(path) && panel.state.open_submenu().is_none() {
+                panel.clear(cx);
+            }
+        }))
+    }
+
+    fn handlers(&self, cx: &Context<Self>) -> FloatingMenuTemplateHandlers {
+        let item_hovers = self
+            .items
+            .iter()
+            .enumerate()
+            .map(|(index, item)| Self::hover_handler(MenuPath::Root(index), item, cx))
+            .collect();
+        let submenu_hovers = self
+            .items
+            .iter()
+            .enumerate()
+            .map(|(parent, item)| {
+                item.submenu_items()
+                    .iter()
+                    .enumerate()
+                    .map(|(child, item)| Self::hover_handler(MenuPath::Submenu { parent, child }, item, cx))
+                    .collect()
+            })
+            .collect();
+        let item_clicks = self
+            .state
+            .item_click_paths(&self.items)
+            .into_iter()
+            .map(|path| {
+                Box::new(cx.listener(move |panel, event: &gpui::ClickEvent, _, cx| {
+                    if !event.is_keyboard()
+                        && let Some((id, label)) = panel.state.select_at_path(&panel.items, &path)
+                    {
+                        panel.select(id, label, cx);
+                    }
+                })) as _
+            })
+            .collect();
+        FloatingMenuTemplateHandlers { item_hovers, submenu_hovers, controlled_hover: true, item_clicks }
+    }
+
+    fn close_submenu(&mut self, cx: &mut Context<Self>) {
+        if let Some(parent) = self.state.open_submenu() {
+            self.state.open_with(Some(MenuPath::Root(parent)));
+            cx.notify();
+        } else {
+            cx.propagate();
+        }
+    }
+}
+
 impl Render for MenuPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(theme) = self.theme.clone() else {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(theme) = &self.theme else {
             return div().into_any_element();
         };
-        let items = items();
-        let hovers = items
-            .iter()
-            .map(|item| {
-                let item = item.id().clone();
-                Box::new(cx.listener(move |this: &mut Self, hovered: &bool, _, cx| {
-                    if this.enabled {
-                        cx.emit(MenuPanelEvent::Hover { item: item.clone(), hovered: *hovered });
-                    }
-                })) as FloatingMenuHoverHandler
-            })
-            .collect();
-        let clicks = items
-            .iter()
-            .filter(|item| !item.is_separator() && item.is_enabled() && item.submenu_items().is_empty())
-            .map(|item| {
-                let item = item.id().clone();
-                Box::new(cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, _, cx| {
-                    if this.enabled {
-                        cx.emit(MenuPanelEvent::Click { item: item.clone() });
-                    }
-                })) as FloatingMenuClickHandler
-            })
-            .collect();
-        // With input off (Design) and nothing picked, the panel draws at rest, not following the pointer.
-        let rest = StateSet::new(std::iter::empty::<&str>());
-        let pinned = if self.enabled {
-            self.pinned.as_ref()
-        } else {
-            self.pinned.as_ref().or(Some(&rest))
-        };
-        menu_panel(&self.id, &theme, pinned, Some((hovers, clicks)))
+        if !self.enabled || self.pinned.is_some() {
+            return preview_panel(&self.id, theme, self.items.clone(), self.pinned.as_ref(), cx);
+        }
+
+        self.blur.get_or_insert_with(|| cx.on_blur(&self.focus, window, |panel, _, cx| panel.clear(cx)));
+        let handlers = self.handlers(cx);
+        let icons = DisclosureIcons::default();
+        let mut model = panel_model(&self.id, theme, &mut self.items, &icons, cx);
+        model.open_submenu = self.state.open_submenu();
+        model.active_path = self.state.active_path();
+        let outside = cx.listener(|panel, _, _, cx| panel.clear(cx));
+        ThemedFloatingMenuTemplate::new()
+            .render_panes(&model, handlers, Some(Box::new(outside)))
+            .track_focus(&self.focus)
+            .key_context(ControlKeyProfile::Menu.menu_context(cx))
+            .on_action(cx.listener(|panel, _: &SelectPreviousItem, _, cx| {
+                panel.state.step(&panel.items, FloatingMenuStepDirection::Previous);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|panel, _: &SelectNextItem, _, cx| {
+                panel.state.step(&panel.items, FloatingMenuStepDirection::Next);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|panel, _: &SelectFirstItem, _, cx| {
+                panel.state.move_to_boundary(&panel.items, true);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|panel, _: &SelectLastItem, _, cx| {
+                panel.state.move_to_boundary(&panel.items, false);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|panel, _: &OpenSubmenu, _, cx| {
+                panel.state.open_active_submenu(&panel.items);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|panel, _: &CloseSubmenu, _, cx| panel.close_submenu(cx)))
+            .on_action(cx.listener(|panel, _: &EscapeFocus, _, cx| panel.close_submenu(cx)))
+            .on_action(cx.listener(|panel, _: &ActivateControl, _, cx| match panel.state.activate(&panel.items) {
+                FloatingMenuActivateResult::Select { item_id, label } => panel.select(item_id, label, cx),
+                FloatingMenuActivateResult::OpenedSubmenu => cx.notify(),
+                FloatingMenuActivateResult::None => {}
+            }))
+            .into_any_element()
     }
 }
 
 pub(super) struct FloatingMenuSurface {
     panel: Entity<MenuPanel>,
+    options: MenuOptions,
 }
 
 impl FloatingMenuSurface {
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let panel =
-            cx.new(|_| MenuPanel { id: "workshop-sdk-context-menu".into(), theme: None, pinned: None, enabled: true });
-        Box::new(Self { panel })
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let panel = cx.new(|cx| MenuPanel {
+            id: "workshop-sdk-floating-menu".into(),
+            theme: None,
+            pinned: None,
+            enabled: true,
+            items: menu_items(true),
+            state: FloatingMenuState::default(),
+            focus: cx.focus_handle().tab_stop(true),
+            blur: None,
+        });
+        let target = panel.clone();
+        let options = MenuOptions::new("floating-menu", look, cx, move |items, cx| {
+            target.update(cx, |panel, cx| {
+                panel.items = items;
+                panel.state.clear();
+                cx.notify();
+            });
+        });
+        Box::new(Self { panel, options })
     }
 }
 
 impl SurfaceControl for FloatingMenuSurface {
     fn title(&self) -> &'static str {
         "Floating Menu"
+    }
+
+    fn options(&self) -> Option<AnyElement> {
+        Some(self.options.language.clone().into_any_element())
+    }
+
+    fn design_options(&self) -> Option<AnyElement> {
+        self.options.design_options(None)
     }
 
     fn view(&self) -> AnyView {
@@ -204,6 +309,7 @@ impl SurfaceControl for FloatingMenuSurface {
     fn set_enabled(&self, enabled: bool, cx: &mut App) {
         self.panel.update(cx, |panel, cx| {
             panel.enabled = enabled;
+            panel.state.clear();
             cx.notify();
         });
     }
@@ -218,14 +324,16 @@ impl SurfaceControl for FloatingMenuSurface {
                 MenuPanelEvent::Hover { item, hovered } => {
                     (format!("Hover {{ item: {item}, hovered: {hovered} }}"), Some(("hover", *hovered)))
                 }
-                MenuPanelEvent::Click { item } => (format!("Click {{ item: {item} }}"), None),
+                MenuPanelEvent::Select { item_id, label } => {
+                    (format!("Select {{ item_id: {item_id}, label: {label} }}"), None)
+                }
             };
             on_event(side, SurfaceEvent { line, state }, cx);
         })
     }
 
-    fn cell(&self, theme: &Theme, id: SharedString, states: &StateSet, _: &mut Window, _: &mut App) -> AnyElement {
-        menu_panel(&id, theme, Some(states), None)
+    fn cell(&self, theme: &Theme, id: SharedString, states: &StateSet, _: &mut Window, cx: &mut App) -> AnyElement {
+        preview_panel(&id, theme, menu_items(self.options.descriptions(cx)), Some(states), cx)
     }
 
     #[cfg(all(test, feature = "test-support"))]
@@ -779,6 +887,74 @@ mod tests {
     }
 
     #[test]
+    fn floating_menu_opens_export_and_selects_a_leaf_by_pointer() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "floating-menu");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let export = cx.debug_bounds("menu-row-export").unwrap();
+        cx.simulate_mouse_move(export.center(), None, Default::default());
+        cx.run_until_parked();
+        let pdf = cx.debug_bounds("menu-row-pdf").expect("hovering Export opens the submenu");
+        assert!(pdf.left() > export.left());
+        cx.simulate_mouse_move(pdf.center(), None, Default::default());
+        cx.run_until_parked();
+        cx.simulate_click(pdf.center(), Default::default());
+        cx.run_until_parked();
+        let text = cx.update(|_, cx| side.read(cx).events_text(cx));
+        assert!(text.contains("pdf") && text.contains("PDF"), "{text}");
+        assert!(cx.debug_bounds("menu-row-pdf").is_none());
+        assert!(cx.debug_bounds("menu-row-export").is_some());
+    }
+
+    #[test]
+    fn floating_menu_changes_language_while_open_and_tracks_directional_keys() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "floating-menu");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let language =
+            cx.update(|_, cx| side.read(cx).control_as::<FloatingMenuSurface>().unwrap().options.language.clone());
+        let export = cx.debug_bounds("menu-row-export").unwrap();
+        cx.simulate_click(export.center(), Default::default());
+        cx.run_until_parked();
+        cx.simulate_keystrokes("home down right");
+        cx.run_until_parked();
+        for (locale, rtl) in [(0, false), (1, true)] {
+            cx.update(|_, cx| language.select(locale, cx));
+            cx.run_until_parked();
+            let export = cx.debug_bounds("menu-row-export").unwrap();
+            let pdf = cx.debug_bounds("menu-row-pdf").unwrap();
+            let arrow = cx.debug_bounds("menu-arrow-export").unwrap();
+            let icon = cx.debug_bounds("menu-icon-export").unwrap();
+            assert_eq!(pdf.center().x < export.center().x, rtl);
+            assert_eq!(icon.left() > arrow.left(), rtl);
+            assert!(cx.debug_bounds("pdf-description-0").is_some());
+        }
+        cx.simulate_keystrokes("right");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("menu-row-pdf").is_none());
+        cx.simulate_keystrokes("left down enter");
+        cx.run_until_parked();
+        let events = cx.update(|_, cx| side.read(cx).events_text(cx));
+        assert!(events.contains("item_id: png, label: صورة PNG"), "{events}");
+        assert!(cx.debug_bounds("menu-row-pdf").is_none());
+
+        cx.simulate_keystrokes("home down left");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("menu-row-pdf").is_some());
+        // The standalone Workshop test window omits the app shell's Escape binding.
+        cx.dispatch_action(EscapeFocus);
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("menu-row-pdf").is_none());
+        cx.simulate_keystrokes("left");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("menu-row-pdf").is_some());
+        let panel = cx.debug_bounds("workshop-surface-control").unwrap();
+        cx.simulate_click(panel.origin - gpui::point(px(12.), px(12.)), Default::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("menu-row-pdf").is_none());
+    }
+
+    #[test]
     fn the_floating_menu_page_draws_the_open_panel_and_pins_row_states() {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "floating-menu");
@@ -794,10 +970,27 @@ mod tests {
         cx.run_until_parked();
         let text = cx.update(|_, cx| side.read(cx).events_text(cx));
         assert!(text.contains("Hover { item: duplicate, hovered: true }"), "{text}");
-        assert!(text.contains("Click { item: duplicate }"), "{text}");
+        assert!(text.contains("Select { item_id: duplicate, label: Duplicate page }"), "{text}");
 
-        // Design pins a row's :hover; the matrix draws panels.
+        // Changing modes dismisses a live submenu. Previews only draw the pinned states.
+        let export = cx.debug_bounds("menu-row-export").unwrap();
+        cx.simulate_mouse_move(export.center(), None, Default::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("menu-row-pdf").is_some());
         side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("menu-row-pdf").is_none());
+        assert!(cx.debug_bounds("workshop-surface-design-options").is_some());
+        let (content, icon, arrow, language) = cx.update(|_, cx| {
+            let options = &side.read(cx).control_as::<FloatingMenuSurface>().unwrap().options;
+            (options.content.clone(), options.icon.clone(), options.arrow.clone(), options.language.clone())
+        });
+        cx.update(|_, cx| {
+            content.select(0, cx);
+            icon.select(2, cx);
+            arrow.select(3, cx);
+            language.select(1, cx);
+        });
         side.update(cx, |side, cx| side.choose_interaction("hover", cx));
         cx.run_until_parked();
         let pinned = cx.update(|_, cx| side.read(cx).pinned()).expect("Design draws picked states");
@@ -805,5 +998,12 @@ mod tests {
         side.update(cx, |side, cx| side.show_matrix(cx));
         cx.run_until_parked();
         assert!(cx.debug_bounds("workshop-surface-matrix-cell-0-0").is_some(), "the matrix draws panels");
+        assert!(cx.debug_bounds("export-description-0").is_none());
+        let icon = cx.debug_bounds("menu-icon-export").unwrap();
+        let arrow = cx.debug_bounds("menu-arrow-export").unwrap();
+        assert!(icon.left() < arrow.left(), "fixed positions in Arabic");
+        cx.simulate_mouse_move(arrow.center(), None, Default::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("menu-row-pdf").is_none());
     }
 }

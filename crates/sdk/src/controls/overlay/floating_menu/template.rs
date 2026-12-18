@@ -346,7 +346,9 @@ impl FloatingMenuTemplate for ThemedFloatingMenuTemplate {
 type OutsideClick = Box<dyn Fn(&gpui::MouseDownEvent, &mut Window, &mut App)>;
 
 impl ThemedFloatingMenuTemplate {
-    pub(crate) fn render_panes(
+    /// Render the root and optional submenu. The outside handler runs on a mouse press
+    /// outside both panes, so crossing into the deferred submenu keeps it interactive.
+    pub fn render_panes(
         &self,
         model: &FloatingMenuRenderModel<'_>,
         handlers: FloatingMenuTemplateHandlers,

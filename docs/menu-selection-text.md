@@ -51,11 +51,25 @@ Use `left` or `right` instead of a map to fix a side. The arrow stays
 outermost when the arrow and item icon share a side.
 
 PopupMenu, ContextMenu and SplitButton resolve menu items for their templates.
-Custom rows read `label_text()` and `description_text()`. When calling the
-low-level floating menu renderer directly, call
-`MenuItem::resolve_labels(&mut items, cx)` before measuring and rendering
-localized items. Build menu items on the UI thread because localized messages
-can capture UI state. Existing literal labels and selection callbacks still work.
+Custom rows read `label_text()` and `description_text()`. Build menu items on
+the UI thread because localized messages can capture UI state.
+
+## Floating Menu
+
+When hosting the renderer directly, resolve the items and style on every
+render, before measuring the menu. Use the same items for selection events.
+
+```rust
+MenuItem::resolve_labels(&mut items, cx);
+let style = StyleBinding::new("floating_menu", source)
+    .reading_direction(ReadingDirection::of(cx));
+```
+
+Keep `FloatingMenuState` on the host so changing language preserves the
+open submenu. Use `ControlKeyProfile::Menu.menu_context(cx)` for directional
+keys and `ThemedFloatingMenuTemplate::render_panes` to handle clicks outside
+both panels. The host decides what closes. In app-lab the main menu stays
+visible after selection.
 
 ## Split Button
 

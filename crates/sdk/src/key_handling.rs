@@ -80,8 +80,9 @@ impl ControlKeyProfile {
         }
     }
 
-    /// Only the physical keys change with direction. OpenSubmenu and CloseSubmenu remain semantic actions.
-    pub(crate) fn menu_context(self, cx: &App) -> gpui::KeyContext {
+    /// Key context for a menu host in the current reading direction. Recompute on each render
+    /// so the physical arrows mapped to OpenSubmenu and CloseSubmenu follow the locale.
+    pub fn menu_context(self, cx: &App) -> gpui::KeyContext {
         use crate::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
         let mut context = gpui::KeyContext::default();
         context.add(self.context());
