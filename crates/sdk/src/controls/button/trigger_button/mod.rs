@@ -6,7 +6,7 @@
 //!
 //! ```ignore
 //! let trigger = trigger_button::new("sort")
-//!     .content(|_, _| div().child("Sort by").into_any_element())
+//!     .label(msg_sort_by())
 //!     .with_data(TriggerData::default().full_width(true))
 //!     .spawn(cx);
 //! trigger.update(cx, |trigger, cx| trigger.set_data(TriggerData::default().open(true), cx));
@@ -64,7 +64,7 @@ pub fn default_template() -> Arc<dyn ButtonTemplate<TriggerData>> {
         .clone()
 }
 
-/// A trigger button labeled with its id; set its content with `.content(…)` and its data with `.with_data(…)`.
+/// A trigger with an optional label or custom content and a directional chevron.
 pub fn new(id: impl Into<SharedString>) -> ButtonBuilder<TriggerData> {
     Button::new(id).typed(TriggerData::default()).template(default_template())
 }

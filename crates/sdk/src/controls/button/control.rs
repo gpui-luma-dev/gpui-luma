@@ -14,6 +14,7 @@ use crate::key_handling::{ActivateControl, ControlKeyProfile};
 use super::model::ControlIcon;
 use crate::controls::button_family::ButtonFamilyRole;
 use crate::theme::observe_theme_revision;
+use crate::infra::label::{Label, UiText};
 
 pub struct Button<D = ()> {
     pub(crate) model: super::model::ButtonModel<D>,
@@ -23,7 +24,8 @@ pub struct Button<D = ()> {
     key_held: Option<SharedString>,
     attachments: AttachmentHost,
     // Keep the retained message on the UI thread. Only resolved strings enter a presenter.
-    pub(crate) label: Option<Box<crate::infra::label::Label>>,
+    pub(crate) label: Option<Box<Label>>,
+    aria_label: Option<UiText>,
     pub(super) callback_subscriptions: Vec<Subscription>,
     focus_subscriptions: crate::infra::focus_report::FocusSubscriptions,
 }
@@ -37,10 +39,7 @@ impl Button<()> {
     }
 
     pub fn icon(id: impl Into<SharedString>, icon: impl Into<ControlIcon>) -> ButtonBuilder<()> {
-        let icon = icon.into();
-        let mut builder = ButtonBuilder::new(id).role(ButtonFamilyRole::Icon).round(true);
-        builder.model.icon = Some(icon.clone());
-        builder.content(|_, _| gpui::div().into_any_element())
+        ButtonBuilder::new(id).role(ButtonFamilyRole::Icon).round(true).icon(icon)
     }
 }
 
@@ -51,7 +50,8 @@ impl<D: Clone + 'static> Button<D> {
         observe_theme_revision(cx, |_, cx| cx.notify()).detach();
         Self {
             model: builder.model,
-            label: None,
+            label: builder.label,
+            aria_label: builder.aria_label,
             attachments: AttachmentHost::with_accessible_role(gpui::Role::Button),
             command: CommandCore::new_with_tab_stop(enabled, tab_stop, cx),
             key_held: None,
@@ -66,13 +66,16 @@ impl<D: Clone + 'static> Button<D> {
         cx.notify();
     }
 
-    pub fn set_label(&mut self, label: impl Into<SharedString>, cx: &mut Context<Self>)
-    where
-        D: Default + 'static,
-    {
-        self.label = None;
-        let label = label.into();
-        self.model.content = Arc::new(move |_, _| div().child(label.clone()).into_any_element());
+    /// Replace the visible content with a retained label, keeping the icon and accessible override.
+    pub fn set_label(&mut self, label: impl Into<Label>, cx: &mut Context<Self>) {
+        self.label = Some(Box::new(label.into()));
+        self.model.content = Arc::new(|_, _| div().into_any_element());
+        cx.notify();
+    }
+
+    /// Override the accessible name. Clearing it restores the visible title, if present.
+    pub fn set_aria_label(&mut self, name: Option<UiText>, cx: &mut Context<Self>) {
+        self.aria_label = name;
         cx.notify();
     }
 
@@ -131,6 +134,27 @@ impl<D: Clone + 'static> Button<D> {
             switch_thumb_content: self.model.switch_thumb_content.clone(),
             overrides: self.model.overrides.clone(),
         }
+    }
+
+    fn render_root(&self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let mut model = self.render_model(window);
+        let label = self.label.as_ref().map(|label| label.resolve(cx));
+        let root = if let Some(label) = &label {
+            self.model.template.render_labeled(&mut model, label, window, cx)
+        } else {
+            self.model.template.render(&model, window, cx)
+        };
+        let mut root = self.attachments.render(root, self.command.attachment_state(self.model.enabled, window), cx);
+        if let Some(name) = &self.aria_label {
+            root = root.aria_label(name.resolve(cx));
+        } else if let Some(label) = &label {
+            root = root.aria_label(label.title.clone());
+        }
+        if let Some(description) = label.and_then(|label| label.description) {
+            root = root.aria_description(description);
+        }
+
+        root
     }
 
     fn handle_click(&mut self, event: &ClickEvent, _window: &mut Window, cx: &mut Context<Self>) {
@@ -223,21 +247,7 @@ impl<D: Clone + 'static> Render for Button<D> {
         self.focus_subscriptions
             .ensure(&focus_handle, window, cx, Self::handle_focus_in, Self::handle_focus_out);
 
-        let mut model = self.render_model(window);
-        let label = self.label.as_ref().map(|label| label.resolve(cx));
-        let root = if let Some(label) = &label {
-            self.model.template.render_labeled(&mut model, label, window, cx)
-        } else {
-            self.model.template.render(&model, window, cx)
-        };
-        let mut root = self.attachments.render(root, self.command.attachment_state(self.model.enabled, window), cx);
-        if let Some(label) = label {
-            root = root.aria_label(label.title);
-            if let Some(description) = label.description {
-                root = root.aria_description(description);
-            }
-        }
-
+        let root = self.render_root(window, cx);
         div()
             .child(
                 root.track_focus(self.command.focus_handle())
@@ -285,10 +295,60 @@ mod callback_tests;
 #[path = "perf_tests.rs"]
 mod perf_tests;
 #[cfg(all(test, feature = "test-support"))]
-mod focus_ring_tests {
+mod render_tests {
     use gpui::{MouseMoveEvent, TestAppContext, point, px};
 
     use super::*;
+
+    #[test]
+    fn names_follow_the_visible_label_or_the_explicit_accessible_name() {
+        use gpui::{Element, Role, accesskit::Node};
+        use lucide_svg_static::Icon;
+        use std::rc::Rc;
+        use std::cell::Cell;
+
+        let mut app = TestAppContext::single();
+        let rtl = Rc::new(Cell::new(false));
+        let language = rtl.clone();
+        let name = UiText::localized(move |_| {
+            if language.get() {
+                "الإعدادات"
+            } else {
+                "Settings"
+            }
+            .into()
+        });
+        let (icon, cx) = app.add_window_view(|_, cx| {
+            Button::from_builder(Button::icon("settings-id", Icon::Settings).aria_label(name), cx)
+        });
+        let inspect = |button: &gpui::Entity<Button>, cx: &mut gpui::VisualTestContext| {
+            cx.update(|window, app| {
+                button.update(app, |button, cx| {
+                    let root = button.render_root(window, cx);
+                    assert_eq!(root.a11y_role(), Some(Role::Button));
+                    let mut node = Node::new(Role::Button);
+                    root.write_a11y_info(&mut node);
+                    node
+                })
+            })
+        };
+        assert_eq!(inspect(&icon, cx).label(), Some("Settings"));
+        rtl.set(true);
+        assert_eq!(inspect(&icon, cx).label(), Some("الإعدادات"));
+        let plain = cx.update(|_, cx| cx.new(|cx| Button::from_builder(Button::new("private-id"), cx)));
+        assert_eq!(inspect(&plain, cx).label(), None);
+        plain.update(cx, |button, cx| {
+            button.set_label(Label::new("Apply").description("Save changes"), cx);
+            button.set_aria_label(Some("Confirm".into()), cx);
+        });
+        let node = inspect(&plain, cx);
+        assert_eq!((node.label(), node.description()), (Some("Confirm"), Some("Save changes")));
+        plain.update(cx, |button, cx| button.set_aria_label(None, cx));
+        assert_eq!(inspect(&plain, cx).label(), Some("Apply"));
+        plain.update(cx, |button, cx| button.set_presenter(Arc::new(|_, _| div().into_any_element()), cx));
+        let node = inspect(&plain, cx);
+        assert_eq!((node.label(), node.description()), (None, None));
+    }
 
     /// One focus-ring rule (#433): focus after pointer input draws no ring, keyboard input draws one, and
     /// attachments still see the real focus either way.

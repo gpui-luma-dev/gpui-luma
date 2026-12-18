@@ -4,11 +4,14 @@
 
 use std::sync::Arc;
 
-use gpui::{AnyElement, AnyView, App, Context, SharedString, Subscription, Window, div, prelude::*};
+use gpui::{AnyElement, AnyView, App, Context, SharedString, Subscription, Window, prelude::*};
 use xgpui_luma::controls::button::{ButtonRenderModel, ButtonTemplate, StyledButtonTemplate};
 use xgpui_luma::controls::button_family::ButtonFamilyRole;
 use xgpui_luma::controls::toggle::{self, ToggleData, ToggleEvent, default_toggle_template};
-use xgpui_luma::prelude::HasPresenter;
+use xgpui_luma::prelude::Label;
+use std::{cell::Cell, rc::Rc};
+use super::choice_labels::{language_picker, messages::*};
+use crate::lab_controls::{Choice, labels};
 use xgpui_luma::style::lss::Theme;
 
 use super::pinned_template::{Pin, PinnedTemplate};
@@ -16,17 +19,43 @@ use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEv
 use super::surface_page::ControlSide;
 use crate::theme::Look;
 
-/// The toggle's text, on the stage and in each State matrix cell, with ascenders and descenders.
-const LABEL: &str = "Highlight";
+fn toggle_label(details: bool) -> Label {
+    let title = Label::new(msg_toggle_highlight());
+    if details {
+        title.description(msg_toggle_highlight_description())
+    } else {
+        title
+    }
+}
 
 pub(super) struct ToggleSurface {
     toggle: toggle::Toggle,
+    language: Choice,
+    content: Choice,
+    details: Rc<Cell<bool>>,
 }
 
 impl ToggleSurface {
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let toggle = toggle::new("workshop-sdk-toggle").content(|_, _| div().child(LABEL)).spawn(cx);
-        Box::new(Self { toggle })
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let language = language_picker("toggle", look, cx);
+        let toggle = toggle::new("workshop-sdk-toggle").label(toggle_label(false)).spawn(cx);
+        let target = toggle.clone();
+        let details = Rc::new(Cell::new(false));
+        let show = details.clone();
+        let content = Choice::new(
+            "toggle-content",
+            "Content",
+            look,
+            labels(&["Label", "Label + description"]),
+            0,
+            cx,
+            move |_, index, cx| {
+                show.set(index == 1);
+                target.update(cx, |toggle, cx| toggle.set_label(toggle_label(show.get()), cx));
+                cx.notify();
+            },
+        );
+        Box::new(Self { toggle, language, content, details })
     }
 
     /// The SDK toggle, for tests.
@@ -43,6 +72,14 @@ impl SurfaceControl for ToggleSurface {
 
     fn view(&self) -> AnyView {
         self.toggle.clone().into()
+    }
+
+    fn options(&self) -> Option<AnyElement> {
+        Some(self.language.clone().into_any_element())
+    }
+
+    fn design_options(&self) -> Option<AnyElement> {
+        Some(self.content.clone().into_any_element())
     }
 
     fn bind(&self, theme: Theme, pinned: Option<&StateSet>, cx: &mut App) {
@@ -99,15 +136,16 @@ impl SurfaceControl for ToggleSurface {
     ) -> AnyElement {
         let on = states.has("selected");
         // The toggle role makes the button template read the `toggle` control.
-        let model = ButtonRenderModel {
+        let mut model = ButtonRenderModel {
             id,
             data: ToggleData::new(on),
             role: ButtonFamilyRole::Toggle { selected: on },
             state: states.interaction(),
-            content: Arc::new(|_, _| div().child(LABEL).into_any_element()),
             ..Default::default()
         };
-        StyledButtonTemplate::<ToggleData>::new(theme.clone()).render(&model, window, cx).into_any_element()
+        StyledButtonTemplate::<ToggleData>::new(theme.clone())
+            .render_labeled(&mut model, &toggle_label(self.details.get()).resolve(cx), window, cx)
+            .into_any_element()
     }
 
     #[cfg(all(test, feature = "test-support"))]
@@ -160,6 +198,15 @@ mod tests {
         assert!(cx.update(|_, cx| *toggle.read(cx).data()), "clicked on");
         assert!(cx.update(|_, cx| side.read(cx).state_on("selected")), "the key follows :selected");
 
+        let (language, content) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<ToggleSurface>().unwrap();
+            (surface.language.clone(), surface.content.clone())
+        });
+        let height = cx.debug_bounds("workshop-sdk-toggle-face").unwrap().size.height;
+        cx.update(|_, cx| language.select(1, cx));
+        cx.run_until_parked();
+        assert!(cx.update(|_, cx| *toggle.read(cx).data()));
+
         // Design: picked states draw on the toggle, which ignores input.
         side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
         side.update(cx, |side, cx| side.choose_interaction("hover", cx));
@@ -169,6 +216,12 @@ mod tests {
         cx.simulate_click(at, gpui::Modifiers::none());
         cx.run_until_parked();
         assert!(cx.update(|_, cx| *toggle.read(cx).data()), "Design: the click is ignored");
+
+        cx.update(|_, cx| content.select(1, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("workshop-sdk-toggle-description").is_some());
+        assert!(cx.debug_bounds("workshop-sdk-toggle-face").unwrap().size.height > height);
+        assert!(cx.update(|_, cx| *toggle.read(cx).data()));
 
         // A toggle is on, not selected or checked: the design controls use its word.
         let (columns, rows) = cx.update(|_, cx| side.read(cx).matrix_labels());

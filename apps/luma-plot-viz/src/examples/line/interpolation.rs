@@ -1,6 +1,5 @@
 use xgpui_luma::controls::button;
 use xgpui_luma::controls::radio_group;
-use xgpui_luma::prelude::HasPresenter;
 use xgpui_luma::motion::{Transition, Easing};
 use xgpui_luma::controls::radio_group::RadioGroupEventExt;
 use std::time::Duration;

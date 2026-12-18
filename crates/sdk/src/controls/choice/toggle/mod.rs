@@ -12,6 +12,7 @@ use crate::motion::{Transition, VisualTransition};
 use crate::controls::button_family::ButtonFamilyRole;
 use crate::controls::button::{Button, ButtonBuilder, ButtonContentContext, ButtonEvent, ButtonTemplate};
 use crate::infra::presenter::{ControlPresenter, HasPresenter};
+use crate::infra::label::{Label, UiText};
 
 pub type Toggle = Entity<ToggleControl>;
 
@@ -180,6 +181,16 @@ impl ToggleControl {
         cx.notify();
     }
 
+    /// Replace the visible content without changing the toggle state.
+    pub fn set_label(&mut self, label: impl Into<Label>, cx: &mut Context<Self>) {
+        self.button.update(cx, |button, cx| button.set_label(label, cx));
+    }
+
+    /// Override or clear the accessible name independently of the toggle state.
+    pub fn set_aria_label(&mut self, name: Option<UiText>, cx: &mut Context<Self>) {
+        self.button.update(cx, |button, cx| button.set_aria_label(name, cx));
+    }
+
     pub fn set_presenter(
         &mut self,
         content: ControlPresenter<ButtonContentContext<ToggleData>>,
@@ -314,6 +325,16 @@ impl ToggleBuilder {
         self
     }
 
+    /// A literal, localized message or title with supporting text.
+    pub fn label(self, label: impl Into<Label>) -> Self {
+        Self { button: self.button.label(label), ..self }
+    }
+
+    /// Accessible name for an icon or custom content.
+    pub fn aria_label(self, name: impl Into<UiText>) -> Self {
+        Self { button: self.button.aria_label(name), ..self }
+    }
+
     pub fn icon(self, icon: impl Into<crate::controls::button::ControlIcon>) -> Self {
         Self { button: self.button.icon(icon), ..self }
     }
@@ -367,6 +388,10 @@ impl ToggleBuilder {
 impl HasPresenter<ButtonContentContext<ToggleData>> for ToggleBuilder {
     fn set_presenter(&mut self, content: ControlPresenter<ButtonContentContext<ToggleData>>) {
         self.button.set_presenter(content);
+    }
+
+    fn label(self, text: impl Into<SharedString>) -> Self {
+        Self::label(self, text)
     }
 }
 

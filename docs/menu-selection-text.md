@@ -4,6 +4,45 @@ The SDK keeps application identity, display text, and template output separate.
 Selector, SearchSelector, ComboBox and Autocomplete accept literal text and
 localized messages. Popup Menu triggers, Context Menu targets and menu items do too.
 
+## Button, Icon Button, Trigger Button and Toggle
+
+```rust
+Button::new("apply")
+    .icon(LucideIcon::Check)
+    .label(Label::new(msg_button_apply()).description(msg_button_apply_description()))
+    .spawn(cx);
+
+Button::icon("settings", LucideIcon::Settings)
+    .aria_label(msg_button_settings())
+    .spawn(cx);
+
+trigger_button::new("sort").label(msg_button_sort()).spawn(cx);
+toggle::new("highlight").label(msg_toggle_highlight()).spawn(cx);
+```
+
+The SDK resolves each label when the control renders. The title supplies the
+accessible name and the second line supplies the description. An explicit
+`.aria_label()` overrides the name. Custom `.content()` and `.label()` share
+one slot, so the last call wins. Icon Button stays icon-only.
+
+Existing literal labels still work. If a button previously displayed its ID,
+supply an explicit label. Code that imported `HasPresenter` only for
+`.label()` can remove that import. Typed builders still reset content when
+changing payload types, so set the label after `.typed()`. Call `set_label`
+on a live button or toggle to replace text in place. IDs and events are unchanged.
+
+The default button icon follows the start of the line, and a trigger chevron
+follows the end. Override either side in LSS with a fixed `left` or `right`.
+The directional defaults are shown below.
+
+```lss
+button { icon_position = { ltr: left, rtl: right } }
+trigger_button { chevron_position = { ltr: right, rtl: left } }
+```
+
+In app-lab, choose Trigger Button on the Button page. Use Design mode to
+switch between a title and a title with a description or to change placement.
+
 ## Popup Menu
 
 ```rust

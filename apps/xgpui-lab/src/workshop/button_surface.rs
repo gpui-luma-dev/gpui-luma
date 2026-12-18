@@ -3,15 +3,17 @@
 //! and Test mode logs its clicks. The icon button is the same `Button` and `button.lss` in the Icon
 //! role, which draws `icon_radius` and `icon_size` with no padding.
 
-use std::sync::Arc;
+use std::{cell::Cell, rc::Rc, sync::Arc};
+use super::choice_labels::{language_picker, messages::*, position_picker, POSITIONS};
+use crate::lab_controls::{Choice, labels};
+use xgpui_luma::controls::trigger_button::{self, TriggerButton, TriggerData};
+use xgpui_luma::style::lss::ControlId;
 
 use gpui::{AnyElement, AnyView, App, Context, Entity, SharedString, Subscription, Window, div, prelude::*};
 use lucide_svg_static::Icon as LucideIcon;
-use xgpui_luma::controls::button::{
-    Button, ButtonEvent, ButtonRenderModel, ButtonTemplate, ControlIcon, StyledButtonTemplate,
-};
+use xgpui_luma::controls::button::{Button, ButtonEvent, ButtonRenderModel, ButtonTemplate, StyledButtonTemplate};
 use xgpui_luma::controls::button_family::ButtonFamilyRole;
-use xgpui_luma::prelude::HasPresenter;
+use xgpui_luma::prelude::Label;
 use xgpui_luma::style::lss::Theme;
 
 use super::pinned_template::{Pin, PinnedTemplate};
@@ -19,8 +21,14 @@ use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEv
 use super::surface_page::ControlSide;
 use crate::theme::Look;
 
-/// The button's text, on the stage and in each State matrix cell, with ascenders and descenders.
-const LABEL: &str = "Apply";
+fn button_label(trigger: bool, details: bool) -> Label {
+    match (trigger, details) {
+        (true, true) => Label::new(msg_button_sort()).description(msg_button_sort_description()),
+        (true, false) => Label::new(msg_button_sort()),
+        (false, true) => Label::new(msg_button_apply()).description(msg_button_apply_description()),
+        (false, false) => Label::new(msg_button_apply()),
+    }
+}
 
 /// The button template sets `selected` only for a toggle; a plain button never reaches it.
 const TOGGLE_ONLY: &str = "selected";
@@ -28,21 +36,79 @@ const TOGGLE_ONLY: &str = "selected";
 /// The icon button's glyph, on the stage and in each State matrix cell.
 const ICON: LucideIcon = LucideIcon::Settings;
 
+struct ButtonOptions {
+    trigger: TriggerButton,
+    variant: Choice,
+    show_trigger: Rc<Cell<bool>>,
+    content: Choice,
+    details: Rc<Cell<bool>>,
+    icon_position: Choice,
+    chevron_position: Choice,
+}
+
 pub(super) struct ButtonSurface {
     button: Entity<Button>,
-    /// An icon button (`Button::icon`) rather than a labelled one.
-    icon: bool,
+    language: Choice,
+    // The Icon Button workspace has only an accessible name.
+    options: Option<ButtonOptions>,
 }
 
 impl ButtonSurface {
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let button = Button::new("workshop-sdk-button").content(|_, _| div().child(LABEL)).spawn(cx);
-        Box::new(Self { button, icon: false })
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let language = language_picker("button", look, cx);
+        let button = Button::new("workshop-sdk-button")
+            .icon(LucideIcon::Check)
+            .label(button_label(false, false))
+            .spawn(cx);
+        let trigger = trigger_button::new("workshop-sdk-trigger").label(button_label(true, false)).spawn(cx);
+        let show_trigger = Rc::new(Cell::new(false));
+        let active = show_trigger.clone();
+        let variant = Choice::new(
+            "button-variant",
+            "Control",
+            look,
+            labels(&["Button", "Trigger Button"]),
+            0,
+            cx,
+            move |_, index, cx| {
+                active.set(index == 1);
+                cx.notify();
+            },
+        );
+        let details = Rc::new(Cell::new(false));
+        let show = details.clone();
+        let command = button.clone();
+        let menu = trigger.clone();
+        let content = Choice::new(
+            "button-content",
+            "Content",
+            look,
+            labels(&["Label", "Label + description"]),
+            0,
+            cx,
+            move |_, index, cx| {
+                show.set(index == 1);
+                command.update(cx, |button, cx| button.set_label(button_label(false, show.get()), cx));
+                menu.update(cx, |button, cx| button.set_label(button_label(true, show.get()), cx));
+                cx.notify();
+            },
+        );
+        let icon_position =
+            Choice::new("button-icon-position", "Icon position", look, labels(&POSITIONS), 1, cx, |side, index, cx| {
+                side.set_root_property("icon_position", POSITIONS[index], cx)
+            });
+        let chevron_position = position_picker("button-chevron", "Chevron position", look, cx, |side, value, cx| {
+            side.set_control_root_property(ControlId::new("trigger_button"), "chevron_position", value, cx);
+        });
+        let options =
+            ButtonOptions { trigger, variant, show_trigger, content, details, icon_position, chevron_position };
+        Box::new(Self { button, language, options: Some(options) })
     }
 
-    pub(super) fn make_icon(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let button = Button::icon("workshop-sdk-icon-button", ICON).spawn(cx);
-        Box::new(Self { button, icon: true })
+    pub(super) fn make_icon(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let language = language_picker("icon-button", look, cx);
+        let button = Button::icon("workshop-sdk-icon-button", ICON).aria_label(msg_button_settings()).spawn(cx);
+        Box::new(Self { button, language, options: None })
     }
 
     /// The SDK button, for tests.
@@ -54,14 +120,60 @@ impl ButtonSurface {
 
 impl SurfaceControl for ButtonSurface {
     fn title(&self) -> &'static str {
-        if self.icon { "Icon Button" } else { "Button" }
+        if self.options.is_none() {
+            "Icon Button"
+        } else {
+            "Button"
+        }
     }
 
     fn view(&self) -> AnyView {
-        self.button.clone().into()
+        match &self.options {
+            Some(options) if options.show_trigger.get() => options.trigger.clone().into(),
+            _ => self.button.clone().into(),
+        }
+    }
+
+    fn options(&self) -> Option<AnyElement> {
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap(gpui::px(16.))
+                .child(self.language.clone())
+                .when_some(self.options.as_ref(), |row, options| row.child(options.variant.clone()))
+                .into_any_element(),
+        )
+    }
+
+    fn design_options(&self) -> Option<AnyElement> {
+        let options = self.options.as_ref()?;
+        let position = if options.show_trigger.get() {
+            &options.chevron_position
+        } else {
+            &options.icon_position
+        };
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap(gpui::px(16.))
+                .child(options.content.clone())
+                .child(position.clone())
+                .into_any_element(),
+        )
     }
 
     fn bind(&self, theme: Theme, pinned: Option<&StateSet>, cx: &mut App) {
+        if let Some(options) = &self.options {
+            let pin =
+                pinned.map(|states| Pin::<TriggerData> { state: states.interaction(), data: Arc::new(Clone::clone) });
+            let template = PinnedTemplate::new(
+                Arc::new(StyledButtonTemplate::<TriggerData>::new(theme.clone()).control("trigger_button")),
+                pin,
+            );
+            options.trigger.update(cx, |trigger, cx| trigger.set_template(Arc::new(template), cx));
+        }
         let pin = pinned.map(|states| Pin::<()> { state: states.interaction(), data: Arc::new(|_: &()| ()) });
         let template = PinnedTemplate::new(Arc::new(StyledButtonTemplate::<()>::new(theme)), pin);
         self.button.update(cx, |button, cx| button.set_template(Arc::new(template), cx));
@@ -69,6 +181,9 @@ impl SurfaceControl for ButtonSurface {
 
     fn set_enabled(&self, enabled: bool, cx: &mut App) {
         self.button.update(cx, |button, cx| button.set_enabled(enabled, cx));
+        if let Some(options) = &self.options {
+            options.trigger.update(cx, |trigger, cx| trigger.set_enabled(enabled, cx));
+        }
     }
 
     fn template_states(&self) -> Vec<&'static str> {
@@ -81,7 +196,7 @@ impl SurfaceControl for ButtonSurface {
     }
 
     fn subscribe(&self, cx: &mut Context<ControlSide>, on_event: OnSurfaceEvent) -> Subscription {
-        cx.subscribe(&self.button, move |side: &mut ControlSide, _, event: &ButtonEvent, cx| {
+        let report = move |side: &mut ControlSide, event: &ButtonEvent, cx: &mut Context<ControlSide>| {
             let state = match event {
                 ButtonEvent::HoverChanged { hovered } => Some(("hover", *hovered)),
                 ButtonEvent::PressedChanged { pressed, .. } => Some(("pressed", *pressed)),
@@ -89,7 +204,16 @@ impl SurfaceControl for ButtonSurface {
                 _ => None,
             };
             on_event(side, SurfaceEvent { line: format!("{event:?}"), state }, cx);
-        })
+        };
+        let events = cx.subscribe(&self.button, move |side, _, event, cx| report(side, event, cx));
+        if let Some(options) = &self.options {
+            Subscription::join(
+                events,
+                cx.subscribe(&options.trigger, move |side, _, event, cx| report(side, event, cx)),
+            )
+        } else {
+            events
+        }
     }
 
     fn cell(
@@ -100,24 +224,30 @@ impl SurfaceControl for ButtonSurface {
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
-        let model = if self.icon {
-            ButtonRenderModel {
+        let state = states.interaction();
+        let Some(options) = &self.options else {
+            let model = ButtonRenderModel {
                 id,
-                state: states.interaction(),
-                icon: Some(ControlIcon::from(ICON)),
+                state,
+                icon: Some(ICON.into()),
                 role: ButtonFamilyRole::Icon,
                 round: true,
                 ..Default::default()
-            }
-        } else {
-            ButtonRenderModel {
-                id,
-                state: states.interaction(),
-                content: Arc::new(|_, _| div().child(LABEL).into_any_element()),
-                ..Default::default()
-            }
+            };
+            return StyledButtonTemplate::<()>::new(theme.clone()).render(&model, window, cx).into_any_element();
         };
-        StyledButtonTemplate::<()>::new(theme.clone()).render(&model, window, cx).into_any_element()
+        let trigger = options.show_trigger.get();
+        let label = button_label(trigger, options.details.get()).resolve(cx);
+        if trigger {
+            let mut model = ButtonRenderModel { id, state, ..Default::default() };
+            StyledButtonTemplate::<TriggerData>::new(theme.clone())
+                .control("trigger_button")
+                .render_labeled(&mut model, &label, window, cx)
+        } else {
+            let mut model = ButtonRenderModel { id, state, icon: Some(LucideIcon::Check.into()), ..Default::default() };
+            StyledButtonTemplate::<()>::new(theme.clone()).render_labeled(&mut model, &label, window, cx)
+        }
+        .into_any_element()
     }
 
     #[cfg(all(test, feature = "test-support"))]
@@ -150,6 +280,53 @@ mod tests {
             _ => panic!("the {id} page is a design surface page"),
         });
         (page, cx)
+    }
+
+    #[test]
+    fn button_and_trigger_follow_language_and_fixed_positions() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open(&mut app, "button");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (language, variant, content, icon, chevron) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<ButtonSurface>().unwrap();
+            let options = surface.options.as_ref().unwrap();
+            (
+                surface.language.clone(),
+                options.variant.clone(),
+                options.content.clone(),
+                options.icon_position.clone(),
+                options.chevron_position.clone(),
+            )
+        });
+        let left = |cx: &mut VisualTestContext, first, second| {
+            cx.debug_bounds(first).unwrap().left() < cx.debug_bounds(second).unwrap().left()
+        };
+        let initial = cx.debug_bounds("workshop-sdk-button-face").unwrap().size.height;
+        assert!(left(cx, "workshop-sdk-button-icon", "workshop-sdk-button-label"));
+        cx.update(|_, cx| language.select(1, cx));
+        cx.run_until_parked();
+        assert!(left(cx, "workshop-sdk-button-label", "workshop-sdk-button-icon"));
+        side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+        cx.update(|_, cx| {
+            content.select(1, cx);
+            icon.select(2, cx);
+        });
+        cx.run_until_parked();
+        assert!(left(cx, "workshop-sdk-button-icon", "workshop-sdk-button-label"));
+        assert!(cx.debug_bounds("workshop-sdk-button-face").unwrap().size.height > initial);
+        cx.update(|_, cx| variant.select(1, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("workshop-sdk-trigger-description").is_some());
+        assert!(left(cx, "workshop-sdk-trigger-chevron", "workshop-sdk-trigger-label"));
+        cx.update(|_, cx| chevron.select(3, cx));
+        cx.run_until_parked();
+        assert!(left(cx, "workshop-sdk-trigger-label", "workshop-sdk-trigger-chevron"));
+        side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Test, cx));
+        cx.run_until_parked();
+        let at = cx.debug_bounds("workshop-sdk-trigger-face").unwrap().center();
+        cx.simulate_click(at, Default::default());
+        cx.run_until_parked();
+        assert!(cx.update(|_, cx| side.read(cx).events_text(cx)).contains("Activate"));
     }
 
     #[test]

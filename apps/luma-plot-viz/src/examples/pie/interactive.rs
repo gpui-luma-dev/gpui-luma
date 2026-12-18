@@ -1,7 +1,6 @@
 use xgpui_luma::controls::button;
 use xgpui_luma::controls::selector;
 use xgpui_luma::controls::selector_list;
-use xgpui_luma::prelude::HasPresenter;
 use xgpui_luma::motion::{Transition, Easing};
 use xgpui_luma::controls::selector::SelectorEventExt;
 use std::time::Duration;

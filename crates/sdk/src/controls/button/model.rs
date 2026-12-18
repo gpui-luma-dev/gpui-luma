@@ -9,6 +9,7 @@ use super::template::{ButtonTemplate, modified_button_template};
 pub use crate::infra::presenter::{ControlPresenter, HasPresenter};
 use crate::controls::button_family::ButtonFamilyRole;
 use crate::style::lss::Overrides;
+use crate::infra::label::{Label, UiText};
 use crate::theme::InteractionState;
 use lucide_svg_static::Icon as LucideIcon;
 
@@ -190,6 +191,8 @@ impl<D: Default> Default for ButtonRenderModel<D> {
 pub struct ButtonBuilder<D = ()> {
     pub(crate) model: ButtonModel<D>,
     pub(crate) callbacks: ButtonCallbacks,
+    pub(super) label: Option<Box<Label>>,
+    pub(super) aria_label: Option<UiText>,
 }
 
 impl ButtonBuilder<()> {
@@ -198,10 +201,12 @@ impl ButtonBuilder<()> {
 
         ButtonBuilder {
             callbacks: ButtonCallbacks::default(),
+            label: None,
+            aria_label: None,
             model: ButtonModel {
-                id: id.clone(),
+                id,
                 data: (),
-                content: Arc::new(move |_, _| div().child(id.clone()).into_any_element()),
+                content: Arc::new(|_, _| div().into_any_element()),
                 icon: None,
                 role: ButtonFamilyRole::Text,
                 enabled: true,
@@ -248,13 +253,14 @@ impl ButtonBuilder<()> {
     /// `with_data` are the low-level hooks that future binding would sit on top of.
     pub fn typed<D: Clone + 'static>(self, data: D) -> ButtonBuilder<D> {
         let old = self.model;
-        let id = old.id.clone();
         ButtonBuilder {
             callbacks: self.callbacks,
+            label: None,
+            aria_label: self.aria_label,
             model: ButtonModel {
                 id: old.id,
                 data: data.clone(),
-                content: Arc::new(move |_, _| div().child(id.clone()).into_any_element()),
+                content: Arc::new(|_, _| div().into_any_element()),
                 icon: old.icon,
                 role: old.role,
                 enabled: old.enabled,
@@ -273,6 +279,21 @@ impl ButtonBuilder<()> {
                 template: super::template::default_button_template(),
             },
         }
+    }
+}
+
+impl<D> ButtonBuilder<D> {
+    /// A literal, message or title with description. The last label or custom content wins.
+    pub fn label(mut self, label: impl Into<Label>) -> Self {
+        self.label = Some(Box::new(label.into()));
+        self.model.content = Arc::new(|_, _| div().into_any_element());
+        self
+    }
+
+    /// Name an icon-only or custom button, or override the accessible title.
+    pub fn aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.aria_label = Some(name.into());
+        self
     }
 }
 
@@ -437,7 +458,12 @@ impl<D: Clone + 'static> ButtonBuilder<D> {
 
 impl<D: 'static> HasPresenter<ButtonContentContext<D>> for ButtonBuilder<D> {
     fn set_presenter(&mut self, content: ControlPresenter<ButtonContentContext<D>>) {
+        self.label = None;
         self.model.content = content;
+    }
+
+    fn label(self, text: impl Into<SharedString>) -> Self {
+        Self::label(self, text)
     }
 }
 
