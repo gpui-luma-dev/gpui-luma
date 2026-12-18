@@ -9,7 +9,7 @@ pub struct SelectionItem {
     pub id: SharedString,
     /// Display and search text. Multiple options may share a label.
     pub label: SharedString,
-    /// Optional supporting text in SearchSelector and ComboBox rows. Never part of filtering or completion.
+    /// Optional supporting text in suggestion rows. Never part of filtering or completion.
     pub description: Option<SharedString>,
     pub enabled: bool,
     pub trailing_icon: Option<LucideIcon>,
@@ -36,7 +36,7 @@ impl SelectionItem {
     }
 }
 
-/// SearchSelector and ComboBox filter the same plain rows that templates and events receive.
+/// The selection controls filter the same plain rows that templates and events receive.
 /// Localized choices retain their source messages in the same order as those rows.
 #[derive(Clone)]
 pub(crate) struct SelectionItems {

@@ -1,8 +1,8 @@
 # Menu and selection text
 
 The SDK keeps application identity, display text, and template output separate.
-Selector, SearchSelector and ComboBox accept literal text and localized messages. The other controls
-described here still use literal `SharedString` values.
+Selector, SearchSelector, ComboBox and Autocomplete accept literal text and localized
+messages. The other controls described here still use literal `SharedString` values.
 
 ## Selector
 
@@ -90,6 +90,37 @@ Set `combobox.arrow_position`, `combobox.clear_button_position` and
 `right` or a direction map such as `{ ltr: right, rtl: left }`. When both
 buttons share a side, the arrow sits closest to the edge.
 
+## Autocomplete
+
+```rust
+AutocompleteBuilder::from_selector_items("quality", [
+    SelectorItem::new("high")
+        .label(Label::new(msg_quality()).description(msg_quality_description())),
+    SelectorItem::new("standard").label(msg_standard()),
+])
+.placeholder(msg_search_quality())
+.no_matches_text(msg_no_matches())
+.spawn(cx)
+```
+
+Typing filters the translated titles. Descriptions appear only in the popup.
+Click a suggestion or press Enter to accept it. Leaving the field closes the
+popup and preserves the exact text, even when a suggestion is highlighted.
+Applications that relied on automatic selection on blur should handle free
+text through `QueryChanged`.
+
+Changing language translates the accepted title by ID. Editing clears
+`selected_id()` and subsequent language changes preserve the query.
+Use `set_selector_items` to replace suggestions. The plain
+`AutocompleteBuilder::new` constructor still accepts `SelectionItem` values.
+Custom suggestion templates can read `label_text()` and `description_text()`
+on each resolved row.
+
+Without `no_matches_text`, an unmatched query closes the popup. The default
+popup minimum is one row. Set the stylesheet minimum to seven to retain the
+previous height. Use `autocomplete.clear_button_position` to choose a fixed
+side or a direction map. The default is `{ ltr: right, rtl: left }`.
+
 ## Identity and events
 
 Use a unique, stable item ID for application state and commands. Labels can
@@ -128,13 +159,11 @@ content without changing what callbacks receive.
 The SDK owns these semantics across looks. `SelectionItem::new` and its import
 paths are unchanged. Add `description: None` to existing struct literals or use
 the constructor. Exhaustive patterns must include the new field or use `..`.
-Build SearchSelector and ComboBox on the UI thread because they can retain localized messages.
+Build SearchSelector, ComboBox and Autocomplete on the UI thread because they can retain localized messages.
 `label_text()` provides the same plain text to filtering, templates and events.
 The changes preserve callback signatures and introduce no serialized data changes.
 
 ## Deferred work
 
-Before supporting live changes in Autocomplete, decide how to refresh
-a committed value without overwriting an in-progress query. Review search
-matching, measured text widths, empty results and split-button accessibility
-instructions together. Keep language-specific rules out of look styles.
+Review language-specific search matching and split-button accessibility
+instructions. Keep language-specific rules out of look styles.

@@ -70,6 +70,12 @@ impl SelectorItem {
         self.label.literal_title().unwrap_or(&super::super::EMPTY_LABEL)
     }
 
+    /// Literal supporting text, including resolved Autocomplete suggestions.
+    /// Use `SelectorItemLike::resolve_label` for localized source items.
+    pub fn description_text(&self) -> Option<&SharedString> {
+        self.label.literal_description()
+    }
+
     pub fn icon_ref(&self) -> Option<&IconSource> {
         self.icon.as_ref()
     }

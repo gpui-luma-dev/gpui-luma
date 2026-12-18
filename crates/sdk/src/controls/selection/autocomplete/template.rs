@@ -45,6 +45,16 @@ impl Default for AutocompleteTemplateHandlers {
     }
 }
 
+// Use the same layout for the overlay and the field's editable area.
+pub(super) fn clear_on_left(menu: &crate::style::StyleBinding) -> bool {
+    use crate::style::{StyleBinding, ThemeSource};
+    use crate::style::lss::{InlinePosition, Prop};
+    let style = StyleBinding::new("autocomplete", ThemeSource::Fixed(menu.theme()))
+        .reading_direction(menu.direction())
+        .resolve(&[], 1.);
+    style.root().get(Prop::new("clear_button_position")) == Some(InlinePosition::Left)
+}
+
 pub struct AutocompleteRenderModel {
     /// Captured shared default glyph choices.
     pub icons: crate::theme::stylesheet::IconsStylesheet,
@@ -189,7 +199,12 @@ impl AutocompleteTemplate for DefaultAutocompleteTemplate {
                                 .id("prototype-autocomplete-clear")
                                 .absolute()
                                 .top(px(0.0))
-                                .right(px(model.geometry.clear_inset))
+                                .debug_selector(|| "autocomplete-clear".into())
+                                .when_else(
+                                    clear_on_left(&model.popup_menu),
+                                    |button| button.left(px(model.geometry.clear_inset)),
+                                    |button| button.right(px(model.geometry.clear_inset)),
+                                )
                                 .h_full()
                                 .w(px(model.geometry.clear_width))
                                 .flex()
@@ -213,7 +228,11 @@ impl AutocompleteTemplate for DefaultAutocompleteTemplate {
                     let window_margin =
                         crate::controls::selector_list::selector_panel_placement(&model.popup_menu).window_margin;
                     let shell = style
-                        .surface(div().id("prototype-autocomplete-popup-shell"))
+                        .surface(
+                            div()
+                                .id("prototype-autocomplete-popup-shell")
+                                .debug_selector(|| "autocomplete-popup".into()),
+                        )
                         .w(model.popup_width)
                         .overflow_hidden()
                         .block_mouse_except_scroll()
@@ -300,7 +319,11 @@ impl AutocompleteItemsTemplate for DefaultAutocompleteItemsTemplate {
         let AutocompleteItemsTemplateHandlers { item_hovers, item_clicks } = handlers;
         let style = crate::controls::floating_menu::MenuStyle::resolve(&model.menu);
         let colors = style.row_colors();
-        let typography = style.item().typography(14.0, 20.0);
+        let height = if model.items.iter().any(|item| item.description_text().is_some()) {
+            style.described_row_height()
+        } else {
+            style.item().number("height")
+        };
 
         let mut root = div()
             .id((model.id.clone(), 1usize))
@@ -319,18 +342,15 @@ impl AutocompleteItemsTemplate for DefaultAutocompleteItemsTemplate {
             } else {
                 colors.disabled_foreground
             };
-            let mut row = div()
-                .id(("row", index))
-                .flex()
-                .items_center()
-                .min_h(px(style.item().number("height")))
-                .px(px(style.item().number("padding_x")))
-                .rounded(px(style.item_radius()))
-                .text_color(color)
-                .text_size(px(typography.size))
-                .line_height(px(typography.line_height))
-                .font_weight(typography.weight)
-                .child(div().flex_1().min_w(px(0.0)).truncate().child(item.label_text().clone()));
+            let label = crate::infra::label::ResolvedLabel {
+                title: item.label_text().clone(),
+                description: item.description_text().cloned(),
+                direction: model.menu.direction(),
+            };
+            let mut row =
+                style.row(div().id(("row", index)), color).flex_shrink_0().min_h(px(height)).child(
+                    style.selector_label(&label, model.id, index).flex_1().whitespace_nowrap().overflow_hidden(),
+                );
 
             if enabled_item {
                 row = row.cursor_pointer().on_hover(hover).hover({

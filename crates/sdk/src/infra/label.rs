@@ -89,6 +89,13 @@ impl Label {
         }
     }
 
+    pub(crate) fn literal_description(&self) -> Option<&SharedString> {
+        match &self.description.as_ref()?.0 {
+            Source::Literal(text) => Some(text),
+            Source::Localized(_) => None,
+        }
+    }
+
     /// Resolve the title and description for the current render.
     pub fn resolve(&self, cx: &App) -> ResolvedLabel {
         ResolvedLabel {

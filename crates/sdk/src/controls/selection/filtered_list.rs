@@ -1,4 +1,4 @@
-//! Shared popup rows for ComboBox and SearchSelector.
+//! Shared popup layout and empty rows for filtered selection controls.
 use gpui::{AnyElement, App, Div, Hsla, SharedString, Stateful, div, prelude::*, px};
 use crate::controls::floating_menu::MenuStyle;
 use crate::controls::selector_list::{SelectorPanelClickHandler, SelectorPanelHoverHandler};

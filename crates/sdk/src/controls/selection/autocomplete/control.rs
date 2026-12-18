@@ -1,5 +1,8 @@
 use crate::infra::focus_report::ReportsFocus as _;
 use crate::style::PartRead;
+use crate::infra::label::{Label, ReadingDirection};
+use crate::theme::observe_theme_revision;
+use super::super::{filtered_list, item::SelectionItems};
 use gpui::{
     div, prelude::*, Bounds, ClickEvent, Context, Entity, EventEmitter, IntoElement, KeyDownEvent, Pixels, Render,
     ScrollEvent, SharedString, Subscription, TextRun, Window, font, px,
@@ -59,6 +62,10 @@ pub struct AutocompleteControl {
     popup_surface: PopupScrollSurface,
     model: super::model::AutocompleteModel,
     behavior: SelectionBehavior,
+    // An exact typed match is only a candidate until the user accepts it.
+    committed_selection: Option<usize>,
+    placeholder: SharedString,
+    text_insets: (f32, f32),
     trigger_bounds: Option<Bounds<Pixels>>,
     presence: OverlayPresence,
     last_event: SharedString,
@@ -89,9 +96,17 @@ impl AutocompleteControl {
         let motion = builder.model.motion.profile().clone();
         let motion_enabled = builder.model.motion.enabled();
         let model = builder.model;
+        let placeholder = model.placeholder.resolve(cx);
+        let committed_selection = model.items.initial_selection();
+        let mut behavior = SelectionBehavior::new();
+        if let Some(index) = committed_selection {
+            behavior.state.query = model.items.title(index, cx);
+            behavior.select_index(index);
+        }
 
         let textfield = text_selection::new(format!("{}-textfield", model.id))
-            .placeholder(model.placeholder.clone())
+            .placeholder(placeholder.clone())
+            .value(behavior.state.query.clone())
             .enabled(model.enabled)
             .full_width(model.full_width)
             .clean_on_escape(model.clean_on_escape)
@@ -106,6 +121,7 @@ impl AutocompleteControl {
 
         let subscriptions = vec![
             cx.observe_self(Self::report_highlight),
+            observe_theme_revision(cx, |_, cx| cx.notify()),
             cx.subscribe(&textfield, |this, _, event: &crate::controls::textfield::TextFieldEvent, cx| {
                 if let crate::controls::textfield::TextFieldEvent::HoverChanged { hovered } = event {
                     cx.emit(AutocompleteEvent::HoverChanged { hovered: *hovered });
@@ -126,7 +142,10 @@ impl AutocompleteControl {
             textfield,
             popup_surface,
             model,
-            behavior: SelectionBehavior::new(),
+            behavior,
+            committed_selection,
+            placeholder,
+            text_insets: (0., 0.),
             trigger_bounds: None,
             presence: OverlayPresence::with_motion(false, motion_enabled, motion.presence.clone()),
             last_event: SharedString::from("none"),
@@ -137,6 +156,55 @@ impl AutocompleteControl {
         }
     }
 
+    /// ID of the accepted suggestion. Editing the field clears this ID until another suggestion is accepted.
+    pub fn selected_id(&self) -> Option<&SharedString> {
+        self.committed_selection.map(|index| &self.model.items[index].id)
+    }
+
+    /// Replace suggestions while preserving typed input or the accepted suggestion by ID.
+    pub fn set_selector_items(&mut self, items: impl IntoIterator<Item = SelectorItem>, cx: &mut Context<Self>) {
+        let items = SelectionItems::from_selector_items(items);
+        self.committed_selection = self.selected_id().and_then(|id| items.index_by_id(id));
+        self.model.items = items;
+        self.model.items.resolve_labels(cx);
+        self.refresh_query(cx);
+        cx.notify();
+    }
+
+    fn show_empty_results(&mut self, cx: &gpui::App) {
+        if self.behavior.state.status == SelectionStatus::ErrorNoMatch {
+            self.behavior.state.open =
+                self.behavior.state.focused && !self.model.no_matches_text.resolve(cx).is_empty();
+        }
+    }
+
+    fn refresh_query(&mut self, cx: &mut Context<Self>) {
+        let was_open = self.behavior.state.open;
+        let hidden_empty_list = self.behavior.state.status == SelectionStatus::ErrorNoMatch
+            && self.model.no_matches_text.resolve(cx).is_empty();
+        if let Some(index) = self.committed_selection {
+            let title = self.model.items[index].label.clone();
+            if title != self.behavior.state.query {
+                self.textfield.update(cx, |field, cx| field.set_value(title.as_ref(), cx));
+            }
+            self.behavior.set_query(title, &self.model.items);
+            self.behavior.select_index(index);
+            if was_open {
+                self.behavior.apply(SelectionEvent::Focus, &self.model.items);
+            }
+        } else {
+            self.behavior.set_query(self.behavior.state.query.clone(), &self.model.items);
+            self.show_empty_results(cx);
+            // Keep a dismissed popup closed. A previously unmatched query can now have suggestions.
+            if !was_open && !hidden_empty_list {
+                self.behavior.state.open = false;
+                self.behavior.state.highlighted_filtered = None;
+            }
+        }
+        self.emit_open_changed_if_needed(was_open, false, cx);
+        self.sync_popup_highlight_visibility(cx);
+    }
+
     fn handle_text_selection_event(&mut self, event: TextSelectionEvent, cx: &mut Context<Self>) {
         if !self.model.enabled {
             return;
@@ -145,35 +213,38 @@ impl AutocompleteControl {
         match event {
             TextSelectionEvent::Change { value } => {
                 let was_open = self.behavior.state.open;
-                self.behavior.set_query(value.clone(), &self.model.items);
+                self.committed_selection = None;
+                self.model.items.resolve_labels(cx);
+                let query = SharedString::from(value);
+                self.behavior.set_query(query.clone(), &self.model.items);
+                self.show_empty_results(cx);
                 self.last_event = SharedString::from("change");
                 self.emit_open_changed_if_needed(was_open, false, cx);
-                cx.emit(AutocompleteEvent::QueryChanged { query: value.into() });
+                cx.emit(AutocompleteEvent::QueryChanged { query });
                 cx.notify();
             }
             TextSelectionEvent::Submit { value } => {
                 self.last_event = SharedString::from(format!("submit:{value}"));
-                let result = self.behavior.apply(SelectionEvent::Submit, &self.model.items);
-                self.handle_submit_result(result, cx);
+                if self.behavior.state.open {
+                    if self.behavior.state.highlighted_filtered.is_some() {
+                        let result = self.behavior.apply(SelectionEvent::Submit, &self.model.items);
+                        self.handle_submit_result(result, cx);
+                    }
+                } else if let Some(id) = self.selected_id() {
+                    // Re-submitting a translated or duplicate title must keep the accepted ID.
+                    cx.emit(AutocompleteEvent::Complete { item_id: id.clone(), label: value.into() });
+                }
             }
             TextSelectionEvent::FocusEnter => {
                 let was_open = self.behavior.state.open;
+                self.model.items.resolve_labels(cx);
                 self.behavior.apply(SelectionEvent::Focus, &self.model.items);
+                self.show_empty_results(cx);
                 self.emit_focus_changed(self.behavior.state.focused, cx);
                 self.emit_open_changed_if_needed(was_open, false, cx);
                 cx.notify();
             }
             TextSelectionEvent::FocusLeave => {
-                if self.behavior.state.status == SelectionStatus::Searching
-                    && let Some(index) = self
-                        .behavior
-                        .state
-                        .highlighted_filtered
-                        .and_then(|highlighted| self.behavior.state.filtered.get(highlighted).copied())
-                {
-                    self.select_item(index, false, cx);
-                }
-
                 let was_open = self.behavior.state.open;
                 self.behavior.apply(SelectionEvent::Blur, &self.model.items);
                 self.emit_focus_changed(self.behavior.state.focused, cx);
@@ -197,6 +268,7 @@ impl AutocompleteControl {
 
     fn clear(&mut self, cx: &mut Context<Self>) {
         let was_open = self.behavior.state.open;
+        self.committed_selection = None;
         self.behavior.apply(SelectionEvent::Clear, &self.model.items);
         self.last_event = SharedString::from("clear");
 
@@ -215,6 +287,7 @@ impl AutocompleteControl {
 
         self.behavior.set_query(label.clone(), &self.model.items);
         self.behavior.select_index(index);
+        self.committed_selection = Some(index);
         self.last_event = SharedString::from(format!("select:{label}"));
 
         self.textfield.update(cx, |textfield, cx| textfield.set_value(label.as_ref(), cx));
@@ -274,7 +347,8 @@ impl AutocompleteControl {
         match event.keystroke.key.as_str() {
             "escape" => {
                 let was_open = self.behavior.state.open;
-                self.behavior.apply(SelectionEvent::Escape, &self.model.items);
+                self.behavior.state.open = false;
+                self.behavior.state.highlighted_filtered = None;
                 self.emit_open_changed_if_needed(was_open, true, cx);
                 window.prevent_default();
                 cx.stop_propagation();
@@ -471,22 +545,58 @@ impl Render for AutocompleteControl {
         let mut status_typography = crate::controls::autocomplete::status_typography(autocomplete);
         status_typography.size = geometry.status_font_size;
         status_typography.line_height = geometry.status_line_height;
-        let menu = (self.model.popup_menu)();
-        let panel = crate::controls::selector_list::PanelGeometry::of(&menu);
-        let selected_label = self
-            .behavior
-            .state
-            .selected_item
-            .map_or("none", |index| self.model.items[index].label_text().as_ref());
+        let direction = ReadingDirection::of(cx);
+        let menu = (self.model.popup_menu)().reading_direction(direction);
+        let mut panel = crate::controls::selector_list::PanelGeometry::of(&menu);
+        let placeholder = self.model.placeholder.resolve(cx);
+        if self.placeholder != placeholder {
+            self.textfield.update(cx, |field, cx| field.set_placeholder(placeholder.to_string(), cx));
+            self.placeholder = placeholder;
+        }
+        if self.behavior.state.open || (self.behavior.state.focused && self.committed_selection.is_none()) {
+            if self.model.items.resolve_labels(cx) {
+                self.refresh_query(cx);
+            }
+        } else if let Some(index) = self.committed_selection {
+            let title = self.model.items.title(index, cx);
+            if title != self.behavior.state.query {
+                self.textfield.update(cx, |field, cx| field.set_value(title.as_ref(), cx));
+                self.behavior.state.query = title;
+            }
+        }
+        let insets = if self.behavior.state.query.is_empty() {
+            (0., 0.)
+        } else if super::template::clear_on_left(&menu) {
+            (geometry.clear_inset + geometry.clear_width, 0.)
+        } else {
+            (0., geometry.clear_inset + geometry.clear_width)
+        };
+        if self.text_insets != insets {
+            use crate::style::lss::{Overrides, PartId, Prop};
+            self.text_insets = insets;
+            let overrides = Overrides::new().set(PartId::ROOT, Prop::<f32>::new("content_inset_left"), insets.0).set(
+                PartId::ROOT,
+                Prop::<f32>::new("content_inset_right"),
+                insets.1,
+            );
+            self.textfield.update(cx, |field, cx| field.set_overrides(overrides, cx));
+        }
+        let selected_label = self.committed_selection.map_or("none", |_| self.behavior.state.query.as_ref());
 
-        let menu_items = self
-            .behavior
-            .state
-            .filtered
+        let visible = if self.presence.should_paint() {
+            self.behavior.state.filtered.as_slice()
+        } else {
+            &[]
+        };
+        let menu_items = visible
             .iter()
             .map(|&index| {
                 let item = &self.model.items[index];
-                SelectorItem::new(item.id.clone()).label(item.label_text().clone()).enabled(item.enabled)
+                let mut label = Label::new(item.label.clone());
+                if let Some(description) = &item.description {
+                    label = label.description(description.clone());
+                }
+                SelectorItem::new(item.id.clone()).label(label).enabled(item.enabled)
             })
             .collect::<Vec<_>>();
 
@@ -521,37 +631,46 @@ impl Render for AutocompleteControl {
         };
 
         let trigger_width = self.trigger_bounds.map(|bounds| bounds.size.width).unwrap_or(px(geometry.trigger_width));
+        let style = crate::controls::floating_menu::MenuStyle::resolve(&menu);
+        let empty_text = if self.behavior.state.status == SelectionStatus::ErrorNoMatch {
+            self.model.no_matches_text.resolve(cx)
+        } else {
+            SharedString::default()
+        };
         let popup_width = {
-            let mut text_font = font(".SystemUIFont");
-            text_font.weight = panel.item_typography.weight;
-            let max_label_width = menu_items
-                .iter()
-                .map(|item| {
-                    let label = item.label_text();
-                    let run = TextRun {
-                        len: label.len(),
-                        font: text_font.clone(),
-                        color: gpui::transparent_black(),
-                        background_color: None,
-                        underline: None,
-                        strikethrough: None,
-                    };
-                    let shaped =
-                        window.text_system().shape_line(label.clone(), px(panel.item_typography.size), &[run], None);
-                    // The menu draws the label as plain text, so size it for the width it is drawn at.
-                    px(crate::controls::text::plain_text_width(shaped.width().as_f32()))
-                })
-                .max_by(|a, b| a.as_f32().total_cmp(&b.as_f32()))
-                .unwrap_or(px(0.0));
-
+            let description_style = style.description().typography(12., 16.);
+            let measure = |text: &SharedString, typography: &crate::theme::LumaTextStyle| {
+                let mut text_font = font(".SystemUIFont");
+                text_font.weight = typography.weight;
+                let run = TextRun {
+                    len: text.len(),
+                    font: text_font,
+                    color: gpui::transparent_black(),
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
+                let line = window.text_system().shape_line(text.clone(), px(typography.size), &[run], None);
+                px(crate::controls::text::plain_text_width(line.width().as_f32()))
+            };
+            let empty_width = if empty_text.is_empty() {
+                px(0.)
+            } else {
+                measure(&empty_text, &panel.item_typography)
+            };
+            let max_label_width = menu_items.iter().fold(empty_width, |width, item| {
+                let width = width.max(measure(item.label_text(), &panel.item_typography));
+                item.description_text().map_or(width, |text| width.max(measure(text, &description_style)))
+            });
             let horizontal_chrome =
                 px((panel.padding * 2.0) + (panel.item_padding_x * 2.0) + geometry.popup_extra_width);
             trigger_width.max(max_label_width + horizontal_chrome)
         };
 
         let mut popup_placement = None;
-        let popup_content = if self.model.enabled && self.presence.should_paint() && !menu_items.is_empty() {
+        let popup_content = if self.model.enabled && self.presence.should_paint() {
             let menu_id = SharedString::from("autocomplete-menu");
+            panel.item_height = filtered_list::row_height(&style, &self.model.items, visible);
             let row_height = px(panel.item_height);
             let content_top_padding = px(panel.padding);
             let min_visible_rows = self.model.row_limits.0.max(1);
@@ -568,20 +687,27 @@ impl Render for AutocompleteControl {
             self.popup_surface.configure(menu_items.len(), row_height, content_top_padding, viewport_height);
             self.popup_surface.sync(cx);
 
-            let menu_content = self.model.items_template.render(
-                &AutocompleteItemsRenderModel {
-                    id: &menu_id,
-                    items: &menu_items,
-                    menu: menu.clone(),
-                    highlighted_index: self.behavior.state.highlighted_filtered,
-                },
-                AutocompleteItemsTemplateHandlers { item_hovers, item_clicks },
-            );
+            let menu_content = if menu_items.is_empty() {
+                filtered_list::render_empty_row("autocomplete-empty", &empty_text, &panel, muted_text_color, direction)
+            } else {
+                self.model
+                    .items_template
+                    .render(
+                        &AutocompleteItemsRenderModel {
+                            id: &menu_id,
+                            items: &menu_items,
+                            menu: menu.clone(),
+                            highlighted_index: self.behavior.state.highlighted_filtered,
+                        },
+                        AutocompleteItemsTemplateHandlers { item_hovers, item_clicks },
+                    )
+                    .into_any_element()
+            };
 
-            Some(self.popup_surface.render_with_scroll_wheel(
-                menu_content.into_any_element(),
-                cx.listener(Self::handle_popup_scroll_wheel),
-            ))
+            Some(
+                self.popup_surface
+                    .render_with_scroll_wheel(menu_content, cx.listener(Self::handle_popup_scroll_wheel)),
+            )
         } else {
             None
         };
@@ -675,10 +801,14 @@ fn filtered_click_preserves_identity_after_disabled_and_duplicate_labels() {
     let capture = events.clone();
     let _subscription = cx.update(|window, app| {
         control.read(app).textfield.read(app).focus_handle(app).focus(window, app);
-        app.subscribe(&control, move |_, event: &AutocompleteEvent, _| {
-            if let AutocompleteEvent::Select { item_id, label } = event {
-                capture.borrow_mut().push(format!("{item_id}:{label}"));
+        app.subscribe(&control, move |_, event: &AutocompleteEvent, _| match event {
+            AutocompleteEvent::Select { item_id, label } => {
+                capture.borrow_mut().push(format!("select:{item_id}:{label}"))
             }
+            AutocompleteEvent::Complete { item_id, label } => {
+                capture.borrow_mut().push(format!("complete:{item_id}:{label}"))
+            }
+            _ => {}
         })
     });
     cx.run_until_parked();
@@ -687,5 +817,60 @@ fn filtered_click_preserves_identity_after_disabled_and_duplicate_labels() {
     let bounds = cx.debug_bounds("last-second").unwrap();
     cx.simulate_click(point(bounds.center().x, bounds.bottom() - bounds.size.height / 6.0), Default::default());
     cx.run_until_parked();
-    assert_eq!(*events.borrow(), ["second:Match"]);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(*events.borrow(), ["select:second:Match", "complete:second:Match"]);
+}
+
+#[cfg(all(test, feature = "test-support"))]
+#[test]
+fn blur_and_escape_keep_typed_text_without_selecting_a_suggestion() {
+    use gpui::{Focusable, TestAppContext};
+    let mut app = TestAppContext::single();
+    let (control, cx) = app.add_window_view(|window, cx| {
+        window.activate_window();
+        AutocompleteControl::from_builder(
+            AutocompleteBuilder::new("filter", [super::SelectionItem::new("a", "Alpha")])
+                .no_matches_text("No matches")
+                .motion_enabled(false),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    let _subscription = cx.update(|window, app| {
+        control.read(app).textfield.read(app).focus_handle(app).focus(window, app);
+        app.subscribe(&control, |_, event: &AutocompleteEvent, _| {
+            assert!(!matches!(event, AutocompleteEvent::Select { .. } | AutocompleteEvent::Complete { .. }));
+        })
+    });
+    cx.run_until_parked();
+    cx.simulate_input("Al");
+    cx.run_until_parked();
+    cx.update(|window, app| {
+        assert_eq!(control.read(app).behavior.state.highlighted_filtered, Some(0));
+        window.blur(app);
+    });
+    cx.run_until_parked();
+    cx.update(|_, app| {
+        let control = control.read(app);
+        assert!(!control.behavior.state.open);
+        assert_eq!(control.textfield.read(app).value(), "Al");
+        assert!(control.selected_id().is_none());
+    });
+    // Replacing suggestions after an explicit dismissal must not reopen or accept a new match.
+    cx.update(|window, app| control.read(app).textfield.read(app).focus_handle(app).focus(window, app));
+    cx.run_until_parked();
+    cx.simulate_input("x");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("autocomplete-empty").is_some());
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    control.update(cx, |control, cx| {
+        control.set_selector_items([SelectorItem::new("x").label("Alx")], cx);
+        assert!(!control.behavior.state.open);
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    cx.update(|_, app| assert_eq!(control.read(app).textfield.read(app).value(), "Alx"));
 }

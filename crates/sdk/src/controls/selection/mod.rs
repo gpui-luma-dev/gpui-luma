@@ -54,13 +54,17 @@ mod tests {
         assert!(SelectionPanelItemLike::label(&custom).is_empty());
         assert!(SelectorItem::new("key").label_text().is_empty());
         assert!(SelectionPanelItem::new("key").label_text().is_empty());
-        assert!(autocomplete::new("key", []).model.placeholder.is_empty());
     }
 
     #[cfg(feature = "test-support")]
     #[test]
     fn search_hints_are_independent_of_each_other_and_the_items() {
         let app = gpui::TestAppContext::single();
+        let suggestions = autocomplete::new("key", []).model;
+        app.read(|cx| {
+            assert!(suggestions.placeholder.resolve(cx).is_empty());
+            assert!(suggestions.no_matches_text.resolve(cx).is_empty());
+        });
         let combo = combobox::new("key", []).model;
         app.read(|cx| {
             assert!(combo.placeholder.resolve(cx).is_empty());

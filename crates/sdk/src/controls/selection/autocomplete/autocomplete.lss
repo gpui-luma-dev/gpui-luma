@@ -3,6 +3,8 @@
 
 /// A text field that suggests matches.
 autocomplete {
+  /// The clear button can follow reading direction or stay on a fixed side.
+  clear_button_position: inline_position = { ltr: right, rtl: left }
   /// The status mark, de-emphasised text, and the clear button at rest and hovered.
   status: color = palette.state.selected.background
   muted_text: color = palette.surface.floating.foreground

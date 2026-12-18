@@ -46,13 +46,6 @@ const ITEMS: [(&str, &str, bool); 5] = [
     ("quality", "Quality", true),
 ];
 
-fn filter_items() -> Vec<autocomplete::SelectionItem> {
-    ITEMS
-        .iter()
-        .map(|&(id, label, enabled)| autocomplete::SelectionItem::new(id, label).enabled(enabled))
-        .collect()
-}
-
 /// Matrix cells, made with the theme last bound and cleared when the page binds again.
 #[derive(Default)]
 struct Cells(RefCell<HashMap<SharedString, AnyView>>);
@@ -132,6 +125,27 @@ fn selector(id: impl Into<SharedString>, descriptions: bool) -> SelectorBuilder<
         .selected_id("high")
 }
 
+fn content_picker(
+    id: &str,
+    look: &Look,
+    cx: &mut Context<ControlSide>,
+    set_items: impl Fn([SelectorItem; 4], &mut Context<ControlSide>) + 'static,
+) -> Choice {
+    Choice::new(
+        format!("{id}-content"),
+        "Content",
+        look,
+        labels(&["Label only", "Label + description"]),
+        1,
+        cx,
+        move |side, index, cx| {
+            set_items(selector_items(index == 1), cx);
+            side.bind_control(cx);
+            cx.notify();
+        },
+    )
+}
+
 struct SelectorOptions {
     language: Choice,
     content: Choice,
@@ -150,19 +164,7 @@ impl SelectorOptions {
         set_items: impl Fn([SelectorItem; 4], &mut Context<ControlSide>) + 'static,
     ) -> Self {
         let language = language_picker(id, look, cx);
-        let content = Choice::new(
-            format!("{id}-content"),
-            "Content",
-            look,
-            labels(&["Label only", "Label + description"]),
-            1,
-            cx,
-            move |side, index, cx| {
-                set_items(selector_items(index == 1), cx);
-                side.bind_control(cx);
-                cx.notify();
-            },
-        );
+        let content = content_picker(id, look, cx, set_items);
         let icon = position_picker(format!("{id}-icon"), icon_label, look, cx, move |side, value, cx| {
             side.set_control_root_property(ControlId::new(icon_control), icon_property, value, cx);
         });
@@ -440,6 +442,9 @@ impl autocomplete::AutocompleteTemplate for StatusAside {
 /// text field's (`textfield.lss`, shown beside it). The page binds and pins that field's template.
 pub(super) struct AutocompleteSurface {
     control: Entity<autocomplete::AutocompleteControl>,
+    language: Choice,
+    content: Choice,
+    clear: Choice,
     cells: Cells,
     /// The status text the control would draw above itself, shown on the lower panel instead.
     status: Arc<Mutex<SharedString>>,
@@ -456,22 +461,58 @@ fn autocomplete_theme(theme: Theme) -> Arc<dyn autocomplete::AutocompleteTheme> 
     Arc::new(autocomplete::StyledAutocompleteTheme::new(binding, floating_menu_source(ThemeSource::Fixed(theme))))
 }
 
-impl AutocompleteSurface {
-    const WIDTH: f32 = 260.;
+fn quality_autocomplete(id: impl Into<SharedString>, descriptions: bool) -> autocomplete::AutocompleteBuilder {
+    autocomplete::AutocompleteBuilder::from_selector_items(id, selector_items(descriptions))
+        .placeholder(messages::msg_search_quality())
+        .no_matches_text(messages::msg_no_matches())
+}
 
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+impl AutocompleteSurface {
+    const WIDTH: f32 = 320.;
+
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
         let status = Arc::new(Mutex::new(SharedString::default()));
-        let control = autocomplete::AutocompleteBuilder::new("workshop-sdk-autocomplete", filter_items())
+        let control = quality_autocomplete("workshop-sdk-autocomplete", true)
             .template(StatusAside::wrap(status.clone()))
             .debug_status(true)
             .spawn(cx);
-        Box::new(Self { control, cells: Cells::default(), status })
+        let language = language_picker("autocomplete", look, cx);
+        let target = control.clone();
+        let content = content_picker("autocomplete", look, cx, move |items, cx| {
+            target.update(cx, |control, cx| control.set_selector_items(items, cx));
+        });
+        let clear =
+            position_picker("autocomplete-clear-position", "Clear button position", look, cx, |side, value, cx| {
+                side.set_root_property("clear_button_position", value, cx);
+            });
+        Box::new(Self { control, language, content, clear, cells: Cells::default(), status })
     }
 }
 
 impl SurfaceControl for AutocompleteSurface {
     fn title(&self) -> &'static str {
         "Autocomplete TextBox"
+    }
+
+    fn stage_width(&self) -> Option<f32> {
+        Some(Self::WIDTH)
+    }
+
+    fn options(&self) -> Option<AnyElement> {
+        Some(self.language.clone().into_any_element())
+    }
+
+    fn design_options(&self) -> Option<AnyElement> {
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_3()
+                .child(self.content.clone())
+                .child(self.clear.clone())
+                .into_any_element(),
+        )
     }
 
     fn view(&self) -> AnyView {
@@ -518,7 +559,8 @@ impl SurfaceControl for AutocompleteSurface {
     /// An autocomplete of its own, its field drawn in the cell's states.
     fn cell(&self, theme: &Theme, id: SharedString, states: &StateSet, _: &mut Window, cx: &mut App) -> AnyElement {
         let cell = self.cells.get(&id, || {
-            autocomplete::AutocompleteBuilder::new(id.clone(), filter_items())
+            let descriptions = self.content.selector.read(cx).selected_id().is_some_and(|id| id.as_ref() == "1");
+            quality_autocomplete(id.clone(), descriptions)
                 .autocomplete_theme(autocomplete_theme(theme.clone()))
                 .popup_menu(selector_list::selector_items_panel_source(ThemeSource::Fixed(theme.clone())))
                 .textfield_template(autocomplete_field(theme.clone(), Some(states.clone())))
@@ -1116,6 +1158,97 @@ mod tests {
         let text = cx.update(|_, cx| side.read(cx).events_text(cx));
         assert!(text.contains("Activate") && text.contains("quality"), "acting and choosing are logged: {text}");
         pin_and_show_matrix(&side, "pressed", cx);
+    }
+
+    #[test]
+    fn autocomplete_refilters_typed_text_and_translates_accepted_suggestions() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "autocomplete-textfield");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (control, language) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<AutocompleteSurface>().unwrap();
+            (surface.control.clone(), surface.language.clone())
+        });
+        let field = cx.debug_bounds("workshop-surface-control").unwrap();
+        cx.simulate_click(field.center(), Default::default());
+        cx.run_until_parked();
+        cx.simulate_input("Standard");
+        cx.run_until_parked();
+        for (locale, matches) in [(0, true), (1, false), (0, true)] {
+            cx.update(|_, cx| language.select(locale, cx));
+            cx.run_until_parked();
+            assert_eq!(cx.debug_bounds("autocomplete-empty").is_none(), matches);
+            if let Some(empty) = cx.debug_bounds("autocomplete-empty") {
+                let popup = cx.debug_bounds("autocomplete-popup").unwrap();
+                assert!(popup.size.height < empty.size.height * 2., "a single empty-results row");
+            }
+            assert_eq!(cx.debug_bounds("autocomplete-menu-description-0").is_some(), matches);
+            let clear = cx.debug_bounds("autocomplete-clear").unwrap();
+            assert_eq!(clear.left() < field.center().x, locale == 1);
+            cx.update(|_, cx| assert!(control.read(cx).selected_id().is_none()));
+        }
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        cx.update(|_, cx| language.select(1, cx));
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(control.read(cx).selected_id().unwrap().as_ref(), "standard");
+            let status = side.read(cx).control_as::<AutocompleteSurface>().unwrap().status().unwrap();
+            assert!(status.contains("selected: قياسية"), "{status}");
+        });
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input("الجوال");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("autocomplete-empty").is_some(), "descriptions are not searchable");
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input("توفير");
+        cx.run_until_parked();
+        let details = cx.debug_bounds("autocomplete-menu-description-0").unwrap();
+        cx.simulate_click(details.center(), Default::default());
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(control.read(cx).selected_id().unwrap().as_ref(), "data-saver");
+            assert!(side.read(cx).events_text(cx).contains("توفير البيانات"));
+        });
+        let clear = cx.debug_bounds("autocomplete-clear").unwrap();
+        cx.simulate_click(clear.center(), Default::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("autocomplete-clear").is_none());
+        cx.update(|_, cx| assert!(control.read(cx).selected_id().is_none()));
+    }
+
+    #[test]
+    fn autocomplete_design_options_control_content_and_clear_button_side() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "autocomplete-textfield");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (content, clear) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<AutocompleteSurface>().unwrap();
+            (surface.content.clone(), surface.clear.clone())
+        });
+        for (described, position) in [(false, 2), (true, 3)] {
+            side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("workshop-surface-design-options").is_some());
+            cx.update(|_, cx| {
+                content.select(usize::from(described), cx);
+                clear.select(position, cx);
+            });
+            cx.run_until_parked();
+            side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Test, cx));
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("workshop-surface-design-options").is_none());
+            let field = cx.debug_bounds("workshop-surface-control").unwrap();
+            cx.simulate_click(field.center(), Default::default());
+            cx.run_until_parked();
+            cx.simulate_keystrokes("secondary-a");
+            cx.simulate_input("sta");
+            cx.run_until_parked();
+            let clear = cx.debug_bounds("autocomplete-clear").unwrap();
+            assert_eq!(clear.left() < field.center().x, position == 2);
+            assert!(cx.debug_bounds("autocomplete-menu-label-0").is_some());
+            assert_eq!(cx.debug_bounds("autocomplete-menu-description-0").is_some(), described);
+        }
     }
 
     #[test]
