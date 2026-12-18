@@ -19,7 +19,7 @@ pub(super) mod messages {
 
 const LANGUAGES: [(&str, &str); 2] =
     [("en", include_str!("../../locales/en.ftl")), ("ar", include_str!("../../locales/ar.ftl"))];
-const POSITIONS: [&str; 4] = ["{ ltr: right, rtl: left }", "{ ltr: left, rtl: right }", "left", "right"];
+pub(super) const POSITIONS: [&str; 4] = ["{ ltr: right, rtl: left }", "{ ltr: left, rtl: right }", "left", "right"];
 
 const CONTENT: [&str; 3] = ["No label", "Label", "Label + description"];
 const DEFAULT_CONTENT: usize = 2;

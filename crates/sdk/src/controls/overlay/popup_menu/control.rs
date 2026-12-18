@@ -114,7 +114,7 @@ impl PopupMenu {
         }
     }
 
-    pub fn set_label(&mut self, label: impl Into<SharedString>, cx: &mut Context<Self>) {
+    pub fn set_label(&mut self, label: impl Into<crate::infra::label::UiText>, cx: &mut Context<Self>) {
         self.model.label = label.into();
         cx.notify();
     }
@@ -240,10 +240,10 @@ impl PopupMenu {
         cx.notify();
     }
 
-    fn render_model<'a>(&'a self, window: &Window) -> PopupMenuRenderModel<'a> {
+    fn render_model<'a>(&'a self, window: &Window, label: &'a SharedString) -> PopupMenuRenderModel<'a> {
         PopupMenuRenderModel {
             id: &self.model.id,
-            label: &self.model.label,
+            label,
             content: self.model.content.clone(),
             items: &self.model.items,
             open: self.lifecycle.is_open(),
@@ -756,7 +756,11 @@ impl Render for PopupMenu {
 
         let mut tip_state = self.interaction.attachment_state(self.model.enabled, window);
         tip_state.disabled |= self.lifecycle.is_open();
-        let model = self.render_model(window);
+        let label = self.model.label.resolve(cx);
+        if self.lifecycle.presence().should_paint() {
+            crate::infra::menu_item::MenuItem::resolve_labels(&mut self.model.items, cx);
+        }
+        let model = self.render_model(window, &label);
         let handlers = self.template_handlers(cx);
         let root = self.model.template.render(&model, handlers, window, cx);
         let root = self.attachments.render(root, tip_state, cx);
@@ -764,7 +768,7 @@ impl Render for PopupMenu {
         div()
             .child(
                 root.track_focus(self.interaction.focus_handle())
-                    .key_context(ControlKeyProfile::Menu.context())
+                    .key_context(ControlKeyProfile::Menu.menu_context(cx))
                     .on_action(cx.listener(Self::handle_escape_focus))
                     .on_action(cx.listener(Self::handle_select_previous_item))
                     .on_action(cx.listener(Self::handle_select_next_item))
@@ -851,6 +855,36 @@ mod trigger_tests {
     use super::*;
     use crate::infra::menu_item::MenuItem;
     use crate::infra::trigger::TriggerOpenOn;
+
+    #[gpui::test]
+    fn submenu_keys_follow_reading_direction(cx: &mut TestAppContext) {
+        use crate::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
+        let (menu, cx) = cx.add_window_view(|window, cx| {
+            window.activate_window();
+            cx.bind_keys(ControlKeyProfile::Menu.default_bindings());
+            let item = MenuItem::new("export").submenu([MenuItem::new("pdf")]);
+            PopupMenu::from_builder(PopupMenu::new("menu").items([item]), cx)
+        });
+        cx.update(|window, app| menu.read(app).focus_handle(app).focus(window, app));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("space");
+        for (direction, open, close) in [
+            (ReadingDirection(|_| LayoutDirection::LeftToRight), "right", "left"),
+            (ReadingDirection(|_| LayoutDirection::RightToLeft), "left", "right"),
+        ] {
+            cx.update(|_, app| {
+                app.set_global(direction);
+                app.refresh_windows();
+            });
+            cx.run_until_parked();
+            cx.simulate_keystrokes(open);
+            cx.run_until_parked();
+            cx.update(|_, app| assert_eq!(menu.read(app).menu_state.open_submenu(), Some(0), "{open} opens"));
+            cx.simulate_keystrokes(close);
+            cx.run_until_parked();
+            cx.update(|_, app| assert_eq!(menu.read(app).menu_state.active_path(), Some(MenuPath::Root(0))));
+        }
+    }
 
     #[gpui::test]
     fn open_on_chooses_press_or_click(cx: &mut TestAppContext) {

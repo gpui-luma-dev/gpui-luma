@@ -26,7 +26,11 @@ use xgpui_luma::style::{StyleBinding, ThemeSource};
 use xgpui_luma::style::lss::Theme;
 use xgpui_luma::theme::MetricTokens;
 
+use super::choice_labels::{language_picker, messages, position_picker, POSITIONS};
 use super::selection_surface::popup_menu_theme;
+use crate::lab_controls::{Choice, labels};
+use xgpui_luma::prelude::Label;
+use xgpui_luma::style::lss::ControlId;
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
 use crate::theme::Look;
@@ -342,18 +346,87 @@ fn popup_template(theme: Theme, pinned: Option<StateSet>) -> Arc<ThemedPopupMenu
     Arc::new(ThemedPopupMenuTemplate::new(popup_menu_theme(theme, pinned)))
 }
 
-fn popup_menu(id: impl Into<SharedString>) -> PopupMenuBuilder {
-    PopupMenuBuilder::new(id).label("Display options").items(items())
+fn popup_items(descriptions: bool) -> [MenuItem; 5] {
+    use lucide_svg_static::Icon;
+    let label = |title, details| {
+        let label = Label::new(title);
+        if descriptions {
+            label.description(details)
+        } else {
+            label
+        }
+    };
+    [
+        MenuItem::new("duplicate")
+            .icon(Icon::Copy)
+            .label(label(messages::msg_duplicate_page(), messages::msg_duplicate_page_description())),
+        MenuItem::new("export")
+            .icon(Icon::Download)
+            .label(label(messages::msg_export(), messages::msg_export_description()))
+            .submenu([
+                MenuItem::new("pdf")
+                    .icon(Icon::FileText)
+                    .label(label(messages::msg_export_pdf(), messages::msg_export_pdf_description())),
+                MenuItem::new("png")
+                    .icon(Icon::Image)
+                    .label(label(messages::msg_export_png(), messages::msg_export_png_description())),
+            ]),
+        MenuItem::separator("separator"),
+        MenuItem::new("legacy").label(messages::msg_legacy_layout()).enabled(false),
+        MenuItem::new("copy")
+            .icon(Icon::Paintbrush)
+            .label(label(messages::msg_copy_styling(), messages::msg_copy_styling_description())),
+    ]
+}
+
+fn popup_menu(id: impl Into<SharedString>, descriptions: bool) -> PopupMenuBuilder {
+    PopupMenuBuilder::new(id).label(messages::msg_display_options()).items(popup_items(descriptions))
 }
 
 pub(super) struct PopupMenuSurface {
     menu: Entity<PopupMenu>,
     cells: Cells,
+    language: Choice,
+    content: Choice,
+    chevron: Choice,
+    icon: Choice,
+    arrow: Choice,
 }
 
 impl PopupMenuSurface {
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        Box::new(Self { menu: popup_menu("workshop-sdk-popup-menu").spawn(cx), cells: Cells::default() })
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let language = language_picker("popup-menu", look, cx);
+        let menu = popup_menu("workshop-sdk-popup-menu", true).spawn(cx);
+        let target = menu.clone();
+        let content = Choice::new(
+            "popup-menu-content",
+            "Content",
+            look,
+            labels(&["Label only", "Label + description"]),
+            1,
+            cx,
+            move |side, index, cx| {
+                target.update(cx, |menu, cx| menu.set_items(popup_items(index == 1), cx));
+                side.bind_control(cx);
+                cx.notify();
+            },
+        );
+        let chevron = position_picker("popup-menu-chevron", "Chevron position", look, cx, |side, value, cx| {
+            side.set_root_property("chevron_position", value, cx);
+        });
+        let icon =
+            Choice::new("popup-menu-icon", "Item icon position", look, labels(&POSITIONS), 1, cx, |side, index, cx| {
+                side.set_control_root_property(
+                    ControlId::new("floating_menu"),
+                    "item_icon_position",
+                    POSITIONS[index],
+                    cx,
+                );
+            });
+        let arrow = position_picker("popup-menu-arrow", "Submenu arrow", look, cx, |side, value, cx| {
+            side.set_control_root_property(ControlId::new("floating_menu"), "submenu_arrow_position", value, cx);
+        });
+        Box::new(Self { menu, cells: Cells::default(), language, content, chevron, icon, arrow })
     }
 
     /// The SDK popup menu, for tests.
@@ -366,6 +439,34 @@ impl PopupMenuSurface {
 impl SurfaceControl for PopupMenuSurface {
     fn title(&self) -> &'static str {
         "Popup Menu"
+    }
+
+    fn options(&self) -> Option<AnyElement> {
+        Some(self.language.clone().into_any_element())
+    }
+
+    fn design_options(&self) -> Option<AnyElement> {
+        Some(
+            div()
+                .flex()
+                .flex_1()
+                .min_w(px(0.))
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_3()
+                        .child(self.content.clone())
+                        .child(self.chevron.clone()),
+                )
+                .child(
+                    div().flex().flex_wrap().items_center().gap_3().child(self.icon.clone()).child(self.arrow.clone()),
+                )
+                .into_any_element(),
+        )
     }
 
     fn view(&self) -> AnyView {
@@ -399,7 +500,8 @@ impl SurfaceControl for PopupMenuSurface {
 
     fn cell(&self, theme: &Theme, id: SharedString, states: &StateSet, _: &mut Window, cx: &mut App) -> AnyElement {
         let cell = self.cells.get(&id, || {
-            popup_menu(id.clone())
+            let descriptions = self.content.selector.read(cx).selected_id().is_some_and(|id| id.as_ref() == "1");
+            popup_menu(id.clone(), descriptions)
                 .template(popup_template(theme.clone(), Some(states.clone())))
                 .spawn(cx)
                 .into()
@@ -454,6 +556,114 @@ mod tests {
             cx.run_until_parked();
             assert!(cx.debug_bounds("workshop-surface-matrix-cell-0-0").is_some(), "{id}'s matrix draws");
         }
+    }
+
+    #[test]
+    fn popup_menu_mirrors_the_open_submenu_and_selects_the_translated_leaf() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "popup-menu");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let language = cx.update(|window, cx| {
+            let surface = side.read(cx).control_as::<PopupMenuSurface>().unwrap();
+            let language = surface.language.clone();
+            surface.menu.read(cx).focus_handle(cx).focus(window, cx);
+            language
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes("space home down right");
+        cx.run_until_parked();
+        for (locale, rtl) in [(0, false), (1, true)] {
+            cx.update(|_, cx| language.select(locale, cx));
+            cx.run_until_parked();
+            let trigger = cx.debug_bounds("workshop-surface-control").unwrap();
+            let chevron = cx.debug_bounds("workshop-sdk-popup-menu-chevron").unwrap();
+            assert_eq!(chevron.center().x < trigger.center().x, rtl);
+            let export = cx.debug_bounds("menu-row-export").unwrap();
+            let icon = cx.debug_bounds("menu-icon-export").unwrap();
+            let arrow = cx.debug_bounds("menu-arrow-export").unwrap();
+            assert_eq!(icon.left() > arrow.left(), rtl);
+            let pdf = cx.debug_bounds("menu-row-pdf").unwrap();
+            assert_eq!(pdf.center().x < export.center().x, rtl);
+            assert!((pdf.top() - export.top()).abs() < px(12.), "{pdf:?} {export:?}");
+            assert!(cx.debug_bounds("pdf-description-0").is_some());
+            let legacy = cx.debug_bounds("menu-row-legacy").unwrap();
+            assert!(legacy.size.height < export.size.height);
+        }
+        cx.simulate_keystrokes("right");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("menu-row-pdf").is_none());
+        cx.simulate_keystrokes("left down enter");
+        cx.run_until_parked();
+        let events = cx.update(|_, cx| side.read(cx).events_text(cx));
+        assert!(events.contains("png") && events.contains("صورة PNG"), "{events}");
+        assert!(!events.contains("احفظ"), "{events}");
+
+        // Hover and click across the two deferred panels in RTL.
+        cx.simulate_keystrokes("space");
+        cx.run_until_parked();
+        let export = cx.debug_bounds("menu-row-export").unwrap();
+        cx.simulate_mouse_move(export.center(), None, Default::default());
+        cx.run_until_parked();
+        let details = cx.debug_bounds("pdf-description-0").unwrap();
+        cx.simulate_click(details.center(), Default::default());
+        cx.run_until_parked();
+        let events = cx.update(|_, cx| side.read(cx).events_text(cx));
+        assert!(events.contains("مستند PDF"), "{events}");
+    }
+
+    #[test]
+    fn popup_menu_design_options_move_adornments_without_changing_navigation() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "popup-menu");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("workshop-surface-design-options").is_some());
+        let (menu, content, chevron, icon, arrow) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<PopupMenuSurface>().unwrap();
+            (
+                surface.menu(),
+                surface.content.clone(),
+                surface.chevron.clone(),
+                surface.icon.clone(),
+                surface.arrow.clone(),
+            )
+        });
+        cx.update(|_, cx| {
+            content.select(0, cx);
+            chevron.select(2, cx);
+            icon.select(3, cx);
+            arrow.select(2, cx);
+        });
+        cx.run_until_parked();
+        side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Test, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("workshop-surface-design-options").is_none());
+        let trigger = cx.debug_bounds("workshop-surface-control").unwrap();
+        let chevron = cx.debug_bounds("workshop-sdk-popup-menu-chevron").unwrap();
+        assert!(chevron.center().x < trigger.center().x);
+        cx.update(|window, cx| menu.read(cx).focus_handle(cx).focus(window, cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("space home down right");
+        cx.run_until_parked();
+        let arrow = cx.debug_bounds("menu-arrow-export").unwrap();
+        let icon = cx.debug_bounds("menu-icon-export").unwrap();
+        assert!(arrow.left() < icon.left());
+        assert!(cx.debug_bounds("export-description-0").is_none());
+        let pdf = cx.debug_bounds("menu-row-pdf").unwrap();
+        assert!(pdf.left() > icon.left());
+        cx.simulate_click(pdf.center(), Default::default());
+        cx.run_until_parked();
+        let events = cx.update(|_, cx| side.read(cx).events_text(cx));
+        assert!(events.contains("pdf") && events.contains("PDF"), "{events}");
+
+        cx.simulate_keystrokes("space home down right");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("menu-row-pdf").is_some());
+        cx.simulate_click(trigger.origin - gpui::point(px(12.), px(12.)), Default::default());
+        cx.run_until_parked();
+        let events = cx.update(|_, cx| side.read(cx).events_text(cx));
+        assert!(events.contains("Dismiss"), "{events}");
     }
 
     #[test]

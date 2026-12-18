@@ -10,7 +10,7 @@ use gpui::{
 
 use super::ContextMenuRenderModel;
 use crate::infra::popup_placement::{PopupPlacementRequest, PopupSide, PopupSpace};
-use crate::controls::floating_menu::render_floating_menu_with_submenu_presence_and_transition;
+use crate::controls::floating_menu::{FloatingMenuRenderModel, FloatingMenuTemplateHandlers, ThemedFloatingMenuTemplate};
 use crate::controls::context_menu::{ContextMenuTheme, default_context_menu_theme};
 
 pub type ContextMenuBoundsHandler = Box<dyn Fn(&Bounds<Pixels>, &mut Window, &mut App) + 'static>;
@@ -120,7 +120,7 @@ impl ContextMenuTemplate for ThemedContextMenuTemplate {
         // Drawn straight from the resolved style (#433); the menu is the floating menu's look.
         let resolved = self.theme.style().resolve_states(StyleStates::new(model.state), 1.0);
         let style = resolved.root();
-        let menu_style = self.theme.menu();
+        let menu_style = self.theme.menu().reading_direction(crate::infra::label::ReadingDirection::of(cx));
         let window_margin = px(style.number("window_margin"));
         let custom_content = model.target_content.map(|content| content(cx));
         let has_custom_content = custom_content.is_some();
@@ -170,16 +170,25 @@ impl ContextMenuTemplate for ThemedContextMenuTemplate {
         }
 
         if let Some(position) = model.menu_position {
-            let menu = render_floating_menu_with_submenu_presence_and_transition(
-                model.id,
-                model.items,
-                model.open_submenu,
-                model.active_path,
-                menu_style.clone(),
-                item_hovers,
-                item_clicks,
-                model.submenu_presence.clone(),
-                model.submenu_transition,
+            let menu = ThemedFloatingMenuTemplate::shared().render_panes(
+                &FloatingMenuRenderModel {
+                    id: model.id,
+                    items: model.items,
+                    open_submenu: model.open_submenu,
+                    active_path: model.active_path,
+                    highlight: None,
+                    submenu_presence: model.submenu_presence.clone(),
+                    style: menu_style.clone(),
+                    disclosure_icons: &crate::infra::icon::DisclosureIcons::default(),
+                    submenu_transition: model.submenu_transition,
+                },
+                FloatingMenuTemplateHandlers {
+                    item_hovers,
+                    submenu_hovers: Vec::new(),
+                    controlled_hover: false,
+                    item_clicks,
+                },
+                Some(root_mouse_down_out),
             );
             // At the pointer, opening upward when there is more room above (#433).
             let menu_size = crate::controls::floating_menu::floating_menu_size(&menu_style, model.items);
@@ -196,10 +205,7 @@ impl ContextMenuTemplate for ThemedContextMenuTemplate {
                 .snap_to_window_with_margin(window_margin)
                 .anchor(placement.anchor)
                 .position(placement.position)
-                // Dismiss relative to the menu surface. Its deferred bounds are
-                // outside the target, so attaching this to the target closes
-                // the menu on mouse-down before a menu item's click can run.
-                .child(div().opacity(model.presence.opacity()).on_mouse_down_out(root_mouse_down_out).child(menu));
+                .child(div().opacity(model.presence.opacity()).child(menu));
 
             root = root.child(deferred(overlay).with_priority(1));
         }

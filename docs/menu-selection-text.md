@@ -1,8 +1,61 @@
 # Menu and selection text
 
 The SDK keeps application identity, display text, and template output separate.
-Selector, SearchSelector, ComboBox and Autocomplete accept literal text and localized
-messages. The other controls described here still use literal `SharedString` values.
+Selector, SearchSelector, ComboBox and Autocomplete accept literal text and
+localized messages. Popup menu triggers and shared menu items do too.
+
+## Popup Menu
+
+```rust
+PopupMenuBuilder::new("page-actions")
+    .label(msg_display_options())
+    .items([
+        MenuItem::new("export")
+            .label(Label::new(msg_export()).description(msg_export_description()))
+            .submenu([
+                MenuItem::new("pdf").label(msg_export_pdf()),
+                MenuItem::new("png").label(msg_export_png()),
+            ]),
+        MenuItem::separator("divider"),
+        MenuItem::new("copy").label(msg_copy_styling()),
+    ])
+    .spawn(cx)
+```
+
+The trigger takes a title. Menu rows can also show a description. Changing
+language updates the open menu and submenu in place. Selecting a leaf emits
+its stable ID and the displayed title. The description stays in the menu.
+
+| Reading direction | Preferred submenu side | Open | Close |
+| --- | --- | --- | --- |
+| LTR | Right | Right arrow | Left arrow |
+| RTL | Left | Left arrow | Right arrow |
+
+The submenu can flip to fit the window. Keyboard navigation still follows the
+reading direction. The explicit `PopupMenuPlacement::RightEnd` placement
+keeps the main menu on the physical right.
+
+The default LSS positions are independent of keyboard navigation.
+
+```lss
+popup_menu {
+  chevron_position: inline_position = { ltr: right, rtl: left }
+}
+floating_menu {
+  item_icon_position: inline_position = { ltr: left, rtl: right }
+  submenu_arrow_position: inline_position = { ltr: right, rtl: left }
+}
+```
+
+Use `left` or `right` instead of a map to fix a side. The arrow stays
+outermost when the arrow and item icon share a side.
+
+PopupMenu, ContextMenu and SplitButton resolve menu items for their templates.
+Custom rows read `label_text()` and `description_text()`. When calling the
+low-level floating menu renderer directly, call
+`MenuItem::resolve_labels(&mut items, cx)` before measuring and rendering
+localized items. Build menu items on the UI thread because localized messages
+can capture UI state. Existing literal labels and selection callbacks still work.
 
 ## Selector
 

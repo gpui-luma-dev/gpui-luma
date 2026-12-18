@@ -1,9 +1,11 @@
 use crate::infra::template::RootModifiers;
+use crate::infra::ElementExt;
 use crate::infra::template::{ModifiedTemplate, RenderModel};
 use std::sync::{Arc, OnceLock};
 
 use gpui::{AnyElement, App, ClickEvent, Div, SharedString, Stateful, Window, div, px, prelude::*, svg};
-use crate::style::lss::{PartId, PartView, Resolved};
+use crate::style::lss::{InlinePosition, PartId, PartView, Prop, Resolved};
+use crate::infra::{label::ResolvedLabel, popup_placement::LayoutDirection};
 
 use crate::infra::icon::DisclosureIcons;
 use crate::infra::menu_item::{MenuItem, MenuItemIcon};
@@ -78,6 +80,7 @@ impl FloatingMenuSeparatorTemplate for ThemedFloatingMenuSeparatorTemplate {
 /// A menu's resolved style for one render (#433): at rest, with a row hovered and with a row disabled. Menu,
 /// selector panel and selection panel templates read parts from these directly.
 pub struct MenuStyle {
+    direction: LayoutDirection,
     rest: Arc<Resolved>,
     hover: Arc<Resolved>,
     disabled: Arc<Resolved>,
@@ -87,6 +90,7 @@ impl MenuStyle {
     pub fn resolve(binding: &StyleBinding) -> Self {
         let resolve = |interaction| binding.resolve_states(StyleStates::new(interaction), 1.0);
         Self {
+            direction: binding.direction(),
             rest: resolve(InteractionState::default()),
             hover: resolve(InteractionState { hovered: true, ..Default::default() }),
             disabled: resolve(InteractionState { disabled: true, ..Default::default() }),
@@ -144,6 +148,7 @@ impl MenuStyle {
             padding: panel.number("padding"),
             min_width: panel.number("min_width"),
             item_height: item.number("height"),
+            described_height: self.described_row_height(),
             separator_height: separator.number("height") + 2.0 * separator.number("padding_y"),
         }
     }
@@ -191,6 +196,45 @@ impl MenuStyle {
         self.surface(pane.min_w(px(panel.number("min_width"))).p(px(panel.number("padding")))).occlude()
     }
 
+    fn menu_row(&self, item: &MenuItem, color: gpui::Hsla, icons: &DisclosureIcons, progress: f32) -> Stateful<Div> {
+        let size = self.icon_size();
+        let icon = div().flex_none().debug_selector(|| format!("menu-icon-{}", item.id())).child(render_item_icon(
+            item.icon_ref(),
+            color,
+            size,
+        ));
+        let arrow =
+            div()
+                .flex_none()
+                .debug_selector(|| format!("menu-arrow-{}", item.id()))
+                .child(render_submenu_affordance(
+                    !item.submenu_items().is_empty(),
+                    color,
+                    size,
+                    icons,
+                    progress,
+                    self.direction,
+                ));
+        let label = ResolvedLabel {
+            title: item.label_text().clone(),
+            description: item.description_text().cloned(),
+            direction: self.direction,
+        };
+        let text = self.selector_label(&label, item.id(), 0).flex_1().whitespace_nowrap();
+        let row = self
+            .row(div().id((item.id().clone(), 0usize)), color)
+            .debug_selector(|| format!("menu-row-{}", item.id()));
+        let icon_right = self.panel().get(Prop::new("item_icon_position")) == Some(InlinePosition::Right);
+        let arrow_left = self.panel().get(Prop::new("submenu_arrow_position")) == Some(InlinePosition::Left);
+        // The arrow stays at the outer edge when both adornments share a side.
+        match (icon_right, arrow_left) {
+            (false, false) => row.child(icon).child(text).child(arrow),
+            (true, true) => row.child(arrow).child(text).child(icon),
+            (true, false) => row.child(text).child(icon).child(arrow),
+            (false, true) => row.child(arrow).child(icon).child(text),
+        }
+    }
+
     /// A row's box and text, before its paint.
     pub fn row(&self, row: Stateful<Div>, color: gpui::Hsla) -> Stateful<Div> {
         let item = self.item();
@@ -214,21 +258,23 @@ struct MenuGeometry {
     padding: f32,
     min_width: f32,
     item_height: f32,
+    described_height: f32,
     separator_height: f32,
 }
 
 impl MenuGeometry {
+    fn row_height(&self, item: &MenuItem) -> f32 {
+        if item.is_separator() {
+            self.separator_height
+        } else if item.description_text().is_some() {
+            self.described_height
+        } else {
+            self.item_height
+        }
+    }
+
     fn rows_height(&self, items: &[MenuItem]) -> f32 {
-        items
-            .iter()
-            .map(|item| {
-                if item.is_separator() {
-                    self.separator_height
-                } else {
-                    self.item_height
-                }
-            })
-            .sum()
+        items.iter().map(|item| self.row_height(item)).sum()
     }
 
     fn row_offset(&self, items: &[MenuItem], index: usize) -> f32 {
@@ -293,10 +339,23 @@ impl Default for ThemedFloatingMenuTemplate {
 
 impl FloatingMenuTemplate for ThemedFloatingMenuTemplate {
     fn render(&self, model: &FloatingMenuRenderModel<'_>, handlers: FloatingMenuTemplateHandlers) -> Stateful<Div> {
+        self.render_panes(model, handlers, None)
+    }
+}
+
+type OutsideClick = Box<dyn Fn(&gpui::MouseDownEvent, &mut Window, &mut App)>;
+
+impl ThemedFloatingMenuTemplate {
+    pub(crate) fn render_panes(
+        &self,
+        model: &FloatingMenuRenderModel<'_>,
+        handlers: FloatingMenuTemplateHandlers,
+        outside: Option<OutsideClick>,
+    ) -> Stateful<Div> {
         let FloatingMenuTemplateHandlers { item_hovers, mut submenu_hovers, controlled_hover, item_clicks } = handlers;
         // Drawn straight from the resolved style (#433).
         let style = MenuStyle::resolve(&model.style);
-        let (geometry, colors, icon_size) = (style.geometry(), style.row_colors(), style.icon_size());
+        let (geometry, colors) = (style.geometry(), style.row_colors());
 
         let mut menu = style.pane(div().id((model.id.clone(), 0usize)).relative());
 
@@ -316,21 +375,15 @@ impl FloatingMenuTemplate for ThemedFloatingMenuTemplate {
             let enabled = item.is_enabled();
             let is_active = matches!(model.active_path, Some(MenuPath::Root(active)) if active == index);
             let paint = row_paint(enabled, is_active, controlled_hover, highlight_rect.is_some(), colors);
-            let color = paint.foreground;
-            let mut row = style
-                .row(div().id((item.id().clone(), 0usize)), color)
-                .child(render_item_icon(item.icon_ref(), color, icon_size))
-                .child(div().flex_1().child(item.label_text().clone()));
+            let mut row = style.menu_row(
+                item,
+                paint.foreground,
+                model.disclosure_icons,
+                submenu_transition_progress(index, model.open_submenu, model.submenu_transition),
+            );
 
             if enabled {
-                row = row.cursor_pointer().on_hover(item_hover).child(render_submenu_affordance(
-                    !item.submenu_items().is_empty(),
-                    color,
-                    icon_size,
-                    model.disclosure_icons,
-                    submenu_transition_progress(index, model.open_submenu, model.submenu_transition),
-                ));
-
+                row = row.cursor_pointer().on_hover(item_hover);
                 if item.submenu_items().is_empty() {
                     if let Some(item_click) = item_clicks.next() {
                         row = row.on_click(item_click);
@@ -352,30 +405,40 @@ impl FloatingMenuTemplate for ThemedFloatingMenuTemplate {
                     ));
                 }
             } else {
-                row = crate::style::fade(row, style.disabled_opacity()).child(render_submenu_affordance(
-                    !item.submenu_items().is_empty(),
-                    color,
-                    icon_size,
-                    model.disclosure_icons,
-                    submenu_transition_progress(index, model.open_submenu, model.submenu_transition),
-                ));
+                row = crate::style::fade(row, style.disabled_opacity());
             }
 
             menu = menu.child(apply_row_paint(row, paint));
         }
 
-        if let Some(submenu) = submenu {
+        if let Some(mut submenu) = submenu {
+            if let Some(outside) = outside {
+                // The two deferred panes have separate hitboxes. Share this frame's measured submenu
+                // bounds between its prepaint and the parent pane's capture handler.
+                let bounds = std::rc::Rc::new(std::cell::Cell::new(None));
+                let measured = bounds.clone();
+                submenu = submenu.on_prepaint(move |rect, _, _| measured.set(Some(rect)));
+                menu = menu.on_mouse_down_out(move |event, window, cx| {
+                    if !bounds.get().is_some_and(|rect| rect.contains(&event.position)) {
+                        outside(event, window, cx);
+                    }
+                });
+            }
             // Beside its row, flipping to the other side at the window edge (#433).
             // Deferred, so a scrolling parent menu does not clip it.
-            let row_top = px(geometry.padding + geometry.row_offset(model.items, model.open_submenu.unwrap_or(0)));
+            let index = model.open_submenu.unwrap_or(0);
+            let row_top = px(geometry.padding + geometry.row_offset(model.items, index));
             menu = menu.child(
                 gpui::deferred(
                     attached_popup(PopupSide::End, submenu)
-                        .band(row_top, px(geometry.item_height))
+                        .direction(style.direction)
+                        .band(row_top, px(geometry.row_height(&model.items[index])))
                         .window_margin(px(style.window_margin())),
                 )
                 .with_priority(2),
             );
+        } else if let Some(outside) = outside {
+            menu = menu.on_mouse_down_out(outside);
         }
 
         self.modifiers.apply(menu, model)
@@ -390,9 +453,14 @@ impl FloatingMenuTemplate for ModifiedTemplate<dyn FloatingMenuTemplate> {
 }
 
 pub fn default_floating_menu_template() -> Arc<dyn FloatingMenuTemplate> {
-    static TEMPLATE: OnceLock<Arc<dyn FloatingMenuTemplate>> = OnceLock::new();
+    ThemedFloatingMenuTemplate::shared().clone()
+}
 
-    TEMPLATE.get_or_init(|| Arc::new(ThemedFloatingMenuTemplate::new())).clone()
+impl ThemedFloatingMenuTemplate {
+    pub(crate) fn shared() -> &'static Arc<Self> {
+        static TEMPLATE: OnceLock<Arc<ThemedFloatingMenuTemplate>> = OnceLock::new();
+        TEMPLATE.get_or_init(|| Arc::new(Self::new()))
+    }
 }
 
 pub fn floating_menu_template_with_modifier<F>(
@@ -632,7 +700,7 @@ fn render_floating_submenu(
     submenu_opacity: f32,
     disclosure_icons: &DisclosureIcons,
 ) -> Stateful<Div> {
-    let (geometry, colors, icon_size) = (style.geometry(), style.row_colors(), style.icon_size());
+    let (geometry, colors) = (style.geometry(), style.row_colors());
     let mut submenu = style.pane(div().id((item.id().clone(), 1usize)));
 
     let highlight_rect = pane_highlight(highlight, Some(index), controlled_hover, items, geometry);
@@ -650,18 +718,7 @@ fn render_floating_submenu(
         let enabled = submenu_item.is_enabled();
         let is_active = active_path.is_some_and(|path| path.is_submenu(index, submenu_index));
         let paint = row_paint(enabled, is_active, controlled_hover, highlight_rect.is_some(), colors);
-        let color = paint.foreground;
-        let mut row = style
-            .row(div().id((submenu_item.id().clone(), 0usize)), color)
-            .child(render_item_icon(submenu_item.icon_ref(), color, icon_size))
-            .child(div().flex_1().child(submenu_item.label_text().clone()))
-            .child(render_submenu_affordance(
-                !submenu_item.submenu_items().is_empty(),
-                color,
-                icon_size,
-                disclosure_icons,
-                0.0,
-            ));
+        let mut row = style.menu_row(submenu_item, paint.foreground, disclosure_icons, 0.);
 
         if enabled && submenu_item.submenu_items().is_empty() {
             if let Some(hover) = hover {
@@ -740,8 +797,15 @@ fn pane_highlight(
     highlight_rect(highlight, parent.is_some(), items, geometry)
 }
 
-fn render_highlight((left, top, width, height): (f32, f32, f32, f32), radius: f32, fill: gpui::Hsla) -> Div {
-    div().absolute().left(px(left)).top(px(top)).w(px(width)).h(px(height)).rounded(px(radius)).bg(fill)
+fn render_highlight((left, top, right, height): (f32, f32, f32, f32), radius: f32, fill: gpui::Hsla) -> Div {
+    div()
+        .absolute()
+        .left(px(left))
+        .top(px(top))
+        .right(px(right))
+        .h(px(height))
+        .rounded(px(radius))
+        .bg(fill)
 }
 
 fn highlight_rect(
@@ -750,22 +814,23 @@ fn highlight_rect(
     items: &[MenuItem],
     geometry: MenuGeometry,
 ) -> Option<(f32, f32, f32, f32)> {
-    let offset = |path| {
+    let bounds = |path| {
         let (rows, index) = match (submenu, path) {
             (false, MenuPath::Root(index)) => (items, index),
             (true, MenuPath::Submenu { parent, child }) => (items.get(parent)?.submenu_items(), child),
             _ => return None,
         };
-        rows.get(index).filter(|item| item.is_enabled())?;
-        Some(geometry.row_offset(rows, index))
+        let item = rows.get(index).filter(|item| item.is_enabled())?;
+        Some((geometry.row_offset(rows, index), geometry.row_height(item)))
     };
-    let from = offset(highlight.from)?;
-    let to = offset(highlight.to)?;
+    let (from_top, from_height) = bounds(highlight.from)?;
+    let (to_top, to_height) = bounds(highlight.to)?;
+    let progress = highlight.progress.clamp(0.0, 1.0);
     Some((
         geometry.padding,
-        geometry.padding + from + (to - from) * highlight.progress.clamp(0.0, 1.0),
-        (geometry.min_width - geometry.padding * 2.0).max(0.0),
-        geometry.item_height,
+        geometry.padding + from_top + (to_top - from_top) * progress,
+        geometry.padding,
+        from_height + (to_height - from_height) * progress,
     ))
 }
 
@@ -787,9 +852,22 @@ fn render_submenu_affordance(
     size: f32,
     icons: &DisclosureIcons,
     progress: f32,
+    direction: LayoutDirection,
 ) -> AnyElement {
     if has_submenu {
-        crate::infra::icon::render_disclosure_icon(icons, progress, color, size)
+        use crate::infra::icon::{IconSource, render_disclosure_icon};
+        use lucide_svg_static::Icon;
+        // A cascading menu remains beside its parent while open. Keep its default arrow horizontal.
+        if icons.collapsed == IconSource::Lucide(Icon::ChevronRight)
+            && icons.expanded == IconSource::Lucide(Icon::ChevronDown)
+        {
+            let icon = match direction {
+                LayoutDirection::LeftToRight => Icon::ChevronRight,
+                LayoutDirection::RightToLeft => Icon::ChevronLeft,
+            };
+            return crate::infra::icon::lucide_icon(icon, color, size);
+        }
+        render_disclosure_icon(icons, progress, color, size)
     } else {
         div().size(px(size)).into_any_element()
     }
@@ -888,27 +966,34 @@ mod tests {
 
     #[test]
     fn mixed_rows_position_submenus_and_animated_highlights() {
-        let geometry = MenuGeometry { padding: 4.0, min_width: 200.0, item_height: 30.0, separator_height: 8.0 };
+        let geometry = MenuGeometry {
+            padding: 4.0,
+            min_width: 200.0,
+            item_height: 30.0,
+            described_height: 50.0,
+            separator_height: 8.0,
+        };
+        let described = crate::infra::label::Label::new("Title").description("Details");
         let items = [
-            MenuItem::new("first"),
+            MenuItem::new("first").label(described.clone()),
             MenuItem::separator("divider"),
             MenuItem::new("parent").submenu([
-                MenuItem::new("child-first"),
+                MenuItem::new("child-first").label(described),
                 MenuItem::separator("child-divider"),
                 MenuItem::new("child-last"),
             ]),
         ];
-        assert_eq!(geometry.row_offset(&items, 2), 38.0);
-        assert_eq!(geometry.rows_height(&items), 68.0);
+        assert_eq!(geometry.row_offset(&items, 2), 58.0);
+        assert_eq!(geometry.rows_height(&items), 88.0);
         for (submenu, from, to) in [
             (false, MenuPath::Root(0), MenuPath::Root(2)),
             (true, MenuPath::Submenu { parent: 2, child: 0 }, MenuPath::Submenu { parent: 2, child: 2 }),
         ] {
-            for (progress, top) in [(0.0, 4.0), (0.5, 23.0), (1.0, 42.0)] {
+            for (progress, top, height) in [(0.0, 4.0, 50.0), (0.5, 33.0, 40.0), (1.0, 62.0, 30.0)] {
                 let rect =
                     highlight_rect(FloatingMenuHighlight { from, to, progress }, submenu, &items, geometry).unwrap();
                 assert_eq!(rect.1, top);
-                assert_eq!(rect.3, 30.0);
+                assert_eq!(rect.3, height);
             }
         }
         assert!(

@@ -10,6 +10,10 @@ floating_menu {
   submenu_offset_x: length = exact(metrics.control.gap / 2)
   positive: color = palette.data.positive
 
+  /// Row adornments are independent of the direction used for navigation.
+  item_icon_position: inline_position = { ltr: left, rtl: right }
+  submenu_arrow_position: inline_position = { ltr: right, rtl: left }
+
   /// The panel.
   part root {
     background   = palette.surface.floating.background
@@ -42,7 +46,7 @@ floating_menu {
   checkmark_position: inline_position = { ltr: right, rtl: left }
   description_gap: length = 2
 
-  /// Optional supporting text below a selector item title.
+  /// Optional supporting text below a menu or selector item title.
   part description {
     font_size = typography.text.caption.size
     line_height = typography.text.caption.line_height

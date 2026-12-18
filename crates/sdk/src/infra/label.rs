@@ -107,7 +107,7 @@ impl Label {
 }
 
 /// A control label in the active locale, shared by the template and accessibility.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct ResolvedLabel {
     pub title: SharedString,

@@ -55,7 +55,7 @@ pub struct PopupMenuTriggerModel {
 pub struct PopupMenuModel {
     pub(crate) motion: crate::motion::MotionConfig<PopupMenuMotion>,
     pub(crate) id: SharedString,
-    pub(crate) label: SharedString,
+    pub(crate) label: crate::infra::label::UiText,
     pub(crate) content: ControlPresenter<PopupMenuTriggerModel>,
     pub(crate) items: Vec<MenuItem>,
     pub(crate) enabled: bool,
@@ -216,7 +216,7 @@ impl PopupMenuBuilder {
 
             model: PopupMenuModel {
                 motion: Default::default(),
-                label: SharedString::default(),
+                label: "".into(),
                 id,
                 content: default_trigger_content(),
                 items: Vec::new(),
@@ -244,7 +244,7 @@ impl PopupMenuBuilder {
     }
 
     /// Set the visible text. Omitted labels are empty, even when the control has an ID.
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn label(mut self, label: impl Into<crate::infra::label::UiText>) -> Self {
         self.model.label = label.into();
         self.model.content = default_trigger_content();
         self.model.icon_only = false;

@@ -12,10 +12,12 @@ use super::{PopupMenuPlacement, PopupMenuRenderModel, PopupMenuTriggerModel};
 use crate::controls::button::face::{Face, FaceLook, FaceShape};
 use crate::infra::ElementExt;
 use crate::infra::popup_placement::{PopupAlign, PopupPlacementRequest, PopupSide, PopupSpace, ResolvedPopupPlacement};
-use crate::controls::floating_menu::render_floating_menu_with_submenu_hovers_and_icons_and_transition;
+use crate::controls::floating_menu::{FloatingMenuRenderModel, FloatingMenuTemplateHandlers, ThemedFloatingMenuTemplate};
 use crate::infra::icon::render_disclosure_icon;
 use crate::controls::popup_menu::{PopupMenuTheme, default_popup_menu_theme};
 use crate::style::PartRead;
+use crate::style::lss::{InlinePosition, Prop};
+use crate::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
 use crate::theme::InteractionState;
 
 use crate::controls::button::ControlIcon;
@@ -169,7 +171,8 @@ impl PopupMenuTemplate for ThemedPopupMenuTemplate {
             InteractionState { hovered: model.state.hovered || model.open, ..model.state }
         };
         // Drawn straight from the resolved style (#433): the face through the shared face reader.
-        let style = self.theme.style();
+        let direction = ReadingDirection::of(cx);
+        let style = self.theme.style().reading_direction(direction);
         let resolved = super::styled::resolve_trigger(&style, model.trigger_style, state, model.open, scale_factor);
         let root = resolved.root();
         let mut face_look = FaceLook::from_part(root);
@@ -181,7 +184,7 @@ impl PopupMenuTemplate for ThemedPopupMenuTemplate {
         let anchor = MenuAnchor {
             trigger_height: face_look.height,
             offset_y: root.number("menu_offset_y"),
-            menu: self.theme.menu(),
+            menu: self.theme.menu().reading_direction(direction),
         };
         let trigger_model = PopupMenuTriggerModel {
             id: model.id.clone(),
@@ -336,7 +339,11 @@ impl PopupMenuTemplate for ThemedPopupMenuTemplate {
             } else {
                 render_disclosure_icon(model.disclosure_icons, model.disclosure_progress, trigger_icon, icon_size)
             };
-            face.control(&face_look, face_content, Some(trailing)).on_click(trigger_click)
+            let left = root.get(Prop::new("chevron_position")) == Some(InlinePosition::Left);
+            let trailing = div().flex_none().debug_selector(|| format!("{}-chevron", model.id)).child(trailing);
+            face.control(&face_look, face_content, Some(trailing.into_any_element()))
+                .when(left, |trigger| trigger.flex_row_reverse())
+                .on_click(trigger_click)
         };
         trigger = trigger
             .on_prepaint(move |bounds, window, cx| trigger_bounds(&bounds, window, cx))
@@ -357,7 +364,6 @@ impl PopupMenuTemplate for ThemedPopupMenuTemplate {
                     "Enter or Space activates the primary action; Down or Up Arrow opens the menu; Escape dismisses",
                 )
             })
-            .on_mouse_down_out(root_mouse_down_out)
             .child(trigger);
 
         if model.presence.should_paint() {
@@ -366,7 +372,7 @@ impl PopupMenuTemplate for ThemedPopupMenuTemplate {
                 model.placement,
                 &anchor,
                 model.items,
-                PopupSpace::of(window, cx),
+                PopupSpace { viewport: window.viewport_size(), direction },
             );
             let content_size = estimated_menu_size(
                 &anchor,
@@ -375,21 +381,29 @@ impl PopupMenuTemplate for ThemedPopupMenuTemplate {
             );
             let offset = model.presence.adjust_offset(placement.offset, content_size);
             let menu = div().opacity(model.presence.opacity()).child(
-                render_floating_menu_with_submenu_hovers_and_icons_and_transition(
-                    model.id,
-                    model.items,
-                    model.open_submenu,
-                    model.active_path,
-                    anchor.menu.clone(),
-                    item_hovers,
-                    submenu_hovers,
-                    item_clicks,
-                    model.highlight,
-                    crate::infra::icon::DisclosureIcons::default(),
-                    model.submenu_transition,
-                )
-                // Taller than the space on its side, the menu scrolls (#433).
-                .when(placement.scrolling, |menu| menu.max_h(placement.max_size.height).overflow_y_scroll()),
+                ThemedFloatingMenuTemplate::shared()
+                    .render_panes(
+                        &FloatingMenuRenderModel {
+                            id: model.id,
+                            items: model.items,
+                            open_submenu: model.open_submenu,
+                            active_path: model.active_path,
+                            highlight: model.highlight,
+                            submenu_presence: crate::motion::overlay_presence::OverlayPresence::new(true, false),
+                            style: anchor.menu.clone(),
+                            disclosure_icons: &crate::infra::icon::DisclosureIcons::default(),
+                            submenu_transition: model.submenu_transition,
+                        },
+                        FloatingMenuTemplateHandlers {
+                            item_hovers,
+                            submenu_hovers,
+                            controlled_hover: true,
+                            item_clicks,
+                        },
+                        Some(root_mouse_down_out),
+                    )
+                    // Taller than the space on its side, the menu scrolls (#433).
+                    .when(placement.scrolling, |menu| menu.max_h(placement.max_size.height).overflow_y_scroll()),
             );
             let overlay = anchored()
                 .snap_to_window_with_margin(crate::controls::floating_menu::floating_menu_window_margin(&anchor.menu))
@@ -449,6 +463,11 @@ fn resolve_popup_menu_placement(
         Bounds::new(point(px(0.0), px(0.0)), Size { width: px(0.0), height: px(anchor.trigger_height) })
     });
     let menu_size = estimated_menu_size(anchor, items, trigger_bounds.size.width);
+    let mut space = viewport_size.into();
+    if placement == PopupMenuPlacement::RightEnd {
+        // RightEnd explicitly requests the physical right side.
+        space.direction = LayoutDirection::LeftToRight;
+    }
     let (side, align, flip) = match placement {
         PopupMenuPlacement::Smart => (PopupSide::Below, PopupAlign::Start, true),
         PopupMenuPlacement::BelowStart | PopupMenuPlacement::CenteredOnTrigger => {
@@ -457,7 +476,7 @@ fn resolve_popup_menu_placement(
         PopupMenuPlacement::AboveStart => (PopupSide::Above, PopupAlign::Start, false),
         PopupMenuPlacement::RightEnd => (PopupSide::End, PopupAlign::End, false),
     };
-    let request = PopupPlacementRequest::new(trigger_bounds, side, viewport_size)
+    let request = PopupPlacementRequest::new(trigger_bounds, side, space)
         .align(align)
         .flip(flip)
         .gap(px(anchor.offset_y))
@@ -610,16 +629,17 @@ mod tests {
     fn right_end_placement_opens_beside_trigger_bottom_aligned() {
         let look = look();
         let trigger = Bounds::new(point(px(12.0), px(280.0)), size(px(220.0), px(48.0)));
-        let placement = resolve_popup_menu_placement(
-            Some(trigger),
-            PopupMenuPlacement::RightEnd,
-            &look,
-            &vec![crate::infra::menu_item::MenuItem::new("item"); 4],
-            size(px(800.0), px(600.0)),
-        );
-
-        assert_eq!(placement.anchor, Anchor::BottomLeft);
-        assert_eq!(placement.position, point(trigger.right(), trigger.bottom()));
-        assert_eq!(placement.offset, point(px(look.offset_y), px(0.0)));
+        for direction in [LayoutDirection::LeftToRight, LayoutDirection::RightToLeft] {
+            let placement = resolve_popup_menu_placement(
+                Some(trigger),
+                PopupMenuPlacement::RightEnd,
+                &look,
+                &vec![crate::infra::menu_item::MenuItem::new("item"); 4],
+                PopupSpace { viewport: size(px(800.0), px(600.0)), direction },
+            );
+            assert_eq!(placement.anchor, Anchor::BottomLeft);
+            assert_eq!(placement.position, point(trigger.right(), trigger.bottom()));
+            assert_eq!(placement.offset, point(px(look.offset_y), px(0.0)));
+        }
     }
 }

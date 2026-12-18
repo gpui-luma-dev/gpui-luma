@@ -505,6 +505,9 @@ impl Render for ContextMenu {
             self.submenu_transition.schedule_frame(window, cx);
         }
 
+        if self.presence.should_paint() {
+            crate::infra::menu_item::MenuItem::resolve_labels(&mut self.model.items, cx);
+        }
         let model = self.render_model(window);
         let handlers = self.template_handlers(cx);
 
@@ -518,7 +521,7 @@ impl Render for ContextMenu {
                 .template
                 .render(&model, handlers, window, cx)
                 .track_focus(self.interaction.focus_handle())
-                .key_context(ControlKeyProfile::ContextMenu.context())
+                .key_context(ControlKeyProfile::ContextMenu.menu_context(cx))
                 .on_action(cx.listener(Self::handle_escape_focus))
                 .on_action(cx.listener(Self::handle_open_context_menu))
                 .on_action(cx.listener(Self::handle_select_previous_item))
