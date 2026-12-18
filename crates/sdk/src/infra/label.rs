@@ -1,20 +1,32 @@
 //! Retained display text. Only the resolved strings cross into a template or presenter.
+use std::rc::Rc;
 use gpui::{App, Div, SharedString, div, prelude::*};
 use super::popup_placement::{LayoutDirection, layout_direction};
 
 /// Literal or localized display text, resolved against the app at render time.
+#[derive(Clone)]
 pub struct UiText(Source);
 
+impl std::fmt::Debug for UiText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.0 {
+            Source::Literal(text) => text.fmt(f),
+            Source::Localized(_) => f.write_str("Localized"),
+        }
+    }
+}
+
+#[derive(Clone)]
 enum Source {
     Literal(SharedString),
-    // A retained message can own UI-thread-only data. It never enters a Send + Sync presenter.
-    Localized(Box<dyn Fn(&App) -> SharedString>),
+    // Cloned selector items share their UI-thread-only resolver. Only resolved text enters a presenter.
+    Localized(Rc<dyn Fn(&App) -> SharedString>),
 }
 
 impl UiText {
     /// Adapter for localization providers. Keep the message and its arguments until render.
     pub fn localized(resolve: impl Fn(&App) -> SharedString + 'static) -> Self {
-        Self(Source::Localized(Box::new(resolve)))
+        Self(Source::Localized(Rc::new(resolve)))
     }
 
     /// Resolve once for both visible text and accessibility in this render.
@@ -46,6 +58,7 @@ impl ReadingDirection {
 }
 
 /// Control label content. The template owns its placement and visual treatment.
+#[derive(Clone, Debug)]
 pub struct Label {
     title: UiText,
     description: Option<UiText>,
@@ -67,6 +80,13 @@ impl Label {
     pub fn description(mut self, text: impl Into<UiText>) -> Self {
         self.description = Some(text.into());
         self
+    }
+
+    pub(crate) fn literal_title(&self) -> Option<&SharedString> {
+        match &self.title.0 {
+            Source::Literal(title) => Some(title),
+            Source::Localized(_) => None,
+        }
     }
 
     /// Resolve the title and description for the current render.

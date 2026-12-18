@@ -30,7 +30,7 @@ mod tests {
     use super::*;
     use gpui::SharedString;
     use selection_panel::{SelectionPanelItem, SelectionPanelItemLike};
-    use selector::{Selector, SelectorItem, SelectorItemLike};
+    use selector::{SelectorItem, SelectorItemLike};
 
     struct Custom(SharedString);
 
@@ -53,7 +53,6 @@ mod tests {
         assert!(SelectionPanelItemLike::label(&custom).is_empty());
         assert!(SelectorItem::new("key").label_text().is_empty());
         assert!(SelectionPanelItem::new("key").label_text().is_empty());
-        assert!(Selector::new("key").model.placeholder.is_empty());
         assert!(combobox::new("key", []).model.placeholder.is_empty());
         assert!(autocomplete::new("key", []).model.placeholder.is_empty());
         let search = search_selector::new("key", []).model;

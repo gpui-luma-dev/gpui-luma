@@ -16,6 +16,7 @@ pub use crate::controls::selector_list::{
 use crate::controls::selector_list::items_template_with_modifier;
 use crate::motion::overlay_presence::OverlayPresence;
 use crate::infra::icon::IconSource;
+use crate::infra::label::UiText;
 
 /// Trigger chrome aligned with command button variants (read-only select).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -50,7 +51,7 @@ where
 {
     pub(crate) motion: crate::motion::MotionConfig<SelectorMotion>,
     pub(crate) id: SharedString,
-    pub(crate) placeholder: SharedString,
+    pub(crate) placeholder: UiText,
     pub(crate) items: Vec<T>,
     pub(crate) enabled: bool,
     pub(crate) scroll_interaction: crate::interaction::ScrollInteraction,
@@ -224,7 +225,7 @@ where
 
             model: SelectorModel {
                 motion: Default::default(),
-                placeholder: SharedString::default(),
+                placeholder: "".into(),
                 id,
                 items: Vec::new(),
                 enabled: true,
@@ -253,7 +254,7 @@ where
     }
 
     /// Text to show only while no item is selected. Defaults to empty.
-    pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    pub fn placeholder(mut self, placeholder: impl Into<UiText>) -> Self {
         self.model.placeholder = placeholder.into();
         self
     }

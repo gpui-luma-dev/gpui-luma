@@ -2,6 +2,7 @@ use crate::infra::trigger::{TriggerToggle, toggle_on_click, toggle_on_press};
 use crate::infra::focus_report::ReportsFocus as _;
 use crate::infra::attachments::{AttachmentHost, AttachmentTarget};
 use std::sync::Arc;
+use crate::infra::label::UiText;
 
 use gpui::{
     App, Bounds, ClickEvent, Context, EventEmitter, FocusOutEvent, Focusable, IntoElement, MouseDownEvent,
@@ -175,7 +176,7 @@ where
     }
 
     /// Change the unselected trigger text without changing the selection.
-    pub fn set_placeholder(&mut self, placeholder: impl Into<SharedString>, cx: &mut Context<Self>) {
+    pub fn set_placeholder(&mut self, placeholder: impl Into<UiText>, cx: &mut Context<Self>) {
         self.model.placeholder = placeholder.into();
         cx.notify();
     }
@@ -274,12 +275,12 @@ where
         changed
     }
 
-    fn render_model<'a>(&'a self, window: &Window) -> SelectorRenderModel<'a, T> {
+    fn render_model<'a>(&'a self, window: &Window, label: &'a SharedString) -> SelectorRenderModel<'a, T> {
         let mut interaction = self.interaction.render_state(self.model.enabled, window);
         interaction.invalid = self.model.invalid;
         SelectorRenderModel {
             id: &self.model.id,
-            label: self.trigger_label(),
+            label,
             selected_index: self.selected_index,
             items: &self.model.items,
             open: self.open,
@@ -342,8 +343,8 @@ where
         }
     }
 
-    fn trigger_label(&self) -> &SharedString {
-        selected_trigger_label(&self.model.placeholder, &self.model.items, self.selected_index)
+    fn trigger_label(&self, cx: &App) -> SharedString {
+        selected_trigger_label(&self.model.placeholder, &self.model.items, self.selected_index, cx)
     }
 
     fn index_by_id(&self, item_id: &SharedString) -> Option<usize> {
@@ -404,13 +405,13 @@ where
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.open || self.model.opening_mode != super::SelectorOpeningMode::Centered {
+        if !self.open {
             return;
         }
         if self.popup_geometry != Some(*geometry) || self.popup_viewport != Some(window.viewport_size()) {
             self.popup_geometry = Some(*geometry);
             self.popup_viewport = Some(window.viewport_size());
-            self.initialize_popup_scroll = true;
+            self.initialize_popup_scroll = self.model.opening_mode == super::SelectorOpeningMode::Centered;
             cx.on_next_frame(window, |_, _, cx| cx.notify());
         } else {
             self.initialize_popup_scroll = false;
@@ -470,7 +471,7 @@ where
         }
 
         let item_id = item.id().clone();
-        let label = item.label().clone();
+        let label = item.resolve_label(cx).title;
         let changed = self.selected_index != Some(index);
         self.selected_index = Some(index);
         let closed = if emit {
@@ -715,7 +716,8 @@ where
 
         let mut tip_state = self.interaction.attachment_state(self.model.enabled, window);
         tip_state.disabled |= self.open;
-        let model = self.render_model(window);
+        let label = self.trigger_label(cx);
+        let model = self.render_model(window, &label);
         let handlers = self.template_handlers(cx);
         let root = self.model.template.render(&model, handlers, window, cx);
         let root = self.attachments.render(root, tip_state, cx);
@@ -735,15 +737,15 @@ where
     }
 }
 
-fn selected_trigger_label<'a, T>(
-    placeholder: &'a SharedString,
-    items: &'a [T],
+fn selected_trigger_label<T: SelectorItemLike>(
+    placeholder: &UiText,
+    items: &[T],
     selected_index: Option<usize>,
-) -> &'a SharedString
-where
-    T: SelectorItemLike + 'static,
-{
-    selected_index.and_then(|index| items.get(index)).map_or(placeholder, SelectorItemLike::label)
+    cx: &App,
+) -> SharedString {
+    selected_index
+        .and_then(|index| items.get(index))
+        .map_or_else(|| placeholder.resolve(cx), |item| item.resolve_label(cx).title)
 }
 
 impl<T: SelectorItemLike + 'static> AttachmentTarget for Selector<T> {
@@ -809,14 +811,22 @@ mod tests {
         assert!(builder.model.item_template.is_some());
     }
 
+    #[cfg(feature = "test-support")]
     #[test]
     fn only_an_absent_selection_uses_the_placeholder() {
-        let builder = Selector::new("internal").label("Legacy").placeholder("Theme");
-        let items = [SelectorItem::new("retro").label("Retro Arcade"), SelectorItem::new("blank")];
-        for (index, expected) in [(None, "Theme"), (Some(0), "Retro Arcade"), (Some(1), ""), (Some(2), "Theme")] {
-            assert_eq!(selected_trigger_label(&builder.model.placeholder, &items, index).as_ref(), expected);
-        }
-        assert_eq!(builder.label("Legacy").model.placeholder.as_ref(), "Legacy");
+        let app = gpui::TestAppContext::single();
+        app.read(|cx| {
+            assert!(Selector::new("key").model.placeholder.resolve(cx).is_empty());
+            let builder = Selector::new("internal").label("Legacy").placeholder(UiText::localized(|_| "Theme".into()));
+            let title = UiText::localized(|_| "Retro Arcade".into());
+            let label = crate::infra::label::Label::new(title).description(UiText::localized(|_| "Details".into()));
+            let items = [SelectorItem::new("retro").label(label), SelectorItem::new("blank")];
+            assert_eq!(items[0].resolve_label(cx).description.as_deref(), Some("Details"));
+            for (index, expected) in [(None, "Theme"), (Some(0), "Retro Arcade"), (Some(1), ""), (Some(2), "Theme")] {
+                assert_eq!(selected_trigger_label(&builder.model.placeholder, &items, index, cx).as_ref(), expected);
+            }
+            assert_eq!(builder.label("Legacy").model.placeholder.resolve(cx).as_ref(), "Legacy");
+        });
     }
 
     #[cfg(feature = "test-support")]
@@ -871,7 +881,7 @@ mod tests {
             selector.set_placeholder("Changed", cx);
             selector.set_items([SelectorItem::new("b").label("New")], cx);
             assert_eq!(selector.selected_id().unwrap().as_ref(), "b");
-            assert_eq!(selector.trigger_label().as_ref(), "New");
+            assert_eq!(selector.trigger_label(cx).as_ref(), "New");
         });
         cx.run_until_parked();
         assert_eq!(*events.borrow(), ["b:Same"]);

@@ -781,8 +781,18 @@ impl ControlSide {
 
     /// Preview an in-memory LSS edit on the control, matrix and inspector together.
     pub(super) fn set_root_property(&mut self, property: &str, expression: &str, cx: &mut Context<Self>) {
+        self.set_control_root_property(self.control, property, expression, cx);
+    }
+
+    pub(super) fn set_control_root_property(
+        &mut self,
+        control: ControlId,
+        property: &str,
+        expression: &str,
+        cx: &mut Context<Self>,
+    ) {
         use xgpui_luma::style::lss::{Edit, PartId};
-        let Some(rule) = self.theme.explain(&StyleKey::new(self.control), PartId::ROOT, property).winner else {
+        let Some(rule) = self.theme.explain(&StyleKey::new(control), PartId::ROOT, property).winner else {
             return;
         };
         let Ok((sheet, _)) = self.theme.stylesheet().apply(&[Edit::replace(&rule, expression)]) else {

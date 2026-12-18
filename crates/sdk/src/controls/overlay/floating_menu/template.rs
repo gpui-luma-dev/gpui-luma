@@ -101,6 +101,10 @@ impl MenuStyle {
         self.rest.part(PartId::new("item"))
     }
 
+    pub(crate) fn description(&self) -> PartView<'_> {
+        self.rest.part(PartId::new("description"))
+    }
+
     pub fn separator(&self) -> PartView<'_> {
         self.rest.part(PartId::new("separator"))
     }

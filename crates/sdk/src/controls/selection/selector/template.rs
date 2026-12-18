@@ -20,6 +20,8 @@ use crate::controls::selector_list::{
 };
 use crate::controls::button::face::FaceLook;
 use crate::style::PartRead;
+use crate::infra::label::ReadingDirection;
+use crate::style::lss::{InlinePosition, Prop};
 use crate::theme::snap_to_pixel;
 
 use super::theme::{SelectorTheme, default_selector_theme};
@@ -196,15 +198,16 @@ where
         } = handlers;
         let scale_factor = window.scale_factor();
         // Drawn straight from the resolved style (#433): the face through the shared face reader.
-        let resolved =
-            super::styled::resolve_trigger(&self.theme.style(), model.trigger_style, model.visual_state, 1.0);
+        let direction = ReadingDirection::of(cx);
+        let binding = self.theme.style().reading_direction(direction);
+        let resolved = super::styled::resolve_trigger(&binding, model.trigger_style, model.visual_state, 1.0);
         let root = resolved.root();
         let mut face_look = FaceLook::from_part(root);
         if model.without_elevation {
             face_look.shadow = None;
         }
         let trigger_icon_size = snap_to_pixel(root.number("icon_size"), scale_factor);
-        let menu = self.theme.menu();
+        let menu = self.theme.menu().reading_direction(direction);
         let anchor = SelectorAnchor {
             trigger_height: face_look.height,
             offset_y: root.number("menu_offset_y"),
@@ -224,16 +227,17 @@ where
             elevation: !model.without_elevation,
             compact: false,
         };
-        let trigger_content = render_trigger_content(
-            model,
-            self.selected_item_template.as_ref().or(model.item_template),
-            face_look.gap,
-            cx,
-        );
-        let chevron =
-            crate::infra::icon::render_icon_source(&model.icons.trigger, root.color("icon"), trigger_icon_size);
+        let trigger_content =
+            render_trigger_content(model, self.selected_item_template.as_ref().or(model.item_template), cx);
+        let chevron = div()
+            .debug_selector(|| format!("{}-chevron", model.id))
+            .child(crate::infra::icon::render_icon_source(&model.icons.trigger, root.color("icon"), trigger_icon_size))
+            .into_any_element();
         let trigger = face
             .control(&face_look, trigger_content, Some(chevron))
+            .when(root.get(Prop::new("chevron_position")) == Some(InlinePosition::Left), |face| {
+                face.flex_row_reverse()
+            })
             .on_prepaint(move |bounds, window, cx| {
                 trigger_bounds(&bounds, window, cx);
             })
@@ -252,7 +256,8 @@ where
                 model.placement,
                 &anchor,
                 model.items.len(),
-                PopupSpace::of(window, cx),
+                model.popup_geometry,
+                PopupSpace { viewport: window.viewport_size(), direction },
             );
             let centered = model.opening_mode == SelectorOpeningMode::Centered && !model.items.is_empty();
             if centered {
@@ -324,7 +329,7 @@ where
                     item_mouse_downs,
                     item_clicks,
                     scroll_wheel: popup_scroll_wheel,
-                    popup_geometry: if centered { popup_geometry } else { None },
+                    popup_geometry,
                 },
                 cx,
             );
@@ -366,13 +371,18 @@ pub(crate) fn resolve_selector_popup_metrics(
     placement: SelectorPlacement,
     anchor: &SelectorAnchor,
     item_count: usize,
+    geometry: Option<crate::controls::selector_list::SelectorPopupGeometry>,
     viewport_size: impl Into<PopupSpace>,
 ) -> ResolvedSelectorPlacement {
     let space: PopupSpace = viewport_size.into();
     let trigger_bounds = trigger_bounds.unwrap_or_else(|| {
         Bounds::new(point(px(0.0), px(0.0)), Size { width: px(0.0), height: px(anchor.trigger_height) })
     });
-    let menu_size = estimated_menu_size(anchor, item_count, trigger_bounds.size.width);
+    let mut menu_size = estimated_menu_size(anchor, item_count, trigger_bounds.size.width);
+    // The first frame estimates a single line. The panel reports actual heights, including wrapped descriptions.
+    if let Some(geometry) = geometry {
+        menu_size.height = geometry.content_height + geometry.inset * 2.0;
+    }
     let viewport_margin = px(anchor.panel.window_margin);
     let minimum_height = px((anchor.panel.padding * 2.0) + anchor.panel.item_height);
 
@@ -546,6 +556,7 @@ mod tests {
             SelectorPlacement::Smart,
             &look,
             3,
+            None,
             size(px(320.0), px(360.0)),
         );
 
@@ -563,6 +574,7 @@ mod tests {
             SelectorPlacement::OverlayOnTrigger,
             &look,
             6,
+            None,
             size(px(320.0), px(360.0)),
         );
 
@@ -580,6 +592,7 @@ mod tests {
             SelectorPlacement::Smart,
             &look,
             20,
+            None,
             size(px(320.0), px(280.0)),
         );
 

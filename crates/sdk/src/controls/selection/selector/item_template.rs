@@ -1,12 +1,13 @@
 use gpui::{AnyElement, App, div, prelude::*, px};
 
 use super::SelectorRenderModel;
+use crate::infra::label::ReadingDirection;
+use crate::infra::popup_placement::LayoutDirection;
 use crate::controls::selector_list::{SelectorItemLike, SelectorItemRenderModel, SelectorItemTemplate};
 
 pub(super) fn render_trigger_content<T>(
     model: &SelectorRenderModel<'_, T>,
     template: Option<&SelectorItemTemplate<T>>,
-    gap: f32,
     cx: &mut App,
 ) -> AnyElement
 where
@@ -28,5 +29,13 @@ where
         return item_template(&item_model, cx);
     }
 
-    div().flex().items_center().gap(px(gap)).child(model.label.clone()).into_any_element()
+    div()
+        .debug_selector(|| format!("{}-value", model.id))
+        .flex()
+        .flex_1()
+        .min_w(px(0.))
+        .items_center()
+        .when(ReadingDirection::of(cx) == LayoutDirection::RightToLeft, |value| value.justify_end())
+        .child(div().min_w(px(0.)).truncate().child(model.label.clone()))
+        .into_any_element()
 }

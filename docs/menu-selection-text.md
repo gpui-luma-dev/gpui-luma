@@ -1,7 +1,34 @@
 # Menu and selection text
 
 The SDK keeps application identity, display text, and template output separate.
-All text in these controls still uses literal `SharedString` values.
+Selector accepts literal text and localized messages. The other controls
+described here still use literal `SharedString` values.
+
+## Selector
+
+```rust
+Selector::new("image-quality")
+    .placeholder(msg_select_quality())
+    .items([
+        SelectorItem::new("high")
+            .label(Label::new(msg_quality()).description(msg_quality_description())),
+        SelectorItem::new("standard").label(msg_standard()),
+    ])
+    .selected_id("high")
+    .spawn(cx)
+```
+
+The default trigger shows the selected title. Popup rows also show the
+optional description. Changing locale refreshes both while preserving the
+selection. The event label captures the title in the locale at selection time.
+LSS controls the two sides independently through `selector.chevron_position`
+and `floating_menu.checkmark_position`. Both default to `{ ltr: right, rtl: left }`.
+
+Existing string labels still work. In custom templates, use
+`SelectorItemLike::resolve_label(cx)` on the item for the current title and
+description. `SelectorItem::label_text()` returns only literal titles.
+Build selector items on the UI thread because their messages may retain
+UI-thread data.
 
 ## Identity and events
 
@@ -45,8 +72,7 @@ The changes preserve callback signatures and introduce no serialized data change
 
 ## Deferred work
 
-Message storage, translation lookup, live locale updates and writing direction
-remain separate work. Before supporting live changes, decide how to refresh
+Before supporting live changes in editable controls, decide how to refresh
 a committed value without overwriting an in-progress query. Review search
 matching, measured text widths, empty results and split-button accessibility
 instructions together. Keep language-specific rules out of look styles.

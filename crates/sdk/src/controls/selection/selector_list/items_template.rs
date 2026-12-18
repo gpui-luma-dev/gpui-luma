@@ -11,6 +11,7 @@ use super::item_template::{SelectorItemRenderModel, SelectorItemTemplate};
 use super::model::{SelectorItemLike, SelectorPath};
 use crate::infra::state::ControlFocusState;
 use crate::style::PartRead;
+use crate::style::lss::{InlinePosition, Prop};
 use crate::theme::LumaTextStyle;
 
 /// The panel a selector opens: `source`'s `floating_menu.lss`, placed by its `popover.lss` (#397, #433). The menu
@@ -179,32 +180,27 @@ where
         let SelectorItemsTemplateHandlers { item_hovers, item_mouse_downs, item_clicks, scroll_wheel, popup_geometry } =
             handlers;
         let style = crate::controls::floating_menu::MenuStyle::resolve(&model.menu);
-        let (panel, item_part) = (style.panel(), style.item());
+        let panel = style.panel();
         let colors = style.row_colors();
         let (padding, border_width) = (panel.number("padding"), panel.number("border_width"));
-        let item_gap = item_part.number("gap");
+        let check_left = panel.get(Prop::new("checkmark_position")) == Some(InlinePosition::Left);
+        let description = style.description();
+        let typography = description.typography(12.0, 16.0);
         let content_max_height = (model.max_height - px((padding + border_width) * 2.0)).max(px(0.0));
         let mut rows = div().relative().flex().flex_col().w_full();
 
         if let Some(report) = popup_geometry {
             let alignment_index =
-                model.selected_index.or_else(|| model.items.iter().position(|item| item.is_enabled()));
+                model.selected_index.or_else(|| model.items.iter().position(|item| item.is_enabled())).unwrap_or(0);
             let inset = px(padding + border_width);
             let scroll = model.scroll_handle.cloned();
             let item_count = model.items.len();
             rows = rows.on_children_prepainted(move |bounds, window, cx| {
                 // GPUI stores child bounds in the handle instead of passing them
                 // to this listener when the viewport tracks a scroll handle.
-                let bounds = if bounds.is_empty() {
-                    scroll
-                        .as_ref()
-                        .map(|handle| (0..item_count).filter_map(|index| handle.bounds_for_item(index)).collect())
-                        .unwrap_or_default()
-                } else {
-                    bounds
-                };
+                let at = |index| bounds.get(index).copied().or_else(|| scroll.as_ref()?.bounds_for_item(index));
                 if let (Some(first), Some(last), Some(row)) =
-                    (bounds.first(), bounds.last(), alignment_index.and_then(|index| bounds.get(index)))
+                    (at(0), at(item_count.saturating_sub(1)), at(alignment_index))
                 {
                     report(
                         &SelectorPopupGeometry {
@@ -255,19 +251,31 @@ where
                 };
                 item_template(&item_model, cx)
             } else {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(item_gap))
-                    .child(div().flex_1().child(item.label().clone()))
+                let label = item.resolve_label(cx);
+                let details = div()
+                    .debug_selector(|| format!("{}-description-{index}", model.selector_id))
+                    .text_size(px(typography.size))
+                    .line_height(px(typography.line_height))
+                    .font_weight(typography.weight)
+                    .opacity(description.opacity());
+                label
+                    .block(details, panel.number("description_gap"))
+                    .debug_selector(|| format!("{}-label-{index}", model.selector_id))
+                    .when(label.description.is_some(), |block| block.py(px(description.number("padding_y"))))
                     .into_any_element()
             };
 
             let mut row = style
                 .row(div().id((item.id().clone(), 0usize)), color)
                 .flex_shrink_0()
-                .child(div().flex_1().child(content))
-                .child(render_selection_checkmark(selected, color, style.icon_size(), model.selection_icon));
+                .when(check_left, |row| row.flex_row_reverse())
+                .child(div().flex_1().min_w(px(0.)).child(content))
+                .child(
+                    div()
+                        .flex_none()
+                        .debug_selector(|| format!("{}-check-{index}", model.selector_id))
+                        .child(render_selection_checkmark(selected, color, style.icon_size(), model.selection_icon)),
+                );
 
             if enabled_item {
                 row = row.cursor_pointer().on_hover(hover).hover({

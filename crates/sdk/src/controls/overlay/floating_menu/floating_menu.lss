@@ -38,6 +38,18 @@ floating_menu {
     :disabled { foreground = palette.state.disabled.foreground }
   }
 
+  /// Selection mark on selector rows.
+  checkmark_position: inline_position = { ltr: right, rtl: left }
+  description_gap: length = 2
+
+  /// Optional supporting text below a selector item title.
+  part description {
+    font_size = typography.text.caption.size
+    line_height = typography.text.caption.line_height
+    opacity = 0.75
+    padding_y = exact(4)
+  }
+
   /// A divider: its color, thickness, space above and below, and inset at each end.
   part separator {
     background = palette.surface.floating.border

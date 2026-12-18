@@ -1,4 +1,4 @@
-//! Shared label examples for the Checkbox, Radio Button and Switch design surfaces.
+//! Localized label examples for the choice and selector design surfaces.
 
 use std::cell::Cell;
 
@@ -44,6 +44,42 @@ fn install_messages(cx: &mut App) -> Result<(), l10n::Error> {
     Ok(())
 }
 
+pub(super) fn language_picker(id: &str, look: &Look, cx: &mut Context<ControlSide>) -> Choice {
+    install_messages(cx).expect("validated workshop messages");
+    let language = Choice::new(
+        format!("{id}-language"),
+        "Language",
+        look,
+        labels(&LANGUAGE_NAMES),
+        language_index(cx),
+        cx,
+        |_, index, cx| {
+            l10n::set_locale(LANGUAGES[index].0.parse().expect("known locale"), cx);
+        },
+    );
+    // The Workshop retains every opened page. A language change on any page updates the other pickers.
+    let picker = language.clone();
+    cx.observe_global::<Localizer>(move |side, cx| {
+        picker.sync(labels(&LANGUAGE_NAMES), language_index(cx), cx);
+        side.refresh_inspector_key(cx);
+        cx.notify();
+    })
+    .detach();
+    language
+}
+
+pub(super) fn position_picker(
+    id: impl Into<gpui::SharedString>,
+    label: &str,
+    look: &Look,
+    cx: &mut Context<ControlSide>,
+    apply: impl Fn(&mut ControlSide, &str, &mut Context<ControlSide>) + 'static,
+) -> Choice {
+    Choice::new(id, label, look, labels(&POSITIONS), 0, cx, move |side, index, cx| {
+        apply(side, POSITIONS[index], cx);
+    })
+}
+
 pub(super) struct LabelText {
     pub title: fn() -> l10n::Message<'static>,
     pub description: fn() -> l10n::Message<'static>,
@@ -77,36 +113,11 @@ impl<C: 'static> ChoiceExamples<C> {
         cx: &mut Context<ControlSide>,
         build: impl Fn(Option<Label>, &mut Context<ControlSide>) -> Entity<C>,
     ) -> Self {
-        install_messages(cx).expect("validated choice messages");
         let controls = std::array::from_fn(|index| build(text.label(index), cx));
-        let language = Choice::new(
-            format!("{id}-language"),
-            "Language",
-            look,
-            labels(&LANGUAGE_NAMES),
-            language_index(cx),
-            cx,
-            |_, index, cx| {
-                l10n::set_locale(LANGUAGES[index].0.parse().expect("known locale"), cx);
-            },
-        );
-        // The Workshop retains every opened page. A language change on any page updates all three.
-        let picker = language.clone();
-        cx.observe_global::<Localizer>(move |side, cx| {
-            picker.sync(labels(&LANGUAGE_NAMES), language_index(cx), cx);
-            side.refresh_inspector_key(cx);
-            cx.notify();
-        })
-        .detach();
-        let position = Choice::new(
-            format!("{id}-position"),
-            "Label position",
-            look,
-            labels(&POSITIONS),
-            0,
-            cx,
-            |side, index, cx| side.set_root_property("label_position", POSITIONS[index], cx),
-        );
+        let language = language_picker(id, look, cx);
+        let position = position_picker(format!("{id}-position"), "Label position", look, cx, |side, value, cx| {
+            side.set_root_property("label_position", value, cx);
+        });
         let position_selector = position.selector.clone();
         let content = Choice::new(
             format!("{id}-content"),

@@ -25,9 +25,12 @@ use xgpui_luma::controls::split_button::{SplitButton, SplitButtonBuilder, SplitB
 use xgpui_luma::controls::floating_menu::floating_menu_source;
 use xgpui_luma::controls::{autocomplete, combobox, search_selector, selection_panel, selector_list};
 use xgpui_luma::style::{StyleBinding, ThemeSource};
-use xgpui_luma::style::lss::Theme;
+use xgpui_luma::style::lss::{ControlId, Theme};
 use xgpui_luma::theme::MetricTokens;
 
+use super::choice_labels::{language_picker, messages, position_picker};
+use crate::lab_controls::{Choice, labels};
+use xgpui_luma::prelude::Label;
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
 use super::textfield_surface::{PinnedTextFieldTemplate, STATES as TEXTFIELD_STATES, template as textfield_template};
@@ -102,20 +105,67 @@ fn selector_template(theme: Theme, pinned: Option<StateSet>) -> Arc<ThemedSelect
     ))
 }
 
-fn selector(id: impl Into<SharedString>) -> SelectorBuilder<SelectorItem> {
+fn selector_items(descriptions: bool) -> [SelectorItem; 4] {
+    let label = |title, description| {
+        let label = Label::new(title);
+        if descriptions {
+            label.description(description)
+        } else {
+            label
+        }
+    };
+    [
+        SelectorItem::new("high").label(label(messages::msg_quality(), messages::msg_quality_description())),
+        SelectorItem::new("standard").label(label(messages::msg_standard(), messages::msg_standard_description())),
+        SelectorItem::new("original")
+            .label(label(messages::msg_original(), messages::msg_original_description()))
+            .enabled(false),
+        SelectorItem::new("data-saver")
+            .label(label(messages::msg_data_saver(), messages::msg_data_saver_description())),
+    ]
+}
+
+fn selector(id: impl Into<SharedString>, descriptions: bool) -> SelectorBuilder<SelectorItem> {
     SelectorBuilder::new(id)
-        .label("Pick a style")
-        .items(ITEMS.iter().map(|&(id, label, enabled)| SelectorItem::new(id).label(label).enabled(enabled)))
+        .placeholder(messages::msg_select_quality())
+        .items(selector_items(descriptions))
+        .selected_id("high")
 }
 
 pub(super) struct SelectorSurface {
     selector: Entity<Selector>,
+    language: Choice,
+    content: Choice,
+    chevron: Choice,
+    checkmark: Choice,
     cells: Cells,
 }
 
 impl SelectorSurface {
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        Box::new(Self { selector: selector("workshop-sdk-selector").spawn(cx), cells: Cells::default() })
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let language = language_picker("selector", look, cx);
+        let selector = selector("workshop-sdk-selector", true).spawn(cx);
+        let target = selector.clone();
+        let content = Choice::new(
+            "selector-content",
+            "Content",
+            look,
+            labels(&["Label only", "Label + description"]),
+            1,
+            cx,
+            move |side, index, cx| {
+                target.update(cx, |selector, cx| selector.set_items(selector_items(index == 1), cx));
+                side.bind_control(cx);
+                cx.notify();
+            },
+        );
+        let chevron = position_picker("selector-chevron", "Chevron position", look, cx, |side, value, cx| {
+            side.set_root_property("chevron_position", value, cx);
+        });
+        let checkmark = position_picker("selector-checkmark", "Checkmark position", look, cx, |side, value, cx| {
+            side.set_control_root_property(ControlId::new("floating_menu"), "checkmark_position", value, cx);
+        });
+        Box::new(Self { selector, language, content, chevron, checkmark, cells: Cells::default() })
     }
 
     /// The SDK selector, for tests.
@@ -128,6 +178,32 @@ impl SelectorSurface {
 impl SurfaceControl for SelectorSurface {
     fn title(&self) -> &'static str {
         "Selector"
+    }
+
+    fn options(&self) -> Option<AnyElement> {
+        Some(self.language.clone().into_any_element())
+    }
+
+    fn design_options(&self) -> Option<AnyElement> {
+        Some(
+            div()
+                .flex()
+                .flex_1()
+                .min_w(px(0.))
+                .flex_col()
+                .gap_2()
+                .child(self.content.clone())
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_3()
+                        .child(self.chevron.clone())
+                        .child(self.checkmark.clone()),
+                )
+                .into_any_element(),
+        )
     }
 
     fn view(&self) -> AnyView {
@@ -160,7 +236,8 @@ impl SurfaceControl for SelectorSurface {
 
     fn cell(&self, theme: &Theme, id: SharedString, states: &StateSet, _: &mut Window, cx: &mut App) -> AnyElement {
         let cell = self.cells.get(&id, || {
-            selector(id.clone())
+            let descriptions = self.content.selector.read(cx).selected_id().is_some_and(|id| id.as_ref() == "1");
+            selector(id.clone(), descriptions)
                 .template(selector_template(theme.clone(), Some(states.clone())))
                 .spawn(cx)
                 .into()
@@ -798,6 +875,111 @@ mod tests {
     }
 
     #[test]
+    fn selector_keeps_the_title_and_translates_the_open_rows() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "popup-selector");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (selector, language) = cx.update(|window, cx| {
+            let surface = side.read(cx).control_as::<SelectorSurface>().unwrap();
+            let selector = surface.selector();
+            let language = surface.language.clone();
+            selector.read(cx).focus_handle(cx).focus(window, cx);
+            (selector, language)
+        });
+        cx.run_until_parked();
+        let value = "workshop-sdk-selector-value";
+        let details = "workshop-sdk-selector-description-0";
+        assert!(cx.debug_bounds(details).is_none());
+        let height = cx.debug_bounds(value).unwrap().size.height;
+        cx.simulate_keystrokes("space");
+        cx.run_until_parked();
+        for (locale, left) in [(0, false), (1, true)] {
+            cx.update(|_, cx| language.select(locale, cx));
+            cx.run_until_parked();
+            let title = cx.debug_bounds(value).unwrap();
+            let chevron = cx.debug_bounds("workshop-sdk-selector-chevron").unwrap();
+            let row = cx.debug_bounds("workshop-sdk-selector-label-0").unwrap();
+            let mark = cx.debug_bounds("workshop-sdk-selector-check-0").unwrap();
+            let description = cx.debug_bounds(details).unwrap();
+            assert_eq!(title.size.height, height);
+            assert_eq!(chevron.left() < title.left(), left);
+            assert_eq!(mark.left() < row.left(), left);
+            assert!(description.top() > row.top() && description.bottom() <= row.bottom());
+            assert!(row.size.height > height);
+            cx.update(|window, cx| {
+                assert!(selector.read(cx).focus_handle(cx).is_focused(window));
+                assert_eq!(selector.read(cx).selected_id().unwrap().as_ref(), "high");
+                assert!(!side.read(cx).events_text(cx).contains("SelectionChanged"));
+            });
+        }
+        // Click the description in the last row to catch clipping by single-line height estimates.
+        let last = cx.debug_bounds("workshop-sdk-selector-description-3").unwrap();
+        cx.simulate_click(last.center(), Default::default());
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(selector.read(cx).selected_id().unwrap().as_ref(), "data-saver");
+            let events = side.read(cx).events_text(cx);
+            assert!(events.contains("توفير البيانات"), "{events}");
+            assert!(!events.contains("الجوال"));
+        });
+        assert_eq!(cx.debug_bounds(value).unwrap().size.height, height);
+    }
+
+    #[test]
+    fn selector_design_options_change_content_and_positions_independently() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "popup-selector");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (selector, content, chevron, checkmark, language) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<SelectorSurface>().unwrap();
+            (
+                surface.selector(),
+                surface.content.clone(),
+                surface.chevron.clone(),
+                surface.checkmark.clone(),
+                surface.language.clone(),
+            )
+        });
+        selector.update(cx, |selector, cx| selector.set_selected_id("standard", cx));
+
+        for (details, arrow, mark, locale, arrow_left, mark_left) in [
+            (false, 2, 3, 0, true, false),
+            (false, 2, 2, 0, true, true),
+            (true, 3, 2, 1, false, true),
+            (false, 0, 1, 1, true, false),
+            (true, 0, 1, 0, false, true),
+        ] {
+            side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("workshop-surface-design-options").is_some());
+            cx.update(|_, cx| {
+                language.select(locale, cx);
+                content.select(usize::from(details), cx);
+                chevron.select(arrow, cx);
+                checkmark.select(mark, cx);
+            });
+            cx.run_until_parked();
+            side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Test, cx));
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("workshop-surface-design-options").is_none());
+            cx.update(|window, cx| {
+                assert_eq!(selector.read(cx).selected_id().unwrap().as_ref(), "standard");
+                selector.read(cx).focus_handle(cx).focus(window, cx);
+            });
+            cx.run_until_parked();
+            cx.simulate_keystrokes("space");
+            cx.run_until_parked();
+            let title = cx.debug_bounds("workshop-sdk-selector-value").unwrap();
+            let row = cx.debug_bounds("workshop-sdk-selector-label-1").unwrap();
+            assert_eq!(cx.debug_bounds("workshop-sdk-selector-description-1").is_some(), details);
+            assert_eq!(cx.debug_bounds("workshop-sdk-selector-chevron").unwrap().left() < title.left(), arrow_left);
+            assert_eq!(cx.debug_bounds("workshop-sdk-selector-check-1").unwrap().left() < row.left(), mark_left);
+            cx.simulate_keystrokes("escape");
+            cx.run_until_parked();
+        }
+    }
+
+    #[test]
     fn the_selector_page_skips_disabled_items_and_pins_its_states() {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "popup-selector");
@@ -807,7 +989,7 @@ mod tests {
         cx.run_until_parked();
         cx.simulate_keystrokes("space home down down enter");
         cx.run_until_parked();
-        cx.update(|_, cx| assert_eq!(selector.read(cx).selected_id().map(|id| id.as_ref()), Some("spacing")));
+        cx.update(|_, cx| assert_eq!(selector.read(cx).selected_id().map(|id| id.as_ref()), Some("data-saver")));
         let text = cx.update(|_, cx| side.read(cx).events_text(cx));
         assert!(text.contains("Change"), "choosing is logged: {text}");
         pin_and_show_matrix(&side, "hover", cx);

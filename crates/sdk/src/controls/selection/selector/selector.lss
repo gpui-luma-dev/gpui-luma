@@ -5,6 +5,9 @@
 
 /// The button that opens a selector's list.
 selector extends trigger_button {
+  /// Physical side of the chevron. A fixed side overrides reading order.
+  chevron_position: inline_position = { ltr: right, rtl: left }
+
   /// Space between the trigger and its popup.
   menu_offset_y: length = gap / 2
 
