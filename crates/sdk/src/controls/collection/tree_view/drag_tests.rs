@@ -250,15 +250,23 @@ fn grouped_drag_is_opt_in_captures_ordered_keys_and_deduplicates_completion() {
         let mut app = TestAppContext::single();
         let (pair, cx, captured, _) = setup(&mut app, false);
         let source = cx.update(|_, app| pair.read(app).trees[0].clone());
+        let preview_count = Rc::new(Cell::new(None));
+        let captured_count = preview_count.clone();
         source.update(cx, |tree, cx| {
-            tree.model.drag_drop.as_mut().unwrap().drag_selected = grouped;
+            let config = tree.model.drag_drop.take().unwrap();
+            tree.model.drag_drop = Some(config.drag_selected(grouped).group_label(move |count| {
+                captured_count.set(Some(count));
+                format!("عناصر: {count}")
+            }));
             tree.set_items([TreeNode::new("source", "Source", ()), TreeNode::new("second", "Second", ())], cx);
             tree.set_selection_policy(super::super::TreeViewSelectionPolicy::new(TreeViewSelectionMode::Extended), cx);
             tree.selected_ids = HashSet::from(["second".into(), "source".into()]);
             cx.notify();
         });
         cx.run_until_parked();
+        assert_eq!(preview_count.get(), None);
         begin(cx);
+        assert_eq!(preview_count.get(), grouped.then_some(2));
         let proposal = captured.borrow().clone().unwrap();
         let expected: Vec<SharedString> = if grouped {
             vec!["source".into(), "second".into()]

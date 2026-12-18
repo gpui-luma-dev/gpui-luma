@@ -38,6 +38,14 @@ actions!(
     ]
 );
 
+// Physical arrows follow the current reading direction. Explicit ExpandNode
+// and CollapseNode bindings always retain their semantic meaning.
+#[derive(Clone, Debug, Default, PartialEq, Action)]
+#[action(namespace = luma_controls, no_json)]
+pub(crate) struct TreeArrow {
+    pub right: bool,
+}
+
 const COMMAND_CONTEXT: &str = "LumaCommandControl";
 const CHOICE_CONTEXT: &str = "LumaChoiceControl";
 const RANGE_VALUE_CONTEXT: &str = "LumaRangeValue";
@@ -175,8 +183,8 @@ impl ControlKeyProfile {
                 KeyBinding::new("cmd-down", SelectLastItem, Some(context)),
                 KeyBinding::new("ctrl-a", SelectFirstItem, Some(context)),
                 KeyBinding::new("ctrl-e", SelectLastItem, Some(context)),
-                KeyBinding::new("right", crate::controls::tree_view::ExpandNode, Some(context)),
-                KeyBinding::new("left", crate::controls::tree_view::CollapseNode, Some(context)),
+                KeyBinding::new("right", TreeArrow { right: true }, Some(context)),
+                KeyBinding::new("left", TreeArrow { right: false }, Some(context)),
                 KeyBinding::new("enter", ActivateControl::key("enter"), Some(context)),
                 KeyBinding::new("space", ActivateControl::key("space"), Some(context)),
             ],
@@ -184,8 +192,8 @@ impl ControlKeyProfile {
                 KeyBinding::new("escape", crate::focus::EscapeFocus, Some(context)),
                 KeyBinding::new("pagedown", IncreaseValueLarge, Some(context)),
                 KeyBinding::new("pageup", DecreaseValueLarge, Some(context)),
-                KeyBinding::new("right", crate::controls::tree_view::ExpandNode, Some(context)),
-                KeyBinding::new("left", crate::controls::tree_view::CollapseNode, Some(context)),
+                KeyBinding::new("right", TreeArrow { right: true }, Some(context)),
+                KeyBinding::new("left", TreeArrow { right: false }, Some(context)),
             ],
             Self::Navigation => vec![
                 KeyBinding::new("escape", crate::focus::EscapeFocus, Some(context)),

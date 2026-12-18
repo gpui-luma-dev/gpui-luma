@@ -160,19 +160,31 @@ impl<T: Clone + Send + Sync + 'static> TreeViewControl<T> {
             return row;
         }
         let roots = self.drag_roots(&id);
-        let label = if roots.len() > 1 {
-            format!("{} items", roots.len()).into()
-        } else if let Some(root) = roots.first().filter(|root| *root != &id) {
-            self.flat_index_for_id(root).map_or(label.clone(), |i| self.flat_cache[i].label.clone())
-        } else {
-            label
-        };
         if let Some(drag) = TreeDrag::new(config.scope, cx.entity().downgrade(), roots) {
             let template = self.model.template.clone();
+            let group_label = config.group_label.clone();
+            let pressed = id.clone();
             row = bind_drag_source(
                 row,
                 drag,
-                move |_, _, _, cx| cx.new(|_| DragPreview { label: label.clone(), template: template.clone() }),
+                move |drag, _, _, cx| {
+                    let label = match drag.keys() {
+                        [root] if *root == pressed => label.clone(),
+                        // A selected ancestor can subsume the pressed descendant.
+                        [root] => drag
+                            .source()
+                            .upgrade()
+                            .and_then(|source| {
+                                let tree = source.read(cx);
+                                tree.flat_index_for_id(root).map(|i| tree.display_label(&tree.flat_cache[i], cx).title)
+                            })
+                            .unwrap_or_else(|| label.clone()),
+                        keys => group_label
+                            .as_ref()
+                            .map_or_else(|| keys.len().to_string().into(), |label| label(keys.len()).resolve(cx)),
+                    };
+                    cx.new(|_| DragPreview { label, template: template.clone() })
+                },
                 cx,
                 Self::native_drag_event,
             );
@@ -181,6 +193,8 @@ impl<T: Clone + Send + Sync + 'static> TreeViewControl<T> {
             return row;
         }
         let parent_id = self.model.index.nodes.get(&id).and_then(|n| n.parent.clone());
+        let indent = px(node.depth as f32 * self.model.template.resolve_scale(1.0).indentation_width);
+        let rtl = is_rtl(cx);
         for position in [TreeDropPosition::Before, TreeDropPosition::Into, TreeDropPosition::After] {
             if position == TreeDropPosition::Into && !node.has_children {
                 continue;
@@ -198,8 +212,8 @@ impl<T: Clone + Send + Sync + 'static> TreeViewControl<T> {
             let zone = div()
                 .id(("drop-zone", position as usize))
                 .absolute()
-                .left(px(node.depth as f32 * self.model.template.resolve_scale(1.0).indentation_width))
-                .right_0()
+                .when(rtl, |zone| zone.right(indent).left_0())
+                .when(!rtl, |zone| zone.left(indent).right_0())
                 .border_color(gpui::transparent_black());
             #[cfg(any(test, feature = "test-support"))]
             let zone = {
@@ -260,13 +274,20 @@ impl<T: Clone + Send + Sync + 'static> TreeViewControl<T> {
         None
     }
 
-    fn pointer_location(&self, pointer: gpui::Point<gpui::Pixels>) -> Option<TreeDropLocation> {
+    fn pointer_location(&self, pointer: gpui::Point<gpui::Pixels>, cx: &App) -> Option<TreeDropLocation> {
         if !self.list_state.viewport_bounds().contains(&pointer) {
             return None;
         }
         if let Some((i, bounds)) = self.row_at(pointer) {
             let row = &self.flat_cache[i];
-            if !row.enabled {
+            // Edge scrolling accepts the same region as the visible drop marker.
+            let inset = px(row.depth as f32 * self.model.template.resolve_scale(1.0).indentation_width);
+            let from_start = if is_rtl(cx) {
+                bounds.right() - pointer.x
+            } else {
+                pointer.x - bounds.left()
+            };
+            if !row.enabled || from_start < inset {
                 return None;
             }
             let fraction = (pointer.y - bounds.top()).as_f32() / bounds.size.height.as_f32().max(1.0);
@@ -305,7 +326,7 @@ impl<T: Clone + Send + Sync + 'static> TreeViewControl<T> {
                 && cx.has_active_drag()
                 && owner
                     .upgrade()
-                    .and_then(|entity| entity.read(cx).pointer_location(window.mouse_position()))
+                    .and_then(|entity| entity.read(cx).pointer_location(window.mouse_position(), cx))
                     .and_then(|location| Self::proposal(&owner, &drag, location, cx))
                     .is_some_and(|proposal| proposal.validate(cx).is_ok());
             let _ = owner.update(cx, |tree, cx| {

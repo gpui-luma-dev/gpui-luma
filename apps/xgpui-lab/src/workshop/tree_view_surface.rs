@@ -3,14 +3,15 @@
 //! through the tree's theme; `:selected` keeps the selection, and without it no row is selected. A tree lays
 //! out a virtualized list, so each State matrix cell is a small tree of its own, drawn in that cell's states.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, Context, Entity, Hsla, SharedString, Subscription, Window, div, prelude::*, px};
 use xgpui_luma::controls::tree_view::{
     StyledTreeView, ThemedTreeViewTemplate, TreeNode, TreeView, TreeViewBuilder, TreeViewEvent, TreeViewPalette,
-    TreeViewScale, TreeViewTheme,
+    TreeViewScale, TreeViewTheme, TreeDropProposal, TreeDropPosition, TreeViewDragDrop, TreeViewSelectionMode,
 };
 use xgpui_luma::style::lss::Theme;
 use xgpui_luma::style::{StyleBinding, ThemeSource};
@@ -18,7 +19,11 @@ use xgpui_luma::theme::{InteractionState, MetricTokens};
 
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
-use crate::theme::Look;
+use crate::theme::{Look, ColorVizLookExt};
+use crate::lab_controls::{Choice, labels};
+use super::choice_labels::{language_picker, messages};
+use xgpui_luma::prelude::Label;
+use xgpui_luma_l10n::Localizer;
 
 /// The `.lss` states a row reads, and `focused` for the keyboard outline.
 const STATES: [&str; 5] = ["hover", "pressed", "focused", "selected", "disabled"];
@@ -49,6 +54,94 @@ fn cell_nodes() -> Vec<TreeNode<()>> {
             ])
             .expanded(true),
     ]
+}
+
+fn display_label(id: &str, descriptions: bool) -> Label {
+    use messages::*;
+    let (title, description) = match id {
+        "projects" => (msg_tree_projects(), msg_tree_projects_description()),
+        "budget" => (msg_tree_budget(), msg_tree_budget_description()),
+        "playground" => (msg_tree_playground(), msg_tree_playground_description()),
+        "display" => (msg_tree_display(), msg_tree_display_description()),
+        "spacing" => (msg_tree_spacing(), msg_tree_spacing_description()),
+        "legacy" => (msg_tree_legacy(), msg_tree_legacy_description()),
+        "holiday" => (msg_tree_holiday(), msg_tree_holiday_description()),
+        "typography" => (msg_tree_typography(), msg_tree_typography_description()),
+        _ => unreachable!("unknown workshop node"),
+    };
+    let label = Label::new(title);
+    if descriptions {
+        label.description(description)
+    } else {
+        label
+    }
+}
+
+fn take_node(nodes: &mut Vec<TreeNode<()>>, id: &SharedString) -> Option<TreeNode<()>> {
+    if let Some(index) = nodes.iter().position(|node| node.id == *id) {
+        return Some(nodes.remove(index));
+    }
+    nodes.iter_mut().find_map(|node| take_node(&mut node.children, id))
+}
+
+fn children_of<'a>(
+    nodes: &'a mut Vec<TreeNode<()>>,
+    parent: Option<&SharedString>,
+) -> Option<&'a mut Vec<TreeNode<()>>> {
+    let Some(id) = parent else { return Some(nodes) };
+    for node in nodes {
+        if node.id == *id {
+            return Some(&mut node.children);
+        }
+        if let Some(found) = children_of(&mut node.children, parent) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+// Work on a snapshot so a failed move leaves every subtree intact.
+fn drop_nodes(proposal: TreeDropProposal<()>, _: &mut Window, cx: &mut App) {
+    if let Err(error) = proposal.validate(cx) {
+        proposal.rejected(error, cx);
+        return;
+    }
+    let Some(tree) = proposal.target() else { return };
+    let location = proposal.location();
+    if location.anchor_id.as_ref().is_some_and(|id| proposal.node_ids().contains(id)) {
+        proposal.committed(false, cx);
+        return;
+    }
+    let mut nodes = tree.read(cx).items().to_vec();
+    let moving = proposal.node_ids().iter().map(|id| take_node(&mut nodes, id)).collect::<Option<Vec<_>>>();
+    let Some(children) = children_of(&mut nodes, location.parent_id.as_ref()) else {
+        proposal.rejected("Missing folder", cx);
+        return;
+    };
+    let index = match location.position {
+        TreeDropPosition::Into => Some(children.len()),
+        position => children
+            .iter()
+            .position(|node| Some(&node.id) == location.anchor_id.as_ref())
+            .map(|index| index + usize::from(position == TreeDropPosition::After)),
+    };
+    let (Some(index), Some(moving)) = (index, moving) else {
+        proposal.rejected("Missing file", cx);
+        return;
+    };
+    children.splice(index..index, moving);
+    fn same_order(a: &[TreeNode<()>], b: &[TreeNode<()>]) -> bool {
+        a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.id == b.id && same_order(&a.children, &b.children))
+    }
+    let changed = !same_order(&nodes, tree.read(cx).items());
+    if changed {
+        let result = tree.update(cx, |tree, cx| tree.replace_items(nodes, cx));
+        if let Err(error) = result {
+            proposal.rejected(error.to_string(), cx);
+            return;
+        }
+    }
+    proposal.committed(changed, cx);
 }
 
 /// The tree from a theme's `tree_view` control, every row in the picked states when some are pinned.
@@ -108,15 +201,46 @@ impl Render for TreeHost {
 pub(super) struct TreeViewSurface {
     tree: TreeView<()>,
     host: Entity<TreeHost>,
+    language: Choice,
+    content: Choice,
+    descriptions: Rc<Cell<bool>>,
     /// Each matrix cell's tree, made with the theme last bound.
     cells: RefCell<HashMap<SharedString, TreeView<()>>>,
 }
 
 impl TreeViewSurface {
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let tree = TreeViewBuilder::new("workshop-sdk-tree").items(nodes()).spawn(cx);
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let language = language_picker("tree-view", look, cx);
+        let descriptions = Rc::new(Cell::new(true));
+        let details = descriptions.clone();
+        let content = Choice::new(
+            "tree-view-content",
+            "Content",
+            look,
+            labels(&["Label only", "Label + description"]),
+            1,
+            cx,
+            move |side, index, cx| {
+                details.set(index == 1);
+                side.bind_control(cx);
+                cx.notify();
+            },
+        );
+        let details = descriptions.clone();
+        let drag = TreeViewDragDrop::new(cx.entity_id(), drop_nodes)
+            .drag_selected(true)
+            .group_label(messages::msg_tree_moving);
+        let tree = TreeViewBuilder::new("workshop-sdk-tree")
+            .items(nodes())
+            .display_label(move |id, _| display_label(id, details.get()))
+            .aria_label(messages::msg_tree_files())
+            .selection_mode(TreeViewSelectionMode::Extended)
+            .scrollbar_template(look.scrollbar_template())
+            .drag_drop(drag)
+            .spawn(cx);
+        cx.observe_global::<Localizer>(|side, cx| side.bind_control(cx)).detach();
         let host = cx.new(|_| TreeHost { tree: tree.clone() });
-        Box::new(Self { tree, host, cells: RefCell::default() })
+        Box::new(Self { tree, host, language, content, descriptions, cells: RefCell::default() })
     }
 
     /// The SDK tree view, for tests.
@@ -135,6 +259,14 @@ impl SurfaceControl for TreeViewSurface {
         self.host.clone().into()
     }
 
+    fn options(&self) -> Option<AnyElement> {
+        Some(self.language.clone().into_any_element())
+    }
+
+    fn design_options(&self) -> Option<AnyElement> {
+        Some(self.content.clone().into_any_element())
+    }
+
     /// The tree fills the size the stage gives it, which can be dragged.
     fn stage_width(&self) -> Option<f32> {
         Some(STAGE_SIZE.0)
@@ -146,7 +278,9 @@ impl SurfaceControl for TreeViewSurface {
 
     fn bind(&self, theme: Theme, pinned: Option<&StateSet>, cx: &mut App) {
         // Design mode pins the picked states on the first row only; the others draw at rest (#397).
-        let rows = pinned.map(|states| states.first_item_override(SharedString::from("projects")));
+        let rows = pinned.and_then(|states| {
+            self.tree.read(cx).items().first().map(|node| states.first_item_override(node.id.clone()))
+        });
         let template = template(PinnedTreeTheme::new(theme, None));
         self.tree.update(cx, |tree, cx| {
             tree.set_template(template, cx);
@@ -193,10 +327,21 @@ impl SurfaceControl for TreeViewSurface {
             .entry(id.clone())
             .or_insert_with(|| {
                 let theme = PinnedTreeTheme::new(theme.clone(), Some(states.clone()));
-                TreeViewBuilder::new(id).items(cell_nodes()).enabled(false).template(template(theme)).spawn(cx)
+                let details = self.descriptions.get();
+                TreeViewBuilder::new(id)
+                    .items(cell_nodes())
+                    .display_label(move |id, _| display_label(id, details))
+                    .aria_label(messages::msg_tree_files())
+                    .enabled(false)
+                    .template(template(theme))
+                    .spawn(cx)
             })
             .clone();
-        div().w(px(240.)).h(px(96.)).child(tree).into_any_element()
+        div()
+            .w(px(240.))
+            .h(px(if self.descriptions.get() { 158. } else { 96. }))
+            .child(tree)
+            .into_any_element()
     }
 
     #[cfg(all(test, feature = "test-support"))]
@@ -212,6 +357,85 @@ mod tests {
     use super::*;
     use crate::workshop::surface_page::WorkMode;
     use crate::workshop::tests_support::open_surface;
+
+    #[test]
+    fn localized_rows_reflow_and_mirror_navigation_without_replacing_nodes() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "tree-view");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (tree, language, content) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<TreeViewSurface>().unwrap();
+            (surface.tree(), surface.language.clone(), surface.content.clone())
+        });
+        tree.update(cx, |tree, cx| tree.set_motion_enabled(false, cx));
+        cx.run_until_parked();
+        let root = cx.debug_bounds("tree-disclosure-projects").unwrap();
+        let nested = cx.debug_bounds("tree-disclosure-playground").unwrap();
+        assert!(nested.left() > root.left());
+        let row = cx.debug_bounds("workshop-sdk-tree/node/budget").unwrap();
+        cx.simulate_click(row.center(), Default::default());
+        cx.update(|_, cx| language.select(1, cx));
+        cx.run_until_parked();
+        let rtl_root = cx.debug_bounds("tree-disclosure-projects").unwrap();
+        let rtl_nested = cx.debug_bounds("tree-disclosure-playground").unwrap();
+        assert!(rtl_root.left() > row.center().x && rtl_nested.left() < rtl_root.left());
+        cx.update(|_, cx| {
+            let tree = tree.read(cx);
+            assert!(tree.selected_ids().contains("budget"));
+            assert_eq!(tree.items()[0].label.as_ref(), "Projects");
+            assert_eq!(display_label("projects", true).resolve(cx).title.as_ref(), "المشاريع");
+        });
+        cx.simulate_keystrokes("down left left");
+        cx.run_until_parked();
+        cx.update(|_, cx| assert_eq!(tree.read(cx).active_node_id().unwrap().as_ref(), "display"));
+        cx.simulate_keystrokes("right right");
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert!(!tree.read(cx).is_expanded(&"playground".into()));
+            assert!(tree.read(cx).is_expanded(&"projects".into()));
+        });
+        side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+        cx.update(|_, cx| content.select(0, cx));
+        cx.run_until_parked();
+        let compact = cx.debug_bounds("workshop-sdk-tree/node/budget").unwrap();
+        assert!(compact.size.height < row.size.height);
+        cx.update(|_, cx| assert!(tree.read(cx).selected_ids().contains("budget")));
+    }
+
+    #[test]
+    fn drop_into_a_nested_folder_mirrors_the_target_and_preserves_selection() {
+        for rtl in [false, true] {
+            let mut app = TestAppContext::single();
+            let (page, cx) = open_surface(&mut app, "tree-view");
+            let side = cx.update(|_, cx| page.read(cx).side());
+            let (tree, language) = cx.update(|_, cx| {
+                let surface = side.read(cx).control_as::<TreeViewSurface>().unwrap();
+                (surface.tree(), surface.language.clone())
+            });
+            tree.update(cx, |tree, cx| tree.set_motion_enabled(false, cx));
+            cx.update(|_, cx| language.select(usize::from(rtl), cx));
+            cx.run_until_parked();
+            let source = cx.debug_bounds("workshop-sdk-tree/node/budget").unwrap().center();
+            let folder = cx.debug_bounds("workshop-sdk-tree/node/playground").unwrap();
+            cx.simulate_click(source, Default::default());
+            cx.simulate_mouse_down(source, gpui::MouseButton::Left, Default::default());
+            cx.simulate_mouse_move(source + gpui::point(px(15.), px(0.)), gpui::MouseButton::Left, Default::default());
+            cx.simulate_mouse_move(folder.center(), gpui::MouseButton::Left, Default::default());
+            cx.run_until_parked();
+            let zone = cx.debug_bounds("workshop-sdk-tree-playground-Into").unwrap();
+            assert_eq!(zone.left() == folder.left(), rtl);
+            assert_eq!(zone.right() == folder.right(), !rtl);
+            cx.simulate_mouse_up(folder.center(), gpui::MouseButton::Left, Default::default());
+            cx.run_until_parked();
+            cx.update(|_, cx| {
+                let tree = tree.read(cx);
+                let children = &tree.items()[0].children;
+                assert_eq!(children.len(), 1);
+                assert_eq!(children[0].children.last().unwrap().id.as_ref(), "budget");
+                assert!(tree.selected_ids().contains("budget"));
+            });
+        }
+    }
 
     #[test]
     fn the_tree_view_page_expands_selects_and_pins_its_states() {

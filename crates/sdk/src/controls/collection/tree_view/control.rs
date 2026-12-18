@@ -83,6 +83,10 @@ where
     },
 }
 
+fn is_rtl(cx: &App) -> bool {
+    crate::infra::label::ReadingDirection::of(cx) == crate::infra::popup_placement::LayoutDirection::RightToLeft
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum TreeDirection {
     Previous,
@@ -379,10 +383,8 @@ where
     }
 
     pub fn set_template(&mut self, template: std::sync::Arc<dyn super::TreeViewTemplate<T>>, cx: &mut Context<Self>) {
-        self.cancel_position();
         self.model.template = template;
-        self.list_state.remeasure();
-        cx.notify();
+        self.invalidate_measurements(cx);
     }
 
     /// Draw each row in the state `map` gives it, from its node id and the state input gives it, or as input gives it
@@ -781,6 +783,36 @@ where
         }
     }
 
+    fn display_label(&self, node: &FlatNodeWrapper<T>, cx: &App) -> crate::infra::label::ResolvedLabel {
+        self.model
+            .display_label
+            .as_ref()
+            .map_or_else(|| crate::infra::label::Label::new(node.label.clone()), |label| label(&node.id, &node.data))
+            .resolve(cx)
+    }
+
+    /// Remeasure the current projection after a locale or label-content change.
+    /// Preserve expansion and selection. Keep a fully visible active row in view
+    /// and respect scrolling away from it.
+    pub fn invalidate_measurements(&mut self, cx: &mut Context<Self>) {
+        let viewport = self.list_state.viewport_bounds();
+        let visible_active = self
+            .active_node_id
+            .as_ref()
+            .filter(|id| {
+                self.flat_index_for_id(id)
+                    .and_then(|index| self.list_state.bounds_for_item(index))
+                    .is_some_and(|row| row.top() >= viewport.top() && row.bottom() <= viewport.bottom())
+            })
+            .cloned();
+        self.cancel_position();
+        self.list_state.remeasure();
+        if let Some(id) = visible_active {
+            self.scroll_to(id, cx);
+        }
+        cx.notify();
+    }
+
     fn render_row(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let Some(node) = self.flat_cache.get(index) else {
             return div().into_any_element();
@@ -803,15 +835,33 @@ where
         };
         let state = self.item_state_override.as_ref().map_or(state, |map| map(&node.id, state));
 
+        let label = self.display_label(node, cx);
+        let mut disclosure = &self.model.disclosure_icons;
+        let mirrored;
+        if node.has_children
+            && !self.model.disclosure_icons_explicit
+            && label.direction == crate::infra::popup_placement::LayoutDirection::RightToLeft
+            && matches!(
+                disclosure.collapsed,
+                crate::infra::icon::IconSource::Lucide(lucide_svg_static::Icon::ChevronRight)
+            )
+        {
+            mirrored = crate::infra::icon::DisclosureIcons::new(
+                disclosure.expanded.clone(),
+                lucide_svg_static::Icon::ChevronLeft,
+            );
+            disclosure = &mirrored;
+        }
         let render_node = FlatTreeNode {
             id: &node.id,
-            label: &node.label,
+            label: &label.title,
+            display_label: &label,
             icon: node.icon,
             depth: node.depth,
             has_children: node.has_children,
             expanded: self.is_expanded(&node.id),
             expand_progress: node.expand_progress,
-            disclosure_icons: &self.model.disclosure_icons,
+            disclosure_icons: disclosure,
             row_height_factor: node.row_height_factor,
             enabled: item_enabled,
             state,
@@ -831,13 +881,14 @@ where
             self.model.template.render_node(&render_node, handlers, window, cx)
         };
         let id = node.id.clone();
-        let label = node.label.clone();
         let row = div()
             .id((id.clone(), 0usize))
             .relative()
             .role(gpui::Role::TreeItem)
             .aria_level(node.depth + 1)
-            .aria_label(label.clone())
+            .aria_label(label.title.clone())
+            .when_some(label.description.clone(), |row, text| row.aria_description(text))
+            .when(!item_enabled, |row| row.a11y_synthetic_children(|tree| tree.parent_node().set_disabled()))
             .aria_selected(selected)
             .when(node.has_children, |row| row.aria_expanded(render_node.expanded))
             .when(active, |row| row.aria_active_descendant())
@@ -849,7 +900,7 @@ where
             row.debug_selector(move || format!("{}/node/{}", tree_id, debug_node_id))
         };
         let key = id.clone();
-        let row = self.bind_row_drag(row, id, label, index, cx);
+        let row = self.bind_row_drag(row, id, label.title, index, cx);
         self.drop_layout.item(key, row)
     }
 
@@ -1208,6 +1259,14 @@ where
             .template
             .render(&render_model, body, window, cx)
             .role(gpui::Role::Tree)
+            .when_some(self.model.aria_label.as_ref(), |root, label| root.aria_label(label.resolve(cx)))
+            .when(
+                matches!(
+                    self.model.selection_policy.mode,
+                    TreeViewSelectionMode::Multiple | TreeViewSelectionMode::Extended
+                ),
+                |root| root.a11y_synthetic_children(|tree| tree.parent_node().set_multiselectable()),
+            )
             .cancel_drag_on_escape()
             .track_focus(&self.focus_handle)
             // A preserving tree claims the press before GPUI focuses it; see `PointerFocusPolicy::claim_press`.
@@ -1260,6 +1319,15 @@ where
                     this.handle_last(event, window, cx);
                 } else {
                     cx.propagate();
+                }
+            }))
+            .on_action(cx.listener(|this, arrow: &crate::key_handling::TreeArrow, window, cx| {
+                if !this.model.enabled || !this.focus_handle.is_focused(window) {
+                    cx.propagate();
+                } else if arrow.right != is_rtl(cx) {
+                    this.handle_expand_focused_node(&ExpandNode, window, cx);
+                } else {
+                    this.handle_collapse_focused_node(&CollapseNode, window, cx);
                 }
             }))
             .on_action(cx.listener(|this, event, window, cx| {

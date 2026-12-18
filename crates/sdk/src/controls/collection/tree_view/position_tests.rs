@@ -77,6 +77,67 @@ fn centered(tree: &TreeViewControl<usize>, id: &str) {
 }
 
 #[test]
+fn localized_rows_resolve_on_demand_and_remeasure_without_changing_sort_or_filter() {
+    use std::cell::Cell;
+    use crate::infra::label::{Label, UiText};
+    let mut app = TestAppContext::single();
+    let detailed = Rc::new(Cell::new(false));
+    let resolved = Rc::new(RefCell::new(HashSet::new()));
+    let (page, cx) = app.add_window_view(|_, cx| {
+        let detailed = detailed.clone();
+        let resolved = resolved.clone();
+        let tree = TreeViewBuilder::new("localized-tree")
+            .items((0..1_000).map(|i| TreeNode::new(i.to_string(), format!("File {i:03}"), i)))
+            .filter(|node| !node.label.ends_with('9'))
+            .sort(|a, b| b.label.cmp(&a.label))
+            .display_label(move |id, &number| {
+                resolved.borrow_mut().insert(id.to_owned());
+                let label = Label::new(UiText::localized(move |_| format!("ملف {number}").into()));
+                if detailed.get() {
+                    label.description("تفاصيل الملف")
+                } else {
+                    label
+                }
+            })
+            .spawn(cx);
+        Page { tree, height: 120.0 }
+    });
+    let tree = cx.update(|_, app| page.read(app).tree.clone());
+    settle(cx);
+    assert!(!resolved.borrow().contains("500"), "an offscreen row should not be formatted");
+    let mut compact = px(0.);
+    for details in [false, true] {
+        detailed.set(details);
+        tree.update(cx, |tree, cx| {
+            if details {
+                tree.invalidate_measurements(cx);
+            } else {
+                tree.select_node_by_id("500", cx);
+                assert!(tree.scroll_to_center("500", cx));
+            }
+        });
+        settle(cx);
+        cx.update(|_, app| {
+            let tree = tree.read(app);
+            assert_eq!(tree.visible_ids().len(), 900);
+            assert_eq!(tree.flat_cache[0].id.as_ref(), "998");
+            assert_eq!(tree.flat_cache[0].label.as_ref(), "File 998");
+            assert!(resolved.borrow().contains("500"));
+            let row = bounds(tree, "500");
+            let viewport = tree.list_state.viewport_bounds();
+            assert!(row.top() >= viewport.top() && row.bottom() <= viewport.bottom() + px(0.5));
+            assert!(tree.selected_ids().contains("500"));
+            if details {
+                assert!(row.size.height > compact);
+            } else {
+                centered(tree, "500");
+                compact = row.size.height;
+            }
+        });
+    }
+}
+
+#[test]
 fn immediate_positioning_uses_measured_bounds_and_clamps_without_selection_or_focus() {
     for varied in [false, true] {
         let mut app = TestAppContext::single();

@@ -221,6 +221,48 @@ In RTL the right half of a card accepts a drop before it. The left half accepts
 a drop after it. The host always receives a logical insertion key from
 `proposal.before()`, with `None` for the end of the list.
 
+## Tree View
+
+Use `display_label` when the text a person sees differs from the source text
+used to filter or sort siblings. The callback receives the stable ID and a
+reference to the node data. Plain trees continue to show `TreeNode::label`.
+
+```rust
+TreeViewBuilder::new("files")
+    .items(nodes)
+    .sort(|a, b| a.label.cmp(&b.label))
+    .display_label(|_, file| {
+        Label::new(file.name.clone()).description(file.kind.message())
+    })
+    .aria_label(msg_tree_files())
+    .drag_drop(TreeViewDragDrop::new(scope, drop_nodes)
+        .drag_selected(true)
+        .group_label(msg_tree_moving))
+    .spawn(cx)
+```
+
+The example keeps filenames literal and localizes file types. The title can
+also be a message. The default template measures wrapped descriptions using
+the LSS `description` part and `description_gap`. On locale or content changes,
+call `tree.invalidate_measurements(cx)` to refresh cached heights. Installing
+a new template already does this.
+
+The title names the tree item and its single-node drag preview. Supporting
+text is the accessible description. A group preview counts the moving roots
+once, including each selected descendant through its moving ancestor. Without
+`group_label` the preview shows just the number.
+
+In RTL, Left expands or enters a branch and Right collapses or returns to a
+parent. Named `ExpandNode` and `CollapseNode` actions keep their meaning.
+Indentation, the default disclosure arrow, the scrollbar and drop targets
+mirror together. Explicit disclosure icons are preserved. Before and After
+retain their vertical order.
+
+Custom rows can keep using `FlatTreeNode::label` for the resolved title or read
+`display_label` for the full label. Direct struct literals must supply the new
+`FlatTreeNode::display_label` and `TreeViewPalette` description fields. The
+source node and stored data formats are unchanged.
+
 ## SearchSelector
 
 ```rust
