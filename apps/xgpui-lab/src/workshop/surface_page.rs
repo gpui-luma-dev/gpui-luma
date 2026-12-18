@@ -293,11 +293,11 @@ impl InspectorColumn {
             let ids = files.clone();
             xgpui_luma_look_radix::Tabs::new("workshop-surface-stylesheets")
                 .look(look.as_ref())
-                .items(
-                    files
-                        .iter()
-                        .map(|file| xgpui_luma::controls::tabs::TabsItem::new(file.clone()).label(file.clone())),
-                )
+                .items(files.iter().map(|file| {
+                    // Keep the source path as the ID. Three full paths obscure SearchSelector's inspector.
+                    let name = file.rsplit('/').next().unwrap_or(file).trim_end_matches(".lss");
+                    xgpui_luma::controls::tabs::TabsItem::new(file.clone()).label(name.to_owned())
+                }))
                 .active(files[0].clone())
                 .on_selection_changed(cx, move |this: &mut Self, id, _, cx| {
                     this.active = ids.iter().position(|file| *file == *id).unwrap_or(0);

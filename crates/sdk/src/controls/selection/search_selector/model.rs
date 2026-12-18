@@ -8,6 +8,7 @@ use std::sync::Arc;
 use gpui::{App, AppContext, Entity, IntoElement, SharedString};
 
 use super::behavior::SelectionItem;
+use crate::infra::label::UiText;
 use super::control::SearchSelectorControl;
 use crate::controls::autocomplete::{AutocompleteTheme, default_autocomplete_theme};
 use super::item_template::{
@@ -22,7 +23,9 @@ use super::template::{
     default_search_selector_template, template_with_modifier,
 };
 use crate::controls::scrollbar::{ScrollbarTemplate, default_scrollbar_template};
-use crate::controls::selector::{SelectorTheme, SelectorTriggerStyle, default_selector_theme};
+use crate::controls::selector::{
+    SelectorItem, SelectorItemLike, SelectorTheme, SelectorTriggerStyle, default_selector_theme,
+};
 use crate::controls::textfield::{TextFieldTemplate, default_textfield_template};
 
 #[derive(Clone)]
@@ -32,9 +35,11 @@ pub struct SearchSelectorModel {
     pub(crate) geometry: crate::theme::stylesheet::SearchSelectorGeometry,
     pub(crate) id: SharedString,
     pub(crate) items: Vec<SelectionItem>,
-    pub(crate) placeholder: SharedString,
-    pub(crate) search_placeholder: SharedString,
-    pub(crate) no_matches_text: SharedString,
+    // The shared filter operates on plain text. Retain the sources only for localized rows.
+    selector_items: Vec<SelectorItem>,
+    pub(crate) placeholder: UiText,
+    pub(crate) search_placeholder: UiText,
+    pub(crate) no_matches_text: UiText,
     pub(crate) enabled: bool,
     /// Build the diagnostic status line (search status, selection, last event and key); off by default.
     pub(crate) debug_status: bool,
@@ -59,6 +64,46 @@ pub struct SearchSelectorModel {
     pub(crate) item_template: Option<SearchSelectorItemTemplate<SelectionItem>>,
     pub(crate) autocomplete_theme: Arc<dyn AutocompleteTheme>,
     pub(crate) popup_menu: crate::controls::popup_menu::MenuSource,
+}
+
+impl SearchSelectorModel {
+    pub(super) fn replace_items(&mut self, items: impl IntoIterator<Item = SelectionItem>) {
+        self.selector_items.clear();
+        self.items = items.into_iter().collect();
+    }
+
+    pub(super) fn replace_selector_items(&mut self, items: impl IntoIterator<Item = SelectorItem>) {
+        self.selector_items = items.into_iter().collect();
+        self.items = self
+            .selector_items
+            .iter()
+            .map(|source| {
+                let mut item = SelectionItem::new(source.id().clone(), "").enabled(source.is_enabled());
+                item.trailing_icon = source.icon_ref().and_then(|icon| icon.lucide());
+                item
+            })
+            .collect();
+    }
+
+    /// Resolve just the selected title when the rest of the list is off screen.
+    pub(super) fn title(&self, index: usize, cx: &App) -> SharedString {
+        match self.selector_items.get(index) {
+            Some(source) => source.resolve_label(cx).title,
+            None => self.items[index].label.clone(),
+        }
+    }
+
+    /// Keep the filter's plain text in sync with the displayed rows. Only titles affect matching.
+    pub(super) fn resolve_labels(&mut self, cx: &App) -> bool {
+        let mut changed = false;
+        for (source, item) in self.selector_items.iter().zip(&mut self.items) {
+            let label = source.resolve_label(cx);
+            changed |= item.label != label.title;
+            item.label = label.title;
+            item.description = label.description;
+        }
+        changed
+    }
 }
 
 pub struct SearchSelectorBuilder {
@@ -200,6 +245,19 @@ impl SearchSelectorBuilder {
         })
     }
 
+    /// Use the same localized items as Selector. Only the current title participates in search.
+    pub fn from_selector_items(id: impl Into<SharedString>, items: impl IntoIterator<Item = SelectorItem>) -> Self {
+        let mut builder = Self::new(id, []);
+        builder.model.replace_selector_items(items);
+        builder.initial_selected_id = builder
+            .model
+            .selector_items
+            .iter()
+            .find(|item| item.is_selected() && item.is_enabled())
+            .map(|item| item.id().clone());
+        builder
+    }
+
     pub fn new(id: impl Into<SharedString>, items: impl IntoIterator<Item = SelectionItem>) -> Self {
         Self {
             callbacks: Default::default(),
@@ -211,9 +269,10 @@ impl SearchSelectorBuilder {
                 geometry: crate::theme::stylesheet::SearchSelectorGeometry::sdk(),
                 id: id.into(),
                 items: items.into_iter().collect(),
-                placeholder: SharedString::default(),
-                search_placeholder: SharedString::default(),
-                no_matches_text: "No matches".into(),
+                selector_items: Vec::new(),
+                placeholder: "".into(),
+                search_placeholder: "".into(),
+                no_matches_text: "".into(),
                 enabled: true,
                 debug_status: false,
                 scroll_interaction: crate::interaction::ScrollInteraction::VIEWPORT,
@@ -262,24 +321,24 @@ impl SearchSelectorBuilder {
     }
 
     pub fn items(mut self, items: impl IntoIterator<Item = SelectionItem>) -> Self {
-        self.model.items = items.into_iter().collect();
+        self.model.replace_items(items);
         self
     }
 
     /// Hint for the unselected trigger. Defaults to empty.
-    pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    pub fn placeholder(mut self, placeholder: impl Into<UiText>) -> Self {
         self.model.placeholder = placeholder.into();
         self
     }
 
     /// Hint for the popup search field, independent of the trigger. Defaults to empty.
-    pub fn search_placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    pub fn search_placeholder(mut self, placeholder: impl Into<UiText>) -> Self {
         self.model.search_placeholder = placeholder.into();
         self
     }
 
-    /// Text for the empty results row. Defaults to "No matches" and never becomes a selectable item.
-    pub fn no_matches_text(mut self, text: impl Into<SharedString>) -> Self {
+    /// Text for the empty results row. Defaults to empty and never becomes a selectable item.
+    pub fn no_matches_text(mut self, text: impl Into<UiText>) -> Self {
         self.model.no_matches_text = text.into();
         self
     }

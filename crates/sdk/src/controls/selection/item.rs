@@ -8,13 +8,15 @@ pub struct SelectionItem {
     pub id: SharedString,
     /// Display and search text. Multiple options may share a label.
     pub label: SharedString,
+    /// Optional supporting text in SearchSelector rows. Never part of filtering or completion.
+    pub description: Option<SharedString>,
     pub enabled: bool,
     pub trailing_icon: Option<LucideIcon>,
 }
 
 impl SelectionItem {
     pub fn new(id: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
-        Self { id: id.into(), label: label.into(), enabled: true, trailing_icon: None }
+        Self { id: id.into(), label: label.into(), description: None, enabled: true, trailing_icon: None }
     }
 
     /// Plain text used for display, matching and selection event snapshots.

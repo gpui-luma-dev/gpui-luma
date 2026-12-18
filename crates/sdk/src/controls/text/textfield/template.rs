@@ -189,7 +189,13 @@ impl TextFieldTemplate for ThemedTextFieldTemplate {
         _cx: &mut App,
     ) -> Stateful<Div> {
         let mut look = FieldValues::read(&model.style);
-        let show_placeholder = model.value.is_empty() && !model.state.focused;
+        let placeholder_opacity = if !model.value.is_empty() {
+            0.
+        } else if model.state.focused {
+            model.style.root().number("focused_placeholder_opacity").clamp(0., 1.)
+        } else {
+            1.
+        };
         let chars = model.value.chars().collect::<Vec<_>>();
         let cursor = model.state.cursor.min(chars.len());
         let selection = model.state.selection_range();
@@ -285,7 +291,7 @@ impl TextFieldTemplate for ThemedTextFieldTemplate {
             .h(px(look.typography.line_height))
             .overflow_hidden()
             .text_color(look.placeholder)
-            .child(div().opacity(if show_placeholder { 1.0 } else { 0.0 }).child(model.placeholder.clone()))
+            .child(div().opacity(placeholder_opacity).child(model.placeholder.clone()))
             .child(editor_viewport.absolute().inset_0());
 
         if let Some(icon) = model.prefix_icon {

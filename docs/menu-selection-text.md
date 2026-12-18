@@ -1,7 +1,7 @@
 # Menu and selection text
 
 The SDK keeps application identity, display text, and template output separate.
-Selector accepts literal text and localized messages. The other controls
+Selector and SearchSelector accept literal text and localized messages. The other controls
 described here still use literal `SharedString` values.
 
 ## Selector
@@ -29,6 +29,36 @@ Existing string labels still work. In custom templates, use
 description. `SelectorItem::label_text()` returns only literal titles.
 Build selector items on the UI thread because their messages may retain
 UI-thread data.
+
+## SearchSelector
+
+```rust
+SearchSelectorBuilder::from_selector_items("quality", [
+    SelectorItem::new("high")
+        .label(Label::new(msg_quality()).description(msg_quality_description())),
+    SelectorItem::new("standard").label(msg_standard()),
+])
+.placeholder(msg_select_quality())
+.search_placeholder(msg_search_quality())
+.no_matches_text(msg_no_matches())
+.spawn(cx)
+```
+
+The trigger shows the selected title. The popup searches the translated title
+and can show a description below it. A locale change while searching refreshes
+the results and keeps the query, focus and committed ID. Zero matches leaves the
+field open for editing. Clearing the query restores all rows. Neither action
+emits a selection or clears the committed value.
+
+Use `set_selector_items` to replace localized choices. The existing
+`SearchSelectorBuilder::new` and `set_items` accept plain `SelectionItem` values.
+Custom row templates receive the current title in `item.label` and optional
+supporting text in `item.description`. The filter and callbacks use only the title.
+
+The trigger reads `selector.search_icon_position`. The popup reads
+`floating_menu.checkmark_position`. Each accepts a fixed side or the same
+directional mappings as Selector. The popup keeps its empty field hint visible
+on focus by overriding `textfield.focused_placeholder_opacity` to 1.
 
 ## Identity and events
 
@@ -59,20 +89,22 @@ content without changing what callbacks receive.
   Selecting an item whose label is empty still counts as a selection.
 - Set `placeholder` explicitly on ComboBox, Autocomplete and SearchSelector to
   retain a prompt. SearchSelector's `search_placeholder` belongs to the popup
-  input. These hints default to empty. The separate `no_matches_text` setting
-  retains the default “No matches” and never creates an item.
+  input. Both hints and `no_matches_text` default to empty. Supply the app's
+  own empty-results message to replace the previous English default.
 - `ThemedSelectorTemplate::with_selected_item_template` customizes the selected
   trigger independently. Without an override, the trigger continues to reuse
   the popup row template. Neither template runs for the placeholder.
 
-The SDK owns these semantics across looks. The shared filterable
-`SelectionItem` keeps its public fields, constructor and import paths.
+The SDK owns these semantics across looks. `SelectionItem::new` and its import
+paths are unchanged. Add `description: None` to existing struct literals or use
+the constructor. Exhaustive patterns must include the new field or use `..`.
+Build SearchSelector on the UI thread, since it can retain localized messages.
 `label_text()` provides the same plain text to filtering, templates and events.
 The changes preserve callback signatures and introduce no serialized data changes.
 
 ## Deferred work
 
-Before supporting live changes in editable controls, decide how to refresh
+Before supporting live changes in ComboBox and Autocomplete, decide how to refresh
 a committed value without overwriting an in-progress query. Review search
 matching, measured text widths, empty results and split-button accessibility
 instructions together. Keep language-specific rules out of look styles.

@@ -105,6 +105,35 @@ impl MenuStyle {
         self.rest.part(PartId::new("description"))
     }
 
+    pub(crate) fn described_row_height(&self) -> f32 {
+        let description = self.description();
+        let lines = self.item().typography(14., 20.).line_height
+            + self.panel().number("description_gap")
+            + description.typography(12., 16.).line_height
+            + 2. * description.number("padding_y");
+        self.item().number("height").max(lines)
+    }
+
+    pub(crate) fn selector_label(
+        &self,
+        label: &crate::infra::label::ResolvedLabel,
+        id: &SharedString,
+        index: usize,
+    ) -> Div {
+        let description = self.description();
+        let typography = description.typography(12., 16.);
+        let details = div()
+            .debug_selector(|| format!("{id}-description-{index}"))
+            .text_size(px(typography.size))
+            .line_height(px(typography.line_height))
+            .font_weight(typography.weight)
+            .opacity(description.opacity());
+        label
+            .block(details, self.panel().number("description_gap"))
+            .debug_selector(|| format!("{id}-label-{index}"))
+            .when(label.description.is_some(), |block| block.py(px(description.number("padding_y"))))
+    }
+
     pub fn separator(&self) -> PartView<'_> {
         self.rest.part(PartId::new("separator"))
     }

@@ -20,6 +20,8 @@ textfield {
   focus_offset: length = exact(metrics.focus.offset)
   /// Placeholder text, icons, the selection highlight and its text, and the caret.
   placeholder: color = palette.form.input.placeholder
+  /// Empty fields hide their hint on focus unless the host keeps it visible.
+  focused_placeholder_opacity: number = 0
   icon: color = palette.form.input.placeholder
   selection_background: color = palette.state.selected.background
   selection_foreground: color = palette.state.selected.foreground

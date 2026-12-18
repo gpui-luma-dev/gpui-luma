@@ -11,6 +11,9 @@ use gpui::{
 
 use crate::controls::button::face::{Face, FaceLook, FaceShape};
 use crate::style::PartRead;
+use crate::style::lss::{InlinePosition, Prop};
+use crate::infra::label::{ReadingDirection, ResolvedLabel};
+use crate::infra::popup_placement::LayoutDirection;
 use crate::controls::selector_list::{SelectorPanelClickHandler, SelectorPanelHoverHandler};
 use crate::motion::overlay_presence::OverlayPresence;
 
@@ -23,9 +26,12 @@ pub(super) fn render_empty_row(
     text: &SharedString,
     panel: &crate::controls::selector_list::PanelGeometry,
     muted_text_color: Hsla,
+    direction: LayoutDirection,
 ) -> AnyElement {
     div()
+        .debug_selector(|| "search-selector-empty".into())
         .flex()
+        .when(direction == LayoutDirection::RightToLeft, |row| row.justify_end())
         .items_center()
         .min_h(px(panel.item_height))
         .px(px(panel.item_padding_x))
@@ -130,7 +136,7 @@ impl SearchSelectorTemplate for DefaultSearchSelectorTemplate {
         model: SearchSelectorRenderModel,
         handlers: SearchSelectorTemplateHandlers,
         _window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) -> Stateful<gpui::Div> {
         let SearchSelectorTemplateHandlers {
             key_down,
@@ -173,9 +179,11 @@ impl SearchSelectorTemplate for DefaultSearchSelectorTemplate {
         let label = div()
             .debug_selector(|| "search-selector-label".into())
             .min_w(px(0.0))
-            .truncate()
+            .flex_1()
+            .flex()
+            .when(ReadingDirection::of(cx) == LayoutDirection::RightToLeft, |label| label.justify_end())
             .text_color(label_color)
-            .child(model.trigger_label)
+            .child(div().min_w(px(0.)).truncate().child(model.trigger_label))
             .into_any_element();
         let icon = div()
             .id("icon")
@@ -193,6 +201,9 @@ impl SearchSelectorTemplate for DefaultSearchSelectorTemplate {
             .into_any_element();
         let trigger = face
             .control(&face_look, label, Some(icon))
+            .when(root.get(Prop::new("search_icon_position")) == Some(InlinePosition::Left), |face| {
+                face.flex_row_reverse()
+            })
             .on_hover(trigger_hover)
             .on_mouse_down(MouseButton::Left, trigger_mouse_down)
             .on_mouse_up(MouseButton::Left, trigger_mouse_up)
@@ -356,7 +367,18 @@ impl SearchSelectorItemsTemplate for DefaultSearchSelectorItemsTemplate {
         let SearchSelectorItemsTemplateHandlers { item_hovers, item_clicks } = handlers;
         let style = crate::controls::floating_menu::MenuStyle::resolve(&model.menu);
         let colors = style.row_colors();
-        let typography = style.item().typography(14.0, 20.0);
+        let direction = ReadingDirection::of(cx);
+        let check_left = style.panel().get(Prop::new("checkmark_position")) == Some(InlinePosition::Left);
+        let mark = crate::infra::icon::SelectionStatusIcons::default().selected;
+        let described = model
+            .visible_indices
+            .iter()
+            .any(|&index| model.items.get(index).is_some_and(|item| item.description.is_some()));
+        let height = if described {
+            style.described_row_height()
+        } else {
+            style.item().number("height")
+        };
 
         let mut root = div()
             .id((model.menu_id.clone(), 0usize))
@@ -397,7 +419,19 @@ impl SearchSelectorItemsTemplate for DefaultSearchSelectorItemsTemplate {
                     cx,
                 )
             } else {
-                let mut content = super::item_template::label_content(item).flex().items_center().justify_between();
+                let label =
+                    ResolvedLabel { title: item.label.clone(), description: item.description.clone(), direction };
+                let mut content = div()
+                    .flex()
+                    .items_center()
+                    // The scroll surface advances by one fixed row per item.
+                    .child(
+                        style
+                            .selector_label(&label, model.search_selector_id, source_index)
+                            .flex_1()
+                            .whitespace_nowrap()
+                            .overflow_hidden(),
+                    );
                 if let Some(icon) = item.trailing_icon {
                     content = content.child(crate::infra::icon::lucide_icon(
                         icon,
@@ -408,18 +442,23 @@ impl SearchSelectorItemsTemplate for DefaultSearchSelectorItemsTemplate {
                 content.into_any_element()
             };
 
-            let mut row = div()
-                .id(("row", visible_index))
-                .flex()
-                .items_center()
-                .min_h(px(style.item().number("height")))
-                .px(px(style.item().number("padding_x")))
-                .rounded(px(style.item_radius()))
-                .text_color(color)
-                .text_size(px(typography.size))
-                .line_height(px(typography.line_height))
-                .font_weight(typography.weight)
-                .child(content);
+            let mut row = style
+                .row(div().id(("row", visible_index)), color)
+                .flex_shrink_0()
+                .min_h(px(height))
+                .when(check_left, |row| row.flex_row_reverse())
+                .child(div().flex_1().min_w(px(0.)).child(content))
+                .child(
+                    div()
+                        .flex_none()
+                        .debug_selector(|| format!("{}-check-{source_index}", model.search_selector_id))
+                        .child(crate::controls::selector_list::render_selection_checkmark(
+                            selected,
+                            color,
+                            style.icon_size(),
+                            &mark,
+                        )),
+                );
 
             if enabled_item {
                 row = row.cursor_pointer().on_hover(hover).hover({

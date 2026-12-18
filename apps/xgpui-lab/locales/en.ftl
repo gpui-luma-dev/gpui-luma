@@ -11,3 +11,5 @@ original = Original
     .description = Available on Wi-Fi only.
 data-saver = Data saver
     .description = Use less data on mobile networks.
+search-quality = Search image quality
+no-matches = No matches

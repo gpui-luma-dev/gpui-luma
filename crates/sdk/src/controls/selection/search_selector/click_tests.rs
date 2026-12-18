@@ -5,6 +5,73 @@ use gpui::{Focusable, TestAppContext, div, prelude::*};
 use super::super::behavior::SelectionItem;
 
 #[test]
+fn empty_results_keep_the_popup_query_and_committed_selection() {
+    let mut app = TestAppContext::single();
+    let (selector, cx) = app.add_window_view(|window, cx| {
+        window.activate_window();
+        let builder =
+            SearchSelectorBuilder::new("filter", [SelectionItem::new("a", "Alpha"), SelectionItem::new("b", "Beta")])
+                .selected_id("b")
+                .no_matches_text("Nothing found")
+                .motion_enabled(false);
+        SearchSelectorControl::from_builder(builder, cx)
+    });
+    cx.run_until_parked();
+    cx.simulate_click(gpui::point(px(25.), px(15.)), Default::default());
+    cx.run_until_parked();
+    cx.simulate_input("ax");
+    cx.run_until_parked();
+    for (key, expected) in [("", "ax"), ("enter", "ax"), ("backspace", "a"), ("backspace", "")] {
+        if !key.is_empty() {
+            cx.simulate_keystrokes(key);
+            cx.run_until_parked();
+        }
+        cx.update(|window, app| {
+            let control = selector.read(app);
+            assert!(control.behavior.state.open);
+            assert_eq!(control.selected_id().unwrap().as_ref(), "b");
+            let field = control.popup_search_textfield.read(app);
+            assert!(field.focus_handle(app).is_focused(window));
+            assert_eq!(field.value(), expected);
+            assert_eq!(control.behavior.state.query.as_ref(), expected);
+        });
+    }
+    cx.update(|_, app| assert_eq!(selector.read(app).behavior.state.filtered, [0, 1]));
+}
+
+#[test]
+fn localized_items_keep_identity_and_recompute_filtered_source_indices() {
+    use crate::controls::selector::SelectorItem;
+    use crate::infra::label::Label;
+
+    let mut app = TestAppContext::single();
+    let (selector, cx) = app.add_window_view(|window, cx| {
+        window.activate_window();
+        let builder = SearchSelectorBuilder::from_selector_items(
+            "filter",
+            [
+                SelectorItem::new("a").label("Alpha").selected(true),
+                SelectorItem::new("b").label(Label::new("Beta").description("Alpha")),
+            ],
+        )
+        .motion_enabled(false);
+        SearchSelectorControl::from_builder(builder, cx)
+    });
+    cx.run_until_parked();
+    cx.simulate_click(gpui::point(px(25.), px(15.)), Default::default());
+    cx.run_until_parked();
+    cx.simulate_input("alpha");
+    cx.run_until_parked();
+    selector.update(cx, |control, cx| {
+        assert_eq!(control.behavior.state.filtered, [0]);
+        control.set_selector_items([SelectorItem::new("b").label("Beta"), SelectorItem::new("a").label("Alpha")], cx);
+        assert_eq!(control.behavior.state.filtered, [1]);
+        assert_eq!(control.selected_id().unwrap().as_ref(), "a");
+        assert_eq!(control.popup_search_textfield.read(cx).value(), "alpha");
+    });
+}
+
+#[test]
 fn disabled_rows_preserve_click_targets_after_filtering() {
     for query in ["", "Match"] {
         for (target, selector_id) in [("a", "option-a"), ("c", "option-c")] {

@@ -184,8 +184,6 @@ where
         let colors = style.row_colors();
         let (padding, border_width) = (panel.number("padding"), panel.number("border_width"));
         let check_left = panel.get(Prop::new("checkmark_position")) == Some(InlinePosition::Left);
-        let description = style.description();
-        let typography = description.typography(12.0, 16.0);
         let content_max_height = (model.max_height - px((padding + border_width) * 2.0)).max(px(0.0));
         let mut rows = div().relative().flex().flex_col().w_full();
 
@@ -251,18 +249,7 @@ where
                 };
                 item_template(&item_model, cx)
             } else {
-                let label = item.resolve_label(cx);
-                let details = div()
-                    .debug_selector(|| format!("{}-description-{index}", model.selector_id))
-                    .text_size(px(typography.size))
-                    .line_height(px(typography.line_height))
-                    .font_weight(typography.weight)
-                    .opacity(description.opacity());
-                label
-                    .block(details, panel.number("description_gap"))
-                    .debug_selector(|| format!("{}-label-{index}", model.selector_id))
-                    .when(label.description.is_some(), |block| block.py(px(description.number("padding_y"))))
-                    .into_any_element()
+                style.selector_label(&item.resolve_label(cx), model.selector_id, index).into_any_element()
             };
 
             let mut row = style
@@ -361,7 +348,12 @@ where
     Arc::new(ModifiedTemplate::new(template, Box::new(modifier)))
 }
 
-fn render_selection_checkmark(selected: bool, color: gpui::Hsla, size: f32, icon: &IconSource) -> AnyElement {
+pub(crate) fn render_selection_checkmark(
+    selected: bool,
+    color: gpui::Hsla,
+    size: f32,
+    icon: &IconSource,
+) -> AnyElement {
     if selected {
         render_icon_source(icon, color, size)
     } else {

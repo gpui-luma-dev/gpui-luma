@@ -132,56 +132,48 @@ fn selector(id: impl Into<SharedString>, descriptions: bool) -> SelectorBuilder<
         .selected_id("high")
 }
 
-pub(super) struct SelectorSurface {
-    selector: Entity<Selector>,
+struct SelectorOptions {
     language: Choice,
     content: Choice,
-    chevron: Choice,
+    icon: Choice,
     checkmark: Choice,
-    cells: Cells,
 }
 
-impl SelectorSurface {
-    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("selector", look, cx);
-        let selector = selector("workshop-sdk-selector", true).spawn(cx);
-        let target = selector.clone();
+impl SelectorOptions {
+    fn new(
+        id: &str,
+        icon_label: &str,
+        icon_property: &'static str,
+        look: &Look,
+        cx: &mut Context<ControlSide>,
+        set_items: impl Fn([SelectorItem; 4], &mut Context<ControlSide>) + 'static,
+    ) -> Self {
+        let language = language_picker(id, look, cx);
         let content = Choice::new(
-            "selector-content",
+            format!("{id}-content"),
             "Content",
             look,
             labels(&["Label only", "Label + description"]),
             1,
             cx,
             move |side, index, cx| {
-                target.update(cx, |selector, cx| selector.set_items(selector_items(index == 1), cx));
+                set_items(selector_items(index == 1), cx);
                 side.bind_control(cx);
                 cx.notify();
             },
         );
-        let chevron = position_picker("selector-chevron", "Chevron position", look, cx, |side, value, cx| {
-            side.set_root_property("chevron_position", value, cx);
+        let icon = position_picker(format!("{id}-icon"), icon_label, look, cx, move |side, value, cx| {
+            side.set_control_root_property(ControlId::new("selector"), icon_property, value, cx);
         });
-        let checkmark = position_picker("selector-checkmark", "Checkmark position", look, cx, |side, value, cx| {
-            side.set_control_root_property(ControlId::new("floating_menu"), "checkmark_position", value, cx);
-        });
-        Box::new(Self { selector, language, content, chevron, checkmark, cells: Cells::default() })
+        let checkmark =
+            position_picker(format!("{id}-checkmark"), "Checkmark position", look, cx, |side, value, cx| {
+                side.set_control_root_property(ControlId::new("floating_menu"), "checkmark_position", value, cx);
+            });
+        Self { language, content, icon, checkmark }
     }
 
-    /// The SDK selector, for tests.
-    #[cfg(all(test, feature = "test-support"))]
-    pub(super) fn selector(&self) -> Entity<Selector> {
-        self.selector.clone()
-    }
-}
-
-impl SurfaceControl for SelectorSurface {
-    fn title(&self) -> &'static str {
-        "Selector"
-    }
-
-    fn options(&self) -> Option<AnyElement> {
-        Some(self.language.clone().into_any_element())
+    fn descriptions(&self, cx: &App) -> bool {
+        self.content.selector.read(cx).selected_id().is_some_and(|id| id.as_ref() == "1")
     }
 
     fn design_options(&self) -> Option<AnyElement> {
@@ -199,11 +191,49 @@ impl SurfaceControl for SelectorSurface {
                         .flex_wrap()
                         .items_center()
                         .gap_3()
-                        .child(self.chevron.clone())
+                        .child(self.icon.clone())
                         .child(self.checkmark.clone()),
                 )
                 .into_any_element(),
         )
+    }
+}
+
+pub(super) struct SelectorSurface {
+    selector: Entity<Selector>,
+    options: SelectorOptions,
+    cells: Cells,
+}
+
+impl SelectorSurface {
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let selector = selector("workshop-sdk-selector", true).spawn(cx);
+        let target = selector.clone();
+        let options =
+            SelectorOptions::new("selector", "Chevron position", "chevron_position", look, cx, move |items, cx| {
+                target.update(cx, |selector, cx| selector.set_items(items, cx));
+            });
+        Box::new(Self { selector, options, cells: Cells::default() })
+    }
+
+    /// The SDK selector, for tests.
+    #[cfg(all(test, feature = "test-support"))]
+    pub(super) fn selector(&self) -> Entity<Selector> {
+        self.selector.clone()
+    }
+}
+
+impl SurfaceControl for SelectorSurface {
+    fn title(&self) -> &'static str {
+        "Selector"
+    }
+
+    fn options(&self) -> Option<AnyElement> {
+        Some(self.options.language.clone().into_any_element())
+    }
+
+    fn design_options(&self) -> Option<AnyElement> {
+        self.options.design_options()
     }
 
     fn view(&self) -> AnyView {
@@ -236,8 +266,7 @@ impl SurfaceControl for SelectorSurface {
 
     fn cell(&self, theme: &Theme, id: SharedString, states: &StateSet, _: &mut Window, cx: &mut App) -> AnyElement {
         let cell = self.cells.get(&id, || {
-            let descriptions = self.content.selector.read(cx).selected_id().is_some_and(|id| id.as_ref() == "1");
-            selector(id.clone(), descriptions)
+            selector(id.clone(), self.options.descriptions(cx))
                 .template(selector_template(theme.clone(), Some(states.clone())))
                 .spawn(cx)
                 .into()
@@ -582,6 +611,7 @@ const SEARCH_SELECTOR_STATES: [&str; 5] = ["hover", "pressed", "focused", "inval
 /// binds the search field.
 pub(super) struct SearchSelectorSurface {
     control: Entity<search_selector::SearchSelectorControl>,
+    options: SelectorOptions,
     cells: Cells,
 }
 
@@ -617,13 +647,30 @@ fn search_selector_trigger(theme: Theme, pinned: Option<StateSet>) -> Arc<dyn Se
     Arc::new(PinnedSelectorTheme { base: StyledSelectorTheme::new(ThemeSource::Fixed(theme), panel), pinned })
 }
 
-impl SearchSelectorSurface {
-    const WIDTH: f32 = 260.;
+fn search_quality(id: impl Into<SharedString>, descriptions: bool) -> search_selector::SearchSelectorBuilder {
+    search_selector::SearchSelectorBuilder::from_selector_items(id, selector_items(descriptions))
+        .placeholder(messages::msg_select_quality())
+        .search_placeholder(messages::msg_search_quality())
+        .no_matches_text(messages::msg_no_matches())
+}
 
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let control =
-            search_selector::SearchSelectorBuilder::new("workshop-sdk-search-selector", filter_items()).spawn(cx);
-        Box::new(Self { control, cells: Cells::default() })
+impl SearchSelectorSurface {
+    const WIDTH: f32 = 320.;
+
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let control = search_quality("workshop-sdk-search-selector", true).spawn(cx);
+        let target = control.clone();
+        let options = SelectorOptions::new(
+            "search-selector",
+            "Search icon position",
+            "search_icon_position",
+            look,
+            cx,
+            move |items, cx| {
+                target.update(cx, |control, cx| control.set_selector_items(items, cx));
+            },
+        );
+        Box::new(Self { control, options, cells: Cells::default() })
     }
 }
 
@@ -632,8 +679,20 @@ impl SurfaceControl for SearchSelectorSurface {
         "SearchSelector"
     }
 
+    fn stage_width(&self) -> Option<f32> {
+        Some(Self::WIDTH)
+    }
+
     fn view(&self) -> AnyView {
         self.control.clone().into()
+    }
+
+    fn options(&self) -> Option<AnyElement> {
+        Some(self.options.language.clone().into_any_element())
+    }
+
+    fn design_options(&self) -> Option<AnyElement> {
+        self.options.design_options()
     }
 
     /// The trigger's `selector.lss` draws its states; the popup's search field reads `textfield.lss`.
@@ -677,7 +736,7 @@ impl SurfaceControl for SearchSelectorSurface {
     /// A search selector of its own, its trigger drawn in the cell's states.
     fn cell(&self, theme: &Theme, id: SharedString, states: &StateSet, _: &mut Window, cx: &mut App) -> AnyElement {
         let cell = self.cells.get(&id, || {
-            search_selector::SearchSelectorBuilder::new(id.clone(), filter_items())
+            search_quality(id.clone(), self.options.descriptions(cx))
                 .selector_theme(search_selector_trigger(theme.clone(), Some(states.clone())))
                 .popup_menu(selector_list::selector_items_panel_source(ThemeSource::Fixed(theme.clone())))
                 .template(Arc::new(PinnedSearchSelectorTemplate { pinned: Some(states.clone()) }))
@@ -882,7 +941,7 @@ mod tests {
         let (selector, language) = cx.update(|window, cx| {
             let surface = side.read(cx).control_as::<SelectorSurface>().unwrap();
             let selector = surface.selector();
-            let language = surface.language.clone();
+            let language = surface.options.language.clone();
             selector.read(cx).focus_handle(cx).focus(window, cx);
             (selector, language)
         });
@@ -934,10 +993,10 @@ mod tests {
             let surface = side.read(cx).control_as::<SelectorSurface>().unwrap();
             (
                 surface.selector(),
-                surface.content.clone(),
-                surface.chevron.clone(),
-                surface.checkmark.clone(),
-                surface.language.clone(),
+                surface.options.content.clone(),
+                surface.options.icon.clone(),
+                surface.options.checkmark.clone(),
+                surface.options.language.clone(),
             )
         });
         selector.update(cx, |selector, cx| selector.set_selected_id("standard", cx));
@@ -1114,6 +1173,98 @@ mod tests {
         side.update(cx, |side, cx| side.show_matrix(cx));
         cx.run_until_parked();
         assert!(cx.debug_bounds("workshop-surface-matrix-cell-0-0").is_some(), "matrix cells draw comboboxes");
+    }
+
+    #[test]
+    fn search_selector_refilters_the_open_query_without_changing_the_selection() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "search-selector");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (control, language) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<SearchSelectorSurface>().unwrap();
+            (surface.control.clone(), surface.options.language.clone())
+        });
+        control.update(cx, |control, cx| control.set_selected_id("standard", cx));
+        let at = cx.debug_bounds("workshop-surface-control").unwrap().center();
+        cx.simulate_click(at, Default::default());
+        cx.run_until_parked();
+        let row = "workshop-sdk-search-selector-label-0";
+        let description = "workshop-sdk-search-selector-description-0";
+        let empty = "search-selector-empty";
+        cx.simulate_input("high");
+        cx.run_until_parked();
+        for (locale, matches) in [(0, true), (1, false), (0, true)] {
+            cx.update(|_, cx| language.select(locale, cx));
+            cx.run_until_parked();
+            assert_eq!(cx.debug_bounds(empty).is_some(), !matches);
+            assert_eq!(cx.debug_bounds(row).is_some(), matches);
+            assert_eq!(cx.debug_bounds(description).is_some(), matches);
+            assert!(cx.debug_bounds("workshop-sdk-search-selector-label-1").is_none());
+            let icon = cx.debug_bounds("search-selector-icon").unwrap();
+            let title = cx.debug_bounds("search-selector-label").unwrap();
+            assert_eq!(icon.left() < title.left(), locale == 1);
+            cx.update(|_, cx| {
+                assert_eq!(control.read(cx).selected_id().unwrap().as_ref(), "standard");
+                assert!(!side.read(cx).events_text(cx).contains("Clear"));
+            });
+        }
+        cx.simulate_keystrokes("secondary-a backspace");
+        cx.simulate_input("sharper");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds(empty).is_some(), "descriptions are not searchable");
+        cx.simulate_keystrokes("secondary-a backspace");
+        cx.update(|_, cx| language.select(1, cx));
+        cx.run_until_parked();
+        cx.simulate_input("جودة");
+        cx.run_until_parked();
+        let mark = cx.debug_bounds("workshop-sdk-search-selector-check-0").unwrap();
+        assert!(mark.left() < cx.debug_bounds(row).unwrap().left());
+        let details = cx.debug_bounds(description).unwrap();
+        cx.simulate_click(details.center(), Default::default());
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(control.read(cx).selected_id().unwrap().as_ref(), "high");
+            let events = side.read(cx).events_text(cx);
+            assert!(events.contains("جودة عالية"), "{events}");
+            assert!(!events.contains("أوضح"));
+        });
+    }
+
+    #[test]
+    fn search_selector_design_overrides_survive_the_return_to_test() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "search-selector");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (content, icon, mark) = cx.update(|_, cx| {
+            let options = &side.read(cx).control_as::<SearchSelectorSurface>().unwrap().options;
+            (options.content.clone(), options.icon.clone(), options.checkmark.clone())
+        });
+        for (details, icon_side, check_side) in [(false, 2, 3), (true, 3, 2)] {
+            side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("workshop-surface-design-options").is_some());
+            cx.update(|_, cx| {
+                content.select(usize::from(details), cx);
+                icon.select(icon_side, cx);
+                mark.select(check_side, cx);
+            });
+            cx.run_until_parked();
+            side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Test, cx));
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("workshop-surface-design-options").is_none());
+            let at = cx.debug_bounds("workshop-surface-control").unwrap().center();
+            cx.simulate_click(at, Default::default());
+            cx.run_until_parked();
+            let icon = cx.debug_bounds("search-selector-icon").unwrap();
+            let title = cx.debug_bounds("search-selector-label").unwrap();
+            assert_eq!(icon.left() < title.left(), icon_side == 2);
+            let row = cx.debug_bounds("workshop-sdk-search-selector-label-3").unwrap();
+            let mark = cx.debug_bounds("workshop-sdk-search-selector-check-3").unwrap();
+            assert_eq!(mark.left() < row.left(), check_side == 2);
+            assert_eq!(cx.debug_bounds("workshop-sdk-search-selector-description-3").is_some(), details);
+            cx.simulate_click(row.center(), Default::default());
+            cx.run_until_parked();
+        }
     }
 
     /// SearchSelector offers its trigger's states; pinning `:hover` gives the trigger a different background

@@ -11,3 +11,5 @@ original = أصلية
     .description = متاحة عبر شبكة واي فاي فقط.
 data-saver = توفير البيانات
     .description = قلّل استهلاك البيانات على شبكة الجوال.
+search-quality = ابحث عن جودة الصورة
+no-matches = لا توجد نتائج

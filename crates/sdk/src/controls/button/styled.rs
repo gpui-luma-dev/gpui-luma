@@ -503,10 +503,11 @@ mod disabled_opacity_tests {
             let sheet = theme.stylesheet();
             let id = sheet.control(control).expect("declared");
             assert!(sheet.prop::<f32>(id, "disabled_opacity").is_err(), "{control}: no separate fade property");
-            let key = theme.key_named(control, &[], &["disabled"]).expect("key");
-            let resolved = theme.resolve(&key);
-            for part in resolved.parts() {
-                assert_eq!(resolved.part(part).opacity(), 1.0, "{control} {part:?}");
+            let resting = theme.resolve(&theme.key_named(control, &[], &[]).expect("key"));
+            let disabled = theme.resolve(&theme.key_named(control, &[], &["disabled"]).expect("key"));
+            for part in disabled.parts() {
+                // Supporting text is already muted at rest. Disabling must not add a second fade.
+                assert_eq!(disabled.part(part).opacity(), resting.part(part).opacity(), "{control} {part:?}");
             }
         }
     }
