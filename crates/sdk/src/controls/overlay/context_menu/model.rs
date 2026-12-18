@@ -18,7 +18,7 @@ use crate::motion::overlay_presence::OverlayPresence;
 pub struct ContextMenuModel {
     pub(crate) motion: crate::motion::MotionConfig<ContextMenuMotion>,
     pub(crate) id: SharedString,
-    pub(crate) label: SharedString,
+    pub(crate) label: crate::infra::label::UiText,
     pub(crate) target_content: Option<ContextMenuTargetContent>,
     pub(crate) items: Vec<MenuItem>,
     pub(crate) enabled: bool,
@@ -138,7 +138,7 @@ impl ContextMenuBuilder {
 
             model: ContextMenuModel {
                 motion: Default::default(),
-                label: SharedString::default(),
+                label: "".into(),
                 id,
                 target_content: None,
                 items: Vec::new(),
@@ -149,8 +149,8 @@ impl ContextMenuBuilder {
         }
     }
 
-    /// Set the visible text. Omitted labels are empty, even when the control has an ID.
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    /// Set the default target title to literal or localized text. An omitted title stays empty.
+    pub fn label(mut self, label: impl Into<crate::infra::label::UiText>) -> Self {
         self.model.label = label.into();
         self
     }

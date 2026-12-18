@@ -234,6 +234,110 @@ impl SurfaceControl for FloatingMenuSurface {
     }
 }
 
+fn menu_items(descriptions: bool) -> [MenuItem; 5] {
+    use lucide_svg_static::Icon;
+    let label = |title, details| {
+        let label = Label::new(title);
+        if descriptions {
+            label.description(details)
+        } else {
+            label
+        }
+    };
+    [
+        MenuItem::new("duplicate")
+            .icon(Icon::Copy)
+            .label(label(messages::msg_duplicate_page(), messages::msg_duplicate_page_description())),
+        MenuItem::new("export")
+            .icon(Icon::Download)
+            .label(label(messages::msg_export(), messages::msg_export_description()))
+            .submenu([
+                MenuItem::new("pdf")
+                    .icon(Icon::FileText)
+                    .label(label(messages::msg_export_pdf(), messages::msg_export_pdf_description())),
+                MenuItem::new("png")
+                    .icon(Icon::Image)
+                    .label(label(messages::msg_export_png(), messages::msg_export_png_description())),
+            ]),
+        MenuItem::separator("separator"),
+        MenuItem::new("legacy").label(messages::msg_legacy_layout()).enabled(false),
+        MenuItem::new("copy")
+            .icon(Icon::Paintbrush)
+            .label(label(messages::msg_copy_styling(), messages::msg_copy_styling_description())),
+    ]
+}
+
+struct MenuOptions {
+    language: Choice,
+    content: Choice,
+    icon: Choice,
+    arrow: Choice,
+}
+
+impl MenuOptions {
+    fn new(
+        id: &str,
+        look: &Look,
+        cx: &mut Context<ControlSide>,
+        set_items: impl Fn([MenuItem; 5], &mut Context<ControlSide>) + 'static,
+    ) -> Self {
+        let language = language_picker(id, look, cx);
+        let content = Choice::new(
+            format!("{id}-content"),
+            "Content",
+            look,
+            labels(&["Label only", "Label + description"]),
+            1,
+            cx,
+            move |side, index, cx| {
+                set_items(menu_items(index == 1), cx);
+                side.bind_control(cx);
+                cx.notify();
+            },
+        );
+        let icon = Choice::new(
+            format!("{id}-icon"),
+            "Item icon position",
+            look,
+            labels(&POSITIONS),
+            1,
+            cx,
+            |side, index, cx| {
+                side.set_control_root_property(
+                    ControlId::new("floating_menu"),
+                    "item_icon_position",
+                    POSITIONS[index],
+                    cx,
+                );
+            },
+        );
+        let arrow = position_picker(format!("{id}-arrow"), "Submenu arrow", look, cx, |side, value, cx| {
+            side.set_control_root_property(ControlId::new("floating_menu"), "submenu_arrow_position", value, cx);
+        });
+        Self { language, content, icon, arrow }
+    }
+
+    fn descriptions(&self, cx: &App) -> bool {
+        self.content.selector.read(cx).selected_id().is_some_and(|id| id.as_ref() == "1")
+    }
+
+    fn design_options(&self, chevron: Option<Choice>) -> Option<AnyElement> {
+        Some(
+            div()
+                .flex()
+                .flex_1()
+                .min_w(px(0.))
+                .flex_col()
+                .gap_2()
+                .child(div().flex().flex_wrap().items_center().gap_3().child(self.content.clone()).children(chevron))
+                .child(
+                    div().flex().flex_wrap().items_center().gap_3().child(self.icon.clone()).child(self.arrow.clone()),
+                )
+                .into_any_element(),
+        )
+    }
+}
+
 // --- Context Menu ------------------------------------------------------------------------------------------
 
 struct PinnedContextMenuTheme {
@@ -269,18 +373,24 @@ fn context_template(theme: Theme, pinned: Option<StateSet>) -> Arc<ThemedContext
     Arc::new(ThemedContextMenuTemplate::new(Arc::new(PinnedContextMenuTheme { base, pinned })))
 }
 
-fn context_menu(id: impl Into<SharedString>) -> ContextMenuBuilder {
-    ContextMenuBuilder::new(id).label("Right-click to copy styling").items(items())
+fn context_menu(id: impl Into<SharedString>, descriptions: bool) -> ContextMenuBuilder {
+    ContextMenuBuilder::new(id).label(messages::msg_context_target()).items(menu_items(descriptions))
 }
 
 pub(super) struct ContextMenuSurface {
     menu: Entity<ContextMenu>,
     cells: Cells,
+    options: MenuOptions,
 }
 
 impl ContextMenuSurface {
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        Box::new(Self { menu: context_menu("workshop-sdk-context-menu").spawn(cx), cells: Cells::default() })
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let menu = context_menu("workshop-sdk-context-menu", true).spawn(cx);
+        let target = menu.clone();
+        let options = MenuOptions::new("context-menu", look, cx, move |items, cx| {
+            target.update(cx, |menu, cx| menu.set_items(items, cx));
+        });
+        Box::new(Self { menu, cells: Cells::default(), options })
     }
 
     /// The SDK context menu, for tests.
@@ -293,6 +403,14 @@ impl ContextMenuSurface {
 impl SurfaceControl for ContextMenuSurface {
     fn title(&self) -> &'static str {
         "Context Menu"
+    }
+
+    fn options(&self) -> Option<AnyElement> {
+        Some(self.options.language.clone().into_any_element())
+    }
+
+    fn design_options(&self) -> Option<AnyElement> {
+        self.options.design_options(None)
     }
 
     fn view(&self) -> AnyView {
@@ -326,7 +444,7 @@ impl SurfaceControl for ContextMenuSurface {
 
     fn cell(&self, theme: &Theme, id: SharedString, states: &StateSet, _: &mut Window, cx: &mut App) -> AnyElement {
         let cell = self.cells.get(&id, || {
-            context_menu(id.clone())
+            context_menu(id.clone(), self.options.descriptions(cx))
                 .template(context_template(theme.clone(), Some(states.clone())))
                 .spawn(cx)
                 .into()
@@ -346,87 +464,28 @@ fn popup_template(theme: Theme, pinned: Option<StateSet>) -> Arc<ThemedPopupMenu
     Arc::new(ThemedPopupMenuTemplate::new(popup_menu_theme(theme, pinned)))
 }
 
-fn popup_items(descriptions: bool) -> [MenuItem; 5] {
-    use lucide_svg_static::Icon;
-    let label = |title, details| {
-        let label = Label::new(title);
-        if descriptions {
-            label.description(details)
-        } else {
-            label
-        }
-    };
-    [
-        MenuItem::new("duplicate")
-            .icon(Icon::Copy)
-            .label(label(messages::msg_duplicate_page(), messages::msg_duplicate_page_description())),
-        MenuItem::new("export")
-            .icon(Icon::Download)
-            .label(label(messages::msg_export(), messages::msg_export_description()))
-            .submenu([
-                MenuItem::new("pdf")
-                    .icon(Icon::FileText)
-                    .label(label(messages::msg_export_pdf(), messages::msg_export_pdf_description())),
-                MenuItem::new("png")
-                    .icon(Icon::Image)
-                    .label(label(messages::msg_export_png(), messages::msg_export_png_description())),
-            ]),
-        MenuItem::separator("separator"),
-        MenuItem::new("legacy").label(messages::msg_legacy_layout()).enabled(false),
-        MenuItem::new("copy")
-            .icon(Icon::Paintbrush)
-            .label(label(messages::msg_copy_styling(), messages::msg_copy_styling_description())),
-    ]
-}
-
 fn popup_menu(id: impl Into<SharedString>, descriptions: bool) -> PopupMenuBuilder {
-    PopupMenuBuilder::new(id).label(messages::msg_display_options()).items(popup_items(descriptions))
+    PopupMenuBuilder::new(id).label(messages::msg_display_options()).items(menu_items(descriptions))
 }
 
 pub(super) struct PopupMenuSurface {
     menu: Entity<PopupMenu>,
     cells: Cells,
-    language: Choice,
-    content: Choice,
+    options: MenuOptions,
     chevron: Choice,
-    icon: Choice,
-    arrow: Choice,
 }
 
 impl PopupMenuSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("popup-menu", look, cx);
         let menu = popup_menu("workshop-sdk-popup-menu", true).spawn(cx);
         let target = menu.clone();
-        let content = Choice::new(
-            "popup-menu-content",
-            "Content",
-            look,
-            labels(&["Label only", "Label + description"]),
-            1,
-            cx,
-            move |side, index, cx| {
-                target.update(cx, |menu, cx| menu.set_items(popup_items(index == 1), cx));
-                side.bind_control(cx);
-                cx.notify();
-            },
-        );
+        let options = MenuOptions::new("popup-menu", look, cx, move |items, cx| {
+            target.update(cx, |menu, cx| menu.set_items(items, cx));
+        });
         let chevron = position_picker("popup-menu-chevron", "Chevron position", look, cx, |side, value, cx| {
             side.set_root_property("chevron_position", value, cx);
         });
-        let icon =
-            Choice::new("popup-menu-icon", "Item icon position", look, labels(&POSITIONS), 1, cx, |side, index, cx| {
-                side.set_control_root_property(
-                    ControlId::new("floating_menu"),
-                    "item_icon_position",
-                    POSITIONS[index],
-                    cx,
-                );
-            });
-        let arrow = position_picker("popup-menu-arrow", "Submenu arrow", look, cx, |side, value, cx| {
-            side.set_control_root_property(ControlId::new("floating_menu"), "submenu_arrow_position", value, cx);
-        });
-        Box::new(Self { menu, cells: Cells::default(), language, content, chevron, icon, arrow })
+        Box::new(Self { menu, cells: Cells::default(), options, chevron })
     }
 
     /// The SDK popup menu, for tests.
@@ -442,31 +501,11 @@ impl SurfaceControl for PopupMenuSurface {
     }
 
     fn options(&self) -> Option<AnyElement> {
-        Some(self.language.clone().into_any_element())
+        Some(self.options.language.clone().into_any_element())
     }
 
     fn design_options(&self) -> Option<AnyElement> {
-        Some(
-            div()
-                .flex()
-                .flex_1()
-                .min_w(px(0.))
-                .flex_col()
-                .gap_2()
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_3()
-                        .child(self.content.clone())
-                        .child(self.chevron.clone()),
-                )
-                .child(
-                    div().flex().flex_wrap().items_center().gap_3().child(self.icon.clone()).child(self.arrow.clone()),
-                )
-                .into_any_element(),
-        )
+        self.options.design_options(Some(self.chevron.clone()))
     }
 
     fn view(&self) -> AnyView {
@@ -500,8 +539,7 @@ impl SurfaceControl for PopupMenuSurface {
 
     fn cell(&self, theme: &Theme, id: SharedString, states: &StateSet, _: &mut Window, cx: &mut App) -> AnyElement {
         let cell = self.cells.get(&id, || {
-            let descriptions = self.content.selector.read(cx).selected_id().is_some_and(|id| id.as_ref() == "1");
-            popup_menu(id.clone(), descriptions)
+            popup_menu(id.clone(), self.options.descriptions(cx))
                 .template(popup_template(theme.clone(), Some(states.clone())))
                 .spawn(cx)
                 .into()
@@ -559,13 +597,69 @@ mod tests {
     }
 
     #[test]
+    fn context_menu_follows_the_pointer_or_target_as_the_language_changes() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "context-menu");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (menu, language) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<ContextMenuSurface>().unwrap();
+            (surface.menu(), surface.options.language.clone())
+        });
+        for (key, start_rtl) in [(None, false), (Some("shift-f10"), false), (Some("menu"), true), (None, true)] {
+            cx.update(|_, cx| language.select(usize::from(start_rtl), cx));
+            cx.run_until_parked();
+            let pointer = cx.debug_bounds("workshop-sdk-context-menu-target").unwrap().center();
+            if let Some(key) = key {
+                cx.update(|window, cx| menu.read(cx).focus_handle(cx).focus(window, cx));
+                cx.run_until_parked();
+                cx.simulate_keystrokes(key);
+            } else {
+                cx.simulate_mouse_down(pointer, gpui::MouseButton::Right, Default::default());
+                cx.simulate_mouse_up(pointer, gpui::MouseButton::Right, Default::default());
+            }
+            cx.run_until_parked();
+            for rtl in [start_rtl, !start_rtl] {
+                if rtl != start_rtl {
+                    cx.update(|_, cx| language.select(usize::from(rtl), cx));
+                    cx.run_until_parked();
+                    cx.update(|window, cx| window.simulate_next_frame(cx));
+                    cx.run_until_parked();
+                }
+                let target = cx.debug_bounds("workshop-sdk-context-menu-target").unwrap();
+                let panel = cx.debug_bounds("workshop-sdk-context-menu-panel").expect("context menu opens");
+                let start = |bounds: gpui::Bounds<gpui::Pixels>| if rtl { bounds.right() } else { bounds.left() };
+                let title = cx.debug_bounds("workshop-sdk-context-menu-label").unwrap();
+                assert!((start(title) - start(target)).abs() < px(20.), "{title:?} {target:?}");
+                let anchor = if key.is_some() {
+                    gpui::point(start(target), target.bottom())
+                } else {
+                    pointer
+                };
+                assert!((start(panel) - anchor.x).abs() < px(2.), "key={key:?} rtl={rtl} {panel:?} {anchor:?}");
+                assert!((panel.top() - anchor.y).abs() < px(2.), "key={key:?} rtl={rtl} {panel:?} {anchor:?}");
+                assert!(cx.debug_bounds("export-description-0").is_some());
+            }
+            let (keys, title) = if start_rtl {
+                ("home down right enter", "PDF")
+            } else {
+                ("home down left enter", "مستند PDF")
+            };
+            cx.simulate_keystrokes(keys);
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("workshop-sdk-context-menu-panel").is_none());
+            let events = cx.update(|_, cx| side.read(cx).events_text(cx));
+            assert!(events.contains(title), "{events}");
+        }
+    }
+
+    #[test]
     fn popup_menu_mirrors_the_open_submenu_and_selects_the_translated_leaf() {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "popup-menu");
         let side = cx.update(|_, cx| page.read(cx).side());
         let language = cx.update(|window, cx| {
             let surface = side.read(cx).control_as::<PopupMenuSurface>().unwrap();
-            let language = surface.language.clone();
+            let language = surface.options.language.clone();
             surface.menu.read(cx).focus_handle(cx).focus(window, cx);
             language
         });
@@ -612,58 +706,64 @@ mod tests {
     }
 
     #[test]
-    fn popup_menu_design_options_move_adornments_without_changing_navigation() {
-        let mut app = TestAppContext::single();
-        let (page, cx) = open_surface(&mut app, "popup-menu");
-        let side = cx.update(|_, cx| page.read(cx).side());
-        side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
-        cx.run_until_parked();
-        assert!(cx.debug_bounds("workshop-surface-design-options").is_some());
-        let (menu, content, chevron, icon, arrow) = cx.update(|_, cx| {
-            let surface = side.read(cx).control_as::<PopupMenuSurface>().unwrap();
-            (
-                surface.menu(),
-                surface.content.clone(),
-                surface.chevron.clone(),
-                surface.icon.clone(),
-                surface.arrow.clone(),
-            )
-        });
-        cx.update(|_, cx| {
-            content.select(0, cx);
-            chevron.select(2, cx);
-            icon.select(3, cx);
-            arrow.select(2, cx);
-        });
-        cx.run_until_parked();
-        side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Test, cx));
-        cx.run_until_parked();
-        assert!(cx.debug_bounds("workshop-surface-design-options").is_none());
-        let trigger = cx.debug_bounds("workshop-surface-control").unwrap();
-        let chevron = cx.debug_bounds("workshop-sdk-popup-menu-chevron").unwrap();
-        assert!(chevron.center().x < trigger.center().x);
-        cx.update(|window, cx| menu.read(cx).focus_handle(cx).focus(window, cx));
-        cx.run_until_parked();
-        cx.simulate_keystrokes("space home down right");
-        cx.run_until_parked();
-        let arrow = cx.debug_bounds("menu-arrow-export").unwrap();
-        let icon = cx.debug_bounds("menu-icon-export").unwrap();
-        assert!(arrow.left() < icon.left());
-        assert!(cx.debug_bounds("export-description-0").is_none());
-        let pdf = cx.debug_bounds("menu-row-pdf").unwrap();
-        assert!(pdf.left() > icon.left());
-        cx.simulate_click(pdf.center(), Default::default());
-        cx.run_until_parked();
-        let events = cx.update(|_, cx| side.read(cx).events_text(cx));
-        assert!(events.contains("pdf") && events.contains("PDF"), "{events}");
+    fn menu_design_options_move_adornments_without_changing_navigation() {
+        for (id, keys) in [("context-menu", "shift-f10 home down right"), ("popup-menu", "space home down right")] {
+            let mut app = TestAppContext::single();
+            let (page, cx) = open_surface(&mut app, id);
+            let side = cx.update(|_, cx| page.read(cx).side());
+            side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("workshop-surface-design-options").is_some());
+            let (focus, content, chevron, icon, arrow) = cx.update(|_, cx| {
+                let side = side.read(cx);
+                let (focus, options, chevron) = if let Some(surface) = side.control_as::<ContextMenuSurface>() {
+                    (surface.menu.read(cx).focus_handle(cx), &surface.options, None)
+                } else {
+                    let surface = side.control_as::<PopupMenuSurface>().unwrap();
+                    (surface.menu.read(cx).focus_handle(cx), &surface.options, Some(surface.chevron.clone()))
+                };
+                (focus, options.content.clone(), chevron, options.icon.clone(), options.arrow.clone())
+            });
+            cx.update(|_, cx| {
+                content.select(0, cx);
+                if let Some(chevron) = &chevron {
+                    chevron.select(2, cx);
+                }
+                icon.select(3, cx);
+                arrow.select(2, cx);
+            });
+            cx.run_until_parked();
+            side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Test, cx));
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("workshop-surface-design-options").is_none());
+            let trigger = cx.debug_bounds("workshop-surface-control").unwrap();
+            if chevron.is_some() {
+                let chevron = cx.debug_bounds("workshop-sdk-popup-menu-chevron").unwrap();
+                assert!(chevron.center().x < trigger.center().x);
+            }
+            cx.update(|window, cx| focus.focus(window, cx));
+            cx.run_until_parked();
+            cx.simulate_keystrokes(keys);
+            cx.run_until_parked();
+            let arrow = cx.debug_bounds("menu-arrow-export").unwrap();
+            let icon = cx.debug_bounds("menu-icon-export").unwrap();
+            assert!(arrow.left() < icon.left());
+            assert!(cx.debug_bounds("export-description-0").is_none());
+            let pdf = cx.debug_bounds("menu-row-pdf").unwrap();
+            assert!(pdf.left() > icon.left());
+            cx.simulate_click(pdf.center(), Default::default());
+            cx.run_until_parked();
+            let events = cx.update(|_, cx| side.read(cx).events_text(cx));
+            assert!(events.contains("pdf") && events.contains("PDF"), "{events}");
 
-        cx.simulate_keystrokes("space home down right");
-        cx.run_until_parked();
-        assert!(cx.debug_bounds("menu-row-pdf").is_some());
-        cx.simulate_click(trigger.origin - gpui::point(px(12.), px(12.)), Default::default());
-        cx.run_until_parked();
-        let events = cx.update(|_, cx| side.read(cx).events_text(cx));
-        assert!(events.contains("Dismiss"), "{events}");
+            cx.simulate_keystrokes(keys);
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("menu-row-pdf").is_some());
+            cx.simulate_click(trigger.origin - gpui::point(px(12.), px(12.)), Default::default());
+            cx.run_until_parked();
+            let events = cx.update(|_, cx| side.read(cx).events_text(cx));
+            assert!(events.contains("Dismiss"), "{events}");
+        }
     }
 
     #[test]

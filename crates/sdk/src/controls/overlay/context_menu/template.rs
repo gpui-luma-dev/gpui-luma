@@ -9,7 +9,8 @@ use gpui::{
 };
 
 use super::ContextMenuRenderModel;
-use crate::infra::popup_placement::{PopupPlacementRequest, PopupSide, PopupSpace};
+use crate::infra::label::ReadingDirection;
+use crate::infra::popup_placement::{LayoutDirection, PopupPlacementRequest, PopupSide, PopupSpace};
 use crate::controls::floating_menu::{FloatingMenuRenderModel, FloatingMenuTemplateHandlers, ThemedFloatingMenuTemplate};
 use crate::controls::context_menu::{ContextMenuTheme, default_context_menu_theme};
 
@@ -118,14 +119,17 @@ impl ContextMenuTemplate for ThemedContextMenuTemplate {
             item_clicks,
         } = handlers;
         // Drawn straight from the resolved style (#433); the menu is the floating menu's look.
-        let resolved = self.theme.style().resolve_states(StyleStates::new(model.state), 1.0);
+        let direction = ReadingDirection::of(cx);
+        let resolved =
+            self.theme.style().reading_direction(direction).resolve_states(StyleStates::new(model.state), 1.0);
         let style = resolved.root();
-        let menu_style = self.theme.menu().reading_direction(crate::infra::label::ReadingDirection::of(cx));
+        let menu_style = self.theme.menu().reading_direction(direction);
         let window_margin = px(style.number("window_margin"));
         let custom_content = model.target_content.map(|content| content(cx));
         let has_custom_content = custom_content.is_some();
         let mut target = div()
             .id("target")
+            .debug_selector(|| format!("{}-target", model.id))
             .relative()
             .flex()
             .on_hover(target_hover)
@@ -140,6 +144,7 @@ impl ContextMenuTemplate for ThemedContextMenuTemplate {
             let typography = style.typography(14.0, 20.0);
             target = target
                 .cursor_pointer()
+                .when(direction == LayoutDirection::RightToLeft, |target| target.justify_end())
                 .min_w(px(style.number("min_width")))
                 .px(px(style.number("padding_x")))
                 .py(px(style.number("padding_y")))
@@ -151,7 +156,7 @@ impl ContextMenuTemplate for ThemedContextMenuTemplate {
                 .text_size(px(typography.size))
                 .line_height(px(typography.line_height))
                 .font_weight(typography.weight)
-                .child(model.label.clone());
+                .child(div().debug_selector(|| format!("{}-label", model.id)).child(model.label.clone()));
         }
 
         target = crate::style::fade(target, style.opacity());
@@ -190,12 +195,12 @@ impl ContextMenuTemplate for ThemedContextMenuTemplate {
                 },
                 Some(root_mouse_down_out),
             );
-            // At the pointer, opening upward when there is more room above (#433).
+            // Align the menu’s reading start to the pointer or keyboard anchor.
             let menu_size = crate::controls::floating_menu::floating_menu_size(&menu_style, model.items);
             let placement = PopupPlacementRequest::new(
                 Bounds::new(position, gpui::Size::default()),
                 PopupSide::Below,
-                PopupSpace::of(window, cx),
+                PopupSpace { viewport: window.viewport_size(), direction },
             )
             .flip(true)
             .content_size(Some(menu_size))
@@ -205,7 +210,12 @@ impl ContextMenuTemplate for ThemedContextMenuTemplate {
                 .snap_to_window_with_margin(window_margin)
                 .anchor(placement.anchor)
                 .position(placement.position)
-                .child(div().opacity(model.presence.opacity()).child(menu));
+                .child(
+                    div()
+                        .debug_selector(|| format!("{}-panel", model.id))
+                        .opacity(model.presence.opacity())
+                        .child(menu),
+                );
 
             root = root.child(deferred(overlay).with_priority(1));
         }

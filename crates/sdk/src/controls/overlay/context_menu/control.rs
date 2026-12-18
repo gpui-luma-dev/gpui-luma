@@ -1,13 +1,15 @@
 use crate::infra::focus_report::ReportsFocus as _;
 use gpui::{
     App, Bounds, ClickEvent, Context, EventEmitter, FocusOutEvent, Focusable, IntoElement, MouseDownEvent,
-    MouseUpEvent, Pixels, Point, Render, SharedString, Window, div, point, prelude::*, px, relative,
+    MouseUpEvent, Pixels, Point, Render, SharedString, Window, div, prelude::*, relative,
 };
 
 use super::{ContextMenuBuilder, ContextMenuRenderModel, ContextMenuTemplateHandlers};
 use crate::controls::context_menu::model::ContextMenuModel;
 use crate::controls::floating_menu::{FloatingMenuActivateResult, FloatingMenuState, FloatingMenuStepDirection};
 use crate::infra::interaction::ControlInteraction;
+use crate::infra::label::ReadingDirection;
+use crate::infra::popup_placement::LayoutDirection;
 use crate::infra::menu_navigation::MenuNavigator;
 use crate::motion::overlay_presence::OverlayPresence;
 use crate::infra::state::{ControlFocusState, MenuPath};
@@ -38,10 +40,16 @@ pub enum ContextMenuEvent {
     },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum MenuAnchor {
+    Pointer(Point<Pixels>),
+    Target,
+}
+
 pub struct ContextMenu {
     model: ContextMenuModel,
-    menu_position: Option<Point<Pixels>>,
-    paint_position: Option<Point<Pixels>>,
+    // Retain the anchor through the exit animation. Presence tracks whether the menu accepts input.
+    anchor: MenuAnchor,
     target_bounds: Option<Bounds<Pixels>>,
     menu_state: FloatingMenuState,
     presence: OverlayPresence,
@@ -76,8 +84,7 @@ impl ContextMenu {
 
         Self {
             model: builder.model,
-            menu_position: None,
-            paint_position: None,
+            anchor: MenuAnchor::Target,
             target_bounds: None,
             menu_state: FloatingMenuState::default(),
             presence: OverlayPresence::with_motion(false, motion_enabled, motion.presence.clone()),
@@ -92,7 +99,8 @@ impl ContextMenu {
         }
     }
 
-    pub fn set_label(&mut self, label: impl Into<SharedString>, cx: &mut Context<Self>) {
+    /// Replace the default target title with literal or localized text.
+    pub fn set_label(&mut self, label: impl Into<crate::infra::label::UiText>, cx: &mut Context<Self>) {
         self.model.label = label.into();
         cx.notify();
     }
@@ -123,15 +131,13 @@ impl ContextMenu {
         cx.notify();
     }
 
-    fn render_model<'a>(&'a self, window: &Window) -> ContextMenuRenderModel<'a> {
+    fn render_model<'a>(&'a self, window: &Window, label: &'a SharedString, cx: &App) -> ContextMenuRenderModel<'a> {
         ContextMenuRenderModel {
             id: &self.model.id,
-            label: &self.model.label,
+            label,
             target_content: self.model.target_content.as_ref(),
             items: &self.model.items,
-            menu_position: self
-                .menu_position
-                .or_else(|| self.presence.should_paint().then_some(self.paint_position).flatten()),
+            menu_position: self.presence.should_paint().then(|| self.menu_position(cx)),
             presence: self.presence.clone(),
             open_submenu: self
                 .menu_state
@@ -175,13 +181,12 @@ impl ContextMenu {
         }
     }
 
-    fn open_menu_at(&mut self, position: Point<Pixels>, active_path: Option<MenuPath>, cx: &mut Context<Self>) -> bool {
-        let was_open = self.menu_position.is_some();
+    fn open_menu_at(&mut self, anchor: MenuAnchor, active_path: Option<MenuPath>, cx: &mut Context<Self>) -> bool {
+        let was_open = self.presence.is_logical_open();
         let state_changed = self.menu_state.open_with(active_path);
-        let changed = self.menu_position != Some(position) || state_changed;
+        let changed = !was_open || self.anchor != anchor || state_changed;
 
-        self.menu_position = Some(position);
-        self.paint_position = Some(position);
+        self.anchor = anchor;
         self.presence.set_open(true);
         self.sync_submenu_presence();
         if !was_open {
@@ -192,8 +197,7 @@ impl ContextMenu {
     }
 
     fn close_menu(&mut self, cx: &mut Context<Self>) -> bool {
-        let was_open = self.menu_position.is_some();
-        self.menu_position = None;
+        let was_open = self.presence.is_logical_open();
         self.menu_state.clear();
         self.presence.set_open(false);
         self.sync_submenu_presence();
@@ -237,10 +241,17 @@ impl ContextMenu {
         closed
     }
 
-    fn keyboard_menu_position(&self) -> Point<Pixels> {
-        self.target_bounds
-            .map(|bounds| point(bounds.left(), bounds.bottom()))
-            .unwrap_or_else(|| point(px(0.0), px(0.0)))
+    fn menu_position(&self, cx: &App) -> Point<Pixels> {
+        match self.anchor {
+            MenuAnchor::Pointer(position) => position,
+            MenuAnchor::Target => {
+                let bounds = self.target_bounds.unwrap_or_default();
+                match ReadingDirection::of(cx) {
+                    LayoutDirection::LeftToRight => bounds.bottom_left(),
+                    LayoutDirection::RightToLeft => bounds.bottom_right(),
+                }
+            }
+        }
     }
 
     fn select_item_at_path(&mut self, path: &[usize], cx: &mut Context<Self>) -> bool {
@@ -257,8 +268,14 @@ impl ContextMenu {
         false
     }
 
-    fn handle_target_bounds(&mut self, bounds: &Bounds<Pixels>, _window: &mut Window, _cx: &mut Context<Self>) {
-        self.target_bounds = Some(*bounds);
+    fn handle_target_bounds(&mut self, bounds: &Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.target_bounds.replace(*bounds) != Some(*bounds)
+            && self.anchor == MenuAnchor::Target
+            && self.presence.is_logical_open()
+        {
+            // A translation can resize the target during prepaint, after the overlay was positioned.
+            cx.on_next_frame(window, |_, _, cx| cx.notify());
+        }
     }
 
     fn handle_target_aux_click(&mut self, event: &ClickEvent, _window: &mut Window, cx: &mut Context<Self>) {
@@ -266,14 +283,14 @@ impl ContextMenu {
             && event.is_right_click()
             && let Some(position) = event.mouse_position()
         {
-            self.open_menu_at(position, None, cx);
+            self.open_menu_at(MenuAnchor::Pointer(position), None, cx);
             cx.stop_propagation();
             cx.notify();
         }
     }
 
     fn handle_item_click(&mut self, path: &[usize], event: &ClickEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.menu_position.is_none() {
+        if !self.presence.is_logical_open() {
             return;
         }
         if event.is_keyboard() {
@@ -286,10 +303,7 @@ impl ContextMenu {
     }
 
     fn handle_item_hover(&mut self, index: usize, hovered: bool, cx: &mut Context<Self>) {
-        if self.menu_position.is_none() {
-            return;
-        }
-        if !hovered || self.menu_position.is_none() {
+        if !hovered || !self.presence.is_logical_open() {
             return;
         }
 
@@ -332,13 +346,13 @@ impl ContextMenu {
         let navigator = MenuNavigator::new(&self.model.items);
         let active_path = navigator.first_root().map(MenuPath::Root);
 
-        if self.open_menu_at(self.keyboard_menu_position(), active_path, cx) {
+        if self.open_menu_at(MenuAnchor::Target, active_path, cx) {
             cx.notify();
         }
     }
 
     fn step_active_item(&mut self, direction: FloatingMenuStepDirection, cx: &mut Context<Self>) {
-        if !self.model.enabled || self.menu_position.is_none() {
+        if !self.model.enabled || !self.presence.is_logical_open() {
             return;
         }
 
@@ -349,7 +363,7 @@ impl ContextMenu {
     }
 
     fn move_active_to_boundary(&mut self, first: bool, cx: &mut Context<Self>) {
-        if !self.model.enabled || self.menu_position.is_none() {
+        if !self.model.enabled || !self.presence.is_logical_open() {
             return;
         }
 
@@ -360,7 +374,7 @@ impl ContextMenu {
     }
 
     fn open_active_submenu(&mut self, cx: &mut Context<Self>) {
-        if !self.model.enabled || self.menu_position.is_none() {
+        if !self.model.enabled || !self.presence.is_logical_open() {
             return;
         }
 
@@ -371,7 +385,7 @@ impl ContextMenu {
     }
 
     fn close_active_submenu(&mut self, cx: &mut Context<Self>) {
-        if !self.model.enabled || self.menu_position.is_none() {
+        if !self.model.enabled || !self.presence.is_logical_open() {
             return;
         }
 
@@ -382,7 +396,7 @@ impl ContextMenu {
     }
 
     fn activate_active_item(&mut self, cx: &mut Context<Self>) {
-        if !self.model.enabled || self.menu_position.is_none() {
+        if !self.model.enabled || !self.presence.is_logical_open() {
             return;
         }
 
@@ -405,7 +419,7 @@ impl ContextMenu {
     }
 
     fn handle_select_previous_item(&mut self, _: &SelectPreviousItem, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.menu_position.is_some() {
+        if self.presence.is_logical_open() {
             self.step_active_item(FloatingMenuStepDirection::Previous, cx);
         } else if self.model.enabled {
             cx.propagate();
@@ -413,7 +427,7 @@ impl ContextMenu {
     }
 
     fn handle_select_next_item(&mut self, _: &SelectNextItem, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.menu_position.is_some() {
+        if self.presence.is_logical_open() {
             self.step_active_item(FloatingMenuStepDirection::Next, cx);
         } else if self.model.enabled {
             cx.propagate();
@@ -421,7 +435,7 @@ impl ContextMenu {
     }
 
     fn handle_select_first_item(&mut self, _: &SelectFirstItem, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.menu_position.is_some() {
+        if self.presence.is_logical_open() {
             self.move_active_to_boundary(true, cx);
         } else if self.model.enabled {
             cx.propagate();
@@ -429,7 +443,7 @@ impl ContextMenu {
     }
 
     fn handle_select_last_item(&mut self, _: &SelectLastItem, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.menu_position.is_some() {
+        if self.presence.is_logical_open() {
             self.move_active_to_boundary(false, cx);
         } else if self.model.enabled {
             cx.propagate();
@@ -437,7 +451,7 @@ impl ContextMenu {
     }
 
     fn handle_open_submenu(&mut self, _: &OpenSubmenu, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.menu_position.is_some() {
+        if self.presence.is_logical_open() {
             self.open_active_submenu(cx);
         } else if self.model.enabled {
             cx.propagate();
@@ -445,7 +459,7 @@ impl ContextMenu {
     }
 
     fn handle_close_submenu(&mut self, _: &CloseSubmenu, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.menu_position.is_some() {
+        if self.presence.is_logical_open() {
             self.close_active_submenu(cx);
         } else if self.model.enabled {
             cx.propagate();
@@ -453,7 +467,7 @@ impl ContextMenu {
     }
 
     fn handle_activate_control(&mut self, _: &ActivateControl, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.menu_position.is_some() {
+        if self.presence.is_logical_open() {
             self.activate_active_item(cx);
         } else if self.model.enabled {
             cx.propagate();
@@ -461,7 +475,7 @@ impl ContextMenu {
     }
 
     fn handle_escape_focus(&mut self, _: &EscapeFocus, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.menu_position.is_some() && self.model.dismiss.escape {
+        if self.presence.is_logical_open() && self.model.dismiss.escape {
             self.dismiss_menu(cx);
             cx.notify();
         } else {
@@ -508,7 +522,8 @@ impl Render for ContextMenu {
         if self.presence.should_paint() {
             crate::infra::menu_item::MenuItem::resolve_labels(&mut self.model.items, cx);
         }
-        let model = self.render_model(window);
+        let label = self.model.label.resolve(cx);
+        let model = self.render_model(window, &label, cx);
         let handlers = self.template_handlers(cx);
 
         let mut root = div();
@@ -539,6 +554,7 @@ impl Render for ContextMenu {
 #[cfg(all(test, feature = "test-support"))]
 mod motion_tests {
     use super::*;
+    use gpui::{point, px};
     use crate::infra::menu_item::MenuItem;
     use crate::motion::{Transition, Easing};
     use gpui::{AppContext, TestAppContext};
@@ -562,7 +578,7 @@ mod motion_tests {
             entity.update(cx, |menu, cx| {
                 menu.presence.elapse_for_test(Duration::ZERO);
                 let position = point(px(20.), px(30.));
-                menu.open_menu_at(position, None, cx);
+                menu.open_menu_at(MenuAnchor::Pointer(position), None, cx);
                 menu.presence.elapse_for_test(Duration::from_millis(200));
                 menu.presence.sync();
                 menu.submenu_presence.elapse_for_test(Duration::ZERO);
@@ -571,8 +587,8 @@ mod motion_tests {
                 menu.submenu_presence.elapse_for_test(Duration::from_millis(200));
                 menu.submenu_presence.sync();
                 assert!(menu.close_menu(cx));
-                assert!(menu.menu_position.is_none());
-                assert_eq!(menu.paint_position, Some(position));
+                assert!(!menu.presence.is_logical_open());
+                assert_eq!(menu.menu_position(cx), position);
                 assert_eq!(menu.submenu_parent, Some(0));
                 assert!(menu.presence.should_paint() && menu.submenu_presence.should_paint());
                 menu.handle_item_hover(0, true, cx);
@@ -593,11 +609,11 @@ mod motion_tests {
         app.update(|cx| {
             let entity = cx.new(|cx| ContextMenu::from_builder(ContextMenu::new("default-exit"), cx));
             entity.update(cx, |menu, cx| {
-                menu.open_menu_at(point(px(20.), px(30.)), None, cx);
+                menu.open_menu_at(MenuAnchor::Pointer(point(px(20.), px(30.))), None, cx);
                 menu.close_menu(cx);
                 assert!(!menu.presence.should_paint());
                 menu.set_motion_enabled(false, cx);
-                menu.open_menu_at(point(px(20.), px(30.)), None, cx);
+                menu.open_menu_at(MenuAnchor::Pointer(point(px(20.), px(30.))), None, cx);
                 assert_eq!(menu.presence.opacity(), 1.);
                 assert!(!menu.presence.is_animating());
             });
@@ -608,6 +624,7 @@ mod motion_tests {
 #[cfg(all(test, feature = "test-support"))]
 mod dispatch_tests {
     use super::*;
+    use gpui::{point, px};
     use crate::infra::menu_item::MenuItem;
     use gpui::TestAppContext;
     use std::{cell::RefCell, rc::Rc};
@@ -637,7 +654,7 @@ mod dispatch_tests {
         let position = point(px(300.0), px(160.0));
         cx.update(|_, cx| {
             menu.update(cx, |menu, cx| {
-                menu.open_menu_at(position, None, cx);
+                menu.open_menu_at(MenuAnchor::Pointer(position), None, cx);
                 cx.notify();
             })
         });
@@ -648,16 +665,16 @@ mod dispatch_tests {
         cx.run_until_parked();
         assert_eq!(*selected.borrow(), vec![SharedString::from("copy")]);
         cx.update(|_, cx| {
-            assert!(menu.read(cx).menu_position.is_none());
+            assert!(!menu.read(cx).presence.is_logical_open());
             menu.update(cx, |menu, cx| {
-                menu.open_menu_at(position, None, cx);
+                menu.open_menu_at(MenuAnchor::Pointer(position), None, cx);
                 cx.notify();
             });
         });
         cx.run_until_parked();
         cx.simulate_click(point(px(600.0), px(400.0)), Default::default());
         cx.run_until_parked();
-        cx.update(|_, cx| assert!(menu.read(cx).menu_position.is_none()));
+        cx.update(|_, cx| assert!(!menu.read(cx).presence.is_logical_open()));
         assert_eq!(selected.borrow().len(), 1);
     }
 }

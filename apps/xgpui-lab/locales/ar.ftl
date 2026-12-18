@@ -13,6 +13,7 @@ data-saver = توفير البيانات
     .description = قلّل استهلاك البيانات على شبكة الجوال.
 search-quality = ابحث عن جودة الصورة
 no-matches = لا توجد نتائج
+context-target = انقر بزر الماوس الأيمن للخيارات
 display-options = خيارات العرض
 duplicate-page = تكرار الصفحة
     .description = أنشئ نسخة من هذه الصفحة.

@@ -2,7 +2,7 @@
 
 The SDK keeps application identity, display text, and template output separate.
 Selector, SearchSelector, ComboBox and Autocomplete accept literal text and
-localized messages. Popup menu triggers and shared menu items do too.
+localized messages. Popup Menu triggers, Context Menu targets and menu items do too.
 
 ## Popup Menu
 
@@ -56,6 +56,21 @@ low-level floating menu renderer directly, call
 `MenuItem::resolve_labels(&mut items, cx)` before measuring and rendering
 localized items. Build menu items on the UI thread because localized messages
 can capture UI state. Existing literal labels and selection callbacks still work.
+
+## Context Menu
+
+`ContextMenuBuilder::label` and `ContextMenu::set_label` take a literal or
+localized target title. The default target aligns the title to the start of
+the line. A custom `target_content` controls its own layout. Menu items use
+the same labels, descriptions and LSS settings as Popup Menu.
+
+| Open with | LTR | RTL |
+| --- | --- | --- |
+| Right-click | Extend right from the pointer | Extend left from the pointer |
+| Shift+F10 or Menu | Align to the target’s bottom left | Align to the target’s bottom right |
+
+Changing language while the menu is open keeps the original click point or
+follows the target’s new start edge. The menu can move to fit the window.
 
 ## Selector
 

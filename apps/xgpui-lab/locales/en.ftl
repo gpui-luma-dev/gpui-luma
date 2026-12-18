@@ -13,6 +13,7 @@ data-saver = Data saver
     .description = Use less data on mobile networks.
 search-quality = Search image quality
 no-matches = No matches
+context-target = Right-click for options
 display-options = Display options
 duplicate-page = Duplicate page
     .description = Make a copy of this page.
