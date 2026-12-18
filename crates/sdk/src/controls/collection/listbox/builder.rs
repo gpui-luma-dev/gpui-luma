@@ -336,6 +336,8 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
     pub fn build(mut self, template: &dyn ListBoxTemplate, window: &mut Window, cx: &mut Context<M>) -> Surface {
         self.scroll.set_wheel_focus_owner(self.binding.focus_handle().clone());
         let content_sized = self.content_sized && self.axis == ListBoxAxis::Vertical;
+        let rtl = self.axis.is_rtl(cx);
+        self.scroll.set_horizontal_rtl(rtl);
         let scope = cx.entity_id();
         let config = self.motion_config.take().unwrap_or(&mut self.raw_motion);
         if let Some(enabled) = self.motion_enabled {
@@ -372,7 +374,7 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
             let mut surface = if content_sized {
                 zone.apply_measured(target)
             } else {
-                zone.apply(target)
+                zone.apply_directional(target, rtl)
             }
             .border_color(gpui::transparent_black());
             if let Some(drag_drop) = &self.drag_drop {
@@ -389,6 +391,9 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
             Some(self.scroll.content_window(self.state, estimate, self.layout.spacing, buffer))
         } else {
             match self.virtualization {
+                ListBoxVirtualization::Eager | ListBoxVirtualization::Measured { .. } if rtl => {
+                    self.scroll.uniform_window(self.state, self.axis, self.item_width, self.layout.spacing, None)
+                }
                 ListBoxVirtualization::Eager | ListBoxVirtualization::Measured { .. } => None,
                 ListBoxVirtualization::Uniform { overscan } => self.scroll.virtual_window(
                     self.state,
@@ -450,6 +455,8 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
                 .when(self.axis == ListBoxAxis::Vertical, |row| row.w_full())
                 .when(self.axis == ListBoxAxis::Horizontal, |row| row.w(px(self.item_width)))
                 .min_w(px(0.0))
+                // Auto margin anchors a short RTL list on the right without negative overflow.
+                .when(rtl && visible_index + 1 == self.state.visible_items().len(), |row| row.ml_auto())
                 .when(!content_sized, |row| row.h(px(self.layout.item_height)))
                 .when(content_sized, |row| row.min_h(px(1.0)))
                 .flex_shrink_0()
@@ -477,6 +484,7 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
             .debug_selector(|| format!("{}-viewport", self.id))
             .when(self.axis == ListBoxAxis::Vertical, |viewport| viewport.overflow_y_scroll())
             .when(self.axis == ListBoxAxis::Horizontal, |viewport| viewport.flex_row().overflow_x_scroll())
+            .when(rtl, |viewport| viewport.flex_row_reverse().justify_start())
             .w_full()
             .min_w(px(0.0))
             .h(px(self.layout.viewport_height))

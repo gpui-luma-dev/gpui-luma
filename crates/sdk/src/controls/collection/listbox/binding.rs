@@ -12,6 +12,14 @@ pub enum ListBoxAxis {
     Horizontal,
 }
 
+impl ListBoxAxis {
+    pub(super) fn is_rtl(self, cx: &App) -> bool {
+        self == Self::Horizontal
+            && crate::infra::label::ReadingDirection::of(cx)
+                == crate::infra::popup_placement::LayoutDirection::RightToLeft
+    }
+}
+
 type InputHandler<M, K> = fn(&mut M, ListBoxInput<K>, &mut Window, &mut Context<M>);
 
 /// Focus and input wiring for a host-owned list surface. Keep one binding per
@@ -76,6 +84,7 @@ impl ListBoxBinding {
             }));
         }
         let focus = self.focus.clone();
+        let rtl = axis.is_rtl(cx);
         root.track_focus(&self.focus)
             .role(Role::ListBox)
             .a11y_synthetic_children(move |tree| {
@@ -95,7 +104,12 @@ impl ListBoxBinding {
                 if !focus.is_focused(window) {
                     return;
                 }
-                let Some(input) = key_input(mode, axis, &event.keystroke.key, event.keystroke.modifiers) else {
+                let key = match (rtl, event.keystroke.key.as_str()) {
+                    (true, "left") => "right",
+                    (true, "right") => "left",
+                    (_, key) => key,
+                };
+                let Some(input) = key_input(mode, axis, key, event.keystroke.modifiers) else {
                     return;
                 };
                 on_input(owner, input, window, cx);

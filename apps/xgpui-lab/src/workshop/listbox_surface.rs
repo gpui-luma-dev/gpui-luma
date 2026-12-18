@@ -3,16 +3,16 @@
 //! their own `ListBoxTemplate`. The page draws the SDK's, in the theme it binds. Design mode pins the picked
 //! states on the surface and the first row; each State matrix cell draws a short list.
 
-use std::sync::Arc;
+use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use gpui::{
     AnyElement, AnyView, App, Context, Div, ElementId, Entity, SharedString, Stateful, Subscription, Window, div,
     prelude::*, px,
 };
 use xgpui_luma::controls::listbox::{
-    ListBoxBuilder, ListBoxControl, ListBoxDragLook, ListBoxFlow, ListBoxInput, ListBoxItemState, ListBoxMotion,
-    ListBoxRenderModel, ListBoxRowRenderModel, ListBoxSnapshot, ListBoxState, ListBoxTemplate, SelectionMode,
-    StyledListBox, ThemedListBoxTemplate, ListBoxVirtualization,
+    ListBoxBuilder, ListBoxControl, ListBoxDragLook, ListBoxDragDrop, ListBoxDropProposal, ListBoxFlow, ListBoxInput,
+    ListBoxItemState, ListBoxMotion, ListBoxRenderModel, ListBoxRowRenderModel, ListBoxSnapshot, ListBoxState,
+    ListBoxTemplate, SelectionMode, StyledListBox, ThemedListBoxTemplate, ListBoxVirtualization,
 };
 use xgpui_luma::style::PartRead;
 use xgpui_luma::style::lss::{PartId, Resolved, Theme};
@@ -25,6 +25,8 @@ use crate::lab_controls::{Choice, labels};
 use super::choice_labels::{language_picker, messages};
 use super::selection_surface::quality_labels;
 use xgpui_luma::prelude::Label;
+use xgpui_luma::infra::label::ReadingDirection;
+use xgpui_luma::infra::popup_placement::LayoutDirection;
 use xgpui_luma_l10n::Localizer;
 
 struct Item {
@@ -50,7 +52,12 @@ fn items(descriptions: bool) -> ListBoxSnapshot<Item, &'static str> {
 
 const WIDTH: f32 = 240.;
 const ROW_GAP: f32 = 2.;
-const FLOW: ListBoxFlow = ListBoxFlow::VerticalContent { viewport_height: 130., gap: ROW_GAP };
+const CARD_WIDTH: f32 = 156.;
+const CARD_HEIGHT: f32 = 92.;
+const CARD_GAP: f32 = 6.;
+const HORIZONTAL: ListBoxFlow =
+    ListBoxFlow::Horizontal { item_width: CARD_WIDTH, item_height: CARD_HEIGHT, gap: CARD_GAP };
+const VERTICAL: ListBoxFlow = ListBoxFlow::VerticalContent { viewport_height: 130., gap: ROW_GAP };
 
 fn styled(theme: &Theme) -> StyledListBox {
     StyledListBox::new(StyleBinding::new("listbox", ThemeSource::Fixed(theme.clone())))
@@ -89,6 +96,7 @@ fn picked_row(styled: &StyledListBox, states: &StateSet) -> Arc<Resolved> {
 /// the surface and the first row.
 struct PageTemplate {
     themed: ThemedListBoxTemplate,
+    first: Option<ElementId>,
     pinned: Option<StateSet>,
 }
 
@@ -105,7 +113,7 @@ impl ListBoxTemplate for PageTemplate {
 
     fn render_row(&self, model: &ListBoxRowRenderModel, cx: &mut App) -> Stateful<Div> {
         match &self.pinned {
-            Some(states) if model.id == item_id(&"high") => {
+            Some(states) if Some(&model.id) == self.first.as_ref() => {
                 fixed_row(picked_row(self.themed.styled(), states), model.id.clone())
                     .w_full()
                     .when(!model.content_sized, |row| row.h_full())
@@ -132,20 +140,54 @@ struct ListBoxHost {
     theme: Option<Theme>,
     pinned: Option<StateSet>,
     enabled: bool,
+    horizontal: Rc<Cell<bool>>,
 }
 
 impl gpui::EventEmitter<ListBoxLine> for ListBoxHost {}
 
 impl ListBoxHost {
-    fn new(cx: &mut Context<Self>) -> Self {
+    fn new(horizontal: Rc<Cell<bool>>, cx: &mut Context<Self>) -> Self {
         let state = ListBoxState::from_snapshot(items(true), SelectionMode::SingleRequired);
         let list = ListBoxControl::new_with_labels(state, Self::on_input, item_id, |item| item.label.clone(), cx)
-            .virtualization(ListBoxVirtualization::Measured { estimated_height: 48., overscan: 1 });
+            .drag_drop(ListBoxDragDrop::new(cx.entity_id(), Self::on_drop))
+            .on_drag_drop(cx, |_, event, cx| cx.emit(ListBoxLine(format!("{event:?}"))));
         cx.observe_global::<Localizer>(|host, cx| {
             host.list.invalidate_measurements(None, cx);
         })
         .detach();
-        Self { list, theme: None, pinned: None, enabled: true }
+        Self { list, theme: None, pinned: None, enabled: true, horizontal }
+    }
+
+    fn order(&self) -> Vec<&'static str> {
+        self.list.state.visible_items().map(|item| item.key).collect()
+    }
+
+    fn on_drop(&mut self, proposal: ListBoxDropProposal<&'static str>, _: &mut Window, cx: &mut Context<Self>) {
+        if let Err(error) = proposal.validate() {
+            proposal.rejected(error, cx);
+            return;
+        }
+        let [key] = proposal.keys() else {
+            proposal.rejected("Expected one card", cx);
+            return;
+        };
+        let mut order = self.order();
+        let index = |key| self.list.state.visible_index(key);
+        let gap = proposal.before().map_or(Some(order.len()), index);
+        let (Some(from), Some(gap)) = (index(key), gap) else {
+            proposal.rejected("Card no longer visible", cx);
+            return;
+        };
+        let to = gap - usize::from(from < gap);
+        if from != to {
+            order.remove(from);
+            order.insert(to, *key);
+            if let Err(error) = self.list.set_projection(order, cx) {
+                proposal.rejected(error.to_string(), cx);
+                return;
+            }
+        }
+        proposal.committed(from != to, vec![*key], cx);
     }
 
     fn on_input(&mut self, input: ListBoxInput<&'static str>, _: &mut Window, cx: &mut Context<Self>) {
@@ -165,17 +207,34 @@ impl Render for ListBoxHost {
         let Some(theme) = self.theme.clone() else {
             return div().into_any_element();
         };
-        let template = PageTemplate { themed: ThemedListBoxTemplate::new(styled(&theme)), pinned: self.pinned.clone() };
+        let template = PageTemplate {
+            themed: ThemedListBoxTemplate::new(styled(&theme)),
+            first: self.list.state.visible_items().next().map(|item| item_id(&item.key)),
+            pinned: self.pinned.clone(),
+        };
         let style = template.themed.styled();
-        let list = ListBoxBuilder::from_control(
-            "workshop-sdk-listbox",
-            &mut self.list,
-            FLOW.layout((0., 0.)),
-            |surface, item, _| surface.px_2().py_1().children(item.label.as_ref().map(|label| style.label(label))),
-        )
-        .flow(FLOW, (0., 0.))
-        .aria_label(messages::msg_select_quality())
-        .build(&template, window, cx);
+        let horizontal = self.horizontal.get();
+        let mut parts = self.list.render_parts();
+        if !self.enabled || !horizontal {
+            parts.drag_drop = None;
+        }
+        let (flow, virtualization) = if horizontal {
+            (HORIZONTAL, ListBoxVirtualization::Uniform { overscan: 1 })
+        } else {
+            (VERTICAL, ListBoxVirtualization::Measured { estimated_height: 48., overscan: 1 })
+        };
+        let list =
+            ListBoxBuilder::from_parts("workshop-sdk-listbox", parts, flow.layout((0., 0.)), |surface, item, _| {
+                surface
+                    .px_2()
+                    .py_1()
+                    .when(horizontal, |row| row.flex().items_center())
+                    .children(item.label.as_ref().map(|label| style.label(label)))
+            })
+            .flow(flow, (0., 0.))
+            .virtualization(virtualization)
+            .aria_label(messages::msg_select_quality())
+            .build(&template, window, cx);
         div().debug_selector(|| "workshop-sdk-listbox".into()).w_full().child(list).into_any_element()
     }
 }
@@ -184,12 +243,35 @@ pub(super) struct ListBoxSurface {
     host: Entity<ListBoxHost>,
     language: Choice,
     content: Choice,
+    orientation: Choice,
+    horizontal: Rc<Cell<bool>>,
 }
 
 impl ListBoxSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
         let language = language_picker("listbox", look, cx);
-        let host = cx.new(ListBoxHost::new);
+        // The stage asks for its default width without an App context.
+        let horizontal = Rc::new(Cell::new(false));
+        let host = cx.new(|cx| ListBoxHost::new(horizontal.clone(), cx));
+        let list = host.clone();
+        let orientation = Choice::new(
+            "listbox-orientation",
+            "Orientation",
+            look,
+            labels(&["Vertical", "Horizontal"]),
+            0,
+            cx,
+            move |_, index, cx| {
+                list.update(cx, |host, cx| {
+                    host.horizontal.set(index == 1);
+                    if let Some(key) = host.list.state.active_key().copied() {
+                        host.list.scroll_to(key, cx);
+                    }
+                    cx.notify();
+                });
+                cx.notify();
+            },
+        );
         let list = host.clone();
         let content = Choice::new(
             "listbox-content",
@@ -200,13 +282,17 @@ impl ListBoxSurface {
             cx,
             move |_, index, cx| {
                 list.update(cx, |host, cx| {
-                    let update = host.list.state.replace_snapshot(items(index == 1));
+                    let update = host
+                        .list
+                        .state
+                        .replace_snapshot_with_projection(items(index == 1), Some(host.order()))
+                        .expect("label changes preserve quality keys");
                     host.list.handle_update(&update, cx);
                 });
                 cx.notify();
             },
         );
-        Box::new(Self { host, language, content })
+        Box::new(Self { host, language, content, orientation, horizontal })
     }
 }
 
@@ -224,12 +310,21 @@ impl SurfaceControl for ListBoxSurface {
     }
 
     fn design_options(&self) -> Option<AnyElement> {
-        Some(self.content.clone().into_any_element())
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_3()
+                .child(self.orientation.clone())
+                .child(self.content.clone())
+                .into_any_element(),
+        )
     }
 
     /// Drag the stage width to exercise wrapping inside the measured viewport.
     fn stage_width(&self) -> Option<f32> {
-        Some(WIDTH)
+        Some(if self.horizontal.get() { 380. } else { WIDTH })
     }
 
     fn bind(&self, theme: Theme, pinned: Option<&StateSet>, cx: &mut App) {
@@ -264,25 +359,34 @@ impl SurfaceControl for ListBoxSurface {
         let surface = surface.root();
         let rest =
             styled.resolve_row(ListBoxItemState { selected: false, active: false, enabled: true }, false, false, false);
-        let items = self.host.read(cx).list.state.snapshot().items();
+        let host = self.host.read(cx);
+        let horizontal = self.horizontal.get();
+        let rtl = ReadingDirection::of(cx) == LayoutDirection::RightToLeft;
+        let items = host.list.state.visible_items().take(2);
         let row = |look, item: &Item| {
             fixed_row(look, ElementId::Name(format!("{id}-{}", item.key).into()))
                 .px_2()
                 .py_1()
+                .when(horizontal, |row| row.flex().items_center().w(px(CARD_WIDTH)).h(px(CARD_HEIGHT)))
                 .child(styled.label(&item.label.resolve(cx)))
         };
         div()
-            .w(px(180.))
             .flex()
-            .flex_col()
-            .gap(px(ROW_GAP))
+            .when(horizontal, |row| row.gap(px(CARD_GAP)).when(rtl, |row| row.flex_row_reverse()))
+            .when(!horizontal, |row| row.w(px(180.)).flex_col().gap(px(ROW_GAP)))
             .p_1()
             .bg(surface.color("background"))
             .border(px(surface.number("border_width")))
             .border_color(surface.color("border"))
             .rounded(px(surface.number("radius")))
-            .child(row(picked_row(&styled, states), &items[0]))
-            .child(row(rest, &items[1]))
+            .children(items.map(|item| {
+                let look = if item.visible_index == 0 {
+                    picked_row(&styled, states)
+                } else {
+                    rest.clone()
+                };
+                row(look, item.item)
+            }))
             .into_any_element()
     }
 
@@ -358,6 +462,122 @@ mod tests {
             cx.update(|_, cx| content.select(usize::from(details), cx));
             settle(cx);
             assert_eq!(check_last(cx) == described, details);
+        }
+    }
+
+    #[test]
+    fn horizontal_listbox_mirrors_navigation_and_insertion_in_the_workspace() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "listbox");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (host, language, orientation, content) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<ListBoxSurface>().unwrap();
+            (surface.host.clone(), surface.language.clone(), surface.orientation.clone(), surface.content.clone())
+        });
+        side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+        cx.update(|_, cx| orientation.select(1, cx));
+        side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Test, cx));
+        settle(cx);
+        let first = cx.debug_bounds("workshop-sdk-listbox-item-0").unwrap();
+        cx.simulate_click(first.center(), Default::default());
+        cx.simulate_keystrokes("right space");
+        settle(cx);
+        for rtl in [true, false] {
+            cx.update(|_, cx| language.select(usize::from(rtl), cx));
+            settle(cx);
+            let viewport = cx.debug_bounds("workshop-sdk-listbox-viewport").unwrap();
+            let second = cx.debug_bounds("workshop-sdk-listbox-item-1").unwrap();
+            assert!(
+                second.left() >= viewport.left() - px(0.5) && second.right() <= viewport.right() + px(0.5),
+                "{second:?} {viewport:?}"
+            );
+            assert!(cx.debug_bounds("workshop-sdk-listbox-item-4").is_none());
+            cx.simulate_keystrokes(if rtl { "left space" } else { "right space" });
+            settle(cx);
+            cx.update(|_, cx| assert_eq!(host.read(cx).list.state.selected_key(), Some(&"standard")));
+            cx.simulate_keystrokes("home");
+            settle(cx);
+            let first = cx.debug_bounds("workshop-sdk-listbox-item-0").unwrap();
+            let sign = if rtl { -1. } else { 1. };
+            let edge = if rtl { first.right() } else { first.left() };
+            let point = |distance: f32| gpui::point(edge + px(sign * distance), first.center().y);
+            // Move card two before card one in RTL, then card one after card two in LTR.
+            let (source, target) = if rtl {
+                (point(CARD_WIDTH + CARD_GAP + 24.), point(40.))
+            } else {
+                (point(40.), point(2. * CARD_WIDTH + CARD_GAP - 40.))
+            };
+            cx.simulate_mouse_down(source, gpui::MouseButton::Left, Default::default());
+            cx.simulate_mouse_move(point(CARD_WIDTH), gpui::MouseButton::Left, Default::default());
+            cx.simulate_mouse_move(target, gpui::MouseButton::Left, Default::default());
+            cx.simulate_mouse_up(target, gpui::MouseButton::Left, Default::default());
+            settle(cx);
+            cx.update(|_, cx| {
+                let expected = if rtl {
+                    ["automatic", "high"]
+                } else {
+                    ["high", "automatic"]
+                };
+                assert_eq!(&host.read(cx).order()[..2], &expected, "{}", side.read(cx).events_text(cx));
+                content.select(usize::from(!rtl), cx);
+                assert_eq!(&host.read(cx).order()[..2], &expected);
+            });
+            if rtl {
+                cx.simulate_click(first.center(), Default::default());
+                cx.simulate_keystrokes("home left space");
+                settle(cx);
+            }
+        }
+        cx.simulate_keystrokes("end space");
+        settle(cx);
+        side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+        cx.update(|_, cx| orientation.select(0, cx));
+        settle(cx);
+        let viewport = cx.debug_bounds("workshop-sdk-listbox-viewport").unwrap();
+        let last = cx.debug_bounds("workshop-sdk-listbox-item-4").unwrap();
+        assert!(last.bottom() <= viewport.bottom() + px(0.5));
+        cx.update(|_, cx| assert_eq!(host.read(cx).list.state.selected_key(), Some(&"data-saver")));
+    }
+
+    #[test]
+    fn horizontal_drag_scrolls_to_unmounted_cards_and_drops_at_the_logical_end() {
+        for rtl in [false, true] {
+            let mut app = TestAppContext::single();
+            let (page, cx) = open_surface(&mut app, "listbox");
+            let side = cx.update(|_, cx| page.read(cx).side());
+            let (host, language, orientation) = cx.update(|_, cx| {
+                let surface = side.read(cx).control_as::<ListBoxSurface>().unwrap();
+                (surface.host.clone(), surface.language.clone(), surface.orientation.clone())
+            });
+            cx.simulate_hover_status_change(true);
+            cx.update(|_, cx| {
+                orientation.select(1, cx);
+                language.select(usize::from(rtl), cx);
+                // Reach the end in the first auto-scroll frame, independent of test timing.
+                host.read(cx).list.set_drag_auto_scroll_speed(60_000.);
+            });
+            settle(cx);
+            let viewport = cx.debug_bounds("workshop-sdk-listbox-viewport").unwrap();
+            let first = cx.debug_bounds("workshop-sdk-listbox-item-0").unwrap();
+            assert!(cx.debug_bounds("workshop-sdk-listbox-item-4").is_none());
+            let edge = if rtl {
+                viewport.left() + px(4.)
+            } else {
+                viewport.right() - px(4.)
+            };
+            let target = gpui::point(edge, first.center().y);
+            cx.simulate_mouse_down(first.center(), gpui::MouseButton::Left, Default::default());
+            cx.simulate_mouse_move(viewport.center(), gpui::MouseButton::Left, Default::default());
+            cx.simulate_mouse_move(target, gpui::MouseButton::Left, Default::default());
+            settle(cx);
+            let last = cx.debug_bounds("workshop-sdk-listbox-item-4").expect("drag mounts the final card");
+            assert!(last.contains(&target));
+            cx.simulate_mouse_up(target, gpui::MouseButton::Left, Default::default());
+            settle(cx);
+            cx.update(|_, cx| {
+                assert_eq!(host.read(cx).order(), ["automatic", "standard", "original", "data-saver", "high"]);
+                assert_eq!(host.read(cx).list.state.selected_key(), Some(&"high"));
+            });
         }
     }
 

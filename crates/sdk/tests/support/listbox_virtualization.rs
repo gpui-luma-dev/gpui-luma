@@ -126,6 +126,73 @@ fn wheel(cx: &mut VisualTestContext, horizontal: bool, delta: f32) {
 }
 
 #[test]
+fn horizontal_listbox_mirrors_cards_and_keeps_logical_positions() {
+    use xgpui_luma::infra::popup_placement::{LayoutDirection, set_layout_direction};
+
+    for virtualized in [false, true] {
+        let mut app = TestAppContext::single();
+        let (view, cx) = app.add_window_view(|window, cx| {
+            window.activate_window();
+            set_layout_direction(LayoutDirection::RightToLeft, cx);
+            let mut host = Harness::new(true, virtualized, cx);
+            host.list.set_projection(1..=100, cx).unwrap();
+            host
+        });
+        assert_revealed(cx, "virtual-list-item-0", true);
+        let viewport = bounds(cx, "virtual-list-viewport");
+        let first = bounds(cx, "virtual-list-item-0");
+        assert_eq!(first.right(), viewport.right());
+        assert!(bounds(cx, "virtual-list-item-1").right() < first.left());
+        cx.simulate_click(first.center(), Default::default());
+        settle(cx);
+        cx.simulate_keystrokes("left shift-left");
+        assert_revealed(cx, "virtual-list-item-2", true);
+        cx.update(|_, app| {
+            let state = &view.read(app).list.state;
+            assert_eq!(state.active_key(), Some(&3));
+            assert_eq!(state.selected_keys().copied().collect::<Vec<_>>(), [2, 3]);
+        });
+        cx.simulate_keystrokes("right home");
+        assert_revealed(cx, "virtual-list-item-0", true);
+        wheel(cx, true, 144.);
+        assert_eq!(bounds(cx, "virtual-list-item-1").right(), viewport.right());
+        // Keep focus on a visible card so resize does not reveal the offscreen first card.
+        cx.simulate_keystrokes("left");
+        settle(cx);
+        // Keep the scrolled distance from the right when GPUI clamps on resize.
+        cx.update(|_, app| {
+            view.update(app, |host, cx| {
+                host.width = 430.;
+                cx.notify();
+            });
+        });
+        settle(cx);
+        let viewport = bounds(cx, "virtual-list-viewport");
+        assert_eq!(bounds(cx, "virtual-list-item-1").right(), viewport.right());
+        cx.simulate_keystrokes("end");
+        assert_revealed(cx, "virtual-list-item-99", true);
+        assert_eq!(bounds(cx, "virtual-list-item-99").left(), viewport.left());
+
+        cx.update(|_, app| view.update(app, |host, cx| host.list.scroll_to_center_smooth(50, cx)));
+        cx.run_until_parked();
+        advance_smooth(cx, 24);
+        let card = bounds(cx, "virtual-list-item-49");
+        assert!((card.center().x - viewport.center().x).abs() < px(0.2));
+        cx.update(|_, app| {
+            let host = view.read(app);
+            let rendered = host.rendered.borrow();
+            assert!(rendered.windows(2).all(|pair| pair[0] < pair[1]));
+            if virtualized { assert!(rendered.len() <= 8); } else { assert_eq!(rendered.len(), 100); }
+        });
+        cx.update(|_, app| view.update(app, |host, cx| {
+            host.list.set_projection([3], cx).unwrap();
+        }));
+        assert_revealed(cx, "virtual-list-item-0", true);
+        assert_eq!(bounds(cx, "virtual-list-item-0").right(), viewport.right());
+    }
+}
+
+#[test]
 fn listbox_projection_renders_and_positions_visible_keys_on_both_axes() {
     for horizontal in [false, true] {
         for virtualized in [false, true] {

@@ -196,6 +196,31 @@ returning `Label`. The shared builder applies accessible names. Direct render
 model literals need the new optional row label or the optional resolved list
 name. The raw state iterator leaves the row label unset.
 
+## Horizontal ListBox
+
+Use the same keyed items, localized labels and accessible list name as the
+vertical list. Give cards a fixed size and choose how many extra cards to mount
+on either side of the viewport.
+
+```rust
+let flow = ListBoxFlow::Horizontal { item_width: 156., item_height: 92., gap: 6. };
+ListBoxBuilder::from_control("quality", &mut self.list, flow.layout((0., 0.)),
+    |row, item, _| row.children(item.label.as_ref().map(|label| style.label(label))))
+    .flow(flow, (0., 0.))
+    .virtualization(ListBoxVirtualization::Uniform { overscan: 1 })
+    .aria_label(msg_select_quality())
+    .build(&template, window, cx)
+```
+
+The first card starts on the left in LTR and the right in RTL. Left and Right
+move to the card on that side. Home, End, ranges and accessible positions
+follow the same item order in both languages. Horizontal gestures and dragging
+near an edge scroll toward that physical edge.
+
+In RTL the right half of a card accepts a drop before it. The left half accepts
+a drop after it. The host always receives a logical insertion key from
+`proposal.before()`, with `None` for the end of the list.
+
 ## SearchSelector
 
 ```rust

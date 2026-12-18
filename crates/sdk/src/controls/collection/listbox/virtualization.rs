@@ -37,7 +37,8 @@ pub struct ListBoxVirtualWindow {
     /// Number of currently valid measured heights, for content-sized flow.
     /// Other collection entries still use estimates. `None` for uniform flow.
     pub measured_items: Option<usize>,
-    pub(super) metrics: Option<UniformMetrics>,
+    // Retain the logical offset before GPUI clamps physical scroll during layout.
+    pub(super) metrics: Option<(UniformMetrics, f32)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -46,12 +47,20 @@ pub(super) struct UniformMetrics {
     pub count: usize,
     extent: f32,
     gap: f32,
-    overscan: usize,
+    pub overscan: Option<usize>,
+    pub rtl: bool,
 }
 
 impl UniformMetrics {
-    pub fn new(axis: ListBoxAxis, count: usize, extent: f32, gap: f32, overscan: usize) -> Option<Self> {
-        let metrics = Self { axis, count, extent, gap, overscan };
+    pub fn new(
+        axis: ListBoxAxis,
+        count: usize,
+        extent: f32,
+        gap: f32,
+        overscan: Option<usize>,
+        rtl: bool,
+    ) -> Option<Self> {
+        let metrics = Self { axis, count, extent, gap, overscan, rtl: axis == ListBoxAxis::Horizontal && rtl };
         (extent.is_finite()
             && extent > 0.0
             && gap.is_finite()
@@ -81,12 +90,23 @@ impl UniformMetrics {
         .max(0.0)
     }
 
+    // All item math uses distance from the first card. GPUI wheel and drag
+    // offsets are physical, measured from the left even in an RTL viewport.
     pub fn offset(self, scroll: &ScrollHandle) -> f32 {
         let offset = scroll.offset();
-        -f32::from(match self.axis {
-            ListBoxAxis::Vertical => offset.y,
-            ListBoxAxis::Horizontal => offset.x,
-        })
+        match self.axis {
+            ListBoxAxis::Vertical => -offset.y.as_f32(),
+            ListBoxAxis::Horizontal if self.rtl => (scroll.max_offset().x + offset.x).as_f32(),
+            ListBoxAxis::Horizontal => -offset.x.as_f32(),
+        }
+    }
+
+    pub fn physical(self, logical: f32, viewport: f32) -> f32 {
+        if self.rtl {
+            (self.total() - viewport - logical).max(0.)
+        } else {
+            logical
+        }
     }
 
     fn clamped(self, offset: f32, viewport: f32) -> f32 {
@@ -108,14 +128,16 @@ impl UniformMetrics {
         self.clamped(offset, viewport)
     }
 
-    pub fn update_scroll(self, scroll: &ScrollHandle, viewport: f32, reveal: Option<usize>) {
-        let value = px(-self.revealed(self.offset(scroll), viewport, reveal));
+    pub fn update_scroll(self, scroll: &ScrollHandle, viewport: f32, logical: f32, reveal: Option<usize>) -> f32 {
+        let logical = self.revealed(logical, viewport, reveal);
+        let value = px(-self.physical(logical, viewport));
         let mut offset = scroll.offset();
         match self.axis {
             ListBoxAxis::Vertical => offset.y = value,
             ListBoxAxis::Horizontal => offset.x = value,
         }
         scroll.set_offset(offset);
+        logical
     }
 
     pub fn position_offset(self, offset: f32, viewport: f32, index: usize, center: bool) -> f32 {
@@ -125,30 +147,15 @@ impl UniformMetrics {
         )
     }
 
-    pub fn position_item(self, scroll: &ScrollHandle, viewport: f32, index: usize, center: bool) {
-        let target = super::scroll::position_offset(
-            self.offset(scroll),
-            viewport,
-            index as f32 * self.stride(),
-            self.extent,
-            center,
-        );
-        let mut offset = scroll.offset();
-        let value = px(-self.clamped(target, viewport));
-        match self.axis {
-            ListBoxAxis::Vertical => offset.y = value,
-            ListBoxAxis::Horizontal => offset.x = value,
-        }
-        scroll.set_offset(offset);
-    }
-
     pub fn window(self, offset: f32, viewport: f32) -> ListBoxVirtualWindow {
         let offset = self.clamped(offset, viewport);
         let first = ((offset / self.stride()).floor() as usize).min(self.count.saturating_sub(1));
         // Include a boundary row even before the first viewport measurement.
         let end = (((offset + viewport) / self.stride()).ceil() as usize).max(first.saturating_add(1));
-        let start = first.saturating_sub(self.overscan).min(self.count);
-        let end = end.saturating_add(self.overscan).min(self.count);
+        let (start, end) = match self.overscan {
+            Some(buffer) => (first.saturating_sub(buffer), end.saturating_add(buffer).min(self.count)),
+            None => (0, self.count),
+        };
         let visible_start = (first + usize::from(offset >= first as f32 * self.stride() + self.extent)).min(self.count);
         let visible_end = if viewport > 0.0 {
             (((offset + viewport) / self.stride()).ceil() as usize).min(self.count).max(visible_start)
@@ -161,7 +168,7 @@ impl UniformMetrics {
             leading_space: (start > 0).then(|| start as f32 * self.stride() - self.gap),
             trailing_space: (end < self.count).then(|| (self.count - end) as f32 * self.stride() - self.gap),
             measured_items: None,
-            metrics: Some(self),
+            metrics: Some((self, offset)),
         }
     }
 }
@@ -171,7 +178,7 @@ mod tests {
     use super::*;
 
     fn metrics(count: usize, overscan: usize) -> UniformMetrics {
-        UniformMetrics::new(ListBoxAxis::Vertical, count, 36.0, 4.0, overscan).unwrap()
+        UniformMetrics::new(ListBoxAxis::Vertical, count, 36.0, 4.0, Some(overscan), false).unwrap()
     }
 
     #[test]
@@ -222,10 +229,10 @@ mod tests {
     #[test]
     fn invalid_geometry_falls_back_and_extreme_overscan_does_not_overflow() {
         for extent in [0.0, -1.0, f32::NAN, f32::INFINITY] {
-            assert!(UniformMetrics::new(ListBoxAxis::Vertical, 10, extent, 4.0, 2).is_none());
+            assert!(UniformMetrics::new(ListBoxAxis::Vertical, 10, extent, 4.0, Some(2), false).is_none());
         }
         for gap in [-1.0, f32::NAN, f32::INFINITY] {
-            assert!(UniformMetrics::new(ListBoxAxis::Vertical, 10, 36.0, gap, 2).is_none());
+            assert!(UniformMetrics::new(ListBoxAxis::Vertical, 10, 36.0, gap, Some(2), false).is_none());
         }
         assert_eq!(metrics(10, usize::MAX).window(200.0, 196.0).range, 0..10);
     }
