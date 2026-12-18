@@ -5,7 +5,7 @@ crate::motion_profile!(SearchSelectorMotion => search_selector {
 
 use std::sync::Arc;
 
-use gpui::{App, AppContext, Entity, IntoElement, ParentElement, SharedString, Styled};
+use gpui::{App, AppContext, Entity, IntoElement, SharedString};
 
 use super::behavior::SelectionItem;
 use super::control::SearchSelectorControl;
@@ -34,6 +34,7 @@ pub struct SearchSelectorModel {
     pub(crate) items: Vec<SelectionItem>,
     pub(crate) placeholder: SharedString,
     pub(crate) search_placeholder: SharedString,
+    pub(crate) no_matches_text: SharedString,
     pub(crate) enabled: bool,
     /// Build the diagnostic status line (search status, selection, last event and key); off by default.
     pub(crate) debug_status: bool,
@@ -210,8 +211,9 @@ impl SearchSelectorBuilder {
                 geometry: crate::theme::stylesheet::SearchSelectorGeometry::sdk(),
                 id: id.into(),
                 items: items.into_iter().collect(),
-                placeholder: SharedString::from("Select…"),
-                search_placeholder: SharedString::from("Selection search"),
+                placeholder: SharedString::default(),
+                search_placeholder: SharedString::default(),
+                no_matches_text: "No matches".into(),
                 enabled: true,
                 debug_status: false,
                 scroll_interaction: crate::interaction::ScrollInteraction::VIEWPORT,
@@ -264,13 +266,21 @@ impl SearchSelectorBuilder {
         self
     }
 
+    /// Hint for the unselected trigger. Defaults to empty.
     pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
         self.model.placeholder = placeholder.into();
         self
     }
 
+    /// Hint for the popup search field, independent of the trigger. Defaults to empty.
     pub fn search_placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
         self.model.search_placeholder = placeholder.into();
+        self
+    }
+
+    /// Text for the empty results row. Defaults to "No matches" and never becomes a selectable item.
+    pub fn no_matches_text(mut self, text: impl Into<SharedString>) -> Self {
+        self.model.no_matches_text = text.into();
         self
     }
 
@@ -435,11 +445,7 @@ impl SearchSelectorBuilder {
             + Sync
             + 'static,
     {
-        let base = self.model.item_template.take().unwrap_or_else(|| {
-            make_search_selector_item_template(|item: &SearchSelectorItemRenderModel<'_, SelectionItem>, _cx| {
-                gpui::div().flex_1().child(item.item.label.clone())
-            })
-        });
+        let base = self.model.item_template.take().unwrap_or_else(super::item_template::default_item_template);
         self.model.item_template = Some(item_template_with_modifier(base, modifier));
         self
     }

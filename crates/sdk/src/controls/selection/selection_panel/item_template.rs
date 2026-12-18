@@ -41,6 +41,14 @@ where
     Arc::new(move |model, cx| template(model, cx).into_any_element())
 }
 
+fn label_content(item: &impl SelectionPanelItemLike) -> Div {
+    div().flex_1().min_w(px(0.0)).truncate().child(item.label().clone())
+}
+
+pub(super) fn default_item_template<T: SelectionPanelItemLike + 'static>() -> SelectionPanelItemTemplate<T> {
+    make_selection_panel_item_template(|model, _| label_content(model.item))
+}
+
 pub type SelectionPanelItemTemplateModifier<T> = Box<
     dyn for<'a> Fn(AnyElement, &SelectionPanelItemRenderModel<'a, T>, &mut App) -> AnyElement + Send + Sync + 'static,
 >;
@@ -134,7 +142,7 @@ where
             cx,
         )
     } else {
-        div().flex_1().min_w(px(0.0)).truncate().child(model.item.label().clone()).into_any_element()
+        label_content(model.item).into_any_element()
     };
 
     let mut row = model

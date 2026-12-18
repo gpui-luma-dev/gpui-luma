@@ -22,7 +22,9 @@ fn disabled_rows_preserve_click_targets_after_filtering() {
                     ],
                 )
                 .motion_enabled(false)
+                .selected_id("c")
                 .with_item_template(|model, _| {
+                    assert_eq!(model.selected, model.item.id.as_ref() == "c");
                     let id = model.item.id.clone();
                     div()
                         .id(id.clone())
@@ -74,7 +76,7 @@ fn disabled_rows_preserve_click_targets_after_filtering() {
                 cx.run_until_parked();
                 cx.update(|_, app| {
                     assert!(selector.read(app).behavior.state.open);
-                    assert_eq!(selector.read(app).committed_selection, None);
+                    assert_eq!(selector.read(app).selected_id().map(|id| id.as_ref()), Some("c"));
                 });
                 assert!(events.borrow().is_empty());
             }

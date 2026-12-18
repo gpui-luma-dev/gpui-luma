@@ -147,7 +147,7 @@ fn sample(look: &Look, cell: Cell, window: &mut Window, cx: &mut App) -> AnyElem
     let items = [
         MenuItem::new("save-as").label("Save as"),
         MenuItem::new("export").label("Export"),
-        MenuItem::new("unavailable").enabled(false),
+        MenuItem::new("unavailable").label("Unavailable").enabled(false),
     ];
     let icons = DisclosureIcons::menu_from_stylesheet(&look.common_stylesheet());
     let primary = if cell.face == Face::Menu {

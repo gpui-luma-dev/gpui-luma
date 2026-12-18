@@ -7,12 +7,12 @@ crate::motion_profile!(PopupMenuMotion => popup_menu {
 
 use std::sync::Arc;
 
-use gpui::{AppContext, Bounds, Entity, Pixels, SharedString, div, prelude::*, px, svg};
+use gpui::{AppContext, Bounds, Entity, Pixels, SharedString};
 use lucide_svg_static::Icon as LucideIcon;
 
 use super::{ControlFocusState, MenuPath, PopupMenu, PopupMenuTemplate, default_popup_menu_template};
 use crate::theme::InteractionState;
-use super::template::modified_popup_menu_template;
+use super::template::{default_trigger_content, icon_content, modified_popup_menu_template};
 use crate::controls::button::ControlIcon;
 use crate::infra::menu_item::MenuItem;
 use crate::controls::floating_menu::FloatingMenuHighlight;
@@ -49,28 +49,6 @@ pub struct PopupMenuTriggerModel {
     pub open: bool,
     pub enabled: bool,
     pub state: InteractionState,
-}
-
-fn default_trigger_content() -> ControlPresenter<PopupMenuTriggerModel> {
-    Arc::new(|model, _| div().flex_1().min_w(px(0.0)).truncate().child(model.label.clone()).into_any_element())
-}
-
-/// Presenter used by the icon-only face preset ([`PopupMenuBuilder::icon`] / [`PopupMenu::set_icon`](super::PopupMenu::set_icon)).
-pub fn icon_content(icon: impl Into<ControlIcon>) -> ControlPresenter<PopupMenuTriggerModel> {
-    match icon.into() {
-        ControlIcon::Lucide(icon) => Arc::new(move |_, _| {
-            svg()
-                .path(icon.asset_path())
-                .size(px(crate::theme::stylesheet::SharedGeometry::sdk().popup_icon_size))
-                .into_any_element()
-        }),
-        ControlIcon::SvgPath(path) => Arc::new(move |_, _| {
-            svg()
-                .size(px(crate::theme::stylesheet::SharedGeometry::sdk().popup_icon_size))
-                .path(path.clone())
-                .into_any_element()
-        }),
-    }
 }
 
 #[derive(Clone)]
@@ -238,7 +216,7 @@ impl PopupMenuBuilder {
 
             model: PopupMenuModel {
                 motion: Default::default(),
-                label: id.clone(),
+                label: SharedString::default(),
                 id,
                 content: default_trigger_content(),
                 items: Vec::new(),
@@ -265,6 +243,7 @@ impl PopupMenuBuilder {
         }
     }
 
+    /// Set the visible text. Omitted labels are empty, even when the control has an ID.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.model.label = label.into();
         self.model.content = default_trigger_content();

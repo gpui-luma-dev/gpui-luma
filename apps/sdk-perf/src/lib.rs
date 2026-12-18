@@ -252,12 +252,18 @@ impl Scene {
         self.add(
             popup_menu::PopupMenuBuilder::new("menu")
                 .label("Actions")
-                .items((0..count).map(|index| xgpui_luma::infra::menu_item::MenuItem::new(format!("action-{index}"))))
+                .items((0..count).map(|index| {
+                    xgpui_luma::infra::menu_item::MenuItem::new(format!("action-{index}"))
+                        .label(format!("Action {index}"))
+                }))
                 .spawn(cx),
         );
-        let selector = selector::SelectorBuilder::new("selector")
-            .items((0..count).map(|index| selector::SelectorItem::new(format!("option-{index}"))))
-            .spawn(cx);
+        let selector =
+            selector::SelectorBuilder::new("selector")
+                .items((0..count).map(|index| {
+                    selector::SelectorItem::new(format!("option-{index}")).label(format!("Option {index}"))
+                }))
+                .spawn(cx);
         let select = selector.clone();
         self.updates.push(Box::new(move |step, app| {
             select.update(app, |control, cx| {

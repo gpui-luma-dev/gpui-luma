@@ -32,10 +32,12 @@ pub enum AutocompleteEvent {
     ActiveItemChanged {
         item_id: Option<SharedString>,
     },
+    /// The stable item ID and a snapshot of its display text at selection.
     Select {
         item_id: SharedString,
         label: SharedString,
     },
+    /// An exact completion with the same ID and display text contract as [`Self::Select`].
     Complete {
         item_id: SharedString,
         label: SharedString,
@@ -208,16 +210,15 @@ impl AutocompleteControl {
     fn select_item(&mut self, index: usize, exact_complete: bool, cx: &mut Context<Self>) {
         let item = &self.model.items[index];
         let item_id = item.id.clone();
-        let label = item.label.clone();
+        let label = item.label_text().clone();
         let was_open = self.behavior.state.open;
 
         self.behavior.set_query(label.clone(), &self.model.items);
         self.behavior.select_index(index);
-        self.last_event = SharedString::from(format!("select:{}", item.label));
+        self.last_event = SharedString::from(format!("select:{label}"));
 
-        self.textfield.update(cx, move |textfield, cx| textfield.set_value(label.as_ref(), cx));
+        self.textfield.update(cx, |textfield, cx| textfield.set_value(label.as_ref(), cx));
 
-        let label = self.model.items[index].label.clone();
         self.emit_open_changed_if_needed(was_open, false, cx);
         if exact_complete {
             cx.emit(AutocompleteEvent::Complete { item_id, label });
@@ -476,20 +477,16 @@ impl Render for AutocompleteControl {
             .behavior
             .state
             .selected_item
-            .map(|index| self.model.items[index].label.to_string())
-            .unwrap_or_else(|| "none".to_string());
+            .map_or("none", |index| self.model.items[index].label_text().as_ref());
 
         let menu_items = self
             .behavior
             .state
             .filtered
             .iter()
-            .enumerate()
-            .map(|(visible_index, item_index)| {
-                let item = &self.model.items[*item_index];
-                SelectorItem::new(format!("autocomplete-item-{}-{visible_index}", item.id))
-                    .label(item.label.clone())
-                    .enabled(item.enabled)
+            .map(|&index| {
+                let item = &self.model.items[index];
+                SelectorItem::new(item.id.clone()).label(item.label_text().clone()).enabled(item.enabled)
             })
             .collect::<Vec<_>>();
 
@@ -645,4 +642,50 @@ impl crate::infra::focus_report::ReportsFocus for AutocompleteControl {
     fn focus_enabled(&self) -> bool {
         self.model.enabled
     }
+}
+
+#[cfg(all(test, feature = "test-support"))]
+#[test]
+fn filtered_click_preserves_identity_after_disabled_and_duplicate_labels() {
+    use super::SelectionItem;
+    use gpui::{Focusable, TestAppContext, point};
+    use std::{cell::RefCell, rc::Rc};
+
+    let mut app = TestAppContext::single();
+    let (control, cx) = app.add_window_view(|window, cx| {
+        window.activate_window();
+        let builder = AutocompleteBuilder::new(
+            "filter",
+            [
+                SelectionItem::new("other", "Other"),
+                SelectionItem::new("disabled", "Match").enabled(false),
+                SelectionItem::new("first", "Match"),
+                SelectionItem::new("second", "Match"),
+            ],
+        )
+        .motion_enabled(false)
+        .with_items_template_modifier(|root, model| {
+            let id = model.items.last().unwrap().id().clone();
+            root.debug_selector(move || format!("last-{id}"))
+        });
+        AutocompleteControl::from_builder(builder, cx)
+    });
+    cx.run_until_parked();
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let capture = events.clone();
+    let _subscription = cx.update(|window, app| {
+        control.read(app).textfield.read(app).focus_handle(app).focus(window, app);
+        app.subscribe(&control, move |_, event: &AutocompleteEvent, _| {
+            if let AutocompleteEvent::Select { item_id, label } = event {
+                capture.borrow_mut().push(format!("{item_id}:{label}"));
+            }
+        })
+    });
+    cx.run_until_parked();
+    cx.simulate_input("Mat");
+    cx.run_until_parked();
+    let bounds = cx.debug_bounds("last-second").unwrap();
+    cx.simulate_click(point(bounds.center().x, bounds.bottom() - bounds.size.height / 6.0), Default::default());
+    cx.run_until_parked();
+    assert_eq!(*events.borrow(), ["second:Match"]);
 }

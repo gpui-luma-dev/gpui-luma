@@ -228,6 +228,7 @@ impl AutocompleteTemplate for DefaultAutocompleteTemplate {
 
 pub struct AutocompleteItemsRenderModel<'a> {
     pub id: &'a SharedString,
+    /// Visible rows in filter order, retaining their source IDs.
     pub items: &'a [SelectorItem],
     /// The panel's style (a `floating_menu` binding, #433): the template resolves it and draws from its parts.
     pub menu: crate::style::StyleBinding,
@@ -311,6 +312,7 @@ impl AutocompleteItemsTemplate for DefaultAutocompleteItemsTemplate {
         let mut clicks = item_clicks.into_iter();
 
         for (index, (item, hover)) in model.items.iter().zip(item_hovers).enumerate() {
+            let click = clicks.next();
             let enabled_item = item.is_enabled();
             let color = if enabled_item {
                 colors.foreground
@@ -341,7 +343,7 @@ impl AutocompleteItemsTemplate for DefaultAutocompleteItemsTemplate {
                     row = row.bg(colors.hover_background).text_color(colors.hover_foreground);
                 }
 
-                if let Some(click) = clicks.next() {
+                if let Some(click) = click {
                     row = row.on_click(click);
                 }
             } else {

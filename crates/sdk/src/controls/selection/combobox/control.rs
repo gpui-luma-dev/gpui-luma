@@ -42,10 +42,12 @@ pub enum ComboBoxEvent {
     ActiveItemChanged {
         item_id: Option<SharedString>,
     },
+    /// The stable item ID and a snapshot of its display text at selection.
     Select {
         item_id: SharedString,
         label: SharedString,
     },
+    /// An exact completion with the same ID and display text contract as [`Self::Select`].
     Complete {
         item_id: SharedString,
         label: SharedString,
@@ -220,17 +222,16 @@ impl ComboBoxControl {
     fn select_item(&mut self, index: usize, exact_complete: bool, cx: &mut Context<Self>) {
         let item = &self.model.items[index];
         let item_id = item.id.clone();
-        let label = item.label.clone();
+        let label = item.label_text().clone();
         let was_open = self.behavior.state.open;
 
         self.behavior.set_query(label.clone(), &self.model.items);
         self.behavior.select_index(index);
         self.committed_selection = Some(index);
-        self.last_event = SharedString::from(format!("select:{}", item.label));
+        self.last_event = SharedString::from(format!("select:{label}"));
 
-        self.textfield.update(cx, move |textfield, cx| textfield.set_value(label.as_ref(), cx));
+        self.textfield.update(cx, |textfield, cx| textfield.set_value(label.as_ref(), cx));
 
-        let label = self.model.items[index].label.clone();
         self.emit_open_changed_if_needed(was_open, false, cx);
         if exact_complete {
             cx.emit(ComboBoxEvent::Complete { item_id, label });
@@ -241,10 +242,15 @@ impl ComboBoxControl {
     }
 
     fn apply_blur_selection_policy(&mut self, cx: &mut Context<Self>) {
-        let query = self.behavior.state.query.to_string();
-        let trimmed_query = query.trim();
+        if self.behavior.state.status == SelectionStatus::Complete
+            && let Some(index) = self.behavior.state.selected_item
+        {
+            self.committed_selection = Some(index);
+            self.last_event = SharedString::from("blur:commit");
+            return;
+        }
 
-        if trimmed_query.is_empty() {
+        if self.behavior.state.query.trim().is_empty() {
             self.committed_selection = None;
             self.behavior.apply(SelectionEvent::Clear, &self.model.items);
             self.last_event = SharedString::from("blur:clear-empty");
@@ -252,20 +258,12 @@ impl ComboBoxControl {
             return;
         }
 
-        if self.behavior.state.status == SelectionStatus::Complete {
-            if let Some(index) = self.behavior.state.selected_item {
-                self.committed_selection = Some(index);
-            }
-            self.last_event = SharedString::from("blur:commit");
-            return;
-        }
-
         if let Some(index) = self.committed_selection.filter(|index| *index < self.model.items.len()) {
             let item = &self.model.items[index];
-            let label = item.label.clone();
+            let label = item.label_text().clone();
             self.behavior.set_query(label.clone(), &self.model.items);
             self.behavior.select_index(index);
-            self.last_event = SharedString::from(format!("blur:revert:{}", item.label));
+            self.last_event = SharedString::from(format!("blur:revert:{label}"));
             self.textfield.update(cx, move |textfield, cx| textfield.set_value(label.as_ref(), cx));
             return;
         }
@@ -434,7 +432,10 @@ impl ComboBoxControl {
         self.behavior.state.highlighted_filtered =
             self.model.items.iter().enumerate().find_map(|(index, item)| item.enabled.then_some(index));
         self.behavior.state.open = true;
-        self.behavior.state.status = SelectionStatus::Searching;
+        // Opening the list leaves the input unchanged, even when the selected label is empty.
+        if self.behavior.state.status != SelectionStatus::Complete {
+            self.behavior.state.status = SelectionStatus::Searching;
+        }
         self.sync_popup_highlight_visibility(cx);
         self.emit_open_changed_if_needed(was_open, false, cx);
         cx.notify();
@@ -659,8 +660,7 @@ impl Render for ComboBoxControl {
             .behavior
             .state
             .selected_item
-            .map(|index| self.model.items[index].label.to_string())
-            .unwrap_or_else(|| "none".to_string());
+            .map_or("none", |index| self.model.items[index].label_text().as_ref());
 
         let minimum_trigger_width = {
             let textfield_style = self.model.textfield_template.resolve_style(

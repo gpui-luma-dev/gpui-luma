@@ -63,8 +63,8 @@ impl From<SharedString> for MenuItemIcon {
 
 #[derive(Clone, Debug)]
 pub struct MenuItem {
-    pub(crate) id: SharedString,
-    pub(crate) label: SharedString,
+    id: SharedString,
+    label: SharedString,
     pub(crate) icon: Option<MenuItemIcon>,
     pub(crate) submenu_items: Vec<MenuItem>,
     pub(crate) enabled: bool,
@@ -72,10 +72,16 @@ pub struct MenuItem {
 }
 
 impl MenuItem {
+    /// Create an unlabeled item. Use `label` to supply display text independently of its stable ID.
     pub fn new(id: impl Into<SharedString>) -> Self {
-        let id = id.into();
-
-        Self { label: id.clone(), id, icon: None, submenu_items: Vec::new(), enabled: true, separator: false }
+        Self {
+            id: id.into(),
+            label: SharedString::default(),
+            icon: None,
+            submenu_items: Vec::new(),
+            enabled: true,
+            separator: false,
+        }
     }
 
     /// A noninteractive divider styled by the active floating-menu look.

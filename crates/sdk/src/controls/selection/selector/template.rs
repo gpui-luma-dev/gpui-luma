@@ -8,14 +8,15 @@ use gpui::{
 };
 
 use super::{SelectorOpeningMode, SelectorPlacement, SelectorRenderModel};
-use super::item_template::render_item_content;
+use super::item_template::render_trigger_content;
 
 use crate::controls::button::face::{Face, FaceShape};
 use crate::infra::ElementExt;
 use crate::infra::popup_placement::{PopupPlacementRequest, PopupSide, PopupSpace};
 use crate::controls::selector_list::{
-    PanelGeometry, SelectorItem, SelectorItemLike, SelectorItemsRenderModel, SelectorItemsTemplate,
-    SelectorItemsTemplateHandlers, default_selector_items_template,
+    PanelGeometry, SelectorItem, SelectorItemLike, SelectorItemRenderModel, SelectorItemTemplate,
+    make_selector_item_template, SelectorItemsRenderModel, SelectorItemsTemplate, SelectorItemsTemplateHandlers,
+    default_selector_items_template,
 };
 use crate::controls::button::face::FaceLook;
 use crate::style::PartRead;
@@ -102,6 +103,7 @@ where
 {
     theme: Arc<dyn SelectorTheme>,
     items_template: Arc<dyn SelectorItemsTemplate<T>>,
+    selected_item_template: Option<SelectorItemTemplate<T>>,
     modifiers: RootModifiers<dyn SelectorTemplate<T>>,
 }
 
@@ -110,7 +112,18 @@ where
     T: SelectorItemLike + 'static,
 {
     pub fn new(theme: Arc<dyn SelectorTheme>, items_template: Arc<dyn SelectorItemsTemplate<T>>) -> Self {
-        Self { theme, items_template, modifiers: RootModifiers::default() }
+        Self { theme, items_template, selected_item_template: None, modifiers: RootModifiers::default() }
+    }
+
+    /// Override only the selected value on the trigger. By default the trigger
+    /// reuses the row template. An unselected trigger always shows the placeholder.
+    pub fn with_selected_item_template<F, E>(mut self, template: F) -> Self
+    where
+        F: for<'a> Fn(&SelectorItemRenderModel<'a, T>, &mut App) -> E + Send + Sync + 'static,
+        E: IntoElement + 'static,
+    {
+        self.selected_item_template = Some(make_selector_item_template(template));
+        self
     }
 
     pub fn with_modifier<F>(mut self, modifier: F) -> Self
@@ -211,7 +224,12 @@ where
             elevation: !model.without_elevation,
             compact: false,
         };
-        let trigger_content = render_item_content(model, face_look.gap, cx);
+        let trigger_content = render_trigger_content(
+            model,
+            self.selected_item_template.as_ref().or(model.item_template),
+            face_look.gap,
+            cx,
+        );
         let chevron =
             crate::infra::icon::render_icon_source(&model.icons.trigger, root.color("icon"), trigger_icon_size);
         let trigger = face

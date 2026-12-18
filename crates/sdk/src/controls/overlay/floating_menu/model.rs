@@ -20,7 +20,11 @@ pub enum FloatingMenuStepDirection {
 pub enum FloatingMenuActivateResult {
     None,
     OpenedSubmenu,
-    Select { item_id: SharedString, label: SharedString },
+    /// The stable item ID and a snapshot of its display text at activation.
+    Select {
+        item_id: SharedString,
+        label: SharedString,
+    },
 }
 
 impl FloatingMenuState {
@@ -115,7 +119,7 @@ impl FloatingMenuState {
             return None;
         }
 
-        Some((item.id.clone(), item.label.clone()))
+        Some((item.id().clone(), item.label_text().clone()))
     }
 
     pub fn step(&mut self, items: &[MenuItem], direction: FloatingMenuStepDirection) -> bool {
@@ -232,7 +236,7 @@ impl FloatingMenuState {
             return FloatingMenuActivateResult::None;
         }
 
-        FloatingMenuActivateResult::Select { item_id: item.id.clone(), label: item.label.clone() }
+        FloatingMenuActivateResult::Select { item_id: item.id().clone(), label: item.label_text().clone() }
     }
 }
 
@@ -300,6 +304,27 @@ mod tests {
         for path in [MenuPath::Root(2), MenuPath::Submenu { parent: 3, child: 2 }] {
             state.open_with(Some(path));
             assert_eq!(state.activate(&items), FloatingMenuActivateResult::None);
+        }
+    }
+
+    #[test]
+    fn pointer_and_keyboard_report_the_same_leaf_id_and_label() {
+        let items = [
+            MenuItem::new("first").label("Same"),
+            MenuItem::new("parent").submenu([MenuItem::new("second").label("Same"), MenuItem::new("blank")]),
+        ];
+        for (path, indices, id, text) in [
+            (MenuPath::Root(0), &[0][..], "first", "Same"),
+            (MenuPath::Submenu { parent: 1, child: 0 }, &[1, 0], "second", "Same"),
+            (MenuPath::Submenu { parent: 1, child: 1 }, &[1, 1], "blank", ""),
+        ] {
+            let mut state = FloatingMenuState::default();
+            state.open_with(Some(path));
+            assert_eq!(state.select_at_path(&items, indices), Some((id.into(), text.into())));
+            assert_eq!(
+                state.activate(&items),
+                FloatingMenuActivateResult::Select { item_id: id.into(), label: text.into() }
+            );
         }
     }
 

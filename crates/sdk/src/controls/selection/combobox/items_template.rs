@@ -136,7 +136,7 @@ impl ComboBoxItemsTemplate for DefaultComboBoxItemsTemplate {
                     cx,
                 )
             } else {
-                div().flex_1().child(item.label.clone()).into_any_element()
+                super::item_template::label_content(item).into_any_element()
             };
 
             let mut row = div()

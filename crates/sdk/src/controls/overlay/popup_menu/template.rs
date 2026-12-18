@@ -4,7 +4,7 @@ use std::sync::{Arc, OnceLock};
 
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Div, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Size, Stateful,
-    Window, anchored, deferred, div, point, px, prelude::*,
+    Window, anchored, deferred, div, point, px, prelude::*, svg,
 };
 use lucide_svg_static::Icon as LucideIcon;
 
@@ -17,6 +17,31 @@ use crate::infra::icon::render_disclosure_icon;
 use crate::controls::popup_menu::{PopupMenuTheme, default_popup_menu_theme};
 use crate::style::PartRead;
 use crate::theme::InteractionState;
+
+use crate::controls::button::ControlIcon;
+use crate::infra::presenter::ControlPresenter;
+
+pub(super) fn default_trigger_content() -> ControlPresenter<PopupMenuTriggerModel> {
+    Arc::new(|model, _| div().flex_1().min_w(px(0.0)).truncate().child(model.label.clone()).into_any_element())
+}
+
+/// Presenter used by the icon-only face preset ([`PopupMenuBuilder::icon`](super::PopupMenuBuilder::icon) / [`PopupMenu::set_icon`](super::PopupMenu::set_icon)).
+pub fn icon_content(icon: impl Into<ControlIcon>) -> ControlPresenter<PopupMenuTriggerModel> {
+    match icon.into() {
+        ControlIcon::Lucide(icon) => Arc::new(move |_, _| {
+            svg()
+                .path(icon.asset_path())
+                .size(px(crate::theme::stylesheet::SharedGeometry::sdk().popup_icon_size))
+                .into_any_element()
+        }),
+        ControlIcon::SvgPath(path) => Arc::new(move |_, _| {
+            svg()
+                .size(px(crate::theme::stylesheet::SharedGeometry::sdk().popup_icon_size))
+                .path(path.clone())
+                .into_any_element()
+        }),
+    }
+}
 
 pub type PopupMenuBoundsHandler = Box<dyn Fn(&Bounds<Pixels>, &mut Window, &mut App) + 'static>;
 pub type PopupMenuClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;

@@ -19,6 +19,24 @@ use super::item_template::{SearchSelectorItemRenderModel, SearchSelectorItemTemp
 use crate::controls::textfield::TextFieldState;
 use crate::theme::LumaTextStyle;
 
+pub(super) fn render_empty_row(
+    text: &SharedString,
+    panel: &crate::controls::selector_list::PanelGeometry,
+    muted_text_color: Hsla,
+) -> AnyElement {
+    div()
+        .flex()
+        .items_center()
+        .min_h(px(panel.item_height))
+        .px(px(panel.item_padding_x))
+        .text_size(px(panel.item_typography.size))
+        .line_height(px(panel.item_typography.line_height))
+        .font_weight(panel.item_typography.weight)
+        .text_color(muted_text_color)
+        .child(text.clone())
+        .into_any_element()
+}
+
 pub type SearchSelectorKeyDownHandler = Box<dyn Fn(&KeyDownEvent, &mut Window, &mut App) + 'static>;
 pub type SearchSelectorScrollWheelHandler = Box<dyn Fn(&ScrollEvent, &mut Window, &mut App) + 'static>;
 pub type SearchSelectorTriggerClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -379,7 +397,7 @@ impl SearchSelectorItemsTemplate for DefaultSearchSelectorItemsTemplate {
                     cx,
                 )
             } else {
-                let mut content = div().flex().items_center().justify_between().flex_1().child(item.label.clone());
+                let mut content = super::item_template::label_content(item).flex().items_center().justify_between();
                 if let Some(icon) = item.trailing_icon {
                     content = content.child(crate::infra::icon::lucide_icon(
                         icon,

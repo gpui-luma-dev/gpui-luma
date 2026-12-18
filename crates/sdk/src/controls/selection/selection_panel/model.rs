@@ -1,7 +1,7 @@
 use crate::interaction::{ScrollInteraction, WheelScrollPolicy, ScrollBoundaryPolicy, WheelFocusScope};
 use std::sync::Arc;
 
-use gpui::{App, AppContext, Entity, IntoElement, ParentElement, SharedString, Styled};
+use gpui::{App, AppContext, Entity, IntoElement, SharedString};
 
 use super::control::SelectionPanelControl;
 use super::item_template::{
@@ -19,8 +19,9 @@ use super::template::{SelectionPanelTemplate, default_selection_panel_template};
 pub trait SelectionPanelItemLike {
     fn id(&self) -> &SharedString;
 
+    /// Plain display text. Custom items without a label default to empty text.
     fn label(&self) -> &SharedString {
-        self.id()
+        &super::super::EMPTY_LABEL
     }
 
     fn is_enabled(&self) -> bool {
@@ -38,17 +39,17 @@ pub trait SelectionPanelItemLike {
 
 #[derive(Clone, Debug)]
 pub struct SelectionPanelItem {
-    pub(crate) id: SharedString,
-    pub(crate) label: SharedString,
+    id: SharedString,
+    label: SharedString,
     pub(crate) icon: Option<IconSource>,
     pub(crate) enabled: bool,
     pub(crate) selected: bool,
 }
 
 impl SelectionPanelItem {
+    /// Create an unlabeled item. Use `label` to supply display text independently of its stable ID.
     pub fn new(id: impl Into<SharedString>) -> Self {
-        let id = id.into();
-        Self { label: id.clone(), id, icon: None, enabled: true, selected: false }
+        Self { id: id.into(), label: SharedString::default(), icon: None, enabled: true, selected: false }
     }
 
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
@@ -411,11 +412,7 @@ where
             + Sync
             + 'static,
     {
-        let base = self.model.item_template.take().unwrap_or_else(|| {
-            make_selection_panel_item_template(|item: &SelectionPanelItemRenderModel<'_, T>, _cx| {
-                gpui::div().min_w(gpui::px(0.0)).truncate().child(item.item.label().clone())
-            })
-        });
+        let base = self.model.item_template.take().unwrap_or_else(super::item_template::default_item_template);
         self.model.item_template = Some(item_template_with_modifier(base, modifier));
         self
     }

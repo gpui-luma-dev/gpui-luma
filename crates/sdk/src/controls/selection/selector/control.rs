@@ -29,6 +29,7 @@ pub enum SelectorEvent {
     HoverChanged {
         hovered: bool,
     },
+    /// The stable item ID and a snapshot of its display text when the user selected it.
     SelectionChanged {
         item_id: SharedString,
         label: SharedString,
@@ -168,8 +169,14 @@ where
         }
     }
 
+    /// Compatibility alias for [`Self::set_placeholder`].
     pub fn set_label(&mut self, label: impl Into<SharedString>, cx: &mut Context<Self>) {
-        self.model.label = label.into();
+        self.set_placeholder(label, cx);
+    }
+
+    /// Change the unselected trigger text without changing the selection.
+    pub fn set_placeholder(&mut self, placeholder: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.model.placeholder = placeholder.into();
         cx.notify();
     }
 
@@ -336,7 +343,7 @@ where
     }
 
     fn trigger_label(&self) -> &SharedString {
-        selected_trigger_label(&self.model.label, &self.model.items, self.selected_index)
+        selected_trigger_label(&self.model.placeholder, &self.model.items, self.selected_index)
     }
 
     fn index_by_id(&self, item_id: &SharedString) -> Option<usize> {
@@ -729,14 +736,14 @@ where
 }
 
 fn selected_trigger_label<'a, T>(
-    fallback_label: &'a SharedString,
+    placeholder: &'a SharedString,
     items: &'a [T],
     selected_index: Option<usize>,
 ) -> &'a SharedString
 where
     T: SelectorItemLike + 'static,
 {
-    selected_index.and_then(|index| items.get(index)).map_or(fallback_label, SelectorItemLike::label)
+    selected_index.and_then(|index| items.get(index)).map_or(placeholder, SelectorItemLike::label)
 }
 
 impl<T: SelectorItemLike + 'static> AttachmentTarget for Selector<T> {
@@ -797,18 +804,77 @@ mod tests {
     fn item_template_is_installed() {
         let builder = Selector::new("selector")
             .items(items())
-            .with_item_template(|item, _cx| gpui::div().child(item.item.id().clone()));
+            .with_item_template(|item, _cx| gpui::div().child(item.item.label_text().clone()));
 
         assert!(builder.model.item_template.is_some());
     }
 
     #[test]
-    fn selected_trigger_prefers_item_label_over_id() {
-        let fallback = SharedString::from("Theme");
-        let items = vec![SelectorItem::new("retro-arcade").label("Retro Arcade")];
+    fn only_an_absent_selection_uses_the_placeholder() {
+        let builder = Selector::new("internal").label("Legacy").placeholder("Theme");
+        let items = [SelectorItem::new("retro").label("Retro Arcade"), SelectorItem::new("blank")];
+        for (index, expected) in [(None, "Theme"), (Some(0), "Retro Arcade"), (Some(1), ""), (Some(2), "Theme")] {
+            assert_eq!(selected_trigger_label(&builder.model.placeholder, &items, index).as_ref(), expected);
+        }
+        assert_eq!(builder.label("Legacy").model.placeholder.as_ref(), "Legacy");
+    }
 
-        let label = selected_trigger_label(&fallback, &items, Some(0));
-        assert_eq!(label.as_ref(), "Retro Arcade");
+    #[cfg(feature = "test-support")]
+    #[test]
+    fn trigger_and_rows_can_differ_without_changing_selection_events() {
+        use crate::controls::selector::{ThemedSelectorTemplate, default_selector_theme};
+        use crate::controls::selector_list::default_selector_items_template;
+        use std::{cell::RefCell, rc::Rc};
+
+        let mut app = gpui::TestAppContext::single();
+        let (selector, cx) = app.add_window_view(|_, cx| {
+            let template = ThemedSelectorTemplate::<SelectorItem>::new(
+                default_selector_theme(),
+                default_selector_items_template(),
+            )
+            .with_selected_item_template(|model, _| {
+                assert!(model.selected);
+                div().debug_selector(|| "selected-value".into()).child("Custom trigger")
+            });
+            let builder = Selector::new("internal")
+                .placeholder("Choose")
+                .items([SelectorItem::new("a").label("Same"), SelectorItem::new("b").label("Same")])
+                .with_item_template(|model, _| {
+                    let index = model.index;
+                    div().debug_selector(move || format!("row-{index}")).child("Custom row")
+                })
+                .template(Arc::new(template))
+                .motion_enabled(false);
+            Selector::from_builder(builder, cx)
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("selected-value").is_none());
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let capture = events.clone();
+        let _subscription = cx.update(|_, app| {
+            app.subscribe(&selector, move |_, event: &SelectorEvent, _| {
+                if let SelectorEvent::SelectionChanged { item_id, label } = event {
+                    capture.borrow_mut().push(format!("{item_id}:{label}"));
+                }
+            })
+        });
+        selector.update(cx, |selector, cx| {
+            selector.set_selected_id("a", cx);
+            selector.open_with_default_active(cx);
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("selected-value").is_some());
+        let row = cx.debug_bounds("row-1").unwrap();
+        cx.simulate_click(row.center(), Default::default());
+        cx.run_until_parked();
+        selector.update(cx, |selector, cx| {
+            selector.set_placeholder("Changed", cx);
+            selector.set_items([SelectorItem::new("b").label("New")], cx);
+            assert_eq!(selector.selected_id().unwrap().as_ref(), "b");
+            assert_eq!(selector.trigger_label().as_ref(), "New");
+        });
+        cx.run_until_parked();
+        assert_eq!(*events.borrow(), ["b:Same"]);
     }
 }
 

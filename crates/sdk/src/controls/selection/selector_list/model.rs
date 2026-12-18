@@ -5,8 +5,9 @@ use crate::infra::icon::IconSource;
 pub trait SelectorItemLike {
     fn id(&self) -> &SharedString;
 
+    /// Plain display text. Custom items without a label default to empty text.
     fn label(&self) -> &SharedString {
-        self.id()
+        &super::super::EMPTY_LABEL
     }
 
     fn is_enabled(&self) -> bool {
@@ -20,18 +21,17 @@ pub trait SelectorItemLike {
 
 #[derive(Clone, Debug)]
 pub struct SelectorItem {
-    pub(crate) id: SharedString,
-    pub(crate) label: SharedString,
+    id: SharedString,
+    label: SharedString,
     pub(crate) icon: Option<IconSource>,
     pub(crate) enabled: bool,
     pub(crate) selected: bool,
 }
 
 impl SelectorItem {
+    /// Create an unlabeled item. Use `label` to supply display text independently of its stable ID.
     pub fn new(id: impl Into<SharedString>) -> Self {
-        let id = id.into();
-
-        Self { label: id.clone(), id, icon: None, enabled: true, selected: false }
+        Self { id: id.into(), label: SharedString::default(), icon: None, enabled: true, selected: false }
     }
 
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {

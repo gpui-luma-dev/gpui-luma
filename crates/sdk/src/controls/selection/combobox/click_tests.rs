@@ -97,6 +97,37 @@ fn disabled_rows_preserve_click_targets_after_filtering() {
     }
 }
 
+#[test]
+fn blur_preserves_an_explicit_empty_label_until_the_input_changes() {
+    let mut app = TestAppContext::single();
+    let (selector, cx) = app.add_window_view(|_, cx| {
+        let builder =
+            ComboBoxBuilder::new("empty", [SelectionItem::new("other", "Other"), SelectionItem::new("blank", "")])
+                .placeholder("Choose");
+        ComboBoxControl::from_builder(builder, cx)
+    });
+    selector.update(cx, |selector, cx| {
+        selector.handle_text_selection_event(TextSelectionEvent::FocusEnter, cx);
+        selector.select_item(1, false, cx);
+        selector.handle_text_selection_event(TextSelectionEvent::FocusLeave, cx);
+        assert_eq!(selector.committed_selection, Some(1));
+        assert!(selector.behavior.state.query.is_empty());
+
+        selector.handle_text_selection_event(TextSelectionEvent::FocusEnter, cx);
+        selector.open_popup_with_all_items(cx);
+        assert!(selector.behavior.state.open);
+        selector.handle_text_selection_event(TextSelectionEvent::FocusLeave, cx);
+        assert_eq!(selector.committed_selection, Some(1));
+
+        selector.handle_text_selection_event(TextSelectionEvent::FocusEnter, cx);
+        for value in ["O", ""] {
+            selector.handle_text_selection_event(TextSelectionEvent::Change { value: value.into() }, cx);
+        }
+        selector.handle_text_selection_event(TextSelectionEvent::FocusLeave, cx);
+        assert_eq!(selector.committed_selection, None);
+    });
+}
+
 /// A text-field template that counts the frames it draws, around the SDK's.
 struct RecordingTextField(std::sync::Arc<std::sync::atomic::AtomicUsize>);
 

@@ -192,7 +192,7 @@ impl AutocompleteBuilder {
                 geometry: crate::theme::stylesheet::AutocompleteGeometry::sdk(),
                 id: id.into(),
                 items: items.into_iter().collect(),
-                placeholder: SharedString::from("Type to filter…"),
+                placeholder: SharedString::default(),
                 enabled: true,
                 debug_status: false,
                 scroll_interaction: crate::interaction::ScrollInteraction::VIEWPORT,
@@ -223,6 +223,7 @@ impl AutocompleteBuilder {
         self
     }
 
+    /// Hint for the empty input. Defaults to empty.
     pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
         self.model.placeholder = placeholder.into();
         self

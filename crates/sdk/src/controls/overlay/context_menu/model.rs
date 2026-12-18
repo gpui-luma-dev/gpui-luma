@@ -138,7 +138,7 @@ impl ContextMenuBuilder {
 
             model: ContextMenuModel {
                 motion: Default::default(),
-                label: id.clone(),
+                label: SharedString::default(),
                 id,
                 target_content: None,
                 items: Vec::new(),
@@ -149,6 +149,7 @@ impl ContextMenuBuilder {
         }
     }
 
+    /// Set the visible text. Omitted labels are empty, even when the control has an ID.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.model.label = label.into();
         self

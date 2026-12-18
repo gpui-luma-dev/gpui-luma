@@ -8,11 +8,11 @@ pub(crate) mod theme;
 pub use control::{PopupMenu, PopupMenuEvent};
 pub use model::{
     PopupMenuBuilder, PopupMenuModel, PopupMenuPlacement, PopupMenuRenderModel, PopupMenuTriggerModel,
-    PopupMenuTriggerStyle, icon_content,
+    PopupMenuTriggerStyle,
 };
 pub use template::{
     SplitFaceHandlers, PopupMenuTemplate, PopupMenuTemplateHandlers, PopupMenuTemplateModifier,
-    ThemedPopupMenuTemplate, default_popup_menu_template,
+    ThemedPopupMenuTemplate, default_popup_menu_template, icon_content,
 };
 pub use theme::{PopupMenuPalette, PopupMenuTheme, PopupMenuTriggerMetrics, default_popup_menu_theme};
 

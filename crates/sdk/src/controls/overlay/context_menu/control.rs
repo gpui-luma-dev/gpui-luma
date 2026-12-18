@@ -21,11 +21,21 @@ use crate::key_handling::{
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum ContextMenuEvent {
-    Select { item_id: SharedString, label: SharedString },
-    OpenChanged { open: bool },
+    /// The stable item ID and a snapshot of its display text at activation.
+    Select {
+        item_id: SharedString,
+        label: SharedString,
+    },
+    OpenChanged {
+        open: bool,
+    },
     Dismiss,
-    FocusChanged { focused: bool },
-    HoverChanged { hovered: bool },
+    FocusChanged {
+        focused: bool,
+    },
+    HoverChanged {
+        hovered: bool,
+    },
 }
 
 pub struct ContextMenu {

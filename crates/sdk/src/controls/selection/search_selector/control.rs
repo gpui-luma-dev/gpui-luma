@@ -48,10 +48,12 @@ pub enum SearchSelectorEvent {
     ActiveItemChanged {
         item_id: Option<SharedString>,
     },
+    /// The stable item ID and a snapshot of its display text at selection.
     Select {
         item_id: SharedString,
         label: SharedString,
     },
+    /// An exact completion with the same ID and display text contract as [`Self::Select`].
     Complete {
         item_id: SharedString,
         label: SharedString,
@@ -290,12 +292,12 @@ impl SearchSelectorControl {
     fn select_item(&mut self, index: usize, exact_complete: bool, cx: &mut Context<Self>) {
         let item = &self.model.items[index];
         let item_id = item.id.clone();
-        let label = item.label.clone();
+        let label = item.label_text().clone();
         let was_open = self.behavior.state.open;
 
         self.behavior.select_index(index);
         self.committed_selection = Some(index);
-        self.last_event = SharedString::from(format!("select:{}", item.label));
+        self.last_event = SharedString::from(format!("select:{label}"));
 
         self.clear_popup_search(cx);
         self.emit_open_changed_if_needed(was_open, false, cx);
@@ -761,7 +763,7 @@ impl Render for SearchSelectorControl {
         let selected_label = self
             .committed_selection
             .and_then(|index| self.model.items.get(index))
-            .map(|item| item.label.to_string());
+            .map(|item| item.label_text().clone());
 
         let minimum_trigger_width = {
             let textfield_style = self.model.textfield_template.resolve_style(
@@ -820,7 +822,7 @@ impl Render for SearchSelectorControl {
                 SharedString::from(format!("status: {}", self.behavior.state.status.label())),
                 SharedString::from(format!(
                     "selected: {} | matches: {} | last: {} | keyboard: {}",
-                    selected_label.clone().unwrap_or_else(|| "none".to_string()),
+                    selected_label.as_deref().unwrap_or("none"),
                     self.behavior.state.filtered.len(),
                     self.last_event,
                     self.last_keyboard_event
@@ -870,17 +872,7 @@ impl Render for SearchSelectorControl {
             self.popup_surface.sync(cx);
 
             let list_content = if visible_indices.is_empty() {
-                div()
-                    .flex()
-                    .items_center()
-                    .min_h(px(panel.item_height))
-                    .px(px(panel.item_padding_x))
-                    .text_size(px(panel.item_typography.size))
-                    .line_height(px(panel.item_typography.line_height))
-                    .font_weight(panel.item_typography.weight)
-                    .text_color(muted_text_color)
-                    .child("No matches")
-                    .into_any_element()
+                super::template::render_empty_row(&self.model.no_matches_text, &panel, muted_text_color)
             } else {
                 self.model
                     .items_template
@@ -891,7 +883,7 @@ impl Render for SearchSelectorControl {
                             search_selector_id: &self.model.id,
                             items: &self.model.items,
                             visible_indices: &visible_indices,
-                            selected_source_index: self.behavior.state.selected_item,
+                            selected_source_index: self.committed_selection,
                             active_visible_index: self.behavior.state.highlighted_filtered,
                             open: self.presence.should_paint(),
                             enabled: self.model.enabled,
@@ -910,7 +902,7 @@ impl Render for SearchSelectorControl {
                     id: &self.model.id,
                     items: &self.model.items,
                     visible_indices: &visible_indices,
-                    selected_source_index: self.behavior.state.selected_item,
+                    selected_source_index: self.committed_selection,
                     active_visible_index: self.behavior.state.highlighted_filtered,
                     open: self.presence.should_paint(),
                     enabled: self.model.enabled,
@@ -959,8 +951,8 @@ impl Render for SearchSelectorControl {
             icons: self.model.icons.clone(),
             geometry,
             id: self.model.id.clone(),
-            trigger_label: selected_label.map(SharedString::from).unwrap_or_else(|| self.model.placeholder.clone()),
-            trigger_label_is_placeholder: self.committed_selection.is_none(),
+            trigger_label_is_placeholder: selected_label.is_none(),
+            trigger_label: selected_label.unwrap_or_else(|| self.model.placeholder.clone()),
             trigger_state: TextFieldState {
                 hovered: interaction_state.hovered,
                 focused: self.behavior.state.open || trigger_focused,

@@ -9,7 +9,10 @@
 //! Related spawnables in this family: [`combobox`], [`autocomplete`], [`search_selector`].
 //! Record-oriented lists and tables belong to [`super::collection`].
 
+static EMPTY_LABEL: gpui::SharedString = gpui::SharedString::new_static("");
+
 mod behavior;
+mod item;
 mod text_selection;
 
 pub mod autocomplete;
@@ -21,3 +24,53 @@ pub mod selector_list;
 
 /// Compatibility exports; collection controls now live in [`super::collection`].
 pub use super::collection::{listbox, table};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::SharedString;
+    use selection_panel::{SelectionPanelItem, SelectionPanelItemLike};
+    use selector::{Selector, SelectorItem, SelectorItemLike};
+
+    struct Custom(SharedString);
+
+    impl SelectorItemLike for Custom {
+        fn id(&self) -> &SharedString {
+            &self.0
+        }
+    }
+
+    impl SelectionPanelItemLike for Custom {
+        fn id(&self) -> &SharedString {
+            &self.0
+        }
+    }
+
+    #[test]
+    fn omitted_text_does_not_expose_ids_or_english_prompts() {
+        let custom = Custom("private-key".into());
+        assert!(SelectorItemLike::label(&custom).is_empty());
+        assert!(SelectionPanelItemLike::label(&custom).is_empty());
+        assert!(SelectorItem::new("key").label_text().is_empty());
+        assert!(SelectionPanelItem::new("key").label_text().is_empty());
+        assert!(Selector::new("key").model.placeholder.is_empty());
+        assert!(combobox::new("key", []).model.placeholder.is_empty());
+        assert!(autocomplete::new("key", []).model.placeholder.is_empty());
+        let search = search_selector::new("key", []).model;
+        assert!(search.placeholder.is_empty());
+        assert!(search.search_placeholder.is_empty());
+    }
+
+    #[test]
+    fn search_hints_are_independent_of_each_other_and_the_items() {
+        let search = search_selector::new("key", [search_selector::SelectionItem::new("item", "")])
+            .no_matches_text("Nothing found")
+            .search_placeholder("Filter")
+            .placeholder("Choose")
+            .model;
+        assert_eq!(search.placeholder.as_ref(), "Choose");
+        assert_eq!(search.search_placeholder.as_ref(), "Filter");
+        assert_eq!(search.no_matches_text.as_ref(), "Nothing found");
+        assert!(search.items[0].label_text().is_empty());
+    }
+}

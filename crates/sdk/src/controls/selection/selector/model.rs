@@ -50,7 +50,7 @@ where
 {
     pub(crate) motion: crate::motion::MotionConfig<SelectorMotion>,
     pub(crate) id: SharedString,
-    pub(crate) label: SharedString,
+    pub(crate) placeholder: SharedString,
     pub(crate) items: Vec<T>,
     pub(crate) enabled: bool,
     pub(crate) scroll_interaction: crate::interaction::ScrollInteraction,
@@ -96,6 +96,7 @@ where
     T: SelectorItemLike + 'static,
 {
     pub id: &'a SharedString,
+    /// Selected item text, or the placeholder when no item is selected.
     pub label: &'a SharedString,
     pub selected_index: Option<usize>,
     pub items: &'a [T],
@@ -223,7 +224,7 @@ where
 
             model: SelectorModel {
                 motion: Default::default(),
-                label: id.clone(),
+                placeholder: SharedString::default(),
                 id,
                 items: Vec::new(),
                 enabled: true,
@@ -246,8 +247,14 @@ where
         }
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
-        self.model.label = label.into();
+    /// Compatibility alias for [`Self::placeholder`].
+    pub fn label(self, label: impl Into<SharedString>) -> Self {
+        self.placeholder(label)
+    }
+
+    /// Text to show only while no item is selected. Defaults to empty.
+    pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+        self.model.placeholder = placeholder.into();
         self
     }
 
@@ -351,6 +358,8 @@ where
         self
     }
 
+    /// Render popup rows. The themed trigger reuses this template for the selected
+    /// value unless [`with_selected_item_template`](super::ThemedSelectorTemplate::with_selected_item_template) is set.
     pub fn with_item_template<F, E>(mut self, template: F) -> Self
     where
         F: for<'a> Fn(&SelectorItemRenderModel<'a, T>, &mut App) -> E + Send + Sync + 'static,

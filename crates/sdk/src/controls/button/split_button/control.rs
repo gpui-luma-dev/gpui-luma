@@ -7,11 +7,21 @@ use super::{SplitButtonBuilder, SplitButtonTemplate, SplitButtonTriggerModel};
 #[non_exhaustive]
 pub enum SplitButtonEvent {
     Activate,
-    Select { item_id: SharedString, label: SharedString },
-    OpenChanged { open: bool },
+    /// The stable item ID and a snapshot of its display text at activation.
+    Select {
+        item_id: SharedString,
+        label: SharedString,
+    },
+    OpenChanged {
+        open: bool,
+    },
     Dismiss,
-    FocusChanged { focused: bool },
-    HoverChanged { hovered: bool },
+    FocusChanged {
+        focused: bool,
+    },
+    HoverChanged {
+        hovered: bool,
+    },
 }
 
 /// A distinct retained control; one shared popup engine owns all input and focus.

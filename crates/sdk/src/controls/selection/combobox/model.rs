@@ -4,7 +4,7 @@ crate::motion_profile!(ComboBoxMotion => combobox {
 
 use std::sync::Arc;
 
-use gpui::{App, AppContext, Entity, IntoElement, ParentElement, SharedString, Styled};
+use gpui::{App, AppContext, Entity, IntoElement, SharedString};
 
 use super::behavior::SelectionItem;
 use super::control::ComboBoxControl;
@@ -208,7 +208,7 @@ impl ComboBoxBuilder {
                 geometry: crate::theme::stylesheet::ComboBoxGeometry::sdk(),
                 id: id.into(),
                 items: items.into_iter().collect(),
-                placeholder: SharedString::from("Select…"),
+                placeholder: SharedString::default(),
                 enabled: true,
                 debug_status: false,
                 scroll_interaction: crate::interaction::ScrollInteraction::VIEWPORT,
@@ -260,6 +260,7 @@ impl ComboBoxBuilder {
         self
     }
 
+    /// Hint for the empty input. Defaults to empty.
     pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
         self.model.placeholder = placeholder.into();
         self
@@ -403,11 +404,7 @@ impl ComboBoxBuilder {
             + Sync
             + 'static,
     {
-        let base = self.model.item_template.take().unwrap_or_else(|| {
-            make_combobox_item_template(|item: &ComboBoxItemRenderModel<'_, SelectionItem>, _cx| {
-                gpui::div().flex_1().child(item.item.label.clone())
-            })
-        });
+        let base = self.model.item_template.take().unwrap_or_else(super::item_template::default_item_template);
         self.model.item_template = Some(item_template_with_modifier(base, modifier));
         self
     }

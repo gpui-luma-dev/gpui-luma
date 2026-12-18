@@ -1,31 +1,7 @@
 //! Shared filter/highlight/submit state for ComboBox, SearchSelector, and Autocomplete.
 
 use gpui::SharedString;
-use lucide_svg_static::Icon as LucideIcon;
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct SelectionItem {
-    pub id: SharedString,
-    pub label: SharedString,
-    pub enabled: bool,
-    pub trailing_icon: Option<LucideIcon>,
-}
-
-impl SelectionItem {
-    pub fn new(id: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
-        Self { id: id.into(), label: label.into(), enabled: true, trailing_icon: None }
-    }
-
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    pub fn trailing_icon(mut self, icon: LucideIcon) -> Self {
-        self.trailing_icon = Some(icon);
-        self
-    }
-}
+pub use super::item::SelectionItem;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SelectionStatus {
@@ -123,7 +99,16 @@ impl SelectionBehavior {
         match event {
             SelectionEvent::Focus => {
                 self.state.focused = true;
+                // Refocusing an unchanged value must not select a different row with the same text.
+                let selected = self.state.selected_item.filter(|&index| {
+                    items.get(index).is_some_and(|item| item.enabled && item.label_text() == &self.state.query)
+                });
                 self.recompute(items);
+                if let Some(index) = selected {
+                    self.state.selected_item = Some(index);
+                    self.state.highlighted_filtered = self.state.filtered.iter().position(|&row| row == index);
+                    self.state.status = SelectionStatus::Complete;
+                }
                 SubmitResult::None
             }
             SelectionEvent::Blur => {
@@ -175,10 +160,12 @@ impl SelectionBehavior {
             return SubmitResult::None;
         }
 
-        if let Some(index) =
-            self.state.filtered.iter().copied().find(|index| {
-                items[*index].enabled && items[*index].label.to_string().eq_ignore_ascii_case(query.as_str())
-            })
+        if let Some(index) = self
+            .state
+            .filtered
+            .iter()
+            .copied()
+            .find(|index| items[*index].enabled && items[*index].label_text().eq_ignore_ascii_case(query.as_str()))
         {
             return SubmitResult::Select { index, exact_complete: true };
         }
@@ -258,7 +245,7 @@ impl SelectionBehavior {
         let mut contains = Vec::new();
 
         for (index, item) in items.iter().enumerate() {
-            let candidate = item.label.to_string().to_lowercase();
+            let candidate = item.label_text().to_lowercase();
             if candidate.starts_with(&query) {
                 starts_with.push(index);
             } else if candidate.contains(&query) {
@@ -277,9 +264,12 @@ impl SelectionBehavior {
             return;
         }
 
-        let exact_index = self.state.filtered.iter().copied().find(|index| {
-            items[*index].enabled && items[*index].label.to_string().eq_ignore_ascii_case(query.as_str())
-        });
+        let exact_index = self
+            .state
+            .filtered
+            .iter()
+            .copied()
+            .find(|index| items[*index].enabled && items[*index].label_text().eq_ignore_ascii_case(query.as_str()));
 
         self.state.selected_item = exact_index;
         self.state.status = if exact_index.is_some() {
@@ -343,6 +333,18 @@ mod tests {
         behavior.set_query("ha", &items);
         assert_eq!(behavior.state.status, SelectionStatus::Searching);
         assert_eq!(behavior.state.selected_item, None);
+    }
+
+    #[test]
+    fn refocus_does_not_replace_a_choice_with_the_first_matching_label() {
+        let items = [SelectionItem::new("a", "Same"), SelectionItem::new("b", "Same")];
+        let mut behavior = SelectionBehavior::new();
+        behavior.set_query("Same", &items);
+        behavior.select_index(1);
+        behavior.apply(SelectionEvent::Blur, &items);
+        behavior.apply(SelectionEvent::Focus, &items);
+        assert_eq!(behavior.state.selected_item, Some(1));
+        assert_eq!(behavior.highlighted_id(&items).as_deref(), Some("b"));
     }
 
     #[test]
