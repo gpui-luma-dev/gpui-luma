@@ -13,6 +13,8 @@ use crate::controls::button::{ButtonContentContext, ButtonRenderModel, ControlPr
 use crate::infra::icon::{IconSource, render_icon_source};
 use crate::infra::popup_placement::{PopupSide, attached_popup};
 use crate::theme::InteractionState;
+use crate::infra::label::ReadingDirection;
+use super::is_rtl;
 
 pub type PagerOutsideMouseDownHandler = Arc<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + Send + Sync + 'static>;
 pub type PagerClickHandler = Arc<dyn Fn(&ClickEvent, &mut Window, &mut App) + Send + Sync + 'static>;
@@ -96,11 +98,44 @@ impl PagerTemplate for ThemedPagerTemplate {
     ) -> AnyElement {
         let resolved = super::styled::resolve_pager(&self.theme.style(), model.enabled, model.style);
         let look = resolved.root();
+        let rtl = is_rtl(cx);
+        let root = div()
+            .id(model.id.clone())
+            .relative()
+            .w_full()
+            .flex()
+            .items_center()
+            .when(rtl, |row| row.flex_row_reverse())
+            .justify_end()
+            .gap(px(look.number("group_gap")))
+            .py(px(look.number("padding_y")))
+            .text_size(px(look.typography(11., 16.).size))
+            .line_height(px(look.typography(11., 16.).line_height))
+            .children(render_info_slot(model, window, cx))
+            .when(!model.page_size_options.is_empty() && model.template_parameters.page_size_label.is_some(), |root| {
+                root.child(render_page_size_select(model, look, &handlers, cx))
+            });
         let root = match model.style {
-            PagerStyle::Minimal => render_minimal_pager(model, look, &self.theme, &handlers, window, cx),
-            PagerStyle::MinimalEdge => render_minimal_edge_pager(model, look, &self.theme, &handlers, window, cx),
-            PagerStyle::Numeric => render_numeric_pager(model, look, &self.theme, &handlers, window, cx),
+            PagerStyle::Minimal | PagerStyle::MinimalEdge => {
+                root.children(render_page_indicator(model, look, cx)).child(render_nav_group(
+                    model,
+                    look,
+                    &self.theme,
+                    &handlers,
+                    model.style == PagerStyle::MinimalEdge && model.show_first_last(),
+                    window,
+                    cx,
+                ))
+            }
+            PagerStyle::Numeric => root.child(render_numeric_pager(model, look, &self.theme, &handlers, window, cx)),
         };
+        let ring = crate::infra::focus_adorner::FocusAdorner { width: look.number("focus_width"), gap: 0. };
+        let root = root.child(ring.overlay(
+            look.color("focus_border"),
+            model.focus_visible && model.enabled,
+            look.number("radius"),
+            true,
+        ));
 
         self.modifiers.apply(root, model).into_any_element()
     }
@@ -147,50 +182,6 @@ pub fn numeric_page_items(current_page: usize, page_count: usize, slot_count: us
     items
 }
 
-fn render_minimal_pager(
-    model: &PagerRenderModel<'_>,
-    look: PartView<'_>,
-    theme: &Arc<dyn PagerTheme>,
-    handlers: &PagerTemplateHandlers,
-    window: &mut Window,
-    cx: &mut App,
-) -> Stateful<Div> {
-    div()
-        .id(model.id.clone())
-        .w_full()
-        .flex()
-        .items_center()
-        .justify_end()
-        .gap(px(look.number("group_gap")))
-        .py(px(look.number("padding_y")))
-        .text_size(px(look.typography(11.0, 16.0).size))
-        .line_height(px(look.typography(11.0, 16.0).line_height))
-        .child(render_page_indicator(model, look))
-        .child(render_nav_group(model, look, theme, handlers, false, window, cx))
-}
-
-fn render_minimal_edge_pager(
-    model: &PagerRenderModel<'_>,
-    look: PartView<'_>,
-    theme: &Arc<dyn PagerTheme>,
-    handlers: &PagerTemplateHandlers,
-    window: &mut Window,
-    cx: &mut App,
-) -> Stateful<Div> {
-    div()
-        .id(model.id.clone())
-        .w_full()
-        .flex()
-        .items_center()
-        .justify_end()
-        .gap(px(look.number("group_gap")))
-        .py(px(look.number("padding_y")))
-        .text_size(px(look.typography(11.0, 16.0).size))
-        .line_height(px(look.typography(11.0, 16.0).line_height))
-        .child(render_page_indicator(model, look))
-        .child(render_nav_group(model, look, theme, handlers, true, window, cx))
-}
-
 fn render_numeric_pager(
     model: &PagerRenderModel<'_>,
     look: PartView<'_>,
@@ -198,32 +189,41 @@ fn render_numeric_pager(
     handlers: &PagerTemplateHandlers,
     window: &mut Window,
     cx: &mut App,
-) -> Stateful<Div> {
-    let items = numeric_page_items(model.current_page, model.page_count.max(1), model.numeric_slot_count());
-    div()
-        .id(model.id.clone())
-        .w_full()
+) -> Div {
+    let rtl = is_rtl(cx);
+    let items = numeric_page_items(model.current_page, model.page_count, model.numeric_slot_count());
+    let mut row = div()
         .flex()
         .items_center()
-        .justify_end()
+        .when(rtl, |row| row.flex_row_reverse())
         .gap(px(look.number("gap")))
-        .py(px(look.number("padding_y")))
-        .child(render_nav_group_leading(model, look, theme, handlers, true, window, cx))
-        .child(div().flex().items_center().gap(px(look.number("gap"))).children(items.into_iter().map(
-            |item| match item {
-                PagerPageItem::Page(page) => render_page_button(model, look, theme, page, handlers, window, cx),
-                PagerPageItem::Gap { target } => render_gap_button(model, look, theme, target, handlers, window, cx),
-            },
-        )))
-        .child(render_nav_group_trailing(model, look, theme, handlers, true, window, cx))
+        .child(render_nav_group_leading(model, look, theme, handlers, model.show_first_last(), window, cx));
+    for item in items {
+        row = row.child(match item {
+            PagerPageItem::Page(page) => render_page_button(model, look, theme, page, handlers, window, cx),
+            PagerPageItem::Gap { target } => render_gap_button(model, look, theme, target, handlers, window, cx),
+        });
+    }
+    row.child(render_nav_group_trailing(model, look, theme, handlers, model.show_first_last(), window, cx))
 }
 
-pub(crate) fn render_page_indicator(model: &PagerRenderModel<'_>, look: PartView<'_>) -> Div {
-    div()
-        .flex_none()
-        .text_color(look.color("foreground"))
-        .font_weight(gpui::FontWeight::MEDIUM)
-        .child(model.page_indicator())
+pub(crate) fn render_page_indicator(
+    model: &PagerRenderModel<'_>,
+    look: PartView<'_>,
+    cx: &App,
+) -> Option<Stateful<Div>> {
+    let label = model.page_indicator(cx)?;
+    Some(
+        div()
+            .id("page-indicator")
+            .role(gpui::Role::Status)
+            .aria_label(label.clone())
+            .a11y_synthetic_children(|tree| tree.parent_node().set_live(gpui::accesskit::Live::Polite))
+            .flex_none()
+            .text_color(look.color("foreground"))
+            .font_weight(gpui::FontWeight::MEDIUM)
+            .child(label),
+    )
 }
 
 pub(crate) fn render_info_slot(model: &PagerRenderModel<'_>, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
@@ -231,27 +231,44 @@ pub(crate) fn render_info_slot(model: &PagerRenderModel<'_>, window: &mut Window
         return Some(info_slot(model, window, cx));
     }
 
-    model
-        .info_text
-        .map(|text| div().flex_1().min_w(px(0.0)).truncate().child(text.clone()).into_any_element())
+    model.info_text.map(|text| {
+        div()
+            .id("pager-info")
+            .role(gpui::Role::Status)
+            .aria_label(text.clone())
+            .flex_1()
+            .min_w(px(0.))
+            .flex()
+            .when(is_rtl(cx), |slot| slot.justify_end())
+            .truncate()
+            .child(text.clone())
+            .into_any_element()
+    })
 }
 
 pub(crate) fn render_page_size_select(
     model: &PagerRenderModel<'_>,
     look: PartView<'_>,
     handlers: &PagerTemplateHandlers,
+    cx: &App,
 ) -> Div {
-    div()
+    let direction = ReadingDirection::of(cx);
+    let rtl = is_rtl(cx);
+    let label = model.page_size_label(cx);
+    let trigger = div()
         .relative()
         .flex_none()
         .w(px(model.page_size_trigger_width()))
-        .on_mouse_down_out({
-            let outside_mouse_down = handlers.outside_mouse_down.clone();
-            move |event, window, cx| outside_mouse_down(event, window, cx)
-        })
         .child(
             div()
                 .id("page-size-trigger")
+                .debug_selector(|| "pager-size".to_owned())
+                .role(gpui::Role::ComboBox)
+                .when_some(label.clone(), |slot, label| slot.aria_label(label))
+                .aria_expanded(model.page_size_open)
+                .aria_value(model.page_size.to_string())
+                .when(!model.enabled, |slot| slot.a11y_synthetic_children(|tree| tree.parent_node().set_disabled()))
+                .when(rtl, |slot| slot.flex_row_reverse())
                 .w_full()
                 .h(px(look.number("height")))
                 .flex()
@@ -285,7 +302,21 @@ pub(crate) fn render_page_size_select(
                 }),
         )
         .when(model.page_size_open, |slot| {
+            // The deferred menu lies outside the trigger. Share its actual bounds with
+            // the capture listener so a press on an option survives until click.
+            let bounds = std::rc::Rc::new(std::cell::Cell::new(None::<gpui::Bounds<gpui::Pixels>>));
+            let popup_bounds = bounds.clone();
+            let outside = handlers.outside_mouse_down.clone();
+            let slot = slot.on_mouse_down_out(move |event, window, cx| {
+                if !bounds.get().is_some_and(|menu| menu.contains(&event.position)) {
+                    outside(event, window, cx);
+                }
+            });
             let menu = div()
+                .id("page-sizes")
+                .on_any_mouse_down(|_, window, _| window.prevent_default())
+                .role(gpui::Role::ListBox)
+                .when_some(label.clone(), |menu, label| menu.aria_label(label))
                 .occlude()
                 .flex()
                 .flex_col()
@@ -297,10 +328,21 @@ pub(crate) fn render_page_size_select(
                 .border_color(look.color("border"))
                 .bg(look.color("background"))
                 .shadow(look.box_shadow())
-                .children(model.page_size_options.iter().copied().map(|option| {
+                .children(model.page_size_options.iter().copied().enumerate().map(|(index, option)| {
                     let selected = option == model.page_size;
                     div()
-                        .id(("page-size", option))
+                        .id(("page-size", index))
+                        .debug_selector(move || format!("pager-size-{index}"))
+                        .role(gpui::Role::ListBoxOption)
+                        .aria_label(option.to_string())
+                        .aria_selected(selected)
+                        .aria_position_in_set(index)
+                        .aria_size_of_set(model.page_size_options.len())
+                        .when(model.page_size_active == Some(index), |slot| slot.aria_active_descendant())
+                        .when(rtl, |slot| slot.flex().justify_end())
+                        .when(!selected && model.page_size_active == Some(index), |slot| {
+                            slot.bg(look.color("hover_background"))
+                        })
                         .px(px(look.number("padding_x")))
                         .py(px(look.number("popup_item_padding_y")))
                         .rounded(px((look.number("radius") - look.number("popup_item_radius_inset")).max(0.0)))
@@ -319,18 +361,30 @@ pub(crate) fn render_page_size_select(
                             })
                         })
                 }));
+            let menu = div()
+                .child(menu)
+                .on_children_prepainted(move |children, _, _| popup_bounds.set(children.first().copied()));
             // Below the trigger, above it near the window bottom (#433).
             let window_margin = crate::theme::stylesheet::PopoverGeometry::sdk().window_margin;
             slot.child(
                 gpui::deferred(
                     attached_popup(PopupSide::Below, menu)
+                        .direction(direction)
                         .band(px(0.0), px(look.number("height")))
                         .gap(px(look.number("popup_offset_y")))
                         .window_margin(px(window_margin)),
                 )
                 .with_priority(1),
             )
-        })
+        });
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .when(rtl, |slot| slot.flex_row_reverse())
+        .gap(px(look.number("page_size_label_gap")))
+        .when_some(label, |slot, label| slot.child(div().flex_none().text_color(look.color("muted_text")).child(label)))
+        .child(trigger)
 }
 
 pub(crate) fn render_nav_group(
@@ -346,6 +400,7 @@ pub(crate) fn render_nav_group(
         .flex()
         .items_center()
         .gap(px(look.number("gap")))
+        .when(is_rtl(cx), |row| row.flex_row_reverse())
         .child(render_nav_group_leading(model, look, theme, handlers, include_edges, window, cx))
         .child(render_nav_group_trailing(model, look, theme, handlers, include_edges, window, cx))
 }
@@ -359,7 +414,11 @@ fn render_nav_group_leading(
     window: &mut Window,
     cx: &mut App,
 ) -> Div {
-    let mut group = div().flex().items_center().gap(px(look.number("gap")));
+    let mut group = div()
+        .flex()
+        .when(is_rtl(cx), |row| row.flex_row_reverse())
+        .items_center()
+        .gap(px(look.number("gap")));
     if include_edges {
         group = group.child(render_nav_button(
             model,
@@ -368,7 +427,7 @@ fn render_nav_group_leading(
             NavButtonSpec {
                 id_namespace: "nav-first",
                 icon: model.icons.first.clone(),
-                label: model.first_label(),
+                label: model.first_label(cx),
                 label_position: NavLabelPosition::AfterIcon,
                 target: 0,
                 disabled: model.at_first(),
@@ -385,7 +444,7 @@ fn render_nav_group_leading(
         NavButtonSpec {
             id_namespace: "nav-prev",
             icon: model.icons.previous.clone(),
-            label: model.previous_label(),
+            label: model.previous_label(cx),
             label_position: NavLabelPosition::AfterIcon,
             target: model.current_page.saturating_sub(1),
             disabled: model.at_first(),
@@ -406,22 +465,27 @@ fn render_nav_group_trailing(
     cx: &mut App,
 ) -> Div {
     let last_page = model.page_count.saturating_sub(1);
-    let mut group = div().flex().items_center().gap(px(look.number("gap"))).child(render_nav_button(
-        model,
-        look,
-        theme,
-        NavButtonSpec {
-            id_namespace: "nav-next",
-            icon: model.icons.next.clone(),
-            label: model.next_label(),
-            label_position: NavLabelPosition::BeforeIcon,
-            target: (model.current_page + 1).min(last_page),
-            disabled: model.at_last(),
-        },
-        handlers,
-        window,
-        cx,
-    ));
+    let mut group = div()
+        .flex()
+        .when(is_rtl(cx), |row| row.flex_row_reverse())
+        .items_center()
+        .gap(px(look.number("gap")))
+        .child(render_nav_button(
+            model,
+            look,
+            theme,
+            NavButtonSpec {
+                id_namespace: "nav-next",
+                icon: model.icons.next.clone(),
+                label: model.next_label(cx),
+                label_position: NavLabelPosition::BeforeIcon,
+                target: (model.current_page + 1).min(last_page),
+                disabled: model.at_last(),
+            },
+            handlers,
+            window,
+            cx,
+        ));
     if include_edges {
         group = group.child(render_nav_button(
             model,
@@ -430,7 +494,7 @@ fn render_nav_group_trailing(
             NavButtonSpec {
                 id_namespace: "nav-last",
                 icon: model.icons.last.clone(),
-                label: model.last_label(),
+                label: model.last_label(cx),
                 label_position: NavLabelPosition::BeforeIcon,
                 target: last_page,
                 disabled: model.at_last(),
@@ -449,10 +513,10 @@ enum NavLabelPosition {
     AfterIcon,
 }
 
-struct NavButtonSpec<'a> {
+struct NavButtonSpec {
     id_namespace: &'static str,
     icon: IconSource,
-    label: Option<&'a SharedString>,
+    label: Option<SharedString>,
     label_position: NavLabelPosition,
     target: usize,
     disabled: bool,
@@ -468,28 +532,39 @@ fn render_nav_button(
     model: &PagerRenderModel<'_>,
     look: PartView<'_>,
     theme: &Arc<dyn PagerTheme>,
-    spec: NavButtonSpec<'_>,
+    spec: NavButtonSpec,
     handlers: &PagerTemplateHandlers,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let has_label = spec.label.is_some();
+    let has_label = model.template_parameters.show_navigation_labels && spec.label.is_some();
     let gap = look.number("gap");
     let icon_color = look.color("foreground");
     let icon_size = look.typography(11.0, 16.0).size;
     let icon = spec.icon;
     let label_position = spec.label_position;
-    let label = spec.label.cloned();
+    let label = spec.label.clone().filter(|_| has_label);
+    let rtl = is_rtl(cx);
     let content: ControlPresenter<ButtonContentContext<()>> = Arc::new(move |_, _| {
         let icon_element = render_icon_source(&icon, icon_color, icon_size);
         let label_element = label.as_ref().map(|label| div().child(label.clone()).into_any_element());
         match (label_position, label_element) {
-            (NavLabelPosition::BeforeIcon, Some(label_element)) => {
-                div().flex().items_center().gap(px(gap)).child(label_element).child(icon_element).into_any_element()
-            }
-            (NavLabelPosition::AfterIcon, Some(label_element)) => {
-                div().flex().items_center().gap(px(gap)).child(icon_element).child(label_element).into_any_element()
-            }
+            (NavLabelPosition::BeforeIcon, Some(label_element)) => div()
+                .flex()
+                .when(rtl, |row| row.flex_row_reverse())
+                .items_center()
+                .gap(px(gap))
+                .child(label_element)
+                .child(icon_element)
+                .into_any_element(),
+            (NavLabelPosition::AfterIcon, Some(label_element)) => div()
+                .flex()
+                .when(rtl, |row| row.flex_row_reverse())
+                .items_center()
+                .gap(px(gap))
+                .child(icon_element)
+                .child(label_element)
+                .into_any_element(),
             (_, None) => icon_element,
         }
     });
@@ -508,6 +583,7 @@ fn render_nav_button(
         theme,
         PagerButtonSpec {
             id_namespace: spec.id_namespace,
+            name: spec.label.unwrap_or_else(|| model.target_name(spec.target, cx)),
             identity: spec.target,
             role: if has_label {
                 ButtonFamilyRole::Text
@@ -554,6 +630,7 @@ fn render_page_button(
         theme,
         PagerButtonSpec {
             id_namespace: "page",
+            name: model.target_name(page, cx),
             identity: page,
             role: ButtonFamilyRole::Toggle { selected },
             content,
@@ -593,6 +670,7 @@ fn render_gap_button(
         theme,
         PagerButtonSpec {
             id_namespace: "gap",
+            name: model.target_name(target, cx),
             identity: target,
             role: ButtonFamilyRole::Icon,
             content,
@@ -606,12 +684,28 @@ fn render_gap_button(
 }
 
 struct PagerButtonSpec {
+    name: SharedString,
     id_namespace: &'static str,
     identity: usize,
     role: ButtonFamilyRole,
     content: ControlPresenter<ButtonContentContext<()>>,
     interaction_disabled: bool,
     layout: PagerButtonLayout,
+}
+
+fn page_button_state(node: &mut gpui::accesskit::Node, disabled: bool, current: bool) {
+    if current {
+        node.set_aria_current(gpui::accesskit::AriaCurrent::Page);
+    }
+    if disabled {
+        node.set_disabled();
+    }
+}
+
+fn accessible_button(button: Stateful<Div>, name: SharedString, disabled: bool, current: bool) -> Stateful<Div> {
+    button.role(gpui::Role::Button).aria_label(name).when(current || disabled, |button| {
+        button.a11y_synthetic_children(move |tree| page_button_state(tree.parent_node(), disabled, current))
+    })
 }
 
 fn render_pager_button(
@@ -640,10 +734,14 @@ fn render_pager_button(
         ..Default::default()
     };
 
-    let mut button = button_template.render(&button_model, window, cx);
-    if let Some(click) = click.filter(|_| !disabled) {
-        button = button.on_click(move |event, window, cx| click(event, window, cx));
-    }
+    let current = matches!(spec.role, ButtonFamilyRole::Toggle { selected: true }) && model.page_count > 0;
+    let button = accessible_button(button_template.render(&button_model, window, cx), spec.name, disabled, current)
+        .when(current && !model.page_size_open, |button| button.aria_active_descendant());
+    #[cfg(any(test, feature = "test-support"))]
+    let button = button.debug_selector(move || format!("pager-{}-{}", spec.id_namespace, spec.identity));
+    let button = button.when_some(click.filter(|_| !disabled), |button, click| {
+        button.on_click(move |event, window, cx| click(event, window, cx))
+    });
 
     let mut slot = div().id((spec.id_namespace, spec.identity)).min_w(px(spec.layout.min_width)).child(button);
     if spec.layout.square {
@@ -661,6 +759,27 @@ fn render_pager_button(
 #[cfg(test)]
 mod tests {
     use super::{PagerPageItem, numeric_page_items};
+
+    #[test]
+    fn accessible_buttons_keep_names_and_distinguish_disabled_from_current() {
+        use gpui::{
+            Element, Role,
+            accesskit::{AriaCurrent, Node},
+            div,
+            prelude::*,
+        };
+        for (name, disabled, current) in [("التالي", false, false), ("السابق", true, false), ("الصفحة ٣", false, true)]
+        {
+            let button = super::accessible_button(div().id("internal-id"), name.into(), disabled, current);
+            assert_eq!(button.a11y_role(), Some(Role::Button));
+            let mut node = Node::new(Role::Button);
+            button.write_a11y_info(&mut node);
+            super::page_button_state(&mut node, disabled, current);
+            assert_eq!(node.label(), Some(name));
+            assert_eq!(node.is_disabled(), disabled);
+            assert_eq!(node.aria_current(), current.then_some(AriaCurrent::Page));
+        }
+    }
 
     #[test]
     fn numeric_items_expand_small_page_sets() {

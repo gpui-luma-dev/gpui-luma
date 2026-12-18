@@ -137,23 +137,10 @@ impl PagerTemplate for TablePagerTemplate {
                     .flex()
                     .items_center()
                     .gap(px(look.number("group_gap")))
-                    .child(div().flex_none().flex().items_center().gap(px(look.number("page_size_label_gap"))).when(
-                        !model.page_size_options.is_empty(),
-                        |slot| {
-                            slot.when_some(model.page_size_label(), |slot, label| {
-                                slot.child(
-                                    div()
-                                        .flex_none()
-                                        .text_color(look.color("muted_text"))
-                                        .text_size(px(look.typography(11.0, 16.0).size))
-                                        .line_height(px(look.typography(11.0, 16.0).line_height))
-                                        .child(label.clone()),
-                                )
-                            })
-                            .child(render_page_size_select(model, look, &handlers))
-                        },
-                    ))
-                    .child(render_page_indicator(model, look))
+                    .when(!model.page_size_options.is_empty(), |slot| {
+                        slot.child(render_page_size_select(model, look, &handlers, cx))
+                    })
+                    .children(render_page_indicator(model, look, cx))
                     .child(render_nav_group(model, look, &self.theme, &handlers, true, window, cx)),
             )
             .into_any_element()

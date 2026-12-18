@@ -555,6 +555,8 @@ fn pager_sample(look: &Look, id: &SharedString, cell: &Cell, window: &mut Window
         page_size: 20,
         page_size_options: &[10, 20, 50],
         page_size_open: cell.scenario == 3 && !cell.state.disabled,
+        page_size_active: None,
+        focus_visible: false,
         enabled: !cell.state.disabled,
         style: [pager::PagerStyle::Minimal, pager::PagerStyle::MinimalEdge, pager::PagerStyle::Numeric][cell.variant],
         info_text: None,

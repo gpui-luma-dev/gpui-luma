@@ -2,6 +2,8 @@ use gpui::{ClickEvent, Context, EventEmitter, IntoElement, MouseDownEvent, Rende
 
 use super::model::{PagerBuilder, PagerInfoSlot, PagerModel, PagerRenderModel, PagerTemplateParameters};
 use super::template::PagerTemplateHandlers;
+use crate::infra::label::UiText;
+use gpui::{Focusable, FocusHandle, KeyDownEvent};
 use crate::theme::observe_theme_revision;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -14,7 +16,10 @@ pub enum PagerEvent {
 
 pub struct PagerControl {
     model: PagerModel,
-    page_size_open: bool,
+    focus: FocusHandle,
+    focus_subscriptions: crate::infra::focus_report::FocusSubscriptions,
+    // Index of the highlighted option while open. The committed size stays unchanged until acceptance.
+    size_cursor: Option<usize>,
 }
 
 impl EventEmitter<PagerEvent> for PagerControl {}
@@ -28,7 +33,12 @@ impl PagerControl {
     pub(crate) fn from_builder(mut builder: PagerBuilder, cx: &mut Context<Self>) -> Self {
         normalize_model(&mut builder.model);
         observe_theme_revision(cx, |_, cx| cx.notify()).detach();
-        Self { model: builder.model, page_size_open: false }
+        Self {
+            focus: cx.focus_handle().tab_stop(builder.model.enabled),
+            model: builder.model,
+            size_cursor: None,
+            focus_subscriptions: Default::default(),
+        }
     }
 
     pub fn current_page(&self) -> usize {
@@ -101,6 +111,7 @@ impl PagerControl {
             return;
         }
 
+        self.set_page_size_open(false, false, cx);
         self.model.page_size_options = next;
         cx.notify();
     }
@@ -111,6 +122,7 @@ impl PagerControl {
         }
 
         self.model.enabled = enabled;
+        self.focus = self.focus.clone().tab_stop(enabled);
         if !enabled {
             self.set_page_size_open(false, true, cx);
         }
@@ -123,7 +135,7 @@ impl PagerControl {
         }
 
         self.model.style = style;
-        self.page_size_open = false;
+        self.set_page_size_open(false, false, cx);
         cx.notify();
     }
 
@@ -131,10 +143,12 @@ impl PagerControl {
         self.model.info_text.is_some()
     }
 
-    pub fn set_info_text(&mut self, info_text: Option<impl Into<SharedString>>, cx: &mut Context<Self>) {
+    pub fn set_info_text(&mut self, info_text: Option<impl Into<UiText>>, cx: &mut Context<Self>) {
         let next = info_text.map(Into::into);
-        if self.model.info_text == next {
-            return;
+        match (&self.model.info_text, &next) {
+            (None, None) => return,
+            (Some(old), Some(new)) if old.literal().is_some() && old.literal() == new.literal() => return,
+            _ => {}
         }
 
         self.model.info_text = next;
@@ -146,7 +160,13 @@ impl PagerControl {
         cx.notify();
     }
 
+    /// The current template options, including retained message sources.
+    pub fn template_parameters(&self) -> &PagerTemplateParameters {
+        &self.model.template_parameters
+    }
+
     pub fn set_template_parameters(&mut self, template_parameters: PagerTemplateParameters, cx: &mut Context<Self>) {
+        self.set_page_size_open(false, false, cx);
         self.model.template_parameters = template_parameters;
         cx.notify();
     }
@@ -161,20 +181,27 @@ impl PagerControl {
         self.set_template(std::sync::Arc::new(super::ThemedPagerTemplate::new(theme)), cx);
     }
 
-    fn render_model(&self) -> PagerRenderModel<'_> {
+    fn render_model<'a>(
+        &'a self,
+        info_text: Option<&'a SharedString>,
+        icons: &'a super::PagerIcons,
+        window: &Window,
+    ) -> PagerRenderModel<'a> {
         PagerRenderModel {
             id: &self.model.id,
             current_page: self.model.current_page,
             page_count: self.model.page_count,
             page_size: self.model.page_size,
             page_size_options: &self.model.page_size_options,
-            page_size_open: self.page_size_open,
+            page_size_open: self.size_cursor.is_some(),
+            page_size_active: self.size_cursor,
+            focus_visible: crate::infra::state::focus_visible(self.focus.is_focused(window), window),
             enabled: self.model.enabled,
             style: self.model.style,
-            info_text: self.model.info_text.as_ref(),
+            info_text,
             info_slot: self.model.info_slot.as_ref(),
             template_parameters: &self.model.template_parameters,
-            icons: &self.model.icons,
+            icons,
         }
     }
 
@@ -204,7 +231,7 @@ impl PagerControl {
     }
 
     fn handle_outside_mouse_down(&mut self, _: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if self.page_size_open && self.model.dismiss.click_outside {
+        if self.size_cursor.is_some() && self.model.dismiss.click_outside {
             self.set_page_size_open(false, true, cx);
         }
     }
@@ -214,10 +241,13 @@ impl PagerControl {
             return;
         }
 
-        self.set_page_size_open(!self.page_size_open, true, cx);
+        self.set_page_size_open(self.size_cursor.is_none(), true, cx);
     }
 
     fn set_page_internal(&mut self, page: usize, emit: bool, cx: &mut Context<Self>) {
+        if emit {
+            self.set_page_size_open(false, true, cx);
+        }
         let next = clamp_page(page, self.model.page_count);
         if self.model.current_page == next {
             return;
@@ -247,23 +277,97 @@ impl PagerControl {
     }
 
     fn set_page_size_open(&mut self, open: bool, emit: bool, cx: &mut Context<Self>) {
-        if self.page_size_open == open {
+        if self.size_cursor.is_some() == open || (open && self.model.page_size_options.is_empty()) {
             return;
         }
 
-        self.page_size_open = open;
+        self.size_cursor = open
+            .then(|| self.model.page_size_options.iter().position(|&size| size == self.model.page_size).unwrap_or(0));
         if emit {
             cx.emit(PagerEvent::PageSizeOpenChanged { open });
         }
         cx.notify();
     }
+    fn handle_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.model.enabled || !self.focus.is_focused(window) || event.keystroke.modifiers.modified() {
+            return;
+        }
+        let key = event.keystroke.key.as_str();
+        if let Some(cursor) = self.size_cursor {
+            let last = self.model.page_size_options.len() - 1;
+            match key {
+                "up" => self.size_cursor = Some(cursor.saturating_sub(1)),
+                "down" => self.size_cursor = Some((cursor + 1).min(last)),
+                "home" => self.size_cursor = Some(0),
+                "end" => self.size_cursor = Some(last),
+                "enter" | "space" => self.set_page_size_internal(self.model.page_size_options[cursor], true, cx),
+                "escape" if self.model.dismiss.escape => self.set_page_size_open(false, true, cx),
+                _ => return,
+            }
+            cx.notify();
+        } else {
+            let page = self.current_page();
+            let target = match key {
+                "home" => 0,
+                "end" => self.page_count().saturating_sub(1),
+                "pageup" => page.saturating_sub(1),
+                "pagedown" => page.saturating_add(1),
+                "left" | "right" if (key == "right") != super::is_rtl(cx) => page.saturating_add(1),
+                "left" | "right" => page.saturating_sub(1),
+                "down" | "up" | "enter" | "space"
+                    if !self.model.page_size_options.is_empty()
+                        && self.model.template_parameters.page_size_label.is_some() =>
+                {
+                    self.set_page_size_open(true, true, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                _ => return,
+            };
+            self.set_page_internal(target, true, cx);
+        }
+        cx.stop_propagation();
+    }
+}
+
+impl Focusable for PagerControl {
+    fn focus_handle(&self, _: &gpui::App) -> FocusHandle {
+        self.focus.clone()
+    }
 }
 
 impl Render for PagerControl {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let model = self.render_model();
+        self.focus_subscriptions.ensure(
+            &self.focus,
+            window,
+            cx,
+            |_, _, cx| cx.notify(),
+            |this, _, _, cx| {
+                if this.model.dismiss.focus_loss {
+                    this.set_page_size_open(false, true, cx);
+                }
+                cx.notify();
+            },
+        );
+        if !self.model.enabled && self.focus.is_focused(window) {
+            window.blur(cx);
+        }
+        let info_text = self.model.info_text.as_ref().map(|text| text.resolve(cx));
+        let mut icons = self.model.icons.clone();
+        if super::is_rtl(cx) && !self.model.icons_explicit {
+            icons.mirror();
+        }
+        let model = self.render_model(info_text.as_ref(), &icons, window);
         let handlers = self.template_handlers(cx);
-        div().child(self.model.template.render(&model, handlers, window, cx)).into_any_element()
+        div()
+            .id(("pager", cx.entity_id()))
+            .role(gpui::Role::Navigation)
+            .when_some(model.template_parameters.aria_label.as_ref(), |root, label| root.aria_label(label.resolve(cx)))
+            .when(!model.enabled, |root| root.a11y_synthetic_children(|tree| tree.parent_node().set_disabled()))
+            .when(model.enabled, |root| root.track_focus(&self.focus).on_key_down(cx.listener(Self::handle_key_down)))
+            .child(self.model.template.render(&model, handlers, window, cx))
+            .into_any_element()
     }
 }
 

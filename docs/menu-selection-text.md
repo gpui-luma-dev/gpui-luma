@@ -263,6 +263,49 @@ Custom rows can keep using `FlatTreeNode::label` for the resolved title or read
 `FlatTreeNode::display_label` and `TreeViewPalette` description fields. The
 source node and stored data formats are unchanged.
 
+## Pager
+
+The application supplies both the page message and the names of the
+navigation buttons. Hide the text when the icons are sufficient visually.
+
+```rust
+pager::new("results")
+    .page_count(12)
+    .aria_label(msg_pager_navigation())
+    .page_indicator(msg_pager_position)
+    .first_label(msg_pager_first())
+    .previous_label(msg_pager_previous())
+    .next_label(msg_pager_next())
+    .last_label(msg_pager_last())
+    .show_navigation_labels(false)
+    .page_size_label(msg_pager_size())
+    .page_size_options([10, 25, 50])
+    .spawn(cx)
+```
+
+```ftl
+pager-position = Page { $current } of { $total }
+```
+
+The indicator receives one-based display numbers. Page numbers and ellipsis
+buttons use the same message for their accessible target, falling back to the
+target number. Omitting the indicator hides it in Minimal and Edge. The
+standalone size picker appears when both a label and options are present.
+The application owns the page count when page size changes.
+
+RTL mirrors the layout and default horizontal icons. Explicit icon sets stay
+as supplied. Left and Right follow the visual direction. Home, End, Page Up
+and Page Down keep their logical actions. With the pager focused, Down opens
+the picker. Arrow keys browse, Enter accepts and Escape cancels.
+
+Literal builder calls and `page_indicator_formatter` still work. Template
+authors resolve labels with the app context, for example
+`model.page_indicator(cx)`. It returns an optional string. Direct
+`PagerRenderModel` literals now need `page_size_active` and `focus_visible`.
+Build `PagerTemplateParameters` on the UI thread with its builder methods.
+Its retained labels and formatter result use `UiText`, and the formatter is
+optional. Event indices and serialization are unchanged.
+
 ## Scrolling Table
 
 Keep row keys independent of the localized headers and cells. Use the same
