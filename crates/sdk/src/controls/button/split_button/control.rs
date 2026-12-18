@@ -60,7 +60,8 @@ impl SplitButton {
         });
         Self { popup, attachments: Default::default(), _events: events }
     }
-    pub fn set_label(&mut self, label: impl Into<SharedString>, cx: &mut Context<Self>) {
+    /// Change the primary title and any accessible names that follow it.
+    pub fn set_label(&mut self, label: impl Into<crate::infra::label::UiText>, cx: &mut Context<Self>) {
         self.popup.update(cx, |popup, cx| popup.set_label(label, cx));
         cx.notify();
     }

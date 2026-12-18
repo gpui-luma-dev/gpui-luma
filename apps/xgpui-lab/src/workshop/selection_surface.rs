@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use gpui::{AnyElement, AnyView, App, Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
-use xgpui_luma::controls::context_menu::MenuItem;
+use super::menu_surface::{MenuOptions, menu_items};
 use xgpui_luma::controls::popup_menu::{PopupMenuTheme, StyledPopupMenuTheme};
 use xgpui_luma::controls::selector::{
     Selector, SelectorBuilder, SelectorEvent, SelectorItem, SelectorTheme, StyledSelectorTheme, ThemedSelectorTemplate,
@@ -331,20 +331,34 @@ fn split_button_template(theme: Theme, pinned: Option<StateSet>) -> Arc<ThemedSp
     Arc::new(ThemedSplitButtonTemplate::new(popup_menu_theme(theme, pinned)))
 }
 
-fn split_button(id: impl Into<SharedString>) -> SplitButtonBuilder {
+fn split_button(id: impl Into<SharedString>, descriptions: bool) -> SplitButtonBuilder {
     SplitButtonBuilder::new(id)
-        .label("Apply styling")
-        .items(ITEMS.iter().map(|&(id, label, enabled)| MenuItem::new(id).label(label).enabled(enabled)))
+        .label(messages::msg_save_page())
+        .menu_aria_label(messages::msg_save_page_menu())
+        .aria_description(messages::msg_save_page_instructions())
+        .primary_disabled_description(messages::msg_save_page_unavailable())
+        .end_icon(lucide_svg_static::Icon::Save)
+        .items(menu_items(descriptions))
 }
 
 pub(super) struct SplitButtonSurface {
     button: Entity<SplitButton>,
     cells: Cells,
+    pub(super) options: MenuOptions,
+    pub(super) chevron: Choice,
 }
 
 impl SplitButtonSurface {
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        Box::new(Self { button: split_button("workshop-sdk-split-button").spawn(cx), cells: Cells::default() })
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let button = split_button("workshop-sdk-split-button", true).spawn(cx);
+        let target = button.clone();
+        let options = MenuOptions::new("split-button", look, cx, move |items, cx| {
+            target.update(cx, |button, cx| button.set_items(items, cx));
+        });
+        let chevron = position_picker("split-button-chevron", "Menu button position", look, cx, |side, value, cx| {
+            side.set_root_property("chevron_position", value, cx);
+        });
+        Box::new(Self { button, cells: Cells::default(), options, chevron })
     }
 
     /// The SDK split button, for tests.
@@ -357,6 +371,14 @@ impl SplitButtonSurface {
 impl SurfaceControl for SplitButtonSurface {
     fn title(&self) -> &'static str {
         "Split Button"
+    }
+
+    fn options(&self) -> Option<AnyElement> {
+        Some(self.options.language.clone().into_any_element())
+    }
+
+    fn design_options(&self) -> Option<AnyElement> {
+        self.options.design_options(Some(self.chevron.clone()))
     }
 
     fn view(&self) -> AnyView {
@@ -390,7 +412,7 @@ impl SurfaceControl for SplitButtonSurface {
 
     fn cell(&self, theme: &Theme, id: SharedString, states: &StateSet, _: &mut Window, cx: &mut App) -> AnyElement {
         let cell = self.cells.get(&id, || {
-            split_button(id.clone())
+            split_button(id.clone(), self.options.descriptions(cx))
                 .template(split_button_template(theme.clone(), Some(states.clone())))
                 .spawn(cx)
                 .into()
@@ -1145,6 +1167,45 @@ mod tests {
     }
 
     #[test]
+    fn split_button_mirrors_the_menu_button_and_keeps_the_end_icon_in_reading_order() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "split-button");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (popup, language, chevron) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<SplitButtonSurface>().unwrap();
+            (surface.button.read(cx).inner_popup(), surface.options.language.clone(), surface.chevron.clone())
+        });
+        popup.update(cx, |popup, cx| popup.set_motion_enabled(false, cx));
+        for (locale, position, left) in [(0, 0, false), (1, 0, true), (1, 3, false), (0, 2, true)] {
+            cx.update(|_, cx| {
+                language.select(locale, cx);
+                chevron.select(position, cx);
+            });
+            cx.run_until_parked();
+            let primary = cx.debug_bounds("workshop-sdk-split-button/primary").unwrap();
+            let menu = cx.debug_bounds("workshop-sdk-split-button/disclosure").unwrap();
+            assert_eq!(menu.left() < primary.left(), left, "locale={locale} position={position}");
+            let icon = cx.debug_bounds("workshop-sdk-split-button/end-icon").unwrap();
+            assert_eq!(icon.center().x < primary.center().x, locale == 1);
+            cx.simulate_click(primary.center(), Default::default());
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("menu-row-export").is_none());
+            cx.simulate_click(menu.center(), Default::default());
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("export-description-0").is_some());
+            cx.simulate_keystrokes(if locale == 1 {
+                "home down left enter"
+            } else {
+                "home down right enter"
+            });
+            cx.run_until_parked();
+            let events = cx.update(|_, cx| side.read(cx).events_text(cx));
+            assert!(events.contains("Activate") && events.contains("pdf"), "{events}");
+            assert!(cx.debug_bounds("menu-row-export").is_none());
+        }
+    }
+
+    #[test]
     fn the_split_button_page_acts_and_pins_its_states() {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "split-button");
@@ -1156,7 +1217,7 @@ mod tests {
         cx.simulate_keystrokes("space down end enter");
         cx.run_until_parked();
         let text = cx.update(|_, cx| side.read(cx).events_text(cx));
-        assert!(text.contains("Activate") && text.contains("quality"), "acting and choosing are logged: {text}");
+        assert!(text.contains("Activate") && text.contains("copy"), "acting and choosing are logged: {text}");
         pin_and_show_matrix(&side, "pressed", cx);
     }
 

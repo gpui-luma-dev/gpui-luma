@@ -57,6 +57,28 @@ low-level floating menu renderer directly, call
 localized items. Build menu items on the UI thread because localized messages
 can capture UI state. Existing literal labels and selection callbacks still work.
 
+## Split Button
+
+```rust
+SplitButton::new("save")
+    .label(msg_save_page())
+    .menu_aria_label(msg_save_page_menu())
+    .aria_description(msg_save_page_instructions())
+    .primary_disabled_description(msg_save_page_unavailable())
+    .items([MenuItem::new("export").label(msg_export())])
+    .spawn(cx)
+```
+
+The primary title names the group and both buttons by default. Supply
+`menu_aria_label` for a distinct menu name. The group description applies
+when both buttons are enabled. When only the primary action is disabled,
+its own description can explain how to open the menu. The SDK supplies
+the roles, keyboard shortcuts and expanded state. Help text is optional.
+
+`popup_menu.chevron_position` places the entire menu button. The divider
+stays between the buttons. The primary action’s end icon follows reading
+direction even when the menu button is fixed to a physical side.
+
 ## Context Menu
 
 `ContextMenuBuilder::label` and `ContextMenu::set_label` take a literal or
@@ -209,6 +231,10 @@ content without changing what callbacks receive.
 
 ## Migrating callers
 
+- Existing Split Button title strings still work. Applications supply any
+  spoken instructions that used to be built into the template. Direct
+  `PopupMenuRenderModel` and `SplitButtonRenderModel` literals need
+  `split_accessibility: Default::default()` or explicit resolved text.
 - Supply `.label(...)` on menu triggers, context targets and built-in rows that
   need text. Custom `SelectorItemLike` and `SelectionPanelItemLike` implementations
   should implement `label()` when they need a plain label. Omitted labels are
@@ -233,5 +259,4 @@ The changes preserve callback signatures and introduce no serialized data change
 
 ## Deferred work
 
-Review language-specific search matching and split-button accessibility
-instructions. Keep language-specific rules out of look styles.
+Review language-specific search matching. Keep language-specific rules out of look styles.

@@ -233,6 +233,7 @@ pub fn assert_popup_layout(theme: std::sync::Arc<dyn crate::controls::popup_menu
                     full_width: false,
                     without_elevation: true,
                     split,
+                    split_accessibility: Default::default(),
                     split_state: Default::default(),
                     trigger_radius_override: None,
                     open_submenu: None,

@@ -234,7 +234,7 @@ impl SurfaceControl for FloatingMenuSurface {
     }
 }
 
-fn menu_items(descriptions: bool) -> [MenuItem; 5] {
+pub(super) fn menu_items(descriptions: bool) -> [MenuItem; 5] {
     use lucide_svg_static::Icon;
     let label = |title, details| {
         let label = Label::new(title);
@@ -267,15 +267,15 @@ fn menu_items(descriptions: bool) -> [MenuItem; 5] {
     ]
 }
 
-struct MenuOptions {
-    language: Choice,
+pub(super) struct MenuOptions {
+    pub(super) language: Choice,
     content: Choice,
     icon: Choice,
     arrow: Choice,
 }
 
 impl MenuOptions {
-    fn new(
+    pub(super) fn new(
         id: &str,
         look: &Look,
         cx: &mut Context<ControlSide>,
@@ -317,11 +317,11 @@ impl MenuOptions {
         Self { language, content, icon, arrow }
     }
 
-    fn descriptions(&self, cx: &App) -> bool {
+    pub(super) fn descriptions(&self, cx: &App) -> bool {
         self.content.selector.read(cx).selected_id().is_some_and(|id| id.as_ref() == "1")
     }
 
-    fn design_options(&self, chevron: Option<Choice>) -> Option<AnyElement> {
+    pub(super) fn design_options(&self, chevron: Option<Choice>) -> Option<AnyElement> {
         Some(
             div()
                 .flex()
@@ -707,7 +707,12 @@ mod tests {
 
     #[test]
     fn menu_design_options_move_adornments_without_changing_navigation() {
-        for (id, keys) in [("context-menu", "shift-f10 home down right"), ("popup-menu", "space home down right")] {
+        use crate::workshop::selection_surface::SplitButtonSurface;
+        for (id, keys) in [
+            ("context-menu", "shift-f10 home down right"),
+            ("popup-menu", "space home down right"),
+            ("split-button", "down home down right"),
+        ] {
             let mut app = TestAppContext::single();
             let (page, cx) = open_surface(&mut app, id);
             let side = cx.update(|_, cx| page.read(cx).side());
@@ -718,6 +723,8 @@ mod tests {
                 let side = side.read(cx);
                 let (focus, options, chevron) = if let Some(surface) = side.control_as::<ContextMenuSurface>() {
                     (surface.menu.read(cx).focus_handle(cx), &surface.options, None)
+                } else if let Some(surface) = side.control_as::<SplitButtonSurface>() {
+                    (surface.button().read(cx).focus_handle(cx), &surface.options, Some(surface.chevron.clone()))
                 } else {
                     let surface = side.control_as::<PopupMenuSurface>().unwrap();
                     (surface.menu.read(cx).focus_handle(cx), &surface.options, Some(surface.chevron.clone()))
@@ -738,7 +745,12 @@ mod tests {
             assert!(cx.debug_bounds("workshop-surface-design-options").is_none());
             let trigger = cx.debug_bounds("workshop-surface-control").unwrap();
             if chevron.is_some() {
-                let chevron = cx.debug_bounds("workshop-sdk-popup-menu-chevron").unwrap();
+                let selector = if id == "split-button" {
+                    "workshop-sdk-split-button/disclosure"
+                } else {
+                    "workshop-sdk-popup-menu-chevron"
+                };
+                let chevron = cx.debug_bounds(selector).unwrap();
                 assert!(chevron.center().x < trigger.center().x);
             }
             cx.update(|window, cx| focus.focus(window, cx));

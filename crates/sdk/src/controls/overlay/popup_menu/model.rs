@@ -75,6 +75,9 @@ pub struct PopupMenuModel {
     pub(crate) full_width: bool,
     pub(crate) without_elevation: bool,
     pub(crate) split: bool,
+    pub(crate) menu_aria_label: Option<crate::infra::label::UiText>,
+    pub(crate) split_description: Option<crate::infra::label::UiText>,
+    pub(crate) primary_disabled_description: Option<crate::infra::label::UiText>,
     pub(crate) primary_enabled: bool,
     pub(crate) template: Arc<dyn PopupMenuTemplate>,
 }
@@ -98,6 +101,8 @@ pub struct PopupMenuRenderModel<'a> {
     pub full_width: bool,
     pub without_elevation: bool,
     pub split: bool,
+    /// Resolved accessibility text for split triggers. Use the default for ordinary popups.
+    pub split_accessibility: crate::controls::split_button::SplitButtonAccessibility,
     /// Independent face feedback for split triggers.
     pub split_state: crate::controls::split_button::SplitButtonState,
     pub trigger_radius_override: Option<f32>,
@@ -237,6 +242,9 @@ impl PopupMenuBuilder {
                 full_width: false,
                 without_elevation: false,
                 split: false,
+                menu_aria_label: None,
+                split_description: None,
+                primary_disabled_description: None,
                 primary_enabled: true,
                 template: default_popup_menu_template(),
             },

@@ -240,7 +240,7 @@ impl PopupMenu {
         cx.notify();
     }
 
-    fn render_model<'a>(&'a self, window: &Window, label: &'a SharedString) -> PopupMenuRenderModel<'a> {
+    fn render_model<'a>(&'a self, window: &Window, label: &'a SharedString, cx: &App) -> PopupMenuRenderModel<'a> {
         PopupMenuRenderModel {
             id: &self.model.id,
             label,
@@ -260,6 +260,15 @@ impl PopupMenu {
             full_width: self.model.full_width,
             without_elevation: self.model.without_elevation,
             split: self.model.split,
+            split_accessibility: crate::controls::split_button::SplitButtonAccessibility {
+                menu_label: self.model.menu_aria_label.as_ref().map(|text| text.resolve(cx)),
+                description: self.model.split_description.as_ref().map(|text| text.resolve(cx)),
+                primary_disabled_description: self
+                    .model
+                    .primary_disabled_description
+                    .as_ref()
+                    .map(|text| text.resolve(cx)),
+            },
             split_state: self.split_state(window),
             trigger_radius_override: None,
             open_submenu: self.menu_state.open_submenu(),
@@ -453,8 +462,14 @@ impl PopupMenu {
         false
     }
 
-    fn handle_trigger_bounds(&mut self, bounds: &Bounds<Pixels>, _window: &mut Window, _cx: &mut Context<Self>) {
-        self.lifecycle.set_trigger_bounds(*bounds);
+    fn handle_trigger_bounds(&mut self, bounds: &Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.lifecycle.trigger_bounds() != Some(*bounds) {
+            self.lifecycle.set_trigger_bounds(*bounds);
+            if self.lifecycle.is_open() {
+                // A translated title can resize the trigger after menu placement for this frame.
+                cx.on_next_frame(window, |_, _, cx| cx.notify());
+            }
+        }
     }
 
     fn handle_trigger_click(&mut self, event: &ClickEvent, _window: &mut Window, cx: &mut Context<Self>) {
@@ -760,7 +775,7 @@ impl Render for PopupMenu {
         if self.lifecycle.presence().should_paint() {
             crate::infra::menu_item::MenuItem::resolve_labels(&mut self.model.items, cx);
         }
-        let model = self.render_model(window, &label);
+        let model = self.render_model(window, &label, cx);
         let handlers = self.template_handlers(cx);
         let root = self.model.template.render(&model, handlers, window, cx);
         let root = self.attachments.render(root, tip_state, cx);

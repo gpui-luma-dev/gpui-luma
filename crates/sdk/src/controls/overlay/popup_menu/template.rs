@@ -221,6 +221,7 @@ impl PopupMenuTemplate for ThemedPopupMenuTemplate {
             compact: false,
         };
 
+        let chevron_left = root.get(Prop::new("chevron_position")) == Some(InlinePosition::Left);
         let mut trigger = if model.split {
             // The menu opens from the disclosure face; the action face never looks open.
             let primary = super::styled::resolve_trigger(
@@ -243,18 +244,7 @@ impl PopupMenuTemplate for ThemedPopupMenuTemplate {
             );
             let disclosure = disclosure.root();
             let primary_foreground = primary.color("foreground");
-            let mut action_face = div()
-                .id("action-face")
-                .role(gpui::Role::Button)
-                .aria_label(model.label.clone())
-                .aria_keyshortcuts("Enter Space")
-                .a11y_synthetic_children({
-                    let enabled = !model.split_state.primary.disabled;
-                    move |builder| split_face_accessibility(builder.parent_node(), enabled, false)
-                })
-                .when(model.split_state.primary.disabled, |face| {
-                    face.aria_description("Primary action unavailable; press Down Arrow for menu options")
-                })
+            let mut action_face = split_primary_face(model)
                 .bg(primary.color("background"))
                 .h_full()
                 .flex()
@@ -264,21 +254,18 @@ impl PopupMenuTemplate for ThemedPopupMenuTemplate {
                 .px(px(face_look.padding_x))
                 .py(px(face_look.padding_y))
                 .text_color(primary_foreground)
+                .when(direction == LayoutDirection::RightToLeft, |face| face.flex_row_reverse().text_right())
                 .on_click(action_click)
                 .child(face_content)
                 .when_some(model.end_icon, |face, icon| {
-                    face.gap(px(face_look.gap)).child(render_lucide_icon(icon, primary_foreground, icon_size))
+                    face.gap(px(face_look.gap)).child(
+                        div()
+                            .flex_none()
+                            .debug_selector(|| format!("{}/end-icon", model.id))
+                            .child(render_lucide_icon(icon, primary_foreground, icon_size)),
+                    )
                 });
-            let mut secondary = div()
-                .id("secondary-face")
-                .role(gpui::Role::Button)
-                .aria_label(format!("{} menu", model.label))
-                .aria_keyshortcuts("ArrowDown ArrowUp")
-                .aria_expanded(model.open)
-                .a11y_synthetic_children({
-                    let enabled = model.enabled;
-                    move |builder| split_face_accessibility(builder.parent_node(), enabled, true)
-                })
+            let mut secondary = split_menu_face(model)
                 .bg(disclosure.color("background"))
                 .flex()
                 .items_center()
@@ -311,17 +298,14 @@ impl PopupMenuTemplate for ThemedPopupMenuTemplate {
             if model.enabled {
                 action_face = crate::style::fade(action_face, primary.opacity());
             }
+            let divider = div().flex_none().h_full().w(px(face_look.border_width)).bg(face_look.foreground);
             let faces = div()
                 .flex()
                 .size_full()
+                .when(chevron_left, |faces| faces.flex_row_reverse())
                 .child(action_face)
-                .child(
-                    div()
-                        .h_full()
-                        .border_l(px(face_look.border_width))
-                        .border_color(face_look.foreground)
-                        .child(secondary),
-                )
+                .child(divider)
+                .child(secondary)
                 .into_any_element();
             face.control(&face_look, faces, None)
         } else if model.icon_only {
@@ -339,10 +323,9 @@ impl PopupMenuTemplate for ThemedPopupMenuTemplate {
             } else {
                 render_disclosure_icon(model.disclosure_icons, model.disclosure_progress, trigger_icon, icon_size)
             };
-            let left = root.get(Prop::new("chevron_position")) == Some(InlinePosition::Left);
             let trailing = div().flex_none().debug_selector(|| format!("{}-chevron", model.id)).child(trailing);
             face.control(&face_look, face_content, Some(trailing.into_any_element()))
-                .when(left, |trigger| trigger.flex_row_reverse())
+                .when(chevron_left, |trigger| trigger.flex_row_reverse())
                 .on_click(trigger_click)
         };
         trigger = trigger
@@ -360,8 +343,13 @@ impl PopupMenuTemplate for ThemedPopupMenuTemplate {
             .items_stretch()
             .relative()
             .when(model.split, |root| {
-                root.role(gpui::Role::Group).aria_label(model.label.clone()).aria_description(
-                    "Enter or Space activates the primary action; Down or Up Arrow opens the menu; Escape dismisses",
+                root.role(gpui::Role::Group).aria_label(model.label.clone()).when(
+                    !model.split_state.primary.disabled,
+                    |root| {
+                        root.when_some(model.split_accessibility.description.clone(), |root, help| {
+                            root.aria_description(help)
+                        })
+                    },
                 )
             })
             .child(trigger);
@@ -417,6 +405,36 @@ impl PopupMenuTemplate for ThemedPopupMenuTemplate {
 
         self.modifiers.apply(root, model)
     }
+}
+
+fn split_primary_face(model: &PopupMenuRenderModel<'_>) -> Stateful<Div> {
+    div()
+        .id("action-face")
+        .role(gpui::Role::Button)
+        .aria_label(model.label.clone())
+        .aria_keyshortcuts("Enter Space")
+        .a11y_synthetic_children({
+            let enabled = !model.split_state.primary.disabled;
+            move |builder| split_face_accessibility(builder.parent_node(), enabled, false)
+        })
+        .when(model.enabled && model.split_state.primary.disabled, |face| {
+            face.when_some(model.split_accessibility.primary_disabled_description.clone(), |face, help| {
+                face.aria_description(help)
+            })
+        })
+}
+
+fn split_menu_face(model: &PopupMenuRenderModel<'_>) -> Stateful<Div> {
+    div()
+        .id("secondary-face")
+        .role(gpui::Role::Button)
+        .aria_label(model.split_accessibility.menu_label.as_ref().unwrap_or(model.label).clone())
+        .aria_keyshortcuts("ArrowDown ArrowUp")
+        .aria_expanded(model.open)
+        .a11y_synthetic_children({
+            let enabled = model.enabled;
+            move |builder| split_face_accessibility(builder.parent_node(), enabled, true)
+        })
 }
 
 // GPUI exposes disabled/has-popup through AccessKit's node API.
@@ -513,6 +531,51 @@ mod tests {
         );
         let root = resolved.root();
         MenuAnchor { trigger_height: root.number("height"), offset_y: root.number("menu_offset_y"), menu: theme.menu() }
+    }
+
+    #[cfg(feature = "test-support")]
+    #[test]
+    fn split_accessibility_uses_app_text_and_only_advertises_available_actions() {
+        use crate::controls::split_button::SplitButton;
+        use crate::infra::label::UiText;
+        use gpui::{Element, Role, TestAppContext, accesskit::Node};
+        use std::sync::Mutex;
+
+        for (enabled, primary, custom) in
+            [(true, true, false), (true, true, true), (true, false, true), (false, true, true)]
+        {
+            let mut app = TestAppContext::single();
+            let nodes = Arc::new(Mutex::new(None));
+            let capture = nodes.clone();
+            let button = app.update(|cx| {
+                let mut builder = SplitButton::new("internal").label("Save").enabled(enabled).primary_enabled(primary);
+                if custom {
+                    builder = builder
+                        .menu_aria_label(UiText::localized(|_| "خيارات".into()))
+                        .aria_description(UiText::localized(|_| "تعليمات".into()))
+                        .primary_disabled_description(UiText::localized(|_| "غير متاح".into()));
+                }
+                let builder = builder.with_template_modifier(move |root, model| {
+                    let mut group = Node::new(Role::Group);
+                    let mut action = Node::new(Role::Button);
+                    let mut menu = Node::new(Role::Button);
+                    root.write_a11y_info(&mut group);
+                    split_primary_face(model).write_a11y_info(&mut action);
+                    split_menu_face(model).write_a11y_info(&mut menu);
+                    *capture.lock().unwrap() = Some((group, action, menu));
+                    root
+                });
+                cx.open_window(Default::default(), |_, cx| builder.spawn(cx)).unwrap().root(cx).unwrap()
+            });
+            button.update(&mut app, |button, cx| button.set_label(UiText::localized(|_| "حفظ".into()), cx));
+            app.run_until_parked();
+            let (group, action, menu) = nodes.lock().unwrap().take().unwrap();
+            assert_eq!(group.label(), Some("حفظ"));
+            assert_eq!(action.label(), Some("حفظ"));
+            assert_eq!(menu.label(), Some(if custom { "خيارات" } else { "حفظ" }));
+            assert_eq!(group.description(), (custom && enabled && primary).then_some("تعليمات"));
+            assert_eq!(action.description(), (custom && enabled && !primary).then_some("غير متاح"));
+        }
     }
 
     #[test]
