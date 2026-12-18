@@ -12,7 +12,7 @@ use gpui::{
 use xgpui_luma::controls::listbox::{
     ListBoxBuilder, ListBoxControl, ListBoxDragLook, ListBoxFlow, ListBoxInput, ListBoxItemState, ListBoxMotion,
     ListBoxRenderModel, ListBoxRowRenderModel, ListBoxSnapshot, ListBoxState, ListBoxTemplate, SelectionMode,
-    StyledListBox, ThemedListBoxTemplate,
+    StyledListBox, ThemedListBoxTemplate, ListBoxVirtualization,
 };
 use xgpui_luma::style::PartRead;
 use xgpui_luma::style::lss::{PartId, Resolved, Theme};
@@ -21,19 +21,36 @@ use xgpui_luma::style::{StyleBinding, ThemeSource};
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
 use crate::theme::Look;
+use crate::lab_controls::{Choice, labels};
+use super::choice_labels::{language_picker, messages};
+use super::selection_surface::quality_labels;
+use xgpui_luma::prelude::Label;
+use xgpui_luma_l10n::Localizer;
 
-/// The rows: a key, a label with ascenders and descenders, and whether it is enabled.
-type Item = (&'static str, &'static str, bool);
-const ITEMS: [Item; 5] = [
-    ("typography", "Typography", true),
-    ("display", "Display", true),
-    ("legacy", "Legacy layout", false),
-    ("spacing", "Spacing", true),
-    ("quality", "Quality", true),
-];
+struct Item {
+    key: &'static str,
+    label: Label,
+}
+
+fn items(descriptions: bool) -> ListBoxSnapshot<Item, &'static str> {
+    let [high, standard, original, saver] = quality_labels(descriptions);
+    ListBoxSnapshot::try_with_enabled(
+        [
+            Item { key: "high", label: high },
+            Item { key: "automatic", label: Label::new(messages::msg_automatic()) },
+            Item { key: "standard", label: standard },
+            Item { key: "original", label: original },
+            Item { key: "data-saver", label: saver },
+        ],
+        |item| item.key,
+        |item| item.key != "original",
+    )
+    .expect("unique quality keys")
+}
+
 const WIDTH: f32 = 240.;
-const ROW_HEIGHT: f32 = 32.;
 const ROW_GAP: f32 = 2.;
+const FLOW: ListBoxFlow = ListBoxFlow::VerticalContent { viewport_height: 130., gap: ROW_GAP };
 
 fn styled(theme: &Theme) -> StyledListBox {
     StyledListBox::new(StyleBinding::new("listbox", ThemeSource::Fixed(theme.clone())))
@@ -88,7 +105,7 @@ impl ListBoxTemplate for PageTemplate {
 
     fn render_row(&self, model: &ListBoxRowRenderModel, cx: &mut App) -> Stateful<Div> {
         match &self.pinned {
-            Some(states) if model.id == item_id(&ITEMS[0].0) => {
+            Some(states) if model.id == item_id(&"high") => {
                 fixed_row(picked_row(self.themed.styled(), states), model.id.clone())
                     .w_full()
                     .when(!model.content_sized, |row| row.h_full())
@@ -121,10 +138,13 @@ impl gpui::EventEmitter<ListBoxLine> for ListBoxHost {}
 
 impl ListBoxHost {
     fn new(cx: &mut Context<Self>) -> Self {
-        let snapshot = ListBoxSnapshot::try_with_enabled(ITEMS, |item: &Item| item.0, |item: &Item| item.2)
-            .expect("the rows have unique keys");
-        let state = ListBoxState::from_snapshot(snapshot, SelectionMode::SingleRequired);
-        let list = ListBoxControl::new(state, Self::on_input, item_id, |item: &Item| item.1.into(), cx);
+        let state = ListBoxState::from_snapshot(items(true), SelectionMode::SingleRequired);
+        let list = ListBoxControl::new_with_labels(state, Self::on_input, item_id, |item| item.label.clone(), cx)
+            .virtualization(ListBoxVirtualization::Measured { estimated_height: 48., overscan: 1 });
+        cx.observe_global::<Localizer>(|host, cx| {
+            host.list.invalidate_measurements(None, cx);
+        })
+        .detach();
         Self { list, theme: None, pinned: None, enabled: true }
     }
 
@@ -146,12 +166,15 @@ impl Render for ListBoxHost {
             return div().into_any_element();
         };
         let template = PageTemplate { themed: ThemedListBoxTemplate::new(styled(&theme)), pinned: self.pinned.clone() };
-        let layout = ListBoxFlow::Vertical { visible_items: ITEMS.len(), item_height: ROW_HEIGHT, gap: ROW_GAP }
-            .layout((0., 0.));
-        let list = ListBoxBuilder::from_control("workshop-sdk-listbox", &mut self.list, layout, |surface, item, _| {
-            // The SDK row draws state chrome only; this page's content is a label, centered in the row.
-            surface.flex().items_center().child(item.item.1)
-        })
+        let style = template.themed.styled();
+        let list = ListBoxBuilder::from_control(
+            "workshop-sdk-listbox",
+            &mut self.list,
+            FLOW.layout((0., 0.)),
+            |surface, item, _| surface.px_2().py_1().children(item.label.as_ref().map(|label| style.label(label))),
+        )
+        .flow(FLOW, (0., 0.))
+        .aria_label(messages::msg_select_quality())
         .build(&template, window, cx);
         div().debug_selector(|| "workshop-sdk-listbox".into()).w_full().child(list).into_any_element()
     }
@@ -159,11 +182,31 @@ impl Render for ListBoxHost {
 
 pub(super) struct ListBoxSurface {
     host: Entity<ListBoxHost>,
+    language: Choice,
+    content: Choice,
 }
 
 impl ListBoxSurface {
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        Box::new(Self { host: cx.new(ListBoxHost::new) })
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let language = language_picker("listbox", look, cx);
+        let host = cx.new(ListBoxHost::new);
+        let list = host.clone();
+        let content = Choice::new(
+            "listbox-content",
+            "Content",
+            look,
+            labels(&["Label only", "Label + description"]),
+            1,
+            cx,
+            move |_, index, cx| {
+                list.update(cx, |host, cx| {
+                    let update = host.list.state.replace_snapshot(items(index == 1));
+                    host.list.handle_update(&update, cx);
+                });
+                cx.notify();
+            },
+        );
+        Box::new(Self { host, language, content })
     }
 }
 
@@ -176,7 +219,15 @@ impl SurfaceControl for ListBoxSurface {
         self.host.clone().into()
     }
 
-    /// The list fills the width the stage gives it, which can be dragged; its height is its rows' (#397).
+    fn options(&self) -> Option<AnyElement> {
+        Some(self.language.clone().into_any_element())
+    }
+
+    fn design_options(&self) -> Option<AnyElement> {
+        Some(self.content.clone().into_any_element())
+    }
+
+    /// Drag the stage width to exercise wrapping inside the measured viewport.
     fn stage_width(&self) -> Option<f32> {
         Some(WIDTH)
     }
@@ -185,7 +236,7 @@ impl SurfaceControl for ListBoxSurface {
         self.host.update(cx, |host, cx| {
             host.theme = Some(theme);
             host.pinned = pinned.cloned();
-            cx.notify();
+            host.list.invalidate_measurements(None, cx);
         });
     }
 
@@ -207,18 +258,18 @@ impl SurfaceControl for ListBoxSurface {
     }
 
     /// A short list: the first row in the cell's states, the second at rest.
-    fn cell(&self, theme: &Theme, id: SharedString, states: &StateSet, _: &mut Window, _: &mut App) -> AnyElement {
+    fn cell(&self, theme: &Theme, id: SharedString, states: &StateSet, _: &mut Window, cx: &mut App) -> AnyElement {
         let styled = styled(theme);
         let surface = styled.resolve_surface(!states.has("disabled"), states.has("focused"));
         let surface = surface.root();
         let rest =
             styled.resolve_row(ListBoxItemState { selected: false, active: false, enabled: true }, false, false, false);
-        let row = |look, key: &str, label: &'static str| {
-            fixed_row(look, ElementId::Name(format!("{id}-{key}").into()))
-                .h(px(ROW_HEIGHT))
-                .flex()
-                .items_center()
-                .child(label)
+        let items = self.host.read(cx).list.state.snapshot().items();
+        let row = |look, item: &Item| {
+            fixed_row(look, ElementId::Name(format!("{id}-{}", item.key).into()))
+                .px_2()
+                .py_1()
+                .child(styled.label(&item.label.resolve(cx)))
         };
         div()
             .w(px(180.))
@@ -230,8 +281,8 @@ impl SurfaceControl for ListBoxSurface {
             .border(px(surface.number("border_width")))
             .border_color(surface.color("border"))
             .rounded(px(surface.number("radius")))
-            .child(row(picked_row(&styled, states), "first", ITEMS[0].1))
-            .child(row(rest, "second", ITEMS[1].1))
+            .child(row(picked_row(&styled, states), &items[0]))
+            .child(row(rest, &items[1]))
             .into_any_element()
     }
 
@@ -249,16 +300,74 @@ mod tests {
     use crate::workshop::surface_page::WorkMode;
     use crate::workshop::tests_support::open_surface;
 
+    fn settle(cx: &mut gpui::VisualTestContext) {
+        for _ in 0..10 {
+            cx.run_until_parked();
+            if cx.update(|window, app| window.simulate_next_frame(app)) == 0 {
+                return;
+            }
+        }
+        cx.run_until_parked();
+    }
+
+    #[test]
+    fn listbox_remeasures_localized_rows_and_preserves_keyed_selection() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "listbox");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (host, language, content) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<ListBoxSurface>().unwrap();
+            (surface.host.clone(), surface.language.clone(), surface.content.clone())
+        });
+        settle(cx);
+        let first = cx.debug_bounds("workshop-sdk-listbox-item-0").unwrap();
+        let second = cx.debug_bounds("workshop-sdk-listbox-item-1").unwrap();
+        assert!(first.size.height > second.size.height);
+        assert!(cx.debug_bounds("workshop-surface-design-options").is_none());
+        cx.simulate_click(second.center(), Default::default());
+        cx.simulate_keystrokes("end space");
+        settle(cx);
+        let check_last = |cx: &mut gpui::VisualTestContext| {
+            let viewport = cx.debug_bounds("workshop-sdk-listbox-viewport").unwrap();
+            let last = cx.debug_bounds("workshop-sdk-listbox-item-4").unwrap();
+            assert!(
+                last.top() >= viewport.top() && last.bottom() <= viewport.bottom() + px(0.5),
+                "{last:?} {viewport:?}"
+            );
+            cx.update(|_, cx| {
+                let state = &host.read(cx).list.state;
+                assert_eq!(state.active_key(), Some(&"data-saver"));
+                assert_eq!(state.selected_key(), Some(&"data-saver"));
+            });
+            last.size.height
+        };
+        check_last(cx);
+        cx.update(|_, cx| language.select(1, cx));
+        settle(cx);
+        let described = check_last(cx);
+        cx.update(|_, cx| {
+            let item = host.read(cx).list.state.snapshot().item(&"data-saver").unwrap();
+            let label = item.label.resolve(cx);
+            assert_eq!(label.title.as_ref(), "توفير البيانات");
+            assert!(label.description.is_some());
+        });
+        side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+        settle(cx);
+        assert!(cx.debug_bounds("workshop-surface-design-options").is_some());
+        for details in [false, true] {
+            cx.update(|_, cx| content.select(usize::from(details), cx));
+            settle(cx);
+            assert_eq!(check_last(cx) == described, details);
+        }
+    }
+
     #[test]
     fn the_listbox_page_selects_rows_and_pins_states() {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "listbox");
         let side = cx.update(|_, cx| page.read(cx).side());
         assert!(cx.update(|_, cx| side.read(cx).control_as::<ListBoxSurface>().is_some()));
-        let list = cx.debug_bounds("workshop-sdk-listbox").expect("the listbox is drawn");
-
-        // Test: clicking the second row selects it, and the change is logged.
-        let second = list.origin + gpui::point(px(40.), px(4. + ROW_HEIGHT + ROW_GAP + ROW_HEIGHT / 2.));
+        let second = cx.debug_bounds("workshop-sdk-listbox-item-1").unwrap().center();
         cx.simulate_click(second, gpui::Modifiers::none());
         cx.run_until_parked();
         let text = cx.update(|_, cx| side.read(cx).events_text(cx));

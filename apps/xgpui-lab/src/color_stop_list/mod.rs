@@ -647,12 +647,9 @@ impl Render for ColorStopList {
         let flow = ListBoxFlow::VerticalContent { viewport_height: self.viewport_height(cx), gap: ROW_GAP };
         let rows = &self.rows;
         let parts = self.list.render_parts();
-        let label = parts.item_label;
         let list =
             ListBoxBuilder::from_parts("color-stop-rows", parts, flow.layout((0.0, 0.0)), move |surface, item, _| {
-                surface
-                    .aria_label(label(item.item))
-                    .child(div().w_full().children(rows.get(&item.item.key).map(|row| row.control.clone())))
+                surface.child(div().w_full().children(rows.get(&item.item.key).map(|row| row.control.clone())))
             })
             .flow(flow, (0.0, 0.0))
             .build(&StopRowsTemplate::new(&self.look), window, cx)

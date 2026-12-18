@@ -160,6 +160,42 @@ templates can call `item.resolve_label(cx)` through `SelectionPanelItemLike`.
 The literal accessors only return text supplied directly. Build the items
 on the UI thread because localized messages can capture UI state.
 
+## Vertical ListBox
+
+Keep the item key stable across language changes. The host supplies a
+`Label` for each mounted item and chooses how to draw it.
+
+```rust
+let list = ListBoxControl::new_with_labels(
+    state, Self::on_input, item_id, |item| item.label.clone(), cx,
+).virtualization(ListBoxVirtualization::Measured { estimated_height: 48., overscan: 1 });
+
+// In the host's render method
+let flow = ListBoxFlow::VerticalContent { viewport_height: 160., gap: 2. };
+ListBoxBuilder::from_control("quality", &mut self.list, flow.layout((0., 0.)),
+    |row, item, _| row.children(item.label.as_ref().map(|label| style.label(label))),
+)
+.flow(flow, (0., 0.))
+.aria_label(msg_select_quality())
+.build(&template, window, cx)
+```
+
+Here `style` is the template's `StyledListBox`. Its label layout follows
+reading direction and uses the LSS `description` part. Custom templates can
+read the resolved title and description directly. The title names the option
+and drag preview. Supporting text becomes the accessible description.
+Set the list's own accessible name explicitly. An omitted name stays unset.
+
+The host observes locale changes and calls `list.invalidate_measurements(None, cx)`.
+Width and snapshot changes invalidate measurements automatically. Reflow keeps
+a fully visible active row in view and respects scrolling away from it.
+
+Existing `ListBoxControl::new` callbacks returning plain text still work.
+Adapters using `ListBoxRenderParts::item_label` now receive a borrowed callback
+returning `Label`. The shared builder applies accessible names. Direct render
+model literals need the new optional row label or the optional resolved list
+name. The raw state iterator leaves the row label unset.
+
 ## SearchSelector
 
 ```rust

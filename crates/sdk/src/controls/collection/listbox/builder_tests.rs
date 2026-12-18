@@ -111,6 +111,71 @@ fn shared_builder_preserves_custom_surface_row_content_and_empty_hooks() {
     });
 }
 
+#[test]
+fn accessible_text_uses_the_mounted_label_and_never_the_list_id() {
+    use gpui::{Element, Role, accesskit::Node};
+    use std::cell::Cell;
+
+    let mut app = TestAppContext::single();
+    let (view, cx) = app.add_window_view(|_, cx| Harness::new(cx));
+    cx.update(|window, app| {
+        view.update(app, |_, cx| {
+            let calls = Rc::new(Cell::new(0));
+            let count = calls.clone();
+            let mut list = ListBoxControl::new_with_labels(
+                ListBoxState::try_new(1..=100, |key| *key, SelectionMode::SingleRequired).unwrap(),
+                Harness::input,
+                |key| ("option", *key).into(),
+                move |_| {
+                    let count = count.clone();
+                    Label::new(UiText::localized(move |_| {
+                        count.set(count.get() + 1);
+                        "جودة عالية".into()
+                    }))
+                    .description("تفاصيل")
+                },
+                cx,
+            )
+            .virtualization(ListBoxVirtualization::Measured { estimated_height: 40., overscan: 1 });
+            let flow = ListBoxFlow::VerticalContent { viewport_height: 90., gap: 2. };
+            for named in [false, true] {
+                let mounted = Cell::new(0);
+                let builder = ListBoxBuilder::from_control(
+                    "private-list-id",
+                    &mut list,
+                    flow.layout((0., 0.)),
+                    |row, item, _| {
+                        let label = item.label.as_ref().unwrap();
+                        let mut node = Node::new(Role::ListBoxOption);
+                        row.write_a11y_info(&mut node);
+                        assert_eq!(node.position_in_set(), Some(item.visible_index));
+                        assert_eq!(node.label(), Some(label.title.as_ref()));
+                        assert_eq!(node.description(), Some("تفاصيل"));
+                        mounted.set(mounted.get() + 1);
+                        row
+                    },
+                )
+                .flow(flow, (0., 0.));
+                let mut builder = if named {
+                    builder.aria_label(UiText::localized(|_| "الجودة".into()))
+                } else {
+                    builder
+                };
+                // Inspect the list element itself, inside the optional motion wrapper.
+                builder.drop_layout = None;
+                let surface = builder.build_default(window, cx);
+                assert_eq!(surface.a11y_role(), Some(Role::ListBox));
+                let mut node = Node::new(Role::ListBox);
+                surface.write_a11y_info(&mut node);
+                assert_eq!(node.size_of_set(), Some(100));
+                assert_eq!(node.label(), named.then_some("الجودة"));
+                assert!((1..100).contains(&mounted.get()));
+                assert_eq!(calls.replace(0), mounted.get());
+            }
+        })
+    });
+}
+
 /// Without a look, `build_default` draws the SDK's `listbox.lss`: its surface, and a selected row's fill (#397).
 #[test]
 fn build_default_draws_the_sdk_listbox_lss() {

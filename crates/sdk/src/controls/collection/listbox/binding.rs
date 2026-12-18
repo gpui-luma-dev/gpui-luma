@@ -78,6 +78,15 @@ impl ListBoxBinding {
         let focus = self.focus.clone();
         root.track_focus(&self.focus)
             .role(Role::ListBox)
+            .a11y_synthetic_children(move |tree| {
+                let node = tree.parent_node();
+                if mode.allows_multiple() {
+                    node.set_multiselectable();
+                }
+                if mode == SelectionMode::SingleRequired {
+                    node.set_required();
+                }
+            })
             .aria_orientation(match axis {
                 ListBoxAxis::Vertical => gpui::Orientation::Vertical,
                 ListBoxAxis::Horizontal => gpui::Orientation::Horizontal,
@@ -110,7 +119,7 @@ impl ListBoxBinding {
             .aria_selected(state.selected)
             .when(state.active, |row| row.aria_active_descendant());
         if !state.enabled {
-            return row;
+            return row.a11y_synthetic_children(|tree| tree.parent_node().set_disabled());
         }
         let focus = self.focus.clone();
         let pointer_focus = self.pointer_focus;

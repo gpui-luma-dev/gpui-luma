@@ -89,7 +89,7 @@ fn selector_template(theme: Theme, pinned: Option<StateSet>) -> Arc<ThemedSelect
     ))
 }
 
-fn quality_labels(descriptions: bool) -> [Label; 4] {
+pub(super) fn quality_labels(descriptions: bool) -> [Label; 4] {
     let label = |title, description| {
         let label = Label::new(title);
         if descriptions {

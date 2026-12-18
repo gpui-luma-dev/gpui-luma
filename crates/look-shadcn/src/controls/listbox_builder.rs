@@ -115,8 +115,8 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
         self.builder = self.builder.virtualization(policy);
         self
     }
-    /// Accessible name of the list surface. Defaults to its ID.
-    pub fn aria_label(mut self, label: &'static str) -> Self {
+    /// Literal or localized accessible name of the list surface.
+    pub fn aria_label(mut self, label: impl Into<xgpui_luma::infra::label::UiText>) -> Self {
         self.builder = self.builder.aria_label(label);
         self
     }
@@ -193,11 +193,10 @@ impl ShadcnLook {
         let parts = control.render_parts();
         let layout = flow.layout(padding);
         let content_sized = matches!(flow, ListBoxFlow::VerticalContent { .. });
-        let item_label = parts.item_label;
-        let mode = parts.state.selection_mode();
         let builder = SdkListBoxBuilder::from_parts(id, parts, layout, |surface, item, cx| {
             let model = ListBoxItemRenderModel {
                 item: item.item,
+                label: item.label.as_ref(),
                 selected: item.state.selected,
                 active: item.state.active,
                 enabled: item.state.enabled,
@@ -207,14 +206,10 @@ impl ShadcnLook {
                 .when(!content_sized, |surface| surface.h_full())
                 .rounded(px(CORNER_RADIUS))
                 .overflow_hidden()
-                .aria_label(item_label(item.item))
-                .when(!item.state.enabled, |surface| surface.aria_description("Disabled"))
                 .child(template(&model, cx))
         })
         .flow(flow, padding);
-        builder
-            .build(self.listbox_template().as_ref(), window, cx)
-            .aria_description(format!("Selection mode: {mode:?}"))
+        builder.build(self.listbox_template().as_ref(), window, cx)
     }
 }
 

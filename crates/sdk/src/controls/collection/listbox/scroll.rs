@@ -374,7 +374,8 @@ impl<K: Clone + Eq + Hash + 'static> ListBoxScrollHandle<K> {
         } else {
             self.bind_viewport(viewport, state)
         };
-        let active_index = state.active_key().filter(|_| state.is_focused()).and_then(|key| state.visible_index(key));
+        let active_index = state.active_key().and_then(|key| state.visible_index(key));
+        let focused_index = active_index.filter(|_| state.is_focused());
         let scroll = self.scroll.clone();
         let viewport_size = self.viewport_size.clone();
         let content_geometry = rendered.as_ref().filter(|window| window.metrics.is_none()).map(|window| {
@@ -388,7 +389,7 @@ impl<K: Clone + Eq + Hash + 'static> ListBoxScrollHandle<K> {
             .on_children_prepainted(move |bounds, window, cx| {
                 let Some(bounds) = bounds.first() else { return };
                 let previous = viewport_size.replace(bounds.size);
-                let reveal = resize_reveal(previous, bounds.size, active_index.filter(|_| !positioned));
+                let reveal = resize_reveal(previous, bounds.size, focused_index.filter(|_| !positioned));
                 let needs_frame = if let Some(rendered) = &rendered
                     && let Some(metrics) = rendered.metrics
                 {
@@ -411,6 +412,7 @@ impl<K: Clone + Eq + Hash + 'static> ListBoxScrollHandle<K> {
                         f32::from(bounds.size.width),
                         *render_offset,
                         f32::from(bounds.size.height),
+                        active_index.filter(|_| !positioned),
                     );
                     // GPUI may already have clamped a shrinking collection.
                     // Anchor against the pre-layout geometry, then apply the
