@@ -7,7 +7,10 @@ use std::sync::Arc;
 use gpui::{App, AppContext, Entity, IntoElement, SharedString};
 
 use super::behavior::SelectionItem;
+use super::super::item::SelectionItems;
 use super::control::ComboBoxControl;
+use crate::controls::selector::SelectorItem;
+use crate::infra::label::UiText;
 use crate::controls::autocomplete::{AutocompleteTheme, default_autocomplete_theme};
 use super::item_template::{
     ComboBoxItemRenderModel, ComboBoxItemTemplate, item_template_with_modifier, make_combobox_item_template,
@@ -33,8 +36,9 @@ pub struct ComboBoxModel {
     pub(crate) motion: crate::motion::MotionConfig<ComboBoxMotion>,
     pub(crate) geometry: crate::theme::stylesheet::ComboBoxGeometry,
     pub(crate) id: SharedString,
-    pub(crate) items: Vec<SelectionItem>,
-    pub(crate) placeholder: SharedString,
+    pub(crate) items: SelectionItems,
+    pub(crate) placeholder: UiText,
+    pub(crate) no_matches_text: UiText,
     pub(crate) enabled: bool,
     /// Build the diagnostic status line (search status, selection, last event and key); off by default.
     pub(crate) debug_status: bool,
@@ -198,6 +202,13 @@ impl ComboBoxBuilder {
         })
     }
 
+    /// Use Selector's localized choices. Filtering and completion use the current title only.
+    pub fn from_selector_items(id: impl Into<SharedString>, items: impl IntoIterator<Item = SelectorItem>) -> Self {
+        let mut builder = Self::new(id, []);
+        builder.model.items = SelectionItems::from_selector_items(items);
+        builder
+    }
+
     pub fn new(id: impl Into<SharedString>, items: impl IntoIterator<Item = SelectionItem>) -> Self {
         Self {
             callbacks: Default::default(),
@@ -207,8 +218,9 @@ impl ComboBoxBuilder {
                 icons: crate::theme::stylesheet::CommonStylesheet::sdk_default().icons.clone(),
                 geometry: crate::theme::stylesheet::ComboBoxGeometry::sdk(),
                 id: id.into(),
-                items: items.into_iter().collect(),
-                placeholder: SharedString::default(),
+                items: SelectionItems::plain(items),
+                placeholder: "".into(),
+                no_matches_text: "".into(),
                 enabled: true,
                 debug_status: false,
                 scroll_interaction: crate::interaction::ScrollInteraction::VIEWPORT,
@@ -256,13 +268,19 @@ impl ComboBoxBuilder {
     }
 
     pub fn items(mut self, items: impl IntoIterator<Item = SelectionItem>) -> Self {
-        self.model.items = items.into_iter().collect();
+        self.model.items = SelectionItems::plain(items);
         self
     }
 
     /// Hint for the empty input. Defaults to empty.
-    pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    pub fn placeholder(mut self, placeholder: impl Into<UiText>) -> Self {
         self.model.placeholder = placeholder.into();
+        self
+    }
+
+    /// Text shown when the query matches no titles. Defaults to empty.
+    pub fn no_matches_text(mut self, text: impl Into<UiText>) -> Self {
+        self.model.no_matches_text = text.into();
         self
     }
 

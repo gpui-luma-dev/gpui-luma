@@ -12,6 +12,7 @@
 static EMPTY_LABEL: gpui::SharedString = gpui::SharedString::new_static("");
 
 mod behavior;
+mod filtered_list;
 mod item;
 mod text_selection;
 
@@ -53,7 +54,6 @@ mod tests {
         assert!(SelectionPanelItemLike::label(&custom).is_empty());
         assert!(SelectorItem::new("key").label_text().is_empty());
         assert!(SelectionPanelItem::new("key").label_text().is_empty());
-        assert!(combobox::new("key", []).model.placeholder.is_empty());
         assert!(autocomplete::new("key", []).model.placeholder.is_empty());
     }
 
@@ -61,6 +61,11 @@ mod tests {
     #[test]
     fn search_hints_are_independent_of_each_other_and_the_items() {
         let app = gpui::TestAppContext::single();
+        let combo = combobox::new("key", []).model;
+        app.read(|cx| {
+            assert!(combo.placeholder.resolve(cx).is_empty());
+            assert!(combo.no_matches_text.resolve(cx).is_empty());
+        });
         let search = search_selector::new("key", []).model;
         app.read(|cx| {
             assert!(search.placeholder.resolve(cx).is_empty());

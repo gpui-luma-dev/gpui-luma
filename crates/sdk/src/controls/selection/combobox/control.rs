@@ -4,13 +4,16 @@ use crate::infra::focus_report::ReportsFocus as _;
 mod click_tests;
 
 use crate::style::PartRead;
-use gpui::App;
+use gpui::{App, Focusable};
 use gpui::{
     div, prelude::*, Bounds, ClickEvent, Context, Entity, EventEmitter, IntoElement, KeyDownEvent, MouseDownEvent,
     Pixels, Render, ScrollEvent, SharedString, Subscription, TextRun, Window, font, px,
 };
 
 use crate::infra::popup_placement::PopupSpace;
+use crate::infra::label::ReadingDirection;
+use super::super::{filtered_list, item::SelectionItems};
+use crate::controls::selector::SelectorItem;
 use crate::controls::selector_list::{SelectorPanelClickHandler, SelectorPanelHoverHandler, fit_list_popup};
 use crate::controls::scrollbar::ScrollbarEvent;
 use crate::controls::textfield::TextFieldState;
@@ -74,6 +77,10 @@ pub struct ComboBoxControl {
     focus_report: crate::infra::focus_report::FocusReport,
     last_keyboard_event: SharedString,
     committed_selection: Option<usize>,
+    // Typed text can equal a title without being a committed choice.
+    editing: bool,
+    placeholder: SharedString,
+    text_insets: (f32, f32),
     open_popup_on_next_focus: bool,
     presence: OverlayPresence,
     _subscriptions: Vec<Subscription>,
@@ -101,9 +108,17 @@ impl ComboBoxControl {
         let motion = builder.model.motion.profile().clone();
         let motion_enabled = builder.model.motion.enabled();
         let model = builder.model;
+        let placeholder = model.placeholder.resolve(cx);
+        let committed_selection = model.items.initial_selection();
+        let mut behavior = SelectionBehavior::new();
+        if let Some(index) = committed_selection {
+            behavior.state.query = model.items.title(index, cx);
+            behavior.select_index(index);
+        }
 
         let textfield = text_selection::new(format!("{}-textfield", model.id))
-            .placeholder(model.placeholder.clone())
+            .placeholder(placeholder.clone())
+            .value(behavior.state.query.clone())
             .enabled(model.enabled)
             .full_width(model.full_width)
             .clean_on_escape(model.clean_on_escape)
@@ -139,17 +154,66 @@ impl ComboBoxControl {
             textfield,
             popup_surface,
             model,
-            behavior: SelectionBehavior::new(),
+            behavior,
             trigger_bounds: None,
             last_event: SharedString::from("none"),
             focus_report: Default::default(),
             last_keyboard_event: SharedString::from("none"),
-            committed_selection: None,
+            committed_selection,
+            editing: false,
+            placeholder,
+            text_insets: (0., 0.),
             open_popup_on_next_focus: false,
             presence: OverlayPresence::with_motion(false, motion_enabled, motion.presence.clone()),
             _subscriptions: subscriptions,
             reported_highlight: None,
         }
+    }
+
+    /// The committed choice, independent of the current query or highlighted row.
+    pub fn selected_id(&self) -> Option<&SharedString> {
+        self.committed_selection.map(|index| &self.model.items[index].id)
+    }
+
+    /// Replace localized choices, retaining the committed ID and any text being edited.
+    pub fn set_selector_items(&mut self, items: impl IntoIterator<Item = SelectorItem>, cx: &mut Context<Self>) {
+        let mut items = SelectionItems::from_selector_items(items);
+        self.committed_selection = self.selected_id().and_then(|id| items.index_by_id(id));
+        items.resolve_labels(cx);
+        self.model.items = items;
+        self.refresh_field(cx);
+        cx.notify();
+    }
+
+    fn filter_query(&mut self, query: SharedString) {
+        self.behavior.set_query(query, &self.model.items);
+        // An empty result is still an editable search.
+        if self.behavior.state.status == SelectionStatus::ErrorNoMatch {
+            self.behavior.state.open = self.behavior.state.focused;
+        }
+    }
+
+    fn refresh_field(&mut self, cx: &mut Context<Self>) {
+        let was_open = self.behavior.state.open;
+        if self.editing {
+            self.filter_query(self.behavior.state.query.clone());
+        } else {
+            let label = self.committed_selection.map(|index| self.model.items[index].label.clone()).unwrap_or_default();
+            if label != self.behavior.state.query {
+                self.textfield.update(cx, |field, cx| field.set_value(label.as_ref(), cx));
+            }
+            self.behavior.set_query(label, &self.model.items);
+            if let Some(index) = self.committed_selection {
+                self.behavior.select_index(index);
+            }
+            if was_open {
+                self.behavior.state.filtered = (0..self.model.items.len()).collect();
+                self.behavior.state.highlighted_filtered =
+                    self.committed_selection.or_else(|| self.model.items.iter().position(|item| item.enabled));
+            }
+        }
+        self.behavior.state.open = was_open;
+        self.sync_popup_highlight_visibility(cx);
     }
 
     fn handle_text_selection_event(&mut self, event: TextSelectionEvent, cx: &mut Context<Self>) {
@@ -160,7 +224,9 @@ impl ComboBoxControl {
         match event {
             TextSelectionEvent::Change { value } => {
                 let was_open = self.behavior.state.open;
-                self.behavior.set_query(value.clone(), &self.model.items);
+                self.editing = true;
+                self.model.items.resolve_labels(cx);
+                self.filter_query(value.clone().into());
                 self.last_event = SharedString::from("change");
                 self.emit_open_changed_if_needed(was_open, false, cx);
                 cx.emit(ComboBoxEvent::QueryChanged { query: value.into() });
@@ -173,7 +239,13 @@ impl ComboBoxControl {
             }
             TextSelectionEvent::FocusEnter => {
                 let was_open = self.behavior.state.open;
-                self.behavior.apply(SelectionEvent::Focus, &self.model.items);
+                self.model.items.resolve_labels(cx);
+                // A committed title is display text. Refocusing it must not filter the arrow's list.
+                if self.editing {
+                    self.behavior.apply(SelectionEvent::Focus, &self.model.items);
+                } else {
+                    self.behavior.state.focused = true;
+                }
                 self.emit_focus_changed(self.behavior.state.focused, cx);
                 self.emit_open_changed_if_needed(was_open, false, cx);
                 if self.open_popup_on_next_focus {
@@ -198,6 +270,7 @@ impl ComboBoxControl {
         match result {
             SubmitResult::None => {
                 self.last_event = SharedString::from("submit:no-match");
+                self.behavior.state.open = self.behavior.state.focused && !self.behavior.state.query.trim().is_empty();
                 cx.notify();
             }
             SubmitResult::Select { index, exact_complete } => {
@@ -209,6 +282,7 @@ impl ComboBoxControl {
     fn clear(&mut self, cx: &mut Context<Self>) {
         let was_open = self.behavior.state.open;
         self.committed_selection = None;
+        self.editing = false;
         self.behavior.apply(SelectionEvent::Clear, &self.model.items);
         self.last_event = SharedString::from("clear");
 
@@ -223,6 +297,7 @@ impl ComboBoxControl {
         let item = &self.model.items[index];
         let item_id = item.id.clone();
         let label = item.label_text().clone();
+        self.editing = false;
         let was_open = self.behavior.state.open;
 
         self.behavior.set_query(label.clone(), &self.model.items);
@@ -242,35 +317,21 @@ impl ComboBoxControl {
     }
 
     fn apply_blur_selection_policy(&mut self, cx: &mut Context<Self>) {
-        if self.behavior.state.status == SelectionStatus::Complete
-            && let Some(index) = self.behavior.state.selected_item
-        {
-            self.committed_selection = Some(index);
-            self.last_event = SharedString::from("blur:commit");
+        if !self.editing {
             return;
         }
-
-        if self.behavior.state.query.trim().is_empty() {
+        self.editing = false;
+        if self.behavior.state.status == SelectionStatus::Complete {
+            self.committed_selection = self.behavior.state.selected_item;
+            self.last_event = "blur:commit".into();
+        } else if self.behavior.state.query.trim().is_empty() {
             self.committed_selection = None;
-            self.behavior.apply(SelectionEvent::Clear, &self.model.items);
-            self.last_event = SharedString::from("blur:clear-empty");
-            self.textfield.update(cx, |textfield, cx| textfield.set_value("", cx));
-            return;
+            self.last_event = "blur:clear-empty".into();
+        } else {
+            self.last_event = "blur:revert".into();
         }
-
-        if let Some(index) = self.committed_selection.filter(|index| *index < self.model.items.len()) {
-            let item = &self.model.items[index];
-            let label = item.label_text().clone();
-            self.behavior.set_query(label.clone(), &self.model.items);
-            self.behavior.select_index(index);
-            self.last_event = SharedString::from(format!("blur:revert:{label}"));
-            self.textfield.update(cx, move |textfield, cx| textfield.set_value(label.as_ref(), cx));
-            return;
-        }
-
-        self.behavior.apply(SelectionEvent::Clear, &self.model.items);
-        self.last_event = SharedString::from("blur:clear-invalid");
-        self.textfield.update(cx, |textfield, cx| textfield.set_value("", cx));
+        self.model.items.resolve_labels(cx);
+        self.refresh_field(cx);
     }
 
     fn handle_item_hover(&mut self, index: usize, hovered: bool, cx: &mut Context<Self>) {
@@ -340,7 +401,9 @@ impl ComboBoxControl {
         match event.keystroke.key.as_str() {
             "escape" => {
                 let was_open = self.behavior.state.open;
-                self.behavior.apply(SelectionEvent::Escape, &self.model.items);
+                // Escape dismisses the list without changing the field or its editing state.
+                self.behavior.state.open = false;
+                self.behavior.state.highlighted_filtered = None;
                 self.emit_open_changed_if_needed(was_open, true, cx);
                 window.prevent_default();
                 cx.stop_propagation();
@@ -420,6 +483,7 @@ impl ComboBoxControl {
         }
 
         let was_open = self.behavior.state.open;
+        self.model.items.resolve_labels(cx);
         if self.model.items.is_empty() {
             self.behavior.state.filtered.clear();
             self.behavior.state.highlighted_filtered = None;
@@ -441,7 +505,7 @@ impl ComboBoxControl {
         cx.notify();
     }
 
-    fn handle_trigger_click(&mut self, event: &ClickEvent, _window: &mut Window, cx: &mut Context<Self>) {
+    fn handle_trigger_click(&mut self, event: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         if !self.model.enabled || event.is_keyboard() {
             return;
         }
@@ -461,6 +525,7 @@ impl ComboBoxControl {
             self.open_popup_with_all_items(cx);
         } else {
             self.open_popup_on_next_focus = true;
+            self.textfield.read(cx).focus_handle(cx).focus(window, cx);
         }
 
         cx.stop_propagation();
@@ -579,6 +644,12 @@ impl ComboBoxControl {
         cx.notify();
     }
 
+    /// Rebind the popup and the ComboBox layout to the active theme.
+    pub fn set_popup_menu(&mut self, menu: crate::controls::popup_menu::MenuSource, cx: &mut Context<Self>) {
+        self.model.popup_menu = menu;
+        cx.notify();
+    }
+
     pub fn set_items_template(&mut self, template: std::sync::Arc<dyn ComboBoxItemsTemplate>, cx: &mut Context<Self>) {
         self.model.items_template = template;
         cx.notify();
@@ -654,13 +725,42 @@ impl Render for ComboBoxControl {
         let autocomplete = autocomplete_style.root();
         let (status_color, muted_text_color) = (autocomplete.color("status"), autocomplete.color("muted_text"));
         let geometry = self.model.geometry;
-        let menu = (self.model.popup_menu)();
-        let panel = crate::controls::selector_list::PanelGeometry::of(&menu);
-        let selected_label = self
-            .behavior
-            .state
-            .selected_item
-            .map_or("none", |index| self.model.items[index].label_text().as_ref());
+        let direction = ReadingDirection::of(cx);
+        let menu = (self.model.popup_menu)().reading_direction(direction);
+        let mut panel = crate::controls::selector_list::PanelGeometry::of(&menu);
+        let layout = super::template::ButtonLayout::resolve(
+            &menu,
+            &geometry,
+            self.model.show_down_arrow,
+            self.model.show_clear_button,
+            cx,
+        );
+        if self.text_insets != layout.text_insets {
+            use crate::style::lss::{Overrides, PartId, Prop};
+            self.text_insets = layout.text_insets;
+            let overrides = Overrides::new()
+                .set(PartId::ROOT, Prop::<f32>::new("content_inset_left"), self.text_insets.0)
+                .set(PartId::ROOT, Prop::<f32>::new("content_inset_right"), self.text_insets.1);
+            self.textfield.update(cx, |field, cx| field.set_overrides(overrides, cx));
+        }
+        let placeholder = self.model.placeholder.resolve(cx);
+        if self.placeholder != placeholder {
+            self.textfield.update(cx, |field, cx| field.set_placeholder(placeholder.to_string(), cx));
+            self.placeholder = placeholder;
+        }
+        if self.behavior.state.open || self.editing {
+            if self.model.items.resolve_labels(cx) {
+                self.refresh_field(cx);
+                self.report_highlight(cx);
+            }
+        } else if let Some(index) = self.committed_selection {
+            // A closed field only needs its committed title. Leave the caret alone on ordinary redraws.
+            let title = self.model.items.title(index, cx);
+            if title != self.behavior.state.query {
+                self.textfield.update(cx, |field, cx| field.set_value(title.as_ref(), cx));
+                self.behavior.state.query = title;
+            }
+        }
 
         let minimum_trigger_width = {
             let textfield_style = self.model.textfield_template.resolve_style(
@@ -673,7 +773,7 @@ impl Render for ComboBoxControl {
             let mut text_font = font(".SystemUIFont");
             text_font.weight = textfield_typography.weight;
             let placeholder_run = TextRun {
-                len: self.model.placeholder.len(),
+                len: self.placeholder.len(),
                 font: text_font,
                 color: muted_text_color,
                 background_color: None,
@@ -681,7 +781,7 @@ impl Render for ComboBoxControl {
                 strikethrough: None,
             };
             let placeholder_line = window.text_system().shape_line(
-                self.model.placeholder.clone(),
+                self.placeholder.clone(),
                 px(textfield_typography.size),
                 &[placeholder_run],
                 None,
@@ -714,10 +814,12 @@ impl Render for ComboBoxControl {
             .collect::<Vec<_>>();
 
         let (status_label, status_detail) = if self.model.debug_status {
+            let selected_label = self.committed_selection.map(|index| self.model.items.title(index, cx));
             (
                 SharedString::from(format!("status: {}", self.behavior.state.status.label())),
                 SharedString::from(format!(
-                    "selected: {selected_label} | matches: {} | last: {} | keyboard: {}",
+                    "selected: {} | matches: {} | last: {} | keyboard: {}",
+                    selected_label.as_deref().unwrap_or("none"),
                     self.behavior.state.filtered.len(),
                     self.last_event,
                     self.last_keyboard_event
@@ -727,8 +829,10 @@ impl Render for ComboBoxControl {
             (SharedString::default(), SharedString::default())
         };
 
-        let popup_content = if self.model.enabled && self.presence.should_paint() && !visible_indices.is_empty() {
+        let popup_content = if self.model.enabled && self.presence.should_paint() {
             let menu_id = SharedString::from("combobox-menu");
+            let style = crate::controls::floating_menu::MenuStyle::resolve(&menu);
+            panel.item_height = filtered_list::row_height(&style, &self.model.items, &visible_indices);
             let row_height = px(panel.item_height);
             let content_top_padding = px(panel.padding);
             let item_count = visible_indices.len();
@@ -749,29 +853,42 @@ impl Render for ComboBoxControl {
             self.popup_surface.configure(item_count, row_height, content_top_padding, viewport_height);
             self.popup_surface.sync(cx);
 
-            let list_content = self.model.items_template.render(
-                &ComboBoxItemsRenderModel {
-                    menu_id: &menu_id,
-                    combobox_id: &self.model.id,
-                    items: &self.model.items,
-                    visible_indices: &visible_indices,
-                    selected_source_index: self.behavior.state.selected_item,
-                    active_visible_index: self.behavior.state.highlighted_filtered,
-                    open: self.presence.should_paint(),
-                    enabled: self.model.enabled,
-                    item_template: self.model.item_template.as_ref(),
-                    menu: menu.clone(),
-                },
-                ComboBoxItemsTemplateHandlers { item_hovers, item_clicks },
-                cx,
-            );
+            let list_content = if visible_indices.is_empty() {
+                filtered_list::render_empty_row(
+                    "combobox-empty",
+                    &self.model.no_matches_text.resolve(cx),
+                    &panel,
+                    muted_text_color,
+                    direction,
+                )
+            } else {
+                self.model
+                    .items_template
+                    .render(
+                        &ComboBoxItemsRenderModel {
+                            menu_id: &menu_id,
+                            combobox_id: &self.model.id,
+                            items: &self.model.items,
+                            visible_indices: &visible_indices,
+                            selected_source_index: self.committed_selection,
+                            active_visible_index: self.behavior.state.highlighted_filtered,
+                            open: self.presence.should_paint(),
+                            enabled: self.model.enabled,
+                            item_template: self.model.item_template.as_ref(),
+                            menu: menu.clone(),
+                        },
+                        ComboBoxItemsTemplateHandlers { item_hovers, item_clicks },
+                        cx,
+                    )
+                    .into_any_element()
+            };
 
             let panel_content = self.model.panel_template.render(
                 ComboBoxPanelRenderModel {
                     id: &self.model.id,
                     items: &self.model.items,
                     visible_indices: &visible_indices,
-                    selected_source_index: self.behavior.state.selected_item,
+                    selected_source_index: self.committed_selection,
                     active_visible_index: self.behavior.state.highlighted_filtered,
                     open: self.presence.should_paint(),
                     enabled: self.model.enabled,
@@ -779,10 +896,9 @@ impl Render for ComboBoxControl {
                     popup_bounds: self.trigger_bounds,
                     popup_placement,
                     popup_menu: menu.clone(),
-                    list_content: self.popup_surface.render_with_scroll_wheel(
-                        list_content.into_any_element(),
-                        cx.listener(Self::handle_popup_scroll_wheel),
-                    ),
+                    list_content: self
+                        .popup_surface
+                        .render_with_scroll_wheel(list_content, cx.listener(Self::handle_popup_scroll_wheel)),
                 },
                 cx,
             );

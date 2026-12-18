@@ -6,6 +6,7 @@ mod click_tests;
 
 use crate::infra::popup_placement::PopupSpace;
 use crate::infra::label::{ReadingDirection, UiText};
+use super::super::item::SelectionItems;
 use crate::infra::attachments::{AttachmentHost, AttachmentTarget};
 use crate::style::PartRead;
 use gpui::{
@@ -148,10 +149,8 @@ impl SearchSelectorControl {
             observe_theme_revision(cx, |_, cx| cx.notify()),
         ];
 
-        let committed_selection = builder
-            .initial_selected_id
-            .as_ref()
-            .and_then(|selected_id| model.items.iter().position(|item| item.id == *selected_id && item.enabled));
+        let committed_selection =
+            builder.initial_selected_id.as_ref().and_then(|selected_id| model.items.index_by_id(selected_id));
 
         Self {
             popup_search_textfield,
@@ -174,17 +173,13 @@ impl SearchSelectorControl {
         }
     }
 
-    fn index_by_id(&self, item_id: &SharedString) -> Option<usize> {
-        self.model.items.iter().position(|item| item.id == *item_id && item.enabled)
-    }
-
     pub fn selected_id(&self) -> Option<&SharedString> {
         self.committed_selection.and_then(|index| self.model.items.get(index)).map(|item| &item.id)
     }
 
     pub fn set_selected_id(&mut self, item_id: impl Into<SharedString>, cx: &mut Context<Self>) -> bool {
         let item_id = item_id.into();
-        let next = self.index_by_id(&item_id);
+        let next = self.model.items.index_by_id(&item_id);
         let changed = self.committed_selection != next;
         self.committed_selection = next;
         if changed {
@@ -199,7 +194,7 @@ impl SearchSelectorControl {
         cx: &mut Context<Self>,
     ) {
         let selected = self.selected_id().cloned();
-        self.model.replace_items(items);
+        self.model.items = SelectionItems::plain(items);
         self.items_changed(selected, cx);
     }
 
@@ -210,14 +205,14 @@ impl SearchSelectorControl {
         cx: &mut Context<Self>,
     ) {
         let selected = self.selected_id().cloned();
-        self.model.replace_selector_items(items);
+        self.model.items = SelectionItems::from_selector_items(items);
         self.items_changed(selected, cx);
     }
 
     fn items_changed(&mut self, selected: Option<SharedString>, cx: &mut Context<Self>) {
-        self.committed_selection = selected.as_ref().and_then(|id| self.index_by_id(id));
+        self.committed_selection = selected.as_ref().and_then(|id| self.model.items.index_by_id(id));
         if self.behavior.state.open {
-            self.model.resolve_labels(cx);
+            self.model.items.resolve_labels(cx);
             self.filter_popup(self.behavior.state.query.clone(), cx);
         } else {
             self.behavior.apply(SelectionEvent::Clear, &self.model.items);
@@ -487,7 +482,7 @@ impl SearchSelectorControl {
             return;
         }
 
-        self.model.resolve_labels(cx);
+        self.model.items.resolve_labels(cx);
         self.popup_search_textfield.update(cx, |textfield, cx| textfield.set_value("", cx));
         self.filter_popup(SharedString::default(), cx);
         cx.notify();
@@ -772,11 +767,11 @@ impl Render for SearchSelectorControl {
                 .update(cx, |field, cx| field.set_placeholder(search_placeholder.to_string(), cx));
             self.search_placeholder = search_placeholder;
         }
-        if self.behavior.state.open && self.model.resolve_labels(cx) {
+        if self.behavior.state.open && self.model.items.resolve_labels(cx) {
             self.filter_popup(self.behavior.state.query.clone(), cx);
             self.report_highlight(cx);
         }
-        let selected_label = self.committed_selection.map(|index| self.model.title(index, cx));
+        let selected_label = self.committed_selection.map(|index| self.model.items.title(index, cx));
 
         let minimum_trigger_width = {
             let textfield_style = self.model.textfield_template.resolve_style(
@@ -847,10 +842,8 @@ impl Render for SearchSelectorControl {
 
         let popup_content = if self.model.enabled && self.presence.should_paint() {
             let list_id = SharedString::from("search-selector-menu");
-            if visible_indices.iter().any(|&index| self.model.items[index].description.is_some()) {
-                let style = crate::controls::floating_menu::MenuStyle::resolve(&menu);
-                panel.item_height = style.described_row_height();
-            }
+            let style = crate::controls::floating_menu::MenuStyle::resolve(&menu);
+            panel.item_height = super::super::filtered_list::row_height(&style, &self.model.items, &visible_indices);
             let row_height = px(panel.item_height);
             let content_top_padding = px(panel.padding);
             let item_count = visible_indices.len();
@@ -889,7 +882,8 @@ impl Render for SearchSelectorControl {
             self.popup_surface.sync(cx);
 
             let list_content = if visible_indices.is_empty() {
-                super::template::render_empty_row(
+                super::super::filtered_list::render_empty_row(
+                    "search-selector-empty",
                     &self.model.no_matches_text.resolve(cx),
                     &panel,
                     muted_text_color,

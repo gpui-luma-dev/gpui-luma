@@ -98,6 +98,104 @@ fn disabled_rows_preserve_click_targets_after_filtering() {
 }
 
 #[test]
+fn no_matches_keeps_the_query_open_and_blur_restores_the_commit() {
+    let mut app = TestAppContext::single();
+    let (combo, cx) = app.add_window_view(|window, cx| {
+        window.activate_window();
+        ComboBoxControl::from_builder(
+            ComboBoxBuilder::new("filter", [SelectionItem::new("a", "Alpha"), SelectionItem::new("b", "Beta")])
+                .motion_enabled(false),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    cx.update(|window, app| combo.read(app).textfield.read(app).focus_handle(app).focus(window, app));
+    cx.run_until_parked();
+    combo.update(cx, |control, cx| control.select_item(1, false, cx));
+    cx.run_until_parked();
+    cx.simulate_input("x");
+    cx.run_until_parked();
+    cx.update(|window, app| {
+        let control = combo.read(app);
+        assert!(control.behavior.state.open);
+        assert!(control.behavior.state.filtered.is_empty());
+        assert_eq!(control.committed_selection, Some(1));
+        assert_eq!(control.textfield.read(app).value(), "Betax");
+        window.blur(app);
+    });
+    cx.run_until_parked();
+    cx.update(|_, app| assert_eq!(combo.read(app).textfield.read(app).value(), "Beta"));
+}
+
+#[test]
+fn locale_changes_replace_only_committed_titles_and_never_commit_an_edit() {
+    use crate::infra::label::{Label, UiText};
+
+    struct Language(bool);
+    impl gpui::Global for Language {}
+    let mut app = TestAppContext::single();
+    let (combo, cx) = app.add_window_view(|window, cx| {
+        window.activate_window();
+        cx.set_global(Language(false));
+        let text = |en: &'static str, ar: &'static str| {
+            UiText::localized(move |cx| {
+                if cx.global::<Language>().0 {
+                    ar.into()
+                } else {
+                    en.into()
+                }
+            })
+        };
+        let builder = ComboBoxBuilder::from_selector_items(
+            "localized",
+            [
+                SelectorItem::new("a").label(text("Alpha", "ألفا")).selected(true),
+                SelectorItem::new("b").label(Label::new(text("Beta", "بيتا")).description("Details")),
+            ],
+        )
+        .placeholder(text("Choose", "اختر"))
+        .motion_enabled(false);
+        ComboBoxControl::from_builder(builder, cx)
+    });
+    cx.run_until_parked();
+    let language = |arabic, cx: &mut gpui::VisualTestContext| {
+        cx.update(|_, app| {
+            app.set_global(Language(arabic));
+            app.refresh_windows();
+        });
+        cx.run_until_parked();
+    };
+    language(true, cx);
+    cx.update(|window, app| {
+        let control = combo.read(app);
+        assert_eq!(control.placeholder.as_ref(), "اختر");
+        let field = control.textfield.read(app);
+        assert_eq!(field.value(), "ألفا");
+        field.focus_handle(app).focus(window, app);
+    });
+    cx.run_until_parked();
+    language(false, cx);
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input("Beta");
+    cx.run_until_parked();
+    language(true, cx);
+    cx.update(|window, app| {
+        let control = combo.read(app);
+        assert!(control.behavior.state.open);
+        assert!(control.behavior.state.filtered.is_empty());
+        assert_eq!(control.textfield.read(app).value(), "Beta");
+        assert_eq!(control.selected_id().unwrap().as_ref(), "a");
+        window.blur(app);
+    });
+    cx.run_until_parked();
+    cx.update(|_, app| {
+        let control = combo.read(app);
+        assert_eq!(control.textfield.read(app).value(), "ألفا");
+        assert_eq!(control.selected_id().unwrap().as_ref(), "a");
+    });
+}
+
+#[test]
 fn blur_preserves_an_explicit_empty_label_until_the_input_changes() {
     let mut app = TestAppContext::single();
     let (selector, cx) = app.add_window_view(|_, cx| {

@@ -142,6 +142,7 @@ struct SelectorOptions {
 impl SelectorOptions {
     fn new(
         id: &str,
+        icon_control: &'static str,
         icon_label: &str,
         icon_property: &'static str,
         look: &Look,
@@ -163,7 +164,7 @@ impl SelectorOptions {
             },
         );
         let icon = position_picker(format!("{id}-icon"), icon_label, look, cx, move |side, value, cx| {
-            side.set_control_root_property(ControlId::new("selector"), icon_property, value, cx);
+            side.set_control_root_property(ControlId::new(icon_control), icon_property, value, cx);
         });
         let checkmark =
             position_picker(format!("{id}-checkmark"), "Checkmark position", look, cx, |side, value, cx| {
@@ -176,7 +177,7 @@ impl SelectorOptions {
         self.content.selector.read(cx).selected_id().is_some_and(|id| id.as_ref() == "1")
     }
 
-    fn design_options(&self) -> Option<AnyElement> {
+    fn design_options(&self, clear: Option<Choice>) -> Option<AnyElement> {
         Some(
             div()
                 .flex()
@@ -184,7 +185,7 @@ impl SelectorOptions {
                 .min_w(px(0.))
                 .flex_col()
                 .gap_2()
-                .child(self.content.clone())
+                .child(div().flex().flex_wrap().items_center().gap_3().child(self.content.clone()).children(clear))
                 .child(
                     div()
                         .flex()
@@ -209,10 +210,17 @@ impl SelectorSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
         let selector = selector("workshop-sdk-selector", true).spawn(cx);
         let target = selector.clone();
-        let options =
-            SelectorOptions::new("selector", "Chevron position", "chevron_position", look, cx, move |items, cx| {
+        let options = SelectorOptions::new(
+            "selector",
+            "selector",
+            "Chevron position",
+            "chevron_position",
+            look,
+            cx,
+            move |items, cx| {
                 target.update(cx, |selector, cx| selector.set_items(items, cx));
-            });
+            },
+        );
         Box::new(Self { selector, options, cells: Cells::default() })
     }
 
@@ -233,7 +241,7 @@ impl SurfaceControl for SelectorSurface {
     }
 
     fn design_options(&self) -> Option<AnyElement> {
-        self.options.design_options()
+        self.options.design_options(None)
     }
 
     fn view(&self) -> AnyView {
@@ -529,25 +537,59 @@ impl SurfaceControl for AutocompleteSurface {
 
 // --- ComboBox ----------------------------------------------------------------------------------------------
 
-/// ComboBox's own `.lss` has only the open affordance's layout; its states are the hosted text field's
-/// (`textfield.lss`, shown beside it). The page binds and pins that field's template, like Autocomplete's.
 pub(super) struct ComboBoxSurface {
     control: Entity<combobox::ComboBoxControl>,
+    options: SelectorOptions,
+    clear: Choice,
     cells: Cells,
 }
 
-impl ComboBoxSurface {
-    const WIDTH: f32 = 260.;
+fn quality_combo(id: impl Into<SharedString>, descriptions: bool) -> combobox::ComboBoxBuilder {
+    let [high, standard, original, saver] = selector_items(descriptions);
+    combobox::ComboBoxBuilder::from_selector_items(id, [high.selected(true), standard, original, saver])
+        .placeholder(messages::msg_select_quality())
+        .no_matches_text(messages::msg_no_matches())
+}
 
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let control = combobox::ComboBoxBuilder::new("workshop-sdk-combobox", filter_items()).spawn(cx);
-        Box::new(Self { control, cells: Cells::default() })
+impl ComboBoxSurface {
+    const WIDTH: f32 = 320.;
+
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let control = quality_combo("workshop-sdk-combobox", true).spawn(cx);
+        let target = control.clone();
+        let options = SelectorOptions::new(
+            "combobox",
+            "combobox",
+            "Arrow position",
+            "arrow_position",
+            look,
+            cx,
+            move |items, cx| {
+                target.update(cx, |control, cx| control.set_selector_items(items, cx));
+            },
+        );
+        let clear = position_picker("combobox-clear-position", "Clear button position", look, cx, |side, value, cx| {
+            side.set_root_property("clear_button_position", value, cx);
+        });
+        Box::new(Self { control, options, clear, cells: Cells::default() })
     }
 }
 
 impl SurfaceControl for ComboBoxSurface {
     fn title(&self) -> &'static str {
         "ComboBox"
+    }
+
+    fn stage_width(&self) -> Option<f32> {
+        Some(Self::WIDTH)
+    }
+
+    fn options(&self) -> Option<AnyElement> {
+        Some(self.options.language.clone().into_any_element())
+    }
+
+    fn design_options(&self) -> Option<AnyElement> {
+        self.options.design_options(Some(self.clear.clone()))
     }
 
     fn view(&self) -> AnyView {
@@ -561,8 +603,12 @@ impl SurfaceControl for ComboBoxSurface {
 
     fn bind(&self, theme: Theme, pinned: Option<&StateSet>, cx: &mut App) {
         self.cells.clear();
-        let field = autocomplete_field(theme, pinned.cloned());
-        self.control.update(cx, |control, cx| control.set_textfield_template(field, cx));
+        let field = autocomplete_field(theme.clone(), pinned.cloned());
+        let menu = selector_list::selector_items_panel_source(ThemeSource::Fixed(theme));
+        self.control.update(cx, |control, cx| {
+            control.set_textfield_template(field, cx);
+            control.set_popup_menu(menu, cx);
+        });
     }
 
     fn set_enabled(&self, enabled: bool, cx: &mut App) {
@@ -586,7 +632,8 @@ impl SurfaceControl for ComboBoxSurface {
     /// A combobox of its own, its field drawn in the cell's states.
     fn cell(&self, theme: &Theme, id: SharedString, states: &StateSet, _: &mut Window, cx: &mut App) -> AnyElement {
         let cell = self.cells.get(&id, || {
-            combobox::ComboBoxBuilder::new(id.clone(), filter_items())
+            quality_combo(id.clone(), self.options.descriptions(cx))
+                .popup_menu(selector_list::selector_items_panel_source(ThemeSource::Fixed(theme.clone())))
                 .textfield_template(autocomplete_field(theme.clone(), Some(states.clone())))
                 .enabled(!states.has("disabled"))
                 .spawn(cx)
@@ -662,6 +709,7 @@ impl SearchSelectorSurface {
         let target = control.clone();
         let options = SelectorOptions::new(
             "search-selector",
+            "selector",
             "Search icon position",
             "search_icon_position",
             look,
@@ -692,7 +740,7 @@ impl SurfaceControl for SearchSelectorSurface {
     }
 
     fn design_options(&self) -> Option<AnyElement> {
-        self.options.design_options()
+        self.options.design_options(None)
     }
 
     /// The trigger's `selector.lss` draws its states; the popup's search field reads `textfield.lss`.
@@ -1147,6 +1195,103 @@ mod tests {
         });
         cx.run_until_parked();
         cx.update(|_, cx| side.read(cx).pinned()).expect("Design draws picked states")
+    }
+
+    #[test]
+    fn combobox_preserves_the_open_query_and_matches_only_localized_titles() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "combobox");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (combo, language) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<ComboBoxSurface>().unwrap();
+            (surface.control.clone(), surface.options.language.clone())
+        });
+        let field = cx.debug_bounds("workshop-surface-control").unwrap();
+        cx.simulate_click(field.center(), Default::default());
+        cx.run_until_parked();
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input("standard");
+        cx.run_until_parked();
+        for (locale, matches) in [(0, true), (1, false), (0, true)] {
+            cx.update(|_, cx| language.select(locale, cx));
+            cx.run_until_parked();
+            assert_eq!(cx.debug_bounds("combobox-empty").is_none(), matches);
+            assert_eq!(cx.debug_bounds("workshop-sdk-combobox-label-1").is_some(), matches);
+            assert!(cx.debug_bounds("workshop-sdk-combobox-label-0").is_none());
+            let arrow = cx.debug_bounds("combobox-arrow").unwrap();
+            let clear = cx.debug_bounds("combobox-clear").unwrap();
+            assert_eq!(arrow.left() < clear.left(), locale == 1);
+            assert_eq!(clear.left() < field.center().x, locale == 1);
+            cx.update(|_, cx| assert_eq!(combo.read(cx).selected_id().unwrap().as_ref(), "high"));
+        }
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input("sharper");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("combobox-empty").is_some());
+        cx.update(|_, cx| language.select(1, cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input("توفير");
+        cx.run_until_parked();
+        let details = cx.debug_bounds("workshop-sdk-combobox-description-3").unwrap();
+        cx.simulate_click(details.center(), Default::default());
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(combo.read(cx).selected_id().unwrap().as_ref(), "data-saver");
+            let events = side.read(cx).events_text(cx);
+            assert!(events.contains("توفير البيانات"), "{events}");
+            assert!(!events.contains("الجوال"));
+        });
+        let clear = cx.debug_bounds("combobox-clear").unwrap();
+        cx.simulate_click(clear.center(), Default::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("combobox-clear").is_none());
+        cx.update(|_, cx| assert!(combo.read(cx).selected_id().is_none()));
+    }
+
+    #[test]
+    fn combobox_design_overrides_move_each_button_and_checkmark_independently() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "combobox");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (content, arrow, clear, checkmark) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<ComboBoxSurface>().unwrap();
+            let options = &surface.options;
+            (options.content.clone(), options.icon.clone(), surface.clear.clone(), options.checkmark.clone())
+        });
+        for (described, arrow_side, clear_side, check_side) in [(false, 2, 3, 2), (true, 3, 2, 2), (true, 2, 2, 3)] {
+            side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("workshop-surface-design-options").is_some());
+            cx.update(|_, cx| {
+                content.select(usize::from(described), cx);
+                arrow.select(arrow_side, cx);
+                clear.select(clear_side, cx);
+                checkmark.select(check_side, cx);
+            });
+            cx.run_until_parked();
+            side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Test, cx));
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("workshop-surface-design-options").is_none());
+            let field = cx.debug_bounds("workshop-surface-control").unwrap();
+            let arrow = cx.debug_bounds("combobox-arrow").unwrap();
+            let clear = cx.debug_bounds("combobox-clear").unwrap();
+            assert_eq!(arrow.left() < field.center().x, arrow_side == 2);
+            assert_eq!(clear.left() < field.center().x, clear_side == 2);
+            assert!(arrow.right() <= clear.left() || clear.right() <= arrow.left());
+            cx.simulate_click(arrow.center(), Default::default());
+            cx.run_until_parked();
+            let row = cx.debug_bounds("workshop-sdk-combobox-label-0").unwrap_or_else(|| {
+                let events = cx.update(|_, cx| side.read(cx).events_text(cx));
+                panic!("arrow {arrow_side}, clear {clear_side}, mark {check_side}: {events}");
+            });
+            assert!(cx.debug_bounds("workshop-sdk-combobox-label-3").is_some());
+            let mark = cx.debug_bounds("workshop-sdk-combobox-check-0").unwrap();
+            assert_eq!(mark.left() < row.left(), check_side == 2);
+            assert_eq!(cx.debug_bounds("workshop-sdk-combobox-description-0").is_some(), described);
+            cx.simulate_click(row.center(), Default::default());
+            cx.run_until_parked();
+        }
     }
 
     /// ComboBox offers its field's states; pinning `:invalid` gives the field a different border (#397).

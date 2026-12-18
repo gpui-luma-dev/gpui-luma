@@ -1,7 +1,7 @@
 # Menu and selection text
 
 The SDK keeps application identity, display text, and template output separate.
-Selector and SearchSelector accept literal text and localized messages. The other controls
+Selector, SearchSelector and ComboBox accept literal text and localized messages. The other controls
 described here still use literal `SharedString` values.
 
 ## Selector
@@ -60,6 +60,36 @@ The trigger reads `selector.search_icon_position`. The popup reads
 directional mappings as Selector. The popup keeps its empty field hint visible
 on focus by overriding `textfield.focused_placeholder_opacity` to 1.
 
+## ComboBox
+
+```rust
+ComboBoxBuilder::from_selector_items("quality", [
+    SelectorItem::new("high")
+        .label(Label::new(msg_quality()).description(msg_quality_description()))
+        .selected(true),
+    SelectorItem::new("standard").label(msg_standard()),
+])
+.placeholder(msg_select_quality())
+.no_matches_text(msg_no_matches())
+.spawn(cx)
+```
+
+The field displays the selected title. Only the popup shows descriptions.
+Changing language translates the selected title. During editing, the field
+keeps the typed query and filters the new titles, even if the query exactly
+matched a previous title. Zero matches keeps the popup open.
+
+On blur, an exact match commits, an empty query clears the selection, and
+an unmatched query restores the previous selection in the current language.
+Use `selected_id()` to read the committed ID. Replacing choices with
+`set_selector_items` keeps that ID if present and preserves any active query.
+`ComboBoxBuilder::new` still accepts plain `SelectionItem` values.
+
+Set `combobox.arrow_position`, `combobox.clear_button_position` and
+`floating_menu.checkmark_position` independently. Each accepts `left`,
+`right` or a direction map such as `{ ltr: right, rtl: left }`. When both
+buttons share a side, the arrow sits closest to the edge.
+
 ## Identity and events
 
 Use a unique, stable item ID for application state and commands. Labels can
@@ -98,13 +128,13 @@ content without changing what callbacks receive.
 The SDK owns these semantics across looks. `SelectionItem::new` and its import
 paths are unchanged. Add `description: None` to existing struct literals or use
 the constructor. Exhaustive patterns must include the new field or use `..`.
-Build SearchSelector on the UI thread, since it can retain localized messages.
+Build SearchSelector and ComboBox on the UI thread because they can retain localized messages.
 `label_text()` provides the same plain text to filtering, templates and events.
 The changes preserve callback signatures and introduce no serialized data changes.
 
 ## Deferred work
 
-Before supporting live changes in ComboBox and Autocomplete, decide how to refresh
+Before supporting live changes in Autocomplete, decide how to refresh
 a committed value without overwriting an in-progress query. Review search
 matching, measured text widths, empty results and split-button accessibility
 instructions together. Keep language-specific rules out of look styles.

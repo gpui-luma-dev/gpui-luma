@@ -36,7 +36,8 @@ pub(super) struct FieldValues {
     pub typography: crate::theme::LumaTextStyle,
     pub font_family: gpui::SharedString,
     pub min_height: f32,
-    pub padding_x: f32,
+    pub padding_left: f32,
+    pub padding_right: f32,
     pub padding_y: f32,
     pub gap: f32,
     pub radius: f32,
@@ -65,7 +66,8 @@ impl FieldValues {
             typography: input_typography(root),
             font_family: root.font_family_name(),
             min_height: root.height().unwrap_or(0.0),
-            padding_x: root.number("padding_x"),
+            padding_left: root.number("padding_x") + root.number("content_inset_left"),
+            padding_right: root.number("padding_x") + root.number("content_inset_right"),
             padding_y: root.number("padding_y"),
             gap: root.gap().unwrap_or(0.0),
             radius: root.radius().unwrap_or(0.0),
@@ -319,7 +321,8 @@ impl TextFieldTemplate for ThemedTextFieldTemplate {
             .h(px(look.min_height))
             .flex()
             .items_center()
-            .px(px(look.padding_x))
+            .pl(px(look.padding_left))
+            .pr(px(look.padding_right))
             .py(px(look.padding_y))
             .bg(look.background)
             .border(px(look.border_width))

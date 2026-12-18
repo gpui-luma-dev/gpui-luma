@@ -6,6 +6,9 @@ textfield {
   height       = metrics.control.control_height
   padding_x    = metrics.control.padding_x
   padding_y    = metrics.control.padding_y
+  /// Extra space inside the field for buttons supplied by its host.
+  content_inset_left: length = 0
+  content_inset_right: length = 0
   gap          = metrics.control.gap
   radius       = exact(metrics.control.radius)
   border_width = exact(metrics.border_width)

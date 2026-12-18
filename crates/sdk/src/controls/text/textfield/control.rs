@@ -748,7 +748,7 @@ impl Render for TextFieldControl {
                             &[run],
                             None,
                         );
-                        let x_offset = canvas_look.padding_x
+                        let x_offset = canvas_look.padding_left
                             + if has_prefix_icon {
                                 canvas_look.icon_size + canvas_look.gap
                             } else {
@@ -756,7 +756,7 @@ impl Render for TextFieldControl {
                             };
                         let text_viewport = Bounds::from_corners(
                             point(bounds.left() + px(x_offset), bounds.top()),
-                            point(bounds.right() - px(canvas_look.padding_x), bounds.bottom()),
+                            point(bounds.right() - px(canvas_look.padding_right), bounds.bottom()),
                         );
                         TextFieldLayoutCache {
                             bounds,
