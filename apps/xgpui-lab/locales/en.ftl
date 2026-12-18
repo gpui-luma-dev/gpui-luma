@@ -65,6 +65,7 @@ table-today = Edited today
 table-yesterday = Edited yesterday
 table-review = Awaiting review
 table-moving = Moving { $count } rows
+table-selected = { $selected } of { $total } selected
 pager-navigation = Pagination
 pager-position = Page { $current } of { $total }
 pager-size = Page size

@@ -42,7 +42,7 @@ pub(super) struct PagerSurface {
     style_picker: ControlGroup<ControlGroupItem>,
 }
 
-fn parameters(show_labels: bool) -> PagerTemplateParameters {
+pub(super) fn parameters(show_labels: bool) -> PagerTemplateParameters {
     use messages::*;
     PagerTemplateParameters::default()
         .aria_label(msg_pager_navigation())

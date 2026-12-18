@@ -306,6 +306,40 @@ Build `PagerTemplateParameters` on the UI thread with its builder methods.
 Its retained labels and formatter result use `UiText`, and the formatter is
 optional. Event indices and serialization are unchanged.
 
+## Paging Table
+
+Use the same localized rows and headers as Scrolling Table. Pass a Pager
+configured as above. Paging Table supplies the page index, count and size
+and keeps the Pager's style, template and accessible names.
+
+```rust
+PagingTableBuilder::new(
+    files.paged(10),
+    pager.page_size_label(msg_pager_size()).page_size_options([10, 25, 50]),
+)
+.selection_summary(msg_table_selected)
+.spawn(cx)
+```
+
+```ftl
+table-selected = { $selected } of { $total } selected
+```
+
+Manual pages show the chosen number of rows. Add `.fill_height()` to fit
+the page to the available height and hide the picker. The default row
+template measures descriptions on the current page. Call
+`list.invalidate_measurements(cx)` after changing external label content.
+An explicit `.visible_rows(n)` takes precedence over automatic sizing.
+Use `set_auto_page_size(false, cx)` to restore the last manual size and
+choices. A visible active row stays on screen when the size changes.
+
+The SDK no longer supplies English footer text. Existing builders compile.
+Supply the size label to show the picker and opt into a summary to report
+selected and total counts across all pages. Explicit Pager info text or a
+custom info slot takes precedence. `set_selection_summary_visible(false, cx)`
+hides a configured summary without clearing selection. Page indices and
+events are unchanged.
+
 ## Scrolling Table
 
 Keep row keys independent of the localized headers and cells. Use the same

@@ -26,56 +26,17 @@ use crate::theme::Look;
 
 /// The `.lss` states a row reads, and `focused` for the frame.
 const STATES: [&str; 5] = ["hover", "pressed", "focused", "selected", "disabled"];
-/// Row names, with ascenders and descenders.
-const NAMES: [&str; 6] = [
-    "Quarterly budget",
-    "Typography study",
-    "Shipping log",
-    "Playground sketch",
-    "Legacy backup",
-    "Holiday photo",
-];
 /// Rows in the live table, and in a matrix cell's.
 const ROWS: usize = 48;
 const CELL_ROWS: usize = 3;
 
-/// The live table's size on the stage at actual size, which can be dragged: the paging table's fits eight
-/// rows and its pager. Scrolling rows grow to fit their descriptions.
+/// Initial stage dimensions. Manual pages take their height from the rows.
 const PAGING_STAGE: (f32, f32) = (610., 385.);
 const SCROLLING_STAGE: (f32, f32) = (460., 321.);
 
 pub(super) struct Row {
     id: usize,
-    descriptions: Option<Rc<Cell<bool>>>,
-}
-
-fn paging_name(row: &Row) -> String {
-    format!("{} {:02}", NAMES[(row.id - 1) % NAMES.len()], row.id)
-}
-
-fn table_builder(id: impl Into<SharedString>, count: usize) -> table::TableBuilder<Row> {
-    table::TableBuilder::new_typed(id)
-        .items((1..=count).map(|id| Row { id, descriptions: None }))
-        .row_label(paging_name)
-        .grid_view([
-            table::TableColumn::fixed(
-                "ID",
-                64.,
-                table::default_numeric_column_template(|row: &Row| row.id.to_string()),
-            ),
-            table::TableColumn::fill("Name", table::default_text_column_template(paging_name)),
-            table::TableColumn::fixed(
-                "Category",
-                120.,
-                table::default_text_column_template(|row: &Row| {
-                    if row.id.is_multiple_of(2) {
-                        "Spreadsheet"
-                    } else {
-                        "Image"
-                    }
-                }),
-            ),
-        ])
+    descriptions: Rc<Cell<bool>>,
 }
 
 impl Row {
@@ -90,7 +51,7 @@ impl Row {
             4 => msg_table_backup(id),
             _ => msg_table_photo(id),
         });
-        if self.descriptions.as_ref().is_some_and(|details| details.get()) {
+        if self.descriptions.get() {
             label.description(match id % 3 {
                 0 => msg_table_review(),
                 1 => msg_table_today(),
@@ -102,14 +63,10 @@ impl Row {
     }
 }
 
-fn scrolling_builder(
-    id: impl Into<SharedString>,
-    count: usize,
-    descriptions: &Rc<Cell<bool>>,
-) -> table::TableBuilder<Row> {
+fn table_builder(id: impl Into<SharedString>, count: usize, descriptions: &Rc<Cell<bool>>) -> table::TableBuilder<Row> {
     use messages::*;
     table::TableBuilder::new_typed(id)
-        .items((1..=count).map(|id| Row { id, descriptions: Some(descriptions.clone()) }))
+        .items((1..=count).map(|id| Row { id, descriptions: descriptions.clone() }))
         .aria_label(msg_table_files())
         .row_label(Row::display_label)
         .group_label(msg_table_moving)
@@ -186,13 +143,17 @@ impl TableTheme for PinnedTableTheme {
     }
 }
 
-enum TableKind {
-    Paging,
-    Scrolling { language: Choice, content: Choice, descriptions: Rc<Cell<bool>> },
+struct PagingOptions {
+    sizing: Choice,
+    summary: Choice,
+    automatic: Rc<Cell<bool>>,
 }
 
 pub(super) struct TableSurface {
-    kind: TableKind,
+    language: Choice,
+    content: Choice,
+    descriptions: Rc<Cell<bool>>,
+    paging: Option<PagingOptions>,
     /// The page's control: the paging table, or the table itself.
     view: AnyView,
     table: Entity<TableControl<Row>>,
@@ -201,22 +162,21 @@ pub(super) struct TableSurface {
 }
 
 impl TableSurface {
-    pub(super) fn make_paging(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let paging = table::PagingTableBuilder::new(
-            table_builder("workshop-sdk-paging-table", ROWS).paged(8).fill_height(),
-            pager::PagerBuilder::new("workshop-sdk-table-pager").page_size_options([8, 16, 24]),
-        )
-        .spawn(cx);
-        let table = paging.read(cx).list().clone();
-        Box::new(Self { kind: TableKind::Paging, view: paging.into(), table, cells: RefCell::default() })
+    pub(super) fn make_paging(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        Self::make(true, look, cx)
     }
 
     pub(super) fn make_scrolling(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("scrolling-table", look, cx);
+        Self::make(false, look, cx)
+    }
+
+    fn make(paged: bool, look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let id = if paged { "paging-table" } else { "scrolling-table" };
+        let language = language_picker(id, look, cx);
         let descriptions = Rc::new(Cell::new(true));
         let details = descriptions.clone();
         let content = Choice::new(
-            "scrolling-table-content",
+            format!("{id}-content"),
             "Content",
             look,
             labels(&["Label only", "Label + description"]),
@@ -228,28 +188,54 @@ impl TableSurface {
                 cx.notify();
             },
         );
-        let table = scrolling_builder("workshop-sdk-scrolling-table", ROWS, &descriptions)
-            .scroll_mode(table::TableScrollMode::ScrollSmooth)
-            .fill_height()
-            .spawn(cx);
+        let builder = table_builder(format!("workshop-sdk-{id}"), ROWS, &descriptions).fill_height();
+        let (view, table, paging): (AnyView, _, _) = if paged {
+            let pager = pager::new("workshop-sdk-table-pager")
+                .template_parameters(super::pager_surface::parameters(false))
+                .page_size_options([3, 4, 5]);
+            let paging = table::PagingTableBuilder::new(builder.paged(4), pager)
+                .selection_summary(messages::msg_table_selected)
+                .spawn(cx);
+            let table = paging.read(cx).list().clone();
+            let automatic = Rc::new(Cell::new(true));
+            let fit = automatic.clone();
+            let target = paging.clone();
+            let sizing = Choice::new(
+                "paging-table-sizing",
+                "Page sizing",
+                look,
+                labels(&["Automatic", "Manual"]),
+                0,
+                cx,
+                move |_, index, cx| {
+                    fit.set(index == 0);
+                    target.update(cx, |paging, cx| paging.set_auto_page_size(fit.get(), cx));
+                    cx.notify();
+                },
+            );
+            let target = paging.clone();
+            let summary = Choice::new(
+                "paging-table-summary",
+                "Selection summary",
+                look,
+                labels(&["Show", "Hide"]),
+                0,
+                cx,
+                move |_, index, cx| {
+                    target.update(cx, |paging, cx| paging.set_selection_summary_visible(index == 0, cx));
+                },
+            );
+            (paging.into(), table, Some(PagingOptions { sizing, summary, automatic }))
+        } else {
+            let table = builder.scroll_mode(table::TableScrollMode::ScrollSmooth).spawn(cx);
+            (table.clone().into(), table, None)
+        };
         table.update(cx, |table, cx| {
             table.set_row_key(|row| row.id.to_string(), cx).expect("unique file IDs");
             table.set_row_reordering(true, cx).expect("file IDs configured");
         });
         cx.observe_global::<Localizer>(|side, cx| side.bind_control(cx)).detach();
-        Box::new(Self {
-            kind: TableKind::Scrolling { language, content, descriptions },
-            view: table.clone().into(),
-            table,
-            cells: RefCell::default(),
-        })
-    }
-
-    fn stage(&self) -> (f32, f32) {
-        match self.kind {
-            TableKind::Paging => PAGING_STAGE,
-            TableKind::Scrolling { .. } => SCROLLING_STAGE,
-        }
+        Box::new(Self { language, content, descriptions, paging, view, table, cells: RefCell::default() })
     }
 
     /// The SDK table, for tests.
@@ -261,9 +247,10 @@ impl TableSurface {
 
 impl SurfaceControl for TableSurface {
     fn title(&self) -> &'static str {
-        match self.kind {
-            TableKind::Paging => "Paging Table",
-            TableKind::Scrolling { .. } => "Scrolling Table",
+        if self.paging.is_some() {
+            "Paging Table"
+        } else {
+            "Scrolling Table"
         }
     }
 
@@ -272,26 +259,42 @@ impl SurfaceControl for TableSurface {
     }
 
     fn options(&self) -> Option<AnyElement> {
-        let TableKind::Scrolling { language, .. } = &self.kind else {
-            return None;
-        };
-        Some(language.clone().into_any_element())
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(16.))
+                .child(self.language.clone())
+                .when_some(self.paging.as_ref(), |options, paging| options.child(paging.sizing.clone()))
+                .into_any_element(),
+        )
     }
 
     fn design_options(&self) -> Option<AnyElement> {
-        let TableKind::Scrolling { content, .. } = &self.kind else {
-            return None;
-        };
-        Some(content.clone().into_any_element())
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(16.))
+                .child(self.content.clone())
+                .when_some(self.paging.as_ref(), |options, paging| options.child(paging.summary.clone()))
+                .into_any_element(),
+        )
     }
 
-    /// The table fills the size the stage gives it, which can be dragged.
     fn stage_width(&self) -> Option<f32> {
-        Some(self.stage().0)
+        Some(if self.paging.is_some() {
+            PAGING_STAGE.0
+        } else {
+            SCROLLING_STAGE.0
+        })
     }
 
     fn stage_height(&self) -> Option<f32> {
-        Some(self.stage().1)
+        match &self.paging {
+            Some(paging) => paging.automatic.get().then_some(PAGING_STAGE.1),
+            None => Some(SCROLLING_STAGE.1),
+        }
     }
 
     fn bind(&self, theme: Theme, pinned: Option<&StateSet>, cx: &mut App) {
@@ -342,16 +345,11 @@ impl SurfaceControl for TableSurface {
             .borrow_mut()
             .entry(id.clone())
             .or_insert_with(|| {
-                match &self.kind {
-                    TableKind::Paging => table_builder(id, CELL_ROWS),
-                    TableKind::Scrolling { descriptions, .. } => {
-                        let builder = scrolling_builder(id, CELL_ROWS, descriptions);
-                        if descriptions.get() {
-                            builder.visible_row_height(64_f32)
-                        } else {
-                            builder
-                        }
-                    }
+                let builder = table_builder(id, CELL_ROWS, &self.descriptions);
+                if self.descriptions.get() {
+                    builder.visible_row_height(64_f32)
+                } else {
+                    builder
                 }
                 .selected_index(1)
                 .visible_rows(CELL_ROWS)
@@ -378,6 +376,89 @@ mod tests {
     use crate::workshop::tests_support::open_surface;
 
     #[test]
+    fn paging_table_sizes_localized_rows_and_keeps_selection_and_manual_size() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "paging-table");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (table, language, sizing, content, summary) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<TableSurface>().unwrap();
+            (
+                surface.table(),
+                surface.language.clone(),
+                surface.paging.as_ref().unwrap().sizing.clone(),
+                surface.content.clone(),
+                surface.paging.as_ref().unwrap().summary.clone(),
+            )
+        });
+        let automatic = cx.update(|_, cx| table.read(cx).page_size().unwrap());
+        assert!(cx.debug_bounds("pager-size").is_none());
+        let info = cx.debug_bounds("pager-info").unwrap();
+        let next = cx.debug_bounds("pager-nav-next-1").unwrap();
+        assert!(info.left() < next.left());
+        let tall = cx.debug_bounds("table-motion-1").unwrap().size.height;
+        assert_eq!(automatic, 5);
+        assert!(cx.debug_bounds("table-motion-5").unwrap().bottom() <= info.top());
+        cx.simulate_click(next.center(), Default::default());
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(table.read(cx).current_page(), 1);
+            table.update(cx, |table, cx| {
+                table.set_selected_indices([0, automatic + 1], cx);
+                table.set_active_index(Some(automatic + 1), cx);
+            });
+            language.select(1, cx);
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("table-column-0").unwrap().left() > cx.debug_bounds("table-column-1").unwrap().left());
+        assert!(cx.debug_bounds("pager-info").unwrap().left() > cx.debug_bounds("pager-nav-next-2").unwrap().left());
+        cx.update(|_, cx| sizing.select(1, cx));
+        cx.run_until_parked();
+        cx.update(|_, cx| assert_eq!(table.read(cx).page_size(), Some(4)));
+        let size = cx.debug_bounds("pager-size").unwrap();
+        cx.simulate_click(size.center(), Default::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("pager-size-1").is_some());
+        table.update(cx, |table, cx| table.set_selected_indices([0, automatic + 1, ROWS - 1], cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("pager-size-1").is_some());
+        cx.simulate_keystrokes("down enter");
+        cx.run_until_parked();
+        let active = automatic + 1;
+        cx.update(|_, cx| {
+            let table = table.read(cx);
+            assert_eq!(table.page_size(), Some(5));
+            assert_eq!(table.current_page(), active / 5);
+            assert_eq!(table.active_index(), Some(active));
+        });
+        assert!(cx.debug_bounds("table-motion-10").unwrap().bottom() <= cx.debug_bounds("pager-info").unwrap().top());
+        cx.update(|_, cx| sizing.select(0, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("pager-size").is_none());
+        side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+        cx.update(|_, cx| content.select(0, cx));
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let list = table.read(cx);
+            let compact = list.page_size().unwrap();
+            assert!(compact > automatic, "{compact} label rows vs {automatic} with descriptions");
+            assert_eq!(list.current_page(), active / compact);
+        });
+        assert!(cx.debug_bounds("table-motion-7").unwrap().size.height < tall);
+        for (choice, visible) in [(1, false), (0, true)] {
+            cx.update(|_, cx| summary.select(choice, cx));
+            cx.run_until_parked();
+            assert_eq!(cx.debug_bounds("pager-info").is_some(), visible);
+        }
+        cx.update(|_, cx| sizing.select(1, cx));
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let table = table.read(cx);
+            assert_eq!(table.page_size(), Some(5));
+            assert_eq!(table.selected_indices(), [0, active, ROWS - 1]);
+        });
+    }
+
+    #[test]
     fn scrolling_table_mirrors_resizing_and_keeps_keyed_rows_when_labels_change() {
         use gpui::{MouseButton::Left, point};
         let mut app = TestAppContext::single();
@@ -385,10 +466,7 @@ mod tests {
         let side = cx.update(|_, cx| page.read(cx).side());
         let (table, language, content) = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<TableSurface>().unwrap();
-            let TableKind::Scrolling { language, content, .. } = &surface.kind else {
-                unreachable!()
-            };
-            (surface.table(), language.clone(), content.clone())
+            (surface.table(), surface.language.clone(), surface.content.clone())
         });
         let first = cx.debug_bounds("table-column-0").unwrap();
         let tall = cx.debug_bounds("table-motion-1").unwrap().size.height;

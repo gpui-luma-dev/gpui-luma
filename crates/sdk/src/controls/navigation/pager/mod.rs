@@ -28,7 +28,6 @@ pub use model::{
     PagerStyle, PagerTemplateParameters, new,
 };
 pub use template::{PagerTemplate, PagerTemplateHandlers, ThemedPagerTemplate, default_pager_template, numeric_page_items};
-pub(crate) use template::{render_info_slot, render_nav_group, render_page_indicator, render_page_size_select};
 
 pub use theme::{PagerTheme, default_pager_theme};
 

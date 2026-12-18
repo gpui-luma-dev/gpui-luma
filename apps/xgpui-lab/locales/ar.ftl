@@ -65,6 +65,7 @@ table-today = عُدّل اليوم
 table-yesterday = عُدّل أمس
 table-review = بانتظار المراجعة
 table-moving = جارٍ نقل الصفوف المحددة ({ $count })
+table-selected = تم تحديد { $selected } من { $total }
 pager-navigation = التنقل بين الصفحات
 pager-position = الصفحة { $current } من { $total }
 pager-size = حجم الصفحة

@@ -109,6 +109,7 @@ impl PagerTemplate for ThemedPagerTemplate {
             .justify_end()
             .gap(px(look.number("group_gap")))
             .py(px(look.number("padding_y")))
+            .text_color(look.color("muted_text"))
             .text_size(px(look.typography(11., 16.).size))
             .line_height(px(look.typography(11., 16.).line_height))
             .children(render_info_slot(model, window, cx))
@@ -207,11 +208,7 @@ fn render_numeric_pager(
     row.child(render_nav_group_trailing(model, look, theme, handlers, model.show_first_last(), window, cx))
 }
 
-pub(crate) fn render_page_indicator(
-    model: &PagerRenderModel<'_>,
-    look: PartView<'_>,
-    cx: &App,
-) -> Option<Stateful<Div>> {
+fn render_page_indicator(model: &PagerRenderModel<'_>, look: PartView<'_>, cx: &App) -> Option<Stateful<Div>> {
     let label = model.page_indicator(cx)?;
     Some(
         div()
@@ -226,7 +223,7 @@ pub(crate) fn render_page_indicator(
     )
 }
 
-pub(crate) fn render_info_slot(model: &PagerRenderModel<'_>, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
+fn render_info_slot(model: &PagerRenderModel<'_>, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     if let Some(info_slot) = model.info_slot {
         return Some(info_slot(model, window, cx));
     }
@@ -234,8 +231,10 @@ pub(crate) fn render_info_slot(model: &PagerRenderModel<'_>, window: &mut Window
     model.info_text.map(|text| {
         div()
             .id("pager-info")
+            .debug_selector(|| "pager-info".to_owned())
             .role(gpui::Role::Status)
             .aria_label(text.clone())
+            .a11y_synthetic_children(|tree| tree.parent_node().set_live(gpui::accesskit::Live::Polite))
             .flex_1()
             .min_w(px(0.))
             .flex()
@@ -246,7 +245,7 @@ pub(crate) fn render_info_slot(model: &PagerRenderModel<'_>, window: &mut Window
     })
 }
 
-pub(crate) fn render_page_size_select(
+fn render_page_size_select(
     model: &PagerRenderModel<'_>,
     look: PartView<'_>,
     handlers: &PagerTemplateHandlers,
@@ -387,7 +386,7 @@ pub(crate) fn render_page_size_select(
         .child(trigger)
 }
 
-pub(crate) fn render_nav_group(
+fn render_nav_group(
     model: &PagerRenderModel<'_>,
     look: PartView<'_>,
     theme: &Arc<dyn PagerTheme>,

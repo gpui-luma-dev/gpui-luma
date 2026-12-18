@@ -16,6 +16,7 @@ pub enum PagerEvent {
 
 pub struct PagerControl {
     model: PagerModel,
+    fallback_info: Option<UiText>,
     focus: FocusHandle,
     focus_subscriptions: crate::infra::focus_report::FocusSubscriptions,
     // Index of the highlighted option while open. The committed size stays unchanged until acceptance.
@@ -36,6 +37,7 @@ impl PagerControl {
         Self {
             focus: cx.focus_handle().tab_stop(builder.model.enabled),
             model: builder.model,
+            fallback_info: None,
             size_cursor: None,
             focus_subscriptions: Default::default(),
         }
@@ -139,8 +141,9 @@ impl PagerControl {
         cx.notify();
     }
 
-    pub(crate) fn has_info_text(&self) -> bool {
-        self.model.info_text.is_some()
+    pub(crate) fn set_fallback_info(&mut self, text: Option<UiText>, cx: &mut Context<Self>) {
+        self.fallback_info = text;
+        cx.notify();
     }
 
     pub fn set_info_text(&mut self, info_text: Option<impl Into<UiText>>, cx: &mut Context<Self>) {
@@ -353,7 +356,7 @@ impl Render for PagerControl {
         if !self.model.enabled && self.focus.is_focused(window) {
             window.blur(cx);
         }
-        let info_text = self.model.info_text.as_ref().map(|text| text.resolve(cx));
+        let info_text = self.model.info_text.as_ref().or(self.fallback_info.as_ref()).map(|text| text.resolve(cx));
         let mut icons = self.model.icons.clone();
         if super::is_rtl(cx) && !self.model.icons_explicit {
             icons.mirror();

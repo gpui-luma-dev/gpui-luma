@@ -41,8 +41,8 @@ where
     pub(super) fn measure_all_rows(model: &TableModel<T>) -> bool {
         // Keep exact extents for pages and arbitrary row templates. Standard scrolling
         // rows are measured by GPUI only around the viewport, including descriptions.
-        (model.visible_rows.is_some() || model.fill_height)
-            && (model.scroll_mode.is_paged() || model.row_template.is_some())
+        model.scroll_mode.is_paged()
+            || ((model.visible_rows.is_some() || model.fill_height) && model.row_template.is_some())
     }
 
     pub(super) fn new_list_state(model: &TableModel<T>, page: usize) -> ListState {
@@ -76,6 +76,7 @@ where
             self.reveal_active_after_measurement |=
                 self.model.active_index.is_some_and(|i| self.is_active_index_in_viewport(i));
         }
+        self.reset_page_measurements();
         self.list_state.remeasure();
         cx.notify();
     }
@@ -156,18 +157,66 @@ where
         self.viewport_page_size(1.0).unwrap_or(1)
     }
 
-    pub(super) fn should_sync_page_size_to_viewport(&self) -> bool {
+    pub(super) fn reset_page_measurements(&mut self) {
+        self.fill_row_height = None;
+        self.page_row_height = 0.;
+        self.page_width = None;
+    }
+
+    pub(in super::super) fn set_auto_page_size(
+        &mut self,
+        automatic: bool,
+        manual_size: Option<usize>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.is_paged() || self.model.visible_rows.is_some() || self.model.fill_height == automatic {
+            return;
+        }
+        // The content and width are unchanged. Keep the natural measurement so the
+        // manual footer starts at its final position, without the automatic stretch.
+        self.model.fill_height = automatic;
+        self.fill_row_height = None;
+        self.list_state.remeasure();
+        cx.notify();
+        if !automatic && let Some(size) = manual_size {
+            self.set_page_size(size, cx);
+        }
+        self.sync_list_state();
+    }
+
+    pub(in super::super) fn should_sync_page_size_to_viewport(&self) -> bool {
         self.model.fill_height && self.is_paged() && self.model.visible_rows.is_none()
     }
 
     pub(super) fn viewport_page_size(&self, scale_factor: f32) -> Option<usize> {
         let viewport_height = self.list_state.viewport_bounds().size.height.as_f32();
         // Fill-height rows paint dividers as border_t inside `.h(...)`.
-        rows_for_viewport_height_border_box(viewport_height, self.token_row_height(scale_factor))
+        rows_for_viewport_height_border_box(
+            viewport_height,
+            self.token_row_height(scale_factor).max(self.page_row_height),
+        )
     }
 
-    /// When fill-height + paged, match `page_size` to the viewport and stretch rows to fill it.
-    pub(super) fn sync_fill_height_page_size(&mut self, window: &Window, cx: &mut Context<Self>) {
+    /// Measure only the current page. Retain its tallest natural height across page changes
+    /// so visiting a shorter page cannot repeatedly change the page boundaries.
+    pub(super) fn sync_page_layout(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.model.visible_row_height.is_none() && self.model.row_template.is_none() {
+            let width = self.list_state.viewport_bounds().size.width;
+            if self.page_width.is_some_and(|last| last != width) {
+                self.invalidate_measurements(cx);
+                return;
+            }
+            self.page_width = Some(width);
+            let measured = (0..self.list_state.item_count())
+                .filter_map(|i| self.list_state.bounds_for_item(i))
+                .map(|bounds| bounds.size.height.as_f32())
+                .fold(0_f32, f32::max);
+            // Ignore pixel rounding of a stretched row.
+            if measured > self.page_row_height && self.fill_row_height.is_none_or(|h| measured > h + 0.5) {
+                self.page_row_height = measured;
+                cx.notify();
+            }
+        }
         if !self.should_sync_page_size_to_viewport() {
             return;
         }

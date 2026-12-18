@@ -97,6 +97,9 @@ where
     wheel_gesture_active: bool,
     /// When fill-height + paged, row height stretched so `page_size` rows fill the viewport.
     fill_row_height: Option<f32>,
+    /// Largest natural row measured on a page at this viewport width, before stretching.
+    page_row_height: f32,
+    page_width: Option<gpui::Pixels>,
     /// Maps each row's drawn state by row index (`set_item_state_override`).
     item_state_override: Option<crate::infra::state::ItemStateOverride<usize>>,
     row_key: Option<keys::RowKeyFn<T>>,
@@ -193,6 +196,8 @@ where
             focus_report: Default::default(),
             wheel_gesture_active: false,
             fill_row_height: None,
+            page_row_height: 0.,
+            page_width: None,
             item_state_override: None,
             row_key: None,
             row_keys: Vec::new(),
@@ -279,6 +284,7 @@ where
             self.selection_anchor = None;
         }
         self.model.items = items;
+        self.reset_page_measurements();
         self.clear_pointer_interaction(cx);
         self.current_page = clamp_page(self.current_page, self.model.items.len(), self.page_size().unwrap_or(1));
         self.sync_list_state();
@@ -355,7 +361,7 @@ where
         }
 
         self.model.scroll_mode = scroll_mode;
-        self.fill_row_height = None;
+        self.reset_page_measurements();
         self.current_page = clamp_page(self.current_page, self.model.items.len(), self.page_size().unwrap_or(1));
         self.sync_list_state();
         cx.notify();
@@ -378,6 +384,9 @@ where
 
         self.current_page = next;
         self.sync_list_state();
+        if self.uniform_row_height.is_none() {
+            self.list_state.remeasure();
+        }
         if emit {
             cx.emit(TableEvent::PageChanged { page: next });
         }
@@ -426,15 +435,14 @@ where
         cx.notify();
     }
 
-    /// Row to keep visible across a page-size change: active when selected (or when nothing is
-    /// selected), otherwise the first selected index.
+    /// Prefer the active row on this page, then a selection on this page.
     fn focus_index_for_page_size_change(&self) -> Option<usize> {
-        if let Some(active) = self.model.active_index
-            && (self.model.selected_indices.is_empty() || self.model.selected_indices.contains(&active))
-        {
-            return Some(active);
-        }
-        self.model.selected_indices.first().copied()
+        let size = self.page_size()?;
+        let visible = |index: &usize| *index / size == self.current_page;
+        self.model
+            .active_index
+            .filter(visible)
+            .or_else(|| self.model.selected_indices.iter().copied().find(visible))
     }
 
     pub fn scroll_to_row(&mut self, index: usize, cx: &mut Context<Self>) {

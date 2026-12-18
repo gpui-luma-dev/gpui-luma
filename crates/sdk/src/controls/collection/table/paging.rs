@@ -1,65 +1,106 @@
-use std::sync::Arc;
+use gpui::{App, AppContext, Context, Entity, EventEmitter, Render, Window, div, prelude::*};
 
-use gpui::{App, AppContext, Context, Entity, EventEmitter, Render, Window, div, prelude::*, px};
-
-use crate::controls::pager::{
-    PagerBuilder, PagerControl, PagerEvent, PagerRenderModel, PagerStyle, PagerTemplate, PagerTemplateHandlers,
-    PagerTheme, default_pager_theme, render_info_slot, render_nav_group, render_page_indicator,
-    render_page_size_select,
-};
-
+use crate::controls::pager::{PagerBuilder, PagerControl, PagerEvent};
+use crate::infra::label::UiText;
 use super::control::{TableControl, TableEvent};
 use super::model::TableBuilder;
-use crate::style::PartRead;
+
+type SelectionSummary = Box<dyn Fn(usize, usize) -> UiText>;
 
 pub type PagingTable<T> = Entity<PagingTableControl<T>>;
 
 pub struct PagingTableControl<T: 'static> {
     list: Entity<TableControl<T>>,
     pager: Entity<PagerControl>,
-}
-
-/// Show the table's page, size and selection count on its pager.
-fn follow_table<T: 'static>(list: &Entity<TableControl<T>>, pager: &Entity<PagerControl>, cx: &mut App) {
-    let list = list.read(cx);
-    let (selected, total) = (list.selected_indices().len(), list.items().len());
-    let page = list.page_size().map(|size| (size, list.page_count(), list.current_page()));
-    pager.update(cx, |pager, cx| {
-        if let Some((page_size, page_count, current_page)) = page {
-            pager.set_page_count(page_count, cx);
-            pager.set_page_size(page_size, cx);
-            pager.set_page(current_page, cx);
-        }
-        // A pager with no count line gets one at the first selection, and keeps it.
-        if selected > 0 || pager.has_info_text() {
-            pager.set_info_text(Some(selection_summary(selected, total)), cx);
-        }
-    });
+    summary: Option<SelectionSummary>,
+    show_summary: bool,
+    counts: Option<(usize, usize)>,
+    // Retain the user's last manual size and choices while the viewport controls the size.
+    manual: Option<(usize, Vec<usize>)>,
+    pager_enabled: bool,
 }
 
 impl<T: 'static> PagingTableControl<T> {
     pub fn new(list: Entity<TableControl<T>>, pager: Entity<PagerControl>, cx: &mut Context<Self>) -> Self {
-        let pager_clone = pager.clone();
-        cx.observe(&list, move |_, list, cx| follow_table(&list, &pager_clone, cx)).detach();
+        Self::with_summary(list, pager, None, cx)
+    }
 
-        let list_clone = list.clone();
-        cx.subscribe(&pager, move |_, _, event, cx| {
-            list_clone.update(cx, |list_control, cx| {
-                if let PagerEvent::PageChanged { page } = event {
-                    list_control.change_page(*page, true, cx);
-                } else if let PagerEvent::PageSizeChanged { page_size } = event {
-                    list_control.change_page_size(*page_size, true, cx);
+    fn with_summary(
+        list: Entity<TableControl<T>>,
+        pager: Entity<PagerControl>,
+        summary: Option<SelectionSummary>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        cx.observe(&list, |this, _, cx| this.sync_pager(cx)).detach();
+        cx.subscribe(&pager, |this, _, event, cx| {
+            this.list.update(cx, |list, cx| {
+                if !list.is_enabled() {
+                    return;
+                }
+                match event {
+                    PagerEvent::PageChanged { page } => list.change_page(*page, true, cx),
+                    PagerEvent::PageSizeChanged { page_size } if !list.should_sync_page_size_to_viewport() => {
+                        list.change_page_size(*page_size, true, cx)
+                    }
+                    _ => {}
                 }
             });
         })
         .detach();
+        cx.subscribe(&list, |_, _, event, cx| cx.emit(event.clone())).detach();
 
-        cx.subscribe(&list, |_, _, event, cx| {
-            cx.emit(event.clone());
-        })
-        .detach();
+        let pager_enabled = pager.read(cx).is_enabled();
+        let mut this = Self { list, pager, summary, show_summary: true, counts: None, manual: None, pager_enabled };
+        this.sync_pager(cx);
+        this
+    }
 
-        Self { list, pager }
+    fn sync_pager(&mut self, cx: &mut Context<Self>) {
+        let list = self.list.read(cx);
+        let enabled = list.is_enabled() && self.pager_enabled;
+        let automatic = list.should_sync_page_size_to_viewport();
+        let (size, pages, page) = (list.page_size(), list.page_count(), list.current_page());
+        let counts = self.show_summary.then_some((list.selected_indices().len(), list.items().len()));
+        self.pager.update(cx, |pager, cx| {
+            pager.set_enabled(enabled, cx);
+            if let Some(size) = size {
+                if automatic && self.manual.is_none() {
+                    self.manual = Some((size, pager.page_size_options().to_vec()));
+                    pager.set_page_size_options([], cx);
+                } else if !automatic && let Some((_, options)) = self.manual.take() {
+                    pager.set_page_size_options(options, cx);
+                }
+                pager.set_page_count(pages, cx);
+                // Re-selecting the current size dismisses the picker. Hover and selection must leave it open.
+                if pager.page_size() != size {
+                    pager.set_page_size(size, cx);
+                }
+                pager.set_page(page, cx);
+            }
+            if let Some(summary) = &self.summary
+                && self.counts != counts
+            {
+                self.counts = counts;
+                pager.set_fallback_info(counts.map(|(selected, total)| summary(selected, total)), cx);
+            }
+        });
+    }
+
+    /// Show or hide the configured selection summary without changing the selection or custom Pager info.
+    pub fn set_selection_summary_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
+        self.show_summary = visible;
+        self.sync_pager(cx);
+    }
+
+    /// Fit the page to the available height, or restore the last manual size and picker.
+    /// An explicit visible row count takes precedence. This setter is silent.
+    pub fn set_auto_page_size(&mut self, automatic: bool, cx: &mut Context<Self>) {
+        let manual_size = self.manual.as_ref().map(|(size, _)| *size);
+        self.list.update(cx, |list, cx| {
+            list.set_auto_page_size(automatic, manual_size, cx);
+        });
+        self.sync_pager(cx);
+        cx.notify();
     }
 
     pub fn list(&self) -> &Entity<TableControl<T>> {
@@ -95,63 +136,12 @@ impl<T: 'static> Render for PagingTableControl<T> {
     }
 }
 
-struct TablePagerTemplate {
-    theme: Arc<dyn PagerTheme>,
-}
-
-impl TablePagerTemplate {
-    fn new(theme: Arc<dyn PagerTheme>) -> Self {
-        Self { theme }
-    }
-}
-
-impl PagerTemplate for TablePagerTemplate {
-    fn render(
-        &self,
-        model: &PagerRenderModel<'_>,
-        handlers: PagerTemplateHandlers,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> gpui::AnyElement {
-        let resolved =
-            crate::controls::pager::resolve_pager(&self.theme.style(), model.enabled, PagerStyle::MinimalEdge);
-        let look = resolved.root();
-
-        div()
-            .w_full()
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(look.number("group_gap")))
-            .py(px(look.number("padding_y")))
-            .text_color(look.color("muted_text"))
-            .text_size(px(look.typography(11.0, 16.0).size))
-            .line_height(px(look.typography(11.0, 16.0).line_height))
-            .child(
-                render_info_slot(model, window, cx).unwrap_or_else(|| div().flex_1().min_w(px(0.0)).into_any_element()),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(look.number("group_gap")))
-                    .when(!model.page_size_options.is_empty(), |slot| {
-                        slot.child(render_page_size_select(model, look, &handlers, cx))
-                    })
-                    .children(render_page_indicator(model, look, cx))
-                    .child(render_nav_group(model, look, &self.theme, &handlers, true, window, cx)),
-            )
-            .into_any_element()
-    }
-}
-
 pub struct PagingTableBuilder<T: 'static> {
     callbacks: crate::infra::callbacks::EventCallbacks<crate::controls::table::TableEvent>,
 
     list_builder: TableBuilder<T>,
     pager_builder: PagerBuilder,
+    summary: Option<SelectionSummary>,
 }
 
 impl<T: 'static> PagingTableBuilder<T> {
@@ -461,7 +451,14 @@ impl<T: 'static> PagingTableBuilder<T> {
     }
 
     pub fn new(list_builder: TableBuilder<T>, pager_builder: PagerBuilder) -> Self {
-        Self { callbacks: Default::default(), list_builder, pager_builder }
+        Self { callbacks: Default::default(), list_builder, pager_builder, summary: None }
+    }
+
+    /// Supply a localized status for the selected and total row counts across all pages.
+    /// Omitted by default. Explicit Pager info text or a custom info slot takes precedence.
+    pub fn selection_summary<U: Into<UiText>>(mut self, summary: impl Fn(usize, usize) -> U + 'static) -> Self {
+        self.summary = Some(Box::new(move |selected, total| summary(selected, total).into()));
+        self
     }
 
     /// Fill the parent height; see [`TableBuilder::fill_height`].
@@ -478,47 +475,12 @@ impl<T: 'static> PagingTableBuilder<T> {
 
     pub fn spawn(mut self, cx: &mut impl AppContext) -> PagingTable<T> {
         let callbacks = std::mem::take(&mut self.callbacks);
-        let control = {
-            let fill_height = self.list_builder.model.fill_height;
-            let list = self.list_builder.spawn(cx);
-
-            let (current_page, page_count, page_size, selected_count, total_rows) = list.read_with(cx, |list, _| {
-                (
-                    list.current_page(),
-                    list.page_count(),
-                    list.page_size().unwrap_or(10),
-                    list.selected_indices().len(),
-                    list.items().len(),
-                )
-            });
-
-            let mut pager_builder = self.pager_builder;
-            // Viewport-driven page size: hide the manual "rows per page" control.
-            if fill_height {
-                pager_builder = pager_builder.page_size_options([]);
-            } else if pager_builder.model.template_parameters.page_size_label.is_none() {
-                pager_builder = pager_builder.page_size_label("Rows per page");
-            }
-            let pager_theme = pager_builder.model.theme.clone().unwrap_or_else(default_pager_theme);
-            pager_builder = pager_builder.style(PagerStyle::MinimalEdge);
-            pager_builder = pager_builder.template(Arc::new(TablePagerTemplate::new(pager_theme)));
-
-            let pager = pager_builder
-                .current_page(current_page)
-                .page_count(page_count)
-                .page_size(page_size)
-                .info_text(selection_summary(selected_count, total_rows))
-                .spawn(cx);
-
-            cx.new(|cx| PagingTableControl::new(list, pager, cx))
-        };
+        let list = self.list_builder.spawn(cx);
+        let pager = self.pager_builder.spawn(cx);
+        let control = cx.new(|cx| PagingTableControl::with_summary(list, pager, self.summary, cx));
         callbacks.bind(&control, cx);
         control
     }
-}
-
-fn selection_summary(selected_count: usize, total_rows: usize) -> String {
-    format!("{} of {} row(s) selected.", selected_count, total_rows)
 }
 
 #[cfg(test)]
@@ -529,6 +491,74 @@ mod silent_setter_tests {
 
     use super::*;
     use crate::controls::pager::PagerBuilder;
+
+    #[test]
+    fn table_preserves_pager_template_and_optional_status() {
+        use crate::controls::pager::PagerStyle;
+        use crate::controls::table::TableSelectionMode;
+        struct Surface(PagingTable<usize>);
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().child(self.0.clone())
+            }
+        }
+        for (summary, custom_info, expected) in
+            [(false, false, None), (true, false, Some("2/12")), (true, true, Some("custom"))]
+        {
+            let mut app = TestAppContext::single();
+            let rendered = Arc::new(Mutex::new(None));
+            let output = rendered.clone();
+            let (surface, cx) = app.add_window_view(move |_, cx| {
+                let list =
+                    TableBuilder::new_typed("items").items(0..12).paged(3).selection_mode(TableSelectionMode::Extended);
+                let pager = PagerBuilder::new("footer")
+                    .style(PagerStyle::Numeric)
+                    .info_text_opt(custom_info.then_some("custom"))
+                    .with_template_modifier(move |root, model| {
+                        *output.lock().unwrap() = Some((model.style, model.info_text.map(ToString::to_string)));
+                        root
+                    });
+                let mut builder = PagingTableBuilder::new(list, pager);
+                if summary {
+                    builder = builder.selection_summary(|selected, total| format!("{selected}/{total}"));
+                }
+                Surface(builder.spawn(cx))
+            });
+            cx.run_until_parked();
+            let (table, pager) = cx.update(|_, cx| {
+                let view = surface.read(cx).0.read(cx);
+                (view.list().clone(), view.pager().clone())
+            });
+            table.update(cx, |list, cx| {
+                list.set_selected_indices([0, 10], cx);
+                list.set_page(3, cx);
+                list.set_enabled(false, cx);
+            });
+            cx.run_until_parked();
+            assert_eq!(*rendered.lock().unwrap(), Some((PagerStyle::Numeric, expected.map(str::to_owned))));
+            assert!(cx.debug_bounds("pager-size").is_none(), "no size label supplied");
+            cx.update(|_, cx| {
+                let pager = pager.read(cx);
+                assert!(!pager.is_enabled());
+                assert_eq!((pager.current_page(), pager.page_count(), pager.page_size()), (3, 4, 3));
+            });
+            table.update(cx, |list, cx| {
+                list.set_enabled(true, cx);
+                list.set_items(0..2, cx).unwrap();
+            });
+            cx.run_until_parked();
+            cx.update(|_, cx| {
+                let pager = pager.read(cx);
+                assert!(pager.is_enabled());
+                assert_eq!((pager.current_page(), pager.page_count()), (0, 1));
+            });
+            if summary && !custom_info {
+                assert_eq!(rendered.lock().unwrap().as_ref().unwrap().1.as_deref(), Some("1/2"));
+            }
+            app.quit();
+            app.run_until_parked();
+        }
+    }
 
     /// A setter reports nothing, and the pager still follows the table; the pager's own picks are reported (#409).
     #[test]

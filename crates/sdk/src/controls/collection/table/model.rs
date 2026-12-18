@@ -845,9 +845,8 @@ where
     /// Fill the parent height instead of using a content-sized shell.
     ///
     /// Intended for pane/split layouts. The shell uses `h_full` unless [`Self::visible_rows`]
-    /// is also set. For paged lists, `page_size` is recalculated from the tableport on
-    /// resize and row heights are stretched so the page fills the viewport flush (pager updates
-    /// with the new page size).
+    /// is also set. Paged tables fit whole rows to the viewport and distribute spare height
+    /// across the page. Standard rows account for their measured label and description.
     pub fn fill_height(mut self) -> Self {
         self.model.fill_height = true;
         self

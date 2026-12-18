@@ -49,7 +49,7 @@ where
         let has_header = self.model.grid_header || self.model.header_template.is_some();
         let visible_rows =
             effective_visible_rows(self.model.visible_rows, self.model.scroll_mode, self.model.fill_height);
-        let row_height = visible_row_height(&row_layout, self.model.visible_row_height);
+        let row_height = visible_row_height(&row_layout, self.model.visible_row_height).max(self.page_row_height);
         let body_rows_height = visible_rows
             .map(|count| layout_body_rows_height(count, row_height, row_style.root().number("row_divider_width")));
         let shell_height = visible_rows.map(|count| compute_shell_height(count, row_height, &style, has_header));
@@ -152,7 +152,12 @@ where
             cells
         };
 
-        let row_height = self.fill_row_height.or(self.model.visible_row_height);
+        // Standard rows can grow past the distributed minimum for descriptions.
+        let row_height = if is_custom || self.model.visible_row_height.is_some() {
+            self.fill_row_height.or(self.model.visible_row_height)
+        } else {
+            None
+        };
         let row = render_table_row(
             self.row_keys
                 .get(index)
@@ -314,7 +319,7 @@ where
                 }
             }));
 
-        let sync_page_size = self.should_sync_page_size_to_viewport();
+        let sync_page_size = self.is_paged() && self.uniform_row_height.is_none();
         let entity = cx.entity();
         let mut root = div().w_full();
         if render_model.shell_height.is_none() {
@@ -324,7 +329,7 @@ where
             root = root.on_children_prepainted(move |_child_bounds, window, cx| {
                 entity.update(cx, |this, cx| {
                     if sync_page_size {
-                        this.sync_fill_height_page_size(window, cx);
+                        this.sync_page_layout(window, cx);
                     }
                     this.sync_uniform_row_hints(cx);
                     if std::mem::take(&mut this.reveal_active_after_measurement)
