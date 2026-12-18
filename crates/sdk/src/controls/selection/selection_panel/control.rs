@@ -348,17 +348,15 @@ where
             return;
         }
 
-        let next = if first {
-            Some(0)
-        } else {
-            Some(self.model.visible_indices.len() - 1)
-        };
+        let next = if first { 0 } else { self.model.visible_indices.len() - 1 };
+        self.move_to_row(next, cx);
+    }
 
-        if self.state.set_active_visible_index(next) {
-            if let Some(active_visible_index) = self.state.active_visible_index() {
-                self.popup_surface.ensure_item_visible(active_visible_index, cx);
-            }
-            cx.emit(SelectionPanelEvent::ActiveItemChanged { visible_index: self.state.active_visible_index() });
+    fn move_to_row(&mut self, next: usize, cx: &mut Context<Self>) {
+        // The user may have scrolled away from the active row without changing it.
+        self.popup_surface.ensure_item_visible(next, cx);
+        if self.state.set_active_visible_index(Some(next)) {
+            cx.emit(SelectionPanelEvent::ActiveItemChanged { visible_index: Some(next) });
             cx.notify();
         }
     }
@@ -514,15 +512,8 @@ where
             return;
         }
 
-        let page = self.popup_surface.visible_row_count().max(1);
         let current = self.state.active_visible_index().unwrap_or(0);
-        let next = (current + page).min(self.model.visible_indices.len() - 1);
-
-        if self.state.set_active_visible_index(Some(next)) {
-            self.popup_surface.ensure_item_visible(next, cx);
-            cx.emit(SelectionPanelEvent::ActiveItemChanged { visible_index: self.state.active_visible_index() });
-            cx.notify();
-        }
+        self.move_to_row(self.popup_surface.page_target(current, true), cx);
     }
 
     fn handle_page_up(&mut self, _: &DecreaseValueLarge, window: &mut Window, cx: &mut Context<Self>) {
@@ -534,15 +525,8 @@ where
             return;
         }
 
-        let page = self.popup_surface.visible_row_count().max(1);
         let current = self.state.active_visible_index().unwrap_or(0);
-        let next = current.saturating_sub(page);
-
-        if self.state.set_active_visible_index(Some(next)) {
-            self.popup_surface.ensure_item_visible(next, cx);
-            cx.emit(SelectionPanelEvent::ActiveItemChanged { visible_index: self.state.active_visible_index() });
-            cx.notify();
-        }
+        self.move_to_row(self.popup_surface.page_target(current, false), cx);
     }
 
     #[allow(clippy::type_complexity)]
@@ -661,7 +645,7 @@ where
         self.focus_subscriptions
             .ensure(&focus_handle, window, cx, Self::handle_focus_in, Self::handle_focus_out);
 
-        let menu = (self.model.menu)();
+        let menu = (self.model.menu)().reading_direction(crate::infra::label::ReadingDirection::of(cx));
         let style = crate::controls::floating_menu::MenuStyle::resolve(&menu);
         let panel_min_width = style.panel().number("min_width");
         let item_height = style.item().number("height");
@@ -669,14 +653,13 @@ where
         let item_count = self.model.visible_indices.len();
         let min_visible_rows = self.model.min_visible_rows.max(1);
         let max_visible_rows = self.model.max_visible_rows.max(min_visible_rows);
-        let visible_rows = item_count.max(1).clamp(min_visible_rows, max_visible_rows) as f32;
-        let viewport_height = px(item_height * visible_rows);
+        let visible_rows = item_count.max(1).clamp(min_visible_rows, max_visible_rows);
         let row_height = px(item_height);
-        let content_top_padding = px(0.0);
         let allow_scrolling = self.model.scrolling && item_count > max_visible_rows;
 
         self.popup_surface.set_scrolling_enabled(allow_scrolling);
-        self.popup_surface.configure(item_count.max(1), row_height, content_top_padding, viewport_height);
+        let viewport_height = self.popup_surface.panel_height(visible_rows, row_height);
+        self.popup_surface.configure(item_count.max(1), row_height, px(0.), viewport_height);
         self.popup_surface.sync(cx);
 
         let focus = ControlFocusState::from_focus_handle(self.model.enabled, &self.focus_handle, window);
@@ -712,6 +695,13 @@ where
         );
 
         let rows_content = if allow_scrolling {
+            // Track the template's direct children for measurement only. The outer surface owns scrolling.
+            let measurements = gpui::ScrollHandle::new();
+            let rows = rows.track_scroll(&measurements);
+            let anchor = self.popup_surface.panel_anchor(self.state.active_visible_index());
+            cx.on_next_frame(window, move |panel, _, cx| {
+                panel.popup_surface.measure_panel(&measurements, max_visible_rows, anchor, cx);
+            });
             self.popup_surface.render_without_wheel(rows.into_any_element())
         } else {
             rows.into_any_element()
@@ -772,6 +762,70 @@ mod interaction_tests {
     use super::*;
     use gpui::{MouseMoveEvent, TestAppContext, point};
     use std::{cell::RefCell, rc::Rc};
+
+    #[test]
+    fn mixed_rows_scroll_by_measured_height_and_reflow_at_the_end() {
+        use crate::infra::label::Label;
+        use gpui::ScrollDelta;
+        let mut app = TestAppContext::single();
+        let items = |details| {
+            (0..6).map(move |i| {
+                let mut label = Label::new("Title");
+                if details && i % 2 == 0 {
+                    label = label.description("Details");
+                }
+                SelectionPanelItem::new(i.to_string()).label(label)
+            })
+        };
+        let (panel, cx) = app.add_window_view(|window, cx| {
+            window.activate_window();
+            SelectionPanelControl::from_builder(
+                SelectionPanelBuilder::new("mixed")
+                    .items(items(true))
+                    .visible_row_limits(1, 2)
+                    .wheel_scroll_policy(crate::interaction::WheelScrollPolicy::Pointer),
+                cx,
+            )
+        });
+        let settle = |cx: &mut gpui::VisualTestContext| {
+            cx.run_until_parked();
+            cx.update(|window, app| window.simulate_next_frame(app));
+            cx.run_until_parked();
+        };
+        settle(cx);
+        let first = cx.debug_bounds("mixed-row-0").unwrap();
+        let second = cx.debug_bounds("mixed-row-1").unwrap();
+        assert!(first.size.height > second.size.height);
+        let offset =
+            |cx: &mut gpui::VisualTestContext| cx.update(|_, app| panel.read(app).popup_surface.vertical_offset());
+        cx.simulate_event(ScrollEvent {
+            position: first.center(),
+            delta: ScrollDelta::Lines(point(0., -1.)),
+            ..Default::default()
+        });
+        settle(cx);
+        assert_eq!(offset(cx), first.size.height);
+        crate::interaction_tests::wheel(cx, 0., -7.);
+        assert_eq!(offset(cx), first.size.height + px(7.));
+        panel.update(cx, |panel, cx| {
+            assert_eq!(panel.popup_surface.page_target(0, true), 2);
+            assert_eq!(panel.popup_surface.page_target(2, false), 0);
+            panel.set_active_visible_index(Some(5), cx);
+        });
+        settle(cx);
+        assert_eq!(cx.debug_bounds("mixed-row-5").unwrap().bottom(), second.bottom());
+        panel.update(cx, |panel, cx| panel.set_items(items(false), cx));
+        settle(cx);
+        assert_eq!(offset(cx), second.size.height * 4.);
+        crate::interaction_tests::wheel(cx, 0., 1000.);
+        assert_eq!(offset(cx), px(0.));
+        panel.update(cx, |panel, cx| panel.move_active_to_boundary(false, cx));
+        settle(cx);
+        assert_eq!(offset(cx), second.size.height * 4.);
+        panel.update(cx, |panel, cx| panel.set_active_visible_index(Some(0), cx));
+        settle(cx);
+        assert_eq!(offset(cx), px(0.));
+    }
 
     #[test]
     fn scrollbar_visibility_and_timed_reveal_follow_accepted_wheel_input() {

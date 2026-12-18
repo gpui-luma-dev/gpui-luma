@@ -12,6 +12,8 @@ pub struct PopupScrollSurface {
     row_height: Pixels,
     content_top_padding: Pixels,
     item_count: usize,
+    // Measured row starts plus the final bottom. Empty for uniform popup lists.
+    row_offsets: Vec<Pixels>,
     scrolling_enabled: bool,
     snap_to_rows: bool,
 }
@@ -28,6 +30,7 @@ impl PopupScrollSurface {
             row_height: px(crate::theme::stylesheet::SharedGeometry::sdk().popup_row_height),
             content_top_padding: px(0.0),
             item_count: 0,
+            row_offsets: Vec::new(),
             scrolling_enabled: true,
             snap_to_rows: false,
         }
@@ -35,6 +38,9 @@ impl PopupScrollSurface {
 
     pub fn set_scrolling_enabled(&mut self, enabled: bool) {
         self.scrolling_enabled = enabled;
+        if !enabled {
+            self.row_offsets.clear();
+        }
     }
 
     /// Choose when scrollbar chrome is visible; scrolling remains enabled independently.
@@ -76,10 +82,90 @@ impl PopupScrollSurface {
         content_top_padding: Pixels,
         viewport_height: Pixels,
     ) {
+        if self.item_count != item_count {
+            self.row_offsets.clear();
+        }
         self.item_count = item_count;
         self.row_height = row_height.max(px(1.0));
         self.content_top_padding = content_top_padding.max(px(0.0));
         self.viewport_height = viewport_height.max(px(1.0));
+    }
+
+    pub(crate) fn panel_height(&self, rows: usize, estimate: Pixels) -> Pixels {
+        // A later row can wrap more than the initial page. It must fit when focused.
+        let Some(&page) = self.row_offsets.get(rows) else {
+            return estimate * rows as f32;
+        };
+        self.row_offsets.windows(2).fold(page, |height, row| height.max(row[1] - row[0]))
+    }
+
+    // Check before layout clamps the old offset against the resized content.
+    pub(crate) fn panel_anchor(&self, active: Option<usize>) -> Option<usize> {
+        let top = self.vertical_offset();
+        active.filter(|&i| {
+            self.row_offsets
+                .get(i..=i + 1)
+                .is_none_or(|row| row[0] < top + self.viewport_height && row[1] > top)
+        })
+    }
+
+    /// Measure in content coordinates so moving the viewport does not change the layout.
+    pub(crate) fn measure_panel<T: 'static>(
+        &mut self,
+        rows: &gpui::ScrollHandle,
+        limit: usize,
+        active: Option<usize>,
+        cx: &mut Context<T>,
+    ) {
+        if !self.scrolling_enabled || self.item_count <= limit {
+            return;
+        }
+        if rows.children_count() != self.item_count {
+            // A custom panel may group its rows. Fall back to its LSS row height.
+            if !self.row_offsets.is_empty() {
+                self.row_offsets.clear();
+                cx.notify();
+            }
+            return;
+        }
+        let Some(first) = rows.bounds_for_item(0) else { return };
+        let mut changed = self.row_offsets.is_empty();
+        self.row_offsets.resize(self.item_count + 1, px(0.));
+        for (index, bottom) in self.row_offsets[1..].iter_mut().enumerate() {
+            let Some(row) = rows.bounds_for_item(index) else { return };
+            let y = row.bottom() - first.top();
+            changed |= *bottom != y;
+            *bottom = y;
+        }
+        if !changed {
+            return;
+        }
+        self.viewport_height = self.panel_height(limit, self.row_height);
+        if let Some(index) = active {
+            self.ensure_item_visible(index, cx);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn page_target(&self, index: usize, down: bool) -> usize {
+        let last = self.item_count.saturating_sub(1);
+        let Some(&top) = self.row_offsets.get(index) else {
+            let page = self.visible_row_count();
+            return if down {
+                (index + page).min(last)
+            } else {
+                index.saturating_sub(page)
+            };
+        };
+        if down {
+            self.row_offsets
+                .partition_point(|&y| y <= top + self.viewport_height)
+                .saturating_sub(1)
+                .max(index + 1)
+                .min(last)
+        } else {
+            self.row_offsets.partition_point(|&y| y < top - self.viewport_height).min(index.saturating_sub(1))
+        }
     }
 
     pub fn ensure_item_visible<T: 'static>(&self, item_index: usize, cx: &mut Context<T>) {
@@ -88,6 +174,15 @@ impl PopupScrollSurface {
         }
 
         let index = item_index.min(self.item_count.saturating_sub(1));
+        if let Some(row) = self.row_offsets.get(index..=index + 1) {
+            // Layout may have changed before the scroll handle has its new viewport.
+            let current = self.vertical_offset();
+            let target = current.max(row[1] - self.viewport_height).min(row[0]);
+            if target != current {
+                self.container.set_vertical_offset(target.as_f32(), cx);
+            }
+            return;
+        }
         let top = self.content_top_padding + (self.row_height * index as f32);
         let bottom = top + self.row_height;
         self.container.ensure_vertical_bounds_visible(top, bottom, cx);
@@ -119,7 +214,21 @@ impl PopupScrollSurface {
 
         let current = self.container.vertical_offset().as_f32();
         let max = self.container.max_vertical_offset().as_f32();
-        let target = (current - delta).clamp(0.0, max);
+        let target = if self.snap_to_rows
+            && !self.row_offsets.is_empty()
+            && let gpui::ScrollDelta::Lines(lines) = event.delta
+        {
+            // One wheel line advances one row even when it contains several lines of text.
+            let steps = lines.y.abs().round().max(1.) as usize;
+            let index = if lines.y < 0. {
+                self.row_offsets.partition_point(|y| *y <= px(current)).saturating_add(steps - 1)
+            } else {
+                self.row_offsets.partition_point(|y| *y < px(current)).saturating_sub(steps)
+            };
+            self.row_offsets.get(index).map_or(max, |y| y.as_f32().min(max))
+        } else {
+            (current - delta).clamp(0.0, max)
+        };
         // Keep exact boundaries reachable and do not quantize trackpad/fractional input.
         let target = if event.delta.precise() || target == 0.0 || target == max {
             target
@@ -147,9 +256,6 @@ impl PopupScrollSurface {
         if !self.scrolling_enabled {
             return div().w_full().child(content).into_any_element();
         }
-        if !self.scrolling_enabled {
-            return div().w_full().child(content).into_any_element();
-        }
 
         div()
             .h(self.viewport_height)
@@ -173,6 +279,13 @@ impl PopupScrollSurface {
             return value;
         }
 
+        if !self.row_offsets.is_empty() {
+            let max = self.container.max_vertical_offset().as_f32();
+            let next = self.row_offsets.partition_point(|y| y.as_f32() < value);
+            let lower = self.row_offsets[next.saturating_sub(1)].as_f32().min(max);
+            let upper = self.row_offsets.get(next).map_or(max, |y| y.as_f32().min(max));
+            return if value - lower < upper - value { lower } else { upper };
+        }
         let row_height = self.row_height.as_f32();
         (value / row_height).round() * row_height
     }

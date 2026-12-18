@@ -5,6 +5,7 @@ quality = جودة عالية
 display = الشاشة دائمة التشغيل
     .description = اعرض الوقت على شاشة القفل.
 select-quality = اختر جودة الصورة
+automatic = تلقائية
 standard = قياسية
     .description = وازن بين الجودة واستهلاك البيانات.
 original = أصلية

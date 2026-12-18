@@ -134,6 +134,32 @@ description. `SelectorItem::label_text()` returns only literal titles.
 Build selector items on the UI thread because their messages may retain
 UI-thread data.
 
+## Selection Panel
+
+```rust
+selection_panel::new("image-quality")
+    .items([
+        SelectionPanelItem::new("high")
+            .label(Label::new(msg_quality()).description(msg_quality_description())),
+        SelectionPanelItem::new("automatic").label(msg_automatic()),
+    ])
+    .selected_source_index(Some(0))
+    .spawn(cx)
+```
+
+The panel inherits `item_icon_position` and `checkmark_position` from
+`floating_menu`. Each accepts a direction map or a fixed side. When both
+share a side, the checkmark sits at the outer edge.
+
+The scrollable panel measures the first page of rows and allows enough
+height for the tallest row. A custom panel template should return one
+direct child per visible item for measured scrolling.
+
+Plain strings and custom items implementing `label()` still work. Custom
+templates can call `item.resolve_label(cx)` through `SelectionPanelItemLike`.
+The literal accessors only return text supplied directly. Build the items
+on the UI thread because localized messages can capture UI state.
+
 ## SearchSelector
 
 ```rust

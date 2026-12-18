@@ -28,7 +28,7 @@ use xgpui_luma::style::{StyleBinding, ThemeSource};
 use xgpui_luma::style::lss::{ControlId, Theme};
 use xgpui_luma::theme::MetricTokens;
 
-use super::choice_labels::{language_picker, messages, position_picker};
+use super::choice_labels::{language_picker, messages, position_picker, POSITIONS};
 use crate::lab_controls::{Choice, labels};
 use xgpui_luma::prelude::Label;
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
@@ -36,15 +36,6 @@ use super::surface_page::ControlSide;
 use super::textfield_surface::{PinnedTextFieldTemplate, STATES as TEXTFIELD_STATES, template as textfield_template};
 use crate::theme::Look;
 use xgpui_luma::controls::textfield::TextFieldTemplate;
-
-/// The options: id, label (with ascenders and descenders) and whether it can be chosen.
-const ITEMS: [(&str, &str, bool); 5] = [
-    ("typography", "Typography", true),
-    ("display", "Display", true),
-    ("legacy", "Legacy", false),
-    ("spacing", "Spacing", true),
-    ("quality", "Quality", true),
-];
 
 /// Matrix cells, made with the theme last bound and cleared when the page binds again.
 #[derive(Default)]
@@ -98,7 +89,7 @@ fn selector_template(theme: Theme, pinned: Option<StateSet>) -> Arc<ThemedSelect
     ))
 }
 
-fn selector_items(descriptions: bool) -> [SelectorItem; 4] {
+fn quality_labels(descriptions: bool) -> [Label; 4] {
     let label = |title, description| {
         let label = Label::new(title);
         if descriptions {
@@ -108,13 +99,20 @@ fn selector_items(descriptions: bool) -> [SelectorItem; 4] {
         }
     };
     [
-        SelectorItem::new("high").label(label(messages::msg_quality(), messages::msg_quality_description())),
-        SelectorItem::new("standard").label(label(messages::msg_standard(), messages::msg_standard_description())),
-        SelectorItem::new("original")
-            .label(label(messages::msg_original(), messages::msg_original_description()))
-            .enabled(false),
-        SelectorItem::new("data-saver")
-            .label(label(messages::msg_data_saver(), messages::msg_data_saver_description())),
+        label(messages::msg_quality(), messages::msg_quality_description()),
+        label(messages::msg_standard(), messages::msg_standard_description()),
+        label(messages::msg_original(), messages::msg_original_description()),
+        label(messages::msg_data_saver(), messages::msg_data_saver_description()),
+    ]
+}
+
+fn selector_items(descriptions: bool) -> [SelectorItem; 4] {
+    let [high, standard, original, saver] = quality_labels(descriptions);
+    [
+        SelectorItem::new("high").label(high),
+        SelectorItem::new("standard").label(standard),
+        SelectorItem::new("original").label(original).enabled(false),
+        SelectorItem::new("data-saver").label(saver),
     ]
 }
 
@@ -919,33 +917,84 @@ fn selection_panel_template(
     Arc::new(PinnedSelectionPanelTemplate { base: selection_panel::default_selection_panel_template(), pinned })
 }
 
-fn selection_panel_builder(id: impl Into<SharedString>) -> selection_panel::SelectionPanelBuilder {
-    selection_panel::SelectionPanelBuilder::new(id).items(
-        ITEMS
-            .iter()
-            .map(|&(id, label, enabled)| selection_panel::SelectionPanelItem::new(id).label(label).enabled(enabled)),
-    )
+fn selection_panel_items(descriptions: bool) -> [selection_panel::SelectionPanelItem; 5] {
+    use lucide_svg_static::Icon;
+    use selection_panel::SelectionPanelItem;
+
+    let [high, standard, original, saver] = quality_labels(descriptions);
+    [
+        SelectionPanelItem::new("high").icon(Icon::Image).label(high),
+        SelectionPanelItem::new("automatic").icon(Icon::WandSparkles).label(messages::msg_automatic()),
+        SelectionPanelItem::new("standard").icon(Icon::SlidersHorizontal).label(standard),
+        SelectionPanelItem::new("original").icon(Icon::FileImage).label(original).enabled(false),
+        SelectionPanelItem::new("data-saver").icon(Icon::Gauge).label(saver),
+    ]
+}
+
+fn selection_panel_builder(id: impl Into<SharedString>, descriptions: bool) -> selection_panel::SelectionPanelBuilder {
+    selection_panel::SelectionPanelBuilder::new(id)
+        .items(selection_panel_items(descriptions))
+        .selected_source_index(Some(0))
+        .visible_row_limits(1, 3)
 }
 
 /// SelectionPanel extends the floating menu (`selection_panel.lss`): the page binds its look to the theme
 /// and pins `:disabled`. Pinning a row's `:hover` is per-item state (#397 item 18).
 pub(super) struct SelectionPanelSurface {
     control: Entity<selection_panel::SelectionPanelControl>,
+    options: SelectorOptions,
     cells: Cells,
 }
 
 impl SelectionPanelSurface {
-    const WIDTH: f32 = 220.;
+    const WIDTH: f32 = 340.;
 
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let control = selection_panel_builder("workshop-sdk-selection-panel").spawn(cx);
-        Box::new(Self { control, cells: Cells::default() })
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let language = language_picker("selection-panel", look, cx);
+        let control = selection_panel_builder("workshop-sdk-selection-panel", true).spawn(cx);
+        let panel = control.clone();
+        let content = Choice::new(
+            "selection-panel-content",
+            "Content",
+            look,
+            labels(&["Label only", "Label + description"]),
+            1,
+            cx,
+            move |side, index, cx| {
+                panel.update(cx, |panel, cx| panel.set_items(selection_panel_items(index == 1), cx));
+                side.bind_control(cx);
+                cx.notify();
+            },
+        );
+        let icon = Choice::new(
+            "selection-panel-icon",
+            "Item icon position",
+            look,
+            labels(&POSITIONS),
+            1,
+            cx,
+            |side, index, cx| side.set_root_property("item_icon_position", POSITIONS[index], cx),
+        );
+        let checkmark =
+            position_picker("selection-panel-checkmark", "Checkmark position", look, cx, |side, value, cx| {
+                side.set_root_property("checkmark_position", value, cx)
+            });
+        let options = SelectorOptions { language, content, icon, checkmark };
+        Box::new(Self { control, options, cells: Cells::default() })
     }
 }
 
 impl SurfaceControl for SelectionPanelSurface {
     fn title(&self) -> &'static str {
         "Selection Panel"
+    }
+
+    fn options(&self) -> Option<AnyElement> {
+        Some(self.options.language.clone().into_any_element())
+    }
+
+    fn design_options(&self) -> Option<AnyElement> {
+        self.options.design_options(None)
     }
 
     fn view(&self) -> AnyView {
@@ -987,7 +1036,7 @@ impl SurfaceControl for SelectionPanelSurface {
     /// A panel of its own in the theme, enabled or disabled as the cell's states are.
     fn cell(&self, theme: &Theme, id: SharedString, states: &StateSet, _: &mut Window, cx: &mut App) -> AnyElement {
         let cell = self.cells.get(&id, || {
-            let control = selection_panel_builder(id.clone())
+            let control = selection_panel_builder(id.clone(), self.options.descriptions(cx))
                 .template(selection_panel_template(Some(states.clone())))
                 .enabled(!states.has("disabled"))
                 .spawn(cx);
@@ -1665,6 +1714,64 @@ mod tests {
         let pinned = pin(&side, "focused", false, cx);
         assert!(pinned.has("focused"), "{pinned:?}");
         assert!(ring_painted(cx), "the pinned focus ring is painted");
+    }
+
+    #[test]
+    fn selection_panel_mirrors_independent_positions_and_activates_the_last_visible_choice() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "selection-panel");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (panel, language, content, icon, check) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<SelectionPanelSurface>().unwrap();
+            let options = &surface.options;
+            (
+                surface.control.clone(),
+                options.language.clone(),
+                options.content.clone(),
+                options.icon.clone(),
+                options.checkmark.clone(),
+            )
+        });
+        for (locale, details, icon_side, mark_side, icon_left, mark_left) in [
+            (0, true, 1, 0, true, false),
+            (1, true, 1, 0, false, true),
+            (1, false, 2, 0, true, true),
+            (1, true, 1, 3, false, false),
+        ] {
+            side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("workshop-surface-design-options").is_some());
+            cx.update(|_, cx| {
+                language.select(locale, cx);
+                content.select(usize::from(details), cx);
+                icon.select(icon_side, cx);
+                check.select(mark_side, cx);
+            });
+            cx.run_until_parked();
+            side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Test, cx));
+            cx.run_until_parked();
+            cx.update(|window, cx| window.simulate_next_frame(cx));
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("workshop-surface-design-options").is_none());
+            let label = cx.debug_bounds("workshop-sdk-selection-panel-label-0").unwrap();
+            let icon = cx.debug_bounds("workshop-sdk-selection-panel-icon-0").unwrap();
+            let check = cx.debug_bounds("workshop-sdk-selection-panel-check-0").unwrap();
+            assert_eq!(cx.debug_bounds("workshop-sdk-selection-panel-description-0").is_some(), details);
+            assert!(cx.debug_bounds("workshop-sdk-selection-panel-description-1").is_none());
+            assert_eq!(icon.left() < label.left(), icon_left);
+            assert_eq!(check.left() < label.left(), mark_left);
+            if icon_left == mark_left {
+                assert_eq!(check.left() < icon.left(), mark_left);
+            }
+        }
+        let bottom = cx.debug_bounds("workshop-sdk-selection-panel-row-2").unwrap().bottom();
+        cx.update(|window, cx| panel.read(cx).focus_handle(cx).focus(window, cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("home end enter");
+        cx.run_until_parked();
+        assert_eq!(cx.debug_bounds("workshop-sdk-selection-panel-row-4").unwrap().bottom(), bottom);
+        let events = cx.update(|_, cx| side.read(cx).events_text(cx));
+        assert!(events.contains("data-saver"), "{events}");
     }
 
     /// Selection Panel offers `:disabled`; pinned or not, the live panel draws enabled or disabled as picked,
