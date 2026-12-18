@@ -16,7 +16,7 @@ pub(crate) struct Choice {
 /// `icon_group_item_template`), each item drawn as its label. Add `.single_required()` and the items.
 pub(crate) fn toggle_group<T>(look: &Look, id: impl Into<SharedString>, size: RadixSize) -> ControlGroupBuilder<T>
 where
-    T: ControlGroupItemLike + Clone + Send + Sync + 'static,
+    T: ControlGroupItemLike + Clone + 'static,
 {
     xgpui_luma_look_radix::icon_group_builder(look, id).item_template(xgpui_luma_look_radix::text_group_item_template(
         look,

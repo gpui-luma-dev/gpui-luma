@@ -12,7 +12,7 @@ use crate::look::{ShadcnLook, resolve_look_from};
 /// Builder in the guise of a radio group: Shadcn style plus SDK options, until `.spawn(cx)`.
 pub struct RadioGroup<T>
 where
-    T: ControlGroupItemLike + Clone + Send + Sync + 'static,
+    T: ControlGroupItemLike + Clone + 'static,
 {
     callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::radio_group::RadioGroupEvent>,
 
@@ -25,7 +25,7 @@ where
 
 impl<T> RadioGroup<T>
 where
-    T: ControlGroupItemLike + Clone + Send + Sync + 'static,
+    T: ControlGroupItemLike + Clone + 'static,
 {
     xgpui_luma::forward_motion!(xgpui_luma::controls::control_group::ControlGroupMotion, builder builder);
     pub fn motion_enabled(mut self, enabled: bool) -> Self {

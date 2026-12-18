@@ -17,7 +17,7 @@ enum IconGroupKind {
 /// Builder in the guise of an icon group: Shadcn template plus SDK options, until `.spawn(cx)`.
 pub struct IconGroup<T = IconGroupItem>
 where
-    T: ControlGroupItemLike + Clone + Send + Sync + 'static,
+    T: ControlGroupItemLike + Clone + 'static,
 {
     callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::control_group::ControlGroupEvent>,
 
@@ -29,7 +29,7 @@ where
 
 impl<T> IconGroup<T>
 where
-    T: ControlGroupItemLike + Clone + Send + Sync + 'static,
+    T: ControlGroupItemLike + Clone + 'static,
 {
     xgpui_luma::forward_motion!(xgpui_luma::controls::control_group::ControlGroupMotion, builder builder);
 

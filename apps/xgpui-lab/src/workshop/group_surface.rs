@@ -139,10 +139,14 @@ pub(super) struct StillGroup<'a> {
 
 impl StillGroup<'_> {
     pub(super) fn draw(self, window: &mut Window, cx: &mut App) -> AnyElement {
+        let records = items(self.disabled_item);
+        self.draw_with_items(&records, window, cx)
+    }
+
+    pub(super) fn draw_with_items(self, records: &[ControlGroupItem], window: &mut Window, cx: &mut App) -> AnyElement {
         let selected = self.live.read(cx).selected_ids().to_vec();
         let active = active_item(self.live, cx);
         let stylesheet = Default::default();
-        let records = items(self.disabled_item);
         let enabled = !self.states.has("disabled");
         let focused = enabled && self.states.has("focused");
         let drawn = records
@@ -156,6 +160,7 @@ impl StillGroup<'_> {
                     stylesheet: &stylesheet,
                     layout: self.layout,
                     item,
+                    label: item.resolve_label(cx),
                     index,
                     sibling_count: records.len(),
                     selected: state.selected,

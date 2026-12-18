@@ -75,7 +75,7 @@ pub fn icon_group_item_template<T>(
     content: impl Fn(&T) -> AnyElement + Send + Sync + 'static,
 ) -> ControlGroupItemTemplate<T>
 where
-    T: ControlGroupItemLike + Clone + Send + Sync + 'static,
+    T: ControlGroupItemLike + Clone + 'static,
 {
     joined_item_template(look, size, false, content)
 }
@@ -88,7 +88,7 @@ pub fn text_group_item_template<T>(
     content: impl Fn(&T) -> AnyElement + Send + Sync + 'static,
 ) -> ControlGroupItemTemplate<T>
 where
-    T: ControlGroupItemLike + Clone + Send + Sync + 'static,
+    T: ControlGroupItemLike + Clone + 'static,
 {
     joined_item_template(look, size, true, content)
 }
@@ -100,7 +100,7 @@ fn joined_item_template<T>(
     content: impl Fn(&T) -> AnyElement + Send + Sync + 'static,
 ) -> ControlGroupItemTemplate<T>
 where
-    T: ControlGroupItemLike + Clone + Send + Sync + 'static,
+    T: ControlGroupItemLike + Clone + 'static,
 {
     let size = match size {
         crate::RadixSize::One => crate::ButtonSize::One,

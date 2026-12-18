@@ -404,21 +404,33 @@ where
         }
     }
 
+    fn move_horizontal(&mut self, right: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.group_handles_arrow_action(ControlGroupArrowAxis::Horizontal, window, cx) {
+            return;
+        }
+        // Follow the actual row. Custom hosts that lay out their own controls without
+        // reporting item bounds keep their existing navigation order.
+        let reversed = self.model.layout == super::super::ControlGroupLayout::Horizontal
+            && matches!(self.item_bounds.as_slice(), [Some(first), Some(second), ..] if first.left() > second.left());
+        let direction = if right != reversed {
+            ControlGroupDirection::Next
+        } else {
+            ControlGroupDirection::Previous
+        };
+        self.move_active(direction, window, cx);
+    }
+
     pub(super) fn handle_select_previous_item(
         &mut self,
         _: &SelectPreviousItem,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.group_handles_arrow_action(ControlGroupArrowAxis::Horizontal, window, cx) {
-            self.move_active(ControlGroupDirection::Previous, window, cx);
-        }
+        self.move_horizontal(false, window, cx);
     }
 
     pub(super) fn handle_select_next_item(&mut self, _: &SelectNextItem, window: &mut Window, cx: &mut Context<Self>) {
-        if self.group_handles_arrow_action(ControlGroupArrowAxis::Horizontal, window, cx) {
-            self.move_active(ControlGroupDirection::Next, window, cx);
-        }
+        self.move_horizontal(true, window, cx);
     }
 
     pub(super) fn handle_select_previous_row(

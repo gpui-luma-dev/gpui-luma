@@ -141,10 +141,13 @@ pub struct ButtonModel<D = ()> {
     pub(crate) template: Arc<dyn ButtonTemplate<D>>,
 }
 
+type ButtonRenderContent<D> = Arc<dyn Fn(&ButtonContentContext<D>, &mut gpui::App) -> gpui::AnyElement>;
+
 pub struct ButtonRenderModel<D> {
     pub id: SharedString,
     pub data: D,
-    pub content: ControlPresenter<ButtonContentContext<D>>,
+    /// This render's presenter may hold a UI-thread-only group item. Stored presenters stay thread-safe.
+    pub content: ButtonRenderContent<D>,
     pub icon: Option<ControlIcon>,
     pub role: ButtonFamilyRole,
     pub state: InteractionState,

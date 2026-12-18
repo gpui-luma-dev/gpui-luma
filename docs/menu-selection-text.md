@@ -43,6 +43,42 @@ trigger_button { chevron_position = { ltr: right, rtl: left } }
 In app-lab, choose Trigger Button on the Button page. Use Design mode to
 switch between a title and a title with a description or to change placement.
 
+## Control Group
+
+```rust
+control_group::new("alignment")
+    .horizontal()
+    .aria_label(msg_alignment())
+    .items([
+        ControlGroupItem::new("left").label(msg_align_left()),
+        ControlGroupItem::new("center")
+            .label(Label::new(msg_align_center()).description(msg_align_center_description())),
+        ControlGroupItem::new("right").label(msg_align_right()),
+    ])
+    .item_template(control_group::labeled_toggle_button_item_template(default_toggle_template()))
+    .selected("center")
+    .spawn(cx);
+```
+
+A language change resolves the labels again and preserves selection and focus.
+The standard horizontal group mirrors in RTL. Left and Right follow the displayed
+row. Home and End use the first and last enabled items in data order. Vertical
+groups keep their top-to-bottom order.
+
+The group and individual items accept `.aria_label()`. By default the item
+title and description supply the accessible name and description. For an
+icon-only item, use `ControlGroupItem::new("left").aria_label(msg_align_left())`
+with an icon template. IDs never supply display text or accessible names.
+A custom item element with an explicit role owns its accessibility information.
+
+Literal labels still work. Custom item types can keep implementing `label()`
+for literal titles or implement `resolve_label(cx)` for localized content.
+Read `model.label` in item templates. When constructing a
+`ControlGroupItemRenderModel` directly, supply `label: item.resolve_label(cx)`.
+The item and the transient `ButtonRenderModel::content` presenter can now hold
+UI-thread data. Keep them on the UI thread. Stored button presenters retain
+their existing thread-safety requirements. No serialized data changes.
+
 ## Popup Menu
 
 ```rust

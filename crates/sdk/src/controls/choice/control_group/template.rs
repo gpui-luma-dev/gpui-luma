@@ -272,8 +272,9 @@ fn default_item_content<T>(model: &ControlGroupItemRenderModel<'_, T>) -> AnyEle
 where
     T: ControlGroupItemLike + 'static,
 {
+    let rtl = model.label.direction == crate::infra::popup_placement::LayoutDirection::RightToLeft;
     let active_marker = if model.state.focus_visible {
-        ">"
+        if rtl { "<" } else { ">" }
     } else if model.active {
         "*"
     } else {
@@ -302,9 +303,10 @@ where
     div()
         .flex()
         .items_center()
+        .when(rtl, |row| row.flex_row_reverse())
         .child(div().w(gpui::rems(1.0)).flex_none().overflow_hidden().whitespace_nowrap().child(active_marker))
         .child(div().w(gpui::rems(2.0)).flex_none().overflow_hidden().whitespace_nowrap().child(selection_marker))
-        .child(model.item.label().clone())
+        .child(model.label.block(div(), 0.))
         .into_any_element()
 }
 
@@ -340,6 +342,31 @@ where
     render_control_group_item_elements_with_opacity(model, handlers, window, cx, opacity)
 }
 
+pub(super) fn item_accessibility<T: ControlGroupItemLike>(
+    element: Stateful<Div>,
+    item: &ControlGroupItemRenderModel<'_, T>,
+    cx: &App,
+) -> Stateful<Div> {
+    use gpui::Element;
+    // A custom item element with its own role owns its semantics.
+    if element.a11y_role().is_some() {
+        return element;
+    }
+    let name = item.item.accessible_name(cx).unwrap_or_else(|| item.label.title.clone());
+    element
+        .role(gpui::Role::Button)
+        .aria_toggled(if item.selected {
+            gpui::Toggled::True
+        } else {
+            gpui::Toggled::False
+        })
+        .aria_position_in_set(item.index)
+        .when(!name.is_empty(), |row| row.aria_label(name))
+        .when_some(item.label.description.clone(), |row, text| row.aria_description(text))
+        .when(item.state.active, |row| row.aria_active_descendant())
+        .when(!item.enabled, |row| row.a11y_synthetic_children(|tree| tree.parent_node().set_disabled()))
+}
+
 fn render_control_group_item_elements_with_opacity<T>(
     model: &ControlGroupRenderModel<'_, T>,
     handlers: ControlGroupTemplateHandlers,
@@ -359,6 +386,7 @@ where
             default_item_element(item, model.item_template, window, cx)
         }
         .control_group_item_handlers(item_handlers);
+        element = item_accessibility(element, item, cx);
 
         if item.enabled {
             element = element.cursor_pointer();
@@ -374,13 +402,15 @@ where
             element = if model.scroll_handle.is_some() {
                 element.flex_none().w_auto().h_full()
             } else {
-                element.flex_1().h_full()
+                // A translated title or description can need more than an equal share
+                // of the row even when the whole group fits.
+                element.flex_auto().h_full()
             };
         }
 
         items.push(ControlGroupItemElement {
             id: item.item.id().clone(),
-            label: item.item.label().clone(),
+            label: item.label.title.clone(),
             index: item.index,
             selected: item.selected,
             enabled: item.enabled,
@@ -414,12 +444,13 @@ fn default_group_markers_keep_intrinsic_bounds_across_focus_states() {
     let item = ControlGroupItem::new("fallback").label("Fallback item");
     let id = "group".into();
     let stylesheet = crate::theme::stylesheet::CommonStylesheet::sdk_default();
-    crate::infra::focus_adorner::testing::assert_stable_layout(move |state, selected, _, _| {
+    crate::infra::focus_adorner::testing::assert_stable_layout(move |state, selected, _, cx| {
         default_item_content(&ControlGroupItemRenderModel {
             group_id: &id,
             stylesheet,
             layout: ControlGroupLayout::Vertical,
             item: &item,
+            label: item.resolve_label(cx),
             index: 0,
             sibling_count: 1,
             selected,

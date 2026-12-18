@@ -344,6 +344,7 @@ fn group_sample(look: &Look, id: &SharedString, cell: &Cell, window: &mut Window
                 stylesheet: &sheet,
                 layout,
                 item,
+                label: group::ControlGroupItemLike::resolve_label(item, cx),
                 index,
                 sibling_count: items.len(),
                 selected: selected(index),

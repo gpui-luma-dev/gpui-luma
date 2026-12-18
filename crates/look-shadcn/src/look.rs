@@ -854,7 +854,7 @@ impl ShadcnLook {
 
     pub fn control_group_template<T>(&self) -> xgpui_luma::controls::control_group::ControlGroupTemplate<T>
     where
-        T: xgpui_luma::controls::control_group::ControlGroupItemLike + Clone + Send + Sync + 'static,
+        T: xgpui_luma::controls::control_group::ControlGroupItemLike + Clone + 'static,
     {
         templates::control_group_template(self.clone())
     }

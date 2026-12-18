@@ -7,6 +7,8 @@ use gpui::{App, Div, Stateful, Window, div, prelude::*, px};
 use super::model::{ControlGroupChromeModel, ControlGroupItemLike, ControlGroupLayout, ControlGroupRenderModel};
 use super::template::{ControlGroupTemplateHandlers, render_control_group_items};
 use super::theme::{ControlGroupTheme, default_control_group_theme};
+use crate::infra::label::ReadingDirection;
+use crate::infra::popup_placement::LayoutDirection;
 use crate::infra::template::{ControlTemplate, TemplateWithModifiers};
 
 pub struct ThemedControlGroupTemplate {
@@ -53,9 +55,15 @@ impl ThemedControlGroupTemplate {
             .px(px(list.number("padding_x")))
             .py(px(list.number("padding_y")));
 
+        let rtl = ReadingDirection::of(cx) == LayoutDirection::RightToLeft;
         root = match chrome.layout {
-            ControlGroupLayout::Horizontal => root.items_center().gap(px(list.number("gap"))),
-            ControlGroupLayout::Vertical => root.flex_col().items_start().gap(px(list.number("vertical_gap"))),
+            ControlGroupLayout::Horizontal => {
+                root.when(rtl, |row| row.flex_row_reverse()).items_center().gap(px(list.number("gap")))
+            }
+            ControlGroupLayout::Vertical => root
+                .flex_col()
+                .when_else(rtl, |col| col.items_end(), |col| col.items_start())
+                .gap(px(list.number("vertical_gap"))),
         };
 
         root = root.children(render_control_group_items(model, handlers, window, cx, item_disabled_opacity));

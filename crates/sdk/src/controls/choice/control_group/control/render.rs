@@ -57,6 +57,7 @@ where
                     stylesheet: &self.model.stylesheet,
                     layout: self.model.layout,
                     item,
+                    label: item.resolve_label(cx),
                     index,
                     sibling_count: item_count,
                     selected,
@@ -94,6 +95,25 @@ where
             item_template: self.model.item_template.as_ref(),
             item_element_template: self.model.item_element_template.as_ref(),
         }
+    }
+
+    fn group_accessibility(&self, root: gpui::Stateful<gpui::Div>, cx: &App) -> gpui::Stateful<gpui::Div> {
+        use gpui::Element;
+        use super::super::ControlGroupLayout;
+        let root = if root.a11y_role().is_some() {
+            root
+        } else {
+            root.role(gpui::Role::Group)
+                .aria_size_of_set(self.model.items.len())
+                .aria_orientation(match self.model.layout {
+                    ControlGroupLayout::Horizontal => gpui::Orientation::Horizontal,
+                    ControlGroupLayout::Vertical => gpui::Orientation::Vertical,
+                })
+                .when(!self.model.enabled, |group| {
+                    group.a11y_synthetic_children(|tree| tree.parent_node().set_disabled())
+                })
+        };
+        root.when_some(self.model.aria_label.as_ref(), |group, name| group.aria_label(name.resolve(cx)))
     }
 
     pub(super) fn sync_selection_transitions(&mut self) {
@@ -170,8 +190,9 @@ where
         let model = self.render_model(window, cx);
         let handlers = self.template_handlers(cx);
 
+        let group = (self.model.template)(&model, handlers, window, cx);
         let root = div().child(
-            (self.model.template)(&model, handlers, window, cx)
+            self.group_accessibility(group, cx)
                 .track_focus(&self.focus_handle)
                 .key_context(ControlKeyProfile::TabList.context())
                 .on_action(cx.listener(Self::handle_select_previous_item))
@@ -191,10 +212,100 @@ where
 }
 
 #[cfg(test)]
-mod item_state_override_tests {
+mod render_tests {
     use crate::controls::control_group::{ControlGroupControl, ControlGroupItem};
     use crate::infra::state::CompositeItemState;
     use gpui::SharedString;
+
+    #[test]
+    fn a_horizontal_row_reserves_more_space_for_the_longer_label() {
+        use crate::controls::control_group::make_control_group_item_template;
+        use gpui::{div, prelude::*, px};
+
+        let mut app = gpui::TestAppContext::single();
+        let (group, cx) = app.add_window_view(|_, cx| {
+            ControlGroupControl::from_builder(
+                ControlGroupControl::new("row")
+                    .horizontal()
+                    .items([ControlGroupItem::new("short").label("A"), ControlGroupItem::new("long").label("Long")])
+                    // Use deterministic content widths across headless text backends.
+                    .item_template(make_control_group_item_template(|item, _, _| {
+                        div().w(px(24. * item.label.title.len() as f32)).h(px(20.))
+                    })),
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let bounds = &group.read(cx).item_bounds;
+            assert!(bounds[1].unwrap().size.width > bounds[0].unwrap().size.width, "{bounds:?}");
+        });
+    }
+
+    #[test]
+    fn resolved_names_and_descriptions_follow_the_locale_without_exposing_ids() {
+        use crate::infra::label::{Label, UiText};
+        use crate::controls::control_group::template::item_accessibility;
+        use gpui::{Element, Role, Toggled, accesskit::Node, div, prelude::*};
+        let mut app = gpui::TestAppContext::single();
+        let arabic = std::rc::Rc::new(std::cell::Cell::new(false));
+        let text = |en: &'static str, ar: &'static str| {
+            let arabic = arabic.clone();
+            UiText::localized(move |_| if arabic.get() { ar } else { en }.into())
+        };
+        let (group, cx) = app.add_window_view(|_, cx| {
+            ControlGroupControl::from_builder(
+                ControlGroupControl::new("private-group")
+                    .horizontal()
+                    .aria_label(text("Alignment", "محاذاة"))
+                    .items([
+                        ControlGroupItem::new("a")
+                            .label(Label::new(text("Left", "يسار")).description(text("Align left", "إلى اليسار"))),
+                        ControlGroupItem::new("b").aria_label(text("Right", "يمين")),
+                        ControlGroupItem::new("private-id"),
+                    ])
+                    .selected("a"),
+                cx,
+            )
+        });
+        for (rtl, name, title, description, icon) in
+            [(false, "Alignment", "Left", "Align left", "Right"), (true, "محاذاة", "يسار", "إلى اليسار", "يمين")]
+        {
+            arabic.set(rtl);
+            cx.update(|window, app| {
+                group.update(app, |group, cx| {
+                    let model = group.render_model(window, cx);
+                    let root = group.group_accessibility(div().id("group"), cx);
+                    assert_eq!(root.a11y_role(), Some(Role::Group));
+                    let mut parent = Node::new(Role::Group);
+                    root.write_a11y_info(&mut parent);
+                    assert_eq!(parent.label(), Some(name));
+                    assert_eq!(parent.orientation(), Some(gpui::Orientation::Horizontal));
+                    assert_eq!(parent.size_of_set(), Some(3));
+                    let node = |index: usize| {
+                        let row = item_accessibility(div().id("item"), &model.items[index], cx);
+                        assert_eq!(row.a11y_role(), Some(Role::Button));
+                        let mut node = Node::new(Role::Button);
+                        row.write_a11y_info(&mut node);
+                        assert_eq!(node.position_in_set(), Some(index));
+                        node
+                    };
+                    assert_eq!(node(0).label(), Some(title));
+                    assert_eq!(node(0).description(), Some(description));
+                    assert_eq!(node(0).toggled(), Some(Toggled::True));
+                    assert_eq!(node(1).label(), Some(icon));
+                    assert_eq!(node(1).toggled(), Some(Toggled::False));
+                    assert_eq!(node(2).label(), None);
+                    let custom = div().id("custom").role(Role::RadioButton).aria_label("Custom");
+                    let custom = item_accessibility(custom, &model.items[0], cx);
+                    assert_eq!(custom.a11y_role(), Some(Role::RadioButton));
+                    let mut node = Node::new(Role::RadioButton);
+                    custom.write_a11y_info(&mut node);
+                    assert_eq!(node.label(), Some("Custom"));
+                })
+            });
+        }
+    }
 
     /// A state override changes the mapped item's drawn state and selection only (#397).
     #[test]
