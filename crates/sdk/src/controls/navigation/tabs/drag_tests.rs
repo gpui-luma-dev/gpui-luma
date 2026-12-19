@@ -31,11 +31,11 @@ fn setup(app: &mut TestAppContext, mode: u8) -> (Entity<Page>, &mut VisualTestCo
                 )
             })
             .items([
-                TabsItem::new("a"),
-                TabsItem::new("b"),
-                TabsItem::new("c"),
-                TabsItem::new("disabled").enabled(false),
-                TabsItem::new("menu").dropdown_trigger(),
+                TabsItem::new("a").label("One"),
+                TabsItem::new("b").label("Two"),
+                TabsItem::new("c").label("Three"),
+                TabsItem::new("disabled").label("Disabled").enabled(false),
+                TabsItem::new("menu").label("Menu").dropdown_trigger(),
             ])
             .on_event(cx, |owner: &mut Page, event, _| owner.events.push(event.clone()))
             .on_drag_drop(cx, |owner, _, _| owner.named.push("aggregate"))
@@ -58,7 +58,10 @@ fn setup(app: &mut TestAppContext, mode: u8) -> (Entity<Page>, &mut VisualTestCo
             });
         }
         Page {
-            other: Tabs::new("other").reordering(true).items([TabsItem::new("x"), TabsItem::new("y")]).spawn(cx),
+            other: Tabs::new("other")
+                .reordering(true)
+                .items([TabsItem::new("x").label("X"), TabsItem::new("y").label("Y")])
+                .spawn(cx),
             tabs,
             events: vec![],
             named: vec![],
@@ -82,9 +85,25 @@ fn drag(cx: &mut VisualTestContext, from: &str, to: &str, fraction: f32) {
 }
 #[test]
 fn native_reorder_preserves_active_and_reports_exact_order_without_activation() {
+    for rtl in [false, true] {
+        check_reorder(rtl);
+    }
+}
+
+fn check_reorder(rtl: bool) {
     let mut app = TestAppContext::single();
     let (page, cx) = setup(&mut app, 0);
-    drag(cx, "a", "c", 0.8);
+    if rtl {
+        cx.update(|_, app| {
+            app.set_global(crate::infra::popup_placement::LayoutDirection::RightToLeft);
+            app.refresh_windows();
+        });
+        cx.run_until_parked();
+    }
+    let a = cx.debug_bounds("tab-drag-a").unwrap();
+    let c = cx.debug_bounds("tab-drag-c").unwrap();
+    assert_eq!(a.left() > c.left(), rtl);
+    drag(cx, "a", "c", if rtl { 0.2 } else { 0.8 });
     cx.update(|_, cx| {
         let page = page.read(cx);
         let tabs = page.tabs.read(cx);
@@ -273,6 +292,48 @@ fn overflowing_strip_scrolls_during_admitted_drag_and_stops_after_escape() {
 }
 
 #[test]
+fn mirrored_overflow_reveals_the_selected_tab_and_tracks_the_indicator() {
+    use gpui::Focusable;
+    let mut app = TestAppContext::single();
+    let (page, cx) = setup(&mut app, 0);
+    let tabs = cx.update(|window, cx| {
+        let tabs = page.read(cx).tabs.clone();
+        tabs.update(cx, |tabs, cx| {
+            tabs.set_items((0..12).map(|i| TabsItem::new(format!("t{i}")).label(format!("Document {i}"))), cx);
+            tabs.focus_handle(cx).focus(window, cx);
+        });
+        tabs
+    });
+    cx.run_until_parked();
+    cx.update(|_, app| {
+        app.set_global(crate::infra::popup_placement::LayoutDirection::RightToLeft);
+        app.refresh_windows();
+    });
+    cx.run_until_parked();
+    for (key, selector) in
+        [("", "tab-drag-t0"), ("end", "tab-drag-t11"), ("right", "tab-drag-t10"), ("home", "tab-drag-t0")]
+    {
+        if !key.is_empty() {
+            cx.simulate_keystrokes(key);
+            cx.run_until_parked();
+        }
+        let bounds = cx.debug_bounds(selector).unwrap();
+        cx.update(|_, cx| {
+            let tabs = tabs.read(cx);
+            let scroll = &tabs.drag_scroll;
+            let viewport = scroll.bounds();
+            assert!(
+                bounds.left() >= viewport.left() - px(1.) && bounds.right() <= viewport.right() + px(1.),
+                "{key}: {bounds:?} in {viewport:?}"
+            );
+            let indicator = tabs.indicator_motion.display_rect_for_test();
+            let center = viewport.left() + scroll.offset().x + px(indicator.left + indicator.width / 2.);
+            assert!((center - bounds.center().x).abs() < px(1.), "{key}: indicator {center:?}, tab {bounds:?}");
+        });
+    }
+}
+
+#[test]
 fn compact_drag_preview_stays_beside_pointer() {
     let mut app = TestAppContext::single();
     let (_, cx) = setup(&mut app, 0);
@@ -305,11 +366,16 @@ fn neighboring_halves_share_one_gap_marker_and_destination() {
     }
     for gap in [0., 12.] {
         for width_mode in [TabsWidthMode::Intrinsic, TabsWidthMode::Uniform] {
-            for side in [-2., 2.] {
+            for (rtl, side) in [(false, -2.), (false, 2.), (true, -2.), (true, 2.)] {
                 let mut app = TestAppContext::single();
                 let (page, cx) = setup(&mut app, 0);
                 let tabs = cx.update(|_, cx| page.read(cx).tabs.clone());
                 tabs.update(cx, |tabs, cx| {
+                    if rtl {
+                        cx.set_global(crate::infra::popup_placement::LayoutDirection::RightToLeft);
+                    }
+                    // Keep the drag source in view even if wide uniform tabs overflow the strip.
+                    tabs.set_active("a", cx);
                     tabs.set_width_mode(width_mode, cx);
                     tabs.set_template(
                         std::sync::Arc::new(ThemedTabsTemplate::new(std::sync::Arc::new(GapTheme(gap)))),
@@ -320,13 +386,20 @@ fn neighboring_halves_share_one_gap_marker_and_destination() {
                 let start = cx.debug_bounds("tab-drag-a").unwrap().center();
                 let b = cx.debug_bounds("tab-drag-b").unwrap();
                 let c = cx.debug_bounds("tab-drag-c").unwrap();
-                let boundary = (b.right() + c.left()) / 2.;
+                let (left, right) = if rtl { (c, b) } else { (b, c) };
+                let boundary = (left.right() + right.left()) / 2.;
                 cx.simulate_mouse_down(start, MouseButton::Left, Default::default());
-                cx.simulate_mouse_move(start + point(px(12.), px(0.)), MouseButton::Left, Default::default());
+                let toward_gap = if rtl { -12. } else { 12. };
+                cx.simulate_mouse_move(start + point(px(toward_gap), px(0.)), MouseButton::Left, Default::default());
                 cx.run_until_parked();
-                let target = cx.debug_bounds("tab-gap-before-c").unwrap();
-                assert!((target.left() - b.center().x).abs() < px(0.5));
-                assert!((target.right() - c.center().x).abs() < px(0.5));
+                let target = cx
+                    .debug_bounds("tab-gap-before-c")
+                    .unwrap_or_else(|| panic!("missing gap at {start:?}, {width_mode:?}, {gap}, rtl={rtl}"));
+                assert!((target.left() - left.center().x).abs() < px(0.5));
+                assert!((target.right() - right.center().x).abs() < px(0.5));
+                let append = cx.debug_bounds("tab-gap-append").unwrap();
+                let first = cx.debug_bounds("tab-gap-before-a").unwrap();
+                assert_eq!(append.left() < first.left(), rtl);
                 let marker = cx.debug_bounds("tab-gap-before-c-marker").unwrap();
                 assert!((marker.center().x - boundary).abs() < px(0.5));
                 for offset in [-2., 2., side] {

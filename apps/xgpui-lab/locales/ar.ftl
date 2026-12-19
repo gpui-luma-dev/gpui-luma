@@ -94,3 +94,9 @@ weekly = ملخص أسبوعي
     .description = كل يوم اثنين
 quarterly = ربع سنوي
     .description = كل ثلاثة أشهر
+
+tab-list = إعدادات التصميم
+tab-typography = الخطوط
+tab-legacy = القديم
+tab-spacing = التباعد
+tab-display = العرض

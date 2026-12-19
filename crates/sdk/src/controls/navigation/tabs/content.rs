@@ -131,6 +131,14 @@ impl Render for TabsBody {
                         tabs.group.read(cx).focus_handle(cx),
                     )
                 });
+            if content.is_some() {
+                let name = active_id
+                    .as_ref()
+                    .and_then(|id| tabs.read(cx).items().iter().find(|item| item.id() == id))
+                    .map(|item| item.panel_name(cx))
+                    .filter(|name| !name.is_empty());
+                root = root.role(gpui::Role::TabPanel).when_some(name, |panel, name| panel.aria_label(name));
+            }
             // Animation frames invalidate the body slot, never the navigation owner.
             if animating {
                 cx.on_next_frame(window, |_, _, cx| cx.notify());

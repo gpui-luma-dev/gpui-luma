@@ -94,3 +94,9 @@ weekly = Weekly summary
     .description = Every Monday
 quarterly = Quarterly
     .description = Every three months
+
+tab-list = Design settings
+tab-typography = Typography
+tab-legacy = Legacy
+tab-spacing = Spacing
+tab-display = Display

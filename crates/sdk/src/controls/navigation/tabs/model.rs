@@ -8,6 +8,7 @@ use super::template::{tabs_control_group_template, template_with_modifier};
 use super::{TabsContentLayout, TabsContentTransition, Tabs, TabsContent, TabsTemplate, default_tabs_template};
 use crate::controls::control_group::ControlGroupItemLike;
 use crate::infra::icon::IconSource;
+use crate::infra::label::{Label, ResolvedLabel, UiText};
 use crate::infra::icon::DisclosureIcons;
 use crate::controls::tabs::{ControlFocusState, TabsItemState};
 
@@ -69,7 +70,8 @@ impl TabsItemAccessory {
 #[derive(Clone, Debug)]
 pub struct TabsItem {
     pub(crate) id: SharedString,
-    pub(crate) label: SharedString,
+    label: Label,
+    aria_label: Option<UiText>,
     pub(crate) enabled: bool,
     pub(crate) trigger_kind: TabsTriggerKind,
     pub(crate) leading_accessory: Option<TabsItemAccessory>,
@@ -82,7 +84,8 @@ impl TabsItem {
         let id = id.into();
 
         Self {
-            label: id.clone(),
+            label: Label::new(""),
+            aria_label: None,
             id,
             enabled: true,
             trigger_kind: TabsTriggerKind::Select,
@@ -92,7 +95,8 @@ impl TabsItem {
         }
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    /// Set the tab title. A description is available to assistive technology only.
+    pub fn label(mut self, label: impl Into<Label>) -> Self {
         self.label = label.into();
         self
     }
@@ -145,8 +149,25 @@ impl TabsItem {
         &self.id
     }
 
+    /// Override the accessible name, for example on an icon-only tab.
+    pub fn aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.aria_label = Some(name.into());
+        self
+    }
+
+    /// The literal title, empty for localized or omitted labels. Use `resolve_label` for display.
     pub fn label_text(&self) -> &SharedString {
-        &self.label
+        static EMPTY: SharedString = SharedString::new_static("");
+        self.label.literal_title().unwrap_or(&EMPTY)
+    }
+
+    /// Resolve the title and accessible description in the current language.
+    pub fn resolve_label(&self, cx: &App) -> ResolvedLabel {
+        self.label.resolve(cx)
+    }
+
+    pub(super) fn panel_name(&self, cx: &App) -> SharedString {
+        self.aria_label.as_ref().map_or_else(|| self.resolve_label(cx).title, |name| name.resolve(cx))
     }
 
     pub fn is_enabled(&self) -> bool {
@@ -180,7 +201,15 @@ impl ControlGroupItemLike for TabsItem {
     }
 
     fn label(&self) -> &SharedString {
-        &self.label
+        self.label_text()
+    }
+
+    fn resolve_label(&self, cx: &App) -> ResolvedLabel {
+        self.resolve_label(cx)
+    }
+
+    fn accessible_name(&self, cx: &App) -> Option<SharedString> {
+        self.aria_label.as_ref().map(|name| name.resolve(cx))
     }
 
     fn is_enabled(&self) -> bool {
@@ -191,6 +220,7 @@ impl ControlGroupItemLike for TabsItem {
 #[derive(Clone)]
 pub struct TabsModel {
     pub(crate) reordering: bool,
+    pub(crate) aria_label: Option<UiText>,
     pub(crate) id: SharedString,
     pub(crate) width_mode: TabsWidthMode,
     pub(crate) items: Vec<TabsItem>,
@@ -208,7 +238,12 @@ pub struct TabsModel {
 
 pub struct TabsRenderItem<'a> {
     pub id: &'a SharedString,
+    /// Resolved visible title.
     pub label: &'a SharedString,
+    /// Explicit accessible name, falling back to the visible title.
+    pub aria_label: Option<SharedString>,
+    /// Supporting text for assistive technology.
+    pub description: Option<&'a SharedString>,
     pub trigger_kind: TabsTriggerKind,
     pub leading_accessory: Option<&'a TabsItemAccessory>,
     pub trailing_accessory: Option<&'a TabsItemAccessory>,
@@ -548,6 +583,7 @@ impl TabsBuilder {
 
             model: TabsModel {
                 reordering: false,
+                aria_label: None,
                 id: id.into(),
                 width_mode: TabsWidthMode::Intrinsic,
                 items: Vec::new(),
@@ -582,14 +618,14 @@ impl TabsBuilder {
     pub fn tab<V: Render + 'static>(
         self,
         id: impl Into<SharedString>,
-        label: impl Into<SharedString>,
+        label: impl Into<Label>,
         view: Entity<V>,
     ) -> Self {
         self.tab_with(id, label, move |_, _| view.clone())
     }
 
     /// Add a tab with a content presenter. The callback runs only for the selected panel.
-    pub fn tab_with<F, E>(self, id: impl Into<SharedString>, label: impl Into<SharedString>, presenter: F) -> Self
+    pub fn tab_with<F, E>(self, id: impl Into<SharedString>, label: impl Into<Label>, presenter: F) -> Self
     where
         F: Fn(&mut Window, &mut App) -> E + 'static,
         E: IntoElement + 'static,
@@ -613,6 +649,12 @@ impl TabsBuilder {
     /// Choose the content transition; timing comes from `TabsMotion::content`.
     pub fn content_transition(mut self, transition: TabsContentTransition) -> Self {
         self.model.content_transition = Some(transition);
+        self
+    }
+
+    /// Name the tab list for assistive technology.
+    pub fn aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(name.into());
         self
     }
 

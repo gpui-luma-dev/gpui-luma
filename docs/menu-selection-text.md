@@ -161,6 +161,39 @@ controls share equal-width columns and mirror in RTL. Left and Right follow
 the displayed segments. Home and End use logical order. A language change
 preserves the focused and selected IDs.
 
+## Tabs
+
+```rust
+Tabs::new("settings")
+    .aria_label(msg_tab_list())
+    .items([
+        TabsItem::new("typography").label(msg_tab_typography()).leading_icon(type_icon),
+        TabsItem::new("spacing").label(msg_tab_spacing()),
+        TabsItem::new("display").label(msg_tab_display()),
+    ])
+    .active("typography")
+    .reordering(true)
+    .spawn(cx);
+```
+
+Tabs display one title. A label description supplies accessible help. Use
+`.aria_label()` on an icon-only tab. Omitting the title keeps the ID private.
+The active panel takes its accessible name from its tab. Event titles and drag
+previews resolve in the current language. Use IDs for selection and reordering.
+
+In RTL the first tab is on the right and its leading icon is on the right of
+the title. Left and Right move visually. Home, End and drop proposal keys
+follow data order. Custom content transitions retain logical Forward and
+Backward directions.
+
+The SDK, Radix and Shadcn builders accept literals or localized labels in
+`.tab()` and `.tab_with()`. For custom templates, `TabsRenderItem::label`
+already contains the resolved title. When creating render items directly,
+supply `aria_label` and `description` or set both to `None`. For raw items,
+use `resolve_label(cx)` for localized content. `label_text()` only returns
+literal titles. Items with message resolvers live on the UI thread.
+No serialization or LSS changes are required.
+
 ## Popup Menu
 
 ```rust

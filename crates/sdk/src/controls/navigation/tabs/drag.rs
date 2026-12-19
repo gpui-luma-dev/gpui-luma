@@ -125,11 +125,12 @@ impl Tabs {
     }
     /// Bind overflow scrolling for native/custom strip templates.
     pub fn bind_drag_strip(&self, surface: Stateful<Div>, cx: &Context<Self>) -> Stateful<Div> {
+        let surface = surface.overflow_x_scroll().track_scroll(&self.drag_scroll);
         if !self.reordering || !self.enabled {
             return surface;
         }
         crate::infra::drag_drop::bind_edge_scroll::<EntityId, SharedString>(
-            surface.overflow_x_scroll().track_scroll(&self.drag_scroll),
+            surface,
             self.drag_scroll.clone(),
             gpui::Axis::Horizontal,
             cx.entity_id(),
@@ -214,6 +215,12 @@ impl Tabs {
         else {
             return strip;
         };
+        // Geometry runs left to right. Convert the gap back to data order for the keyed transaction.
+        let reversed = matches!(bounds.as_slice(), [first, second, ..] if first.left() > second.left());
+        let mut bounds = bounds;
+        if reversed {
+            bounds.reverse();
+        }
         let mut left = inset;
         let positions: Vec<_> = bounds
             .iter()
@@ -234,7 +241,8 @@ impl Tabs {
                 (Some((_, r)), None) => r,
                 _ => continue,
             };
-            let before = self.items.get(index).map(|item| item.id().clone());
+            let logical_gap = if reversed { positions.len() - index } else { index };
+            let before = self.items.get(logical_gap).map(|item| item.id().clone());
             let name: SharedString = before
                 .as_ref()
                 .map_or_else(|| "tab-gap-append".into(), |key| format!("tab-gap-before-{key}").into());

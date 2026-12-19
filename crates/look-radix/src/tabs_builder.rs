@@ -21,6 +21,7 @@ pub struct Tabs {
     width_mode: TabsWidthMode,
     items: Vec<TabsItem>,
     active_id: Option<SharedString>,
+    aria_label: Option<xgpui_luma::prelude::UiText>,
     reordering: bool,
     enabled: bool,
     content_layout: xgpui_luma::controls::tabs::TabsContentLayout,
@@ -348,6 +349,7 @@ impl Tabs {
             width_mode: TabsWidthMode::default(),
             items: Vec::new(),
             active_id: None,
+            aria_label: None,
             reordering: false,
             enabled: true,
             content_layout: Default::default(),
@@ -404,14 +406,19 @@ impl Tabs {
     pub fn tab<V: Render + 'static>(
         self,
         id: impl Into<SharedString>,
-        label: impl Into<SharedString>,
+        label: impl Into<xgpui_luma::prelude::Label>,
         view: Entity<V>,
     ) -> Self {
         self.tab_with(id, label, move |_, _| view.clone())
     }
 
     /// Add a content-bearing tab with a presenter for the selected screen.
-    pub fn tab_with<F, E>(self, id: impl Into<SharedString>, label: impl Into<SharedString>, presenter: F) -> Self
+    pub fn tab_with<F, E>(
+        self,
+        id: impl Into<SharedString>,
+        label: impl Into<xgpui_luma::prelude::Label>,
+        presenter: F,
+    ) -> Self
     where
         F: Fn(&mut Window, &mut App) -> E + 'static,
         E: IntoElement + 'static,
@@ -435,6 +442,12 @@ impl Tabs {
     /// Choose the SDK content transition, retaining the configured motion timing.
     pub fn content_transition(mut self, transition: xgpui_luma::controls::tabs::TabsContentTransition) -> Self {
         self.content_transition = Some(transition);
+        self
+    }
+
+    /// Name the tab list for assistive technology.
+    pub fn aria_label(mut self, name: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.aria_label = Some(name.into());
         self
     }
 
@@ -510,6 +523,9 @@ impl Tabs {
             } else {
                 builder = builder.item(item);
             }
+        }
+        if let Some(name) = self.aria_label {
+            builder = builder.aria_label(name);
         }
         if let Some(active_id) = self.active_id {
             builder = builder.active(active_id);

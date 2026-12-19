@@ -232,7 +232,10 @@ impl Scene {
         self.add(
             tabs::TabsBuilder::new("tabs")
                 .motion_enabled(false)
-                .items((0..count.min(20)).map(|index| tabs::TabsItem::new(format!("tab-{index}"))))
+                .items(
+                    (0..count.min(20))
+                        .map(|index| tabs::TabsItem::new(format!("tab-{index}")).label(format!("Tab {index}"))),
+                )
                 .spawn(cx),
         );
         self.add(
