@@ -493,8 +493,9 @@ impl SidebarControl {
                             sidebar.panel.update(cx, |_, cx| cx.notify());
                             cx.notify();
                         });
+                        let label = label.resolve(cx).title;
                         cx.new(|_| crate::infra::drag_drop::DragPreview {
-                            label: label.clone(),
+                            label,
                             offset,
                             style: preview_style.clone(),
                             selector: "sidebar-drag-preview",

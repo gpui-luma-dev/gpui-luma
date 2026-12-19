@@ -276,6 +276,7 @@ fn spawn_panel_engine(model: &SidebarControlModel, cx: &mut Context<SidebarContr
         .items(nodes)
         .footer_nodes(footer_nodes);
 
+    builder.model.aria_label = model.aria_label.clone();
     if let Some(title) = title {
         builder = builder.title(title);
     }

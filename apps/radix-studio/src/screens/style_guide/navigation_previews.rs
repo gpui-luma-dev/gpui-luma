@@ -617,6 +617,7 @@ fn sidebar_sample(
             tooltip: None,
             id: node_id.clone(),
             kind: sidebar::SidebarNodeKind::Item,
+            description: None,
             label: Some(label.to_owned().into()),
             icon: Some(
                 [lucide_svg_static::Icon::House, lucide_svg_static::Icon::Folder, lucide_svg_static::Icon::Settings]

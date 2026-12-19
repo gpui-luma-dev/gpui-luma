@@ -141,6 +141,42 @@ and applies its overrides after the SDK chooses the font size. Its
 context-free `resolve_style()` previews localized text at the single-letter
 size. LSS and serialization are unchanged.
 
+## Sidebar
+
+```rust
+let item = sidebar::sidebar_menu_item(
+    "typography",
+    Label::new(msg_sidebar_typography()).description(msg_sidebar_details()),
+).icon(Icon::FileText);
+let group = sidebar::sidebar_group()
+    .label(msg_sidebar_section())
+    .menu(sidebar::sidebar_menu("destinations").item(item));
+let panel = sidebar::sidebar("workspace")
+    .header(sidebar::sidebar_header().title(msg_sidebar_title()).subtitle(msg_sidebar_subtitle()))
+    .content(sidebar::sidebar_content().group(group));
+let navigation = sidebar::new("navigation")
+    .aria_label(msg_sidebar_nav())
+    .sidebar(panel)
+    .spawn(cx);
+```
+
+The SDK resolves headers, groups and item labels on each render. The navigation
+region uses the header title when the app omits `aria_label`. Item descriptions
+remain accessible in the icon rail. Give each top-level rail item an icon.
+The host chooses where to put the panel. Reading direction controls indentation,
+disclosure arrows, keyboard navigation and the side where the rail menu opens.
+The forward arrow opens a branch or enters it. The opposite arrow closes it
+or returns to its parent.
+
+Expanded panels with `SidebarDragDrop` use the localized title for the drag
+preview. Selection, expansion, actions and drag destinations keep their IDs.
+Literal strings work in both the SDK and Shadcn builders. Localized models
+stay on the UI thread. No serialization changes are required.
+
+For custom templates, add `description: None` to existing `SidebarRenderedNode`
+literals and use `SidebarPanelTemplateHandlers::default()` for unused handlers.
+The new `rail_submenu_child_hovers` field carries nested menu hover callbacks.
+
 ## Stepper
 
 ```rust

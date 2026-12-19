@@ -14,7 +14,8 @@ use super::nodes::collapsed_rail_node_visible;
 use super::{NavigationFocusTarget, SidebarPanelEngine, SidebarPanelEngineEvent};
 use crate::focus::EscapeFocus;
 use crate::infra::menu_item::MenuItem;
-use crate::infra::state::MenuPath;
+use crate::controls::floating_menu::{FloatingMenuActivateResult, FloatingMenuStepDirection};
+use crate::infra::menu_navigation::MenuNavigator;
 use crate::key_handling::{
     ActivateControl, CloseSubmenu, OpenSubmenu, SelectFirstItem, SelectLastItem, SelectNextItem, SelectPreviousItem,
 };
@@ -39,6 +40,7 @@ fn clone_row_handlers(handlers: &SidebarPanelTemplateHandlers) -> SidebarPanelTe
         rail_submenu_mouse_down_out: None,
         rail_submenu_context: None,
         rail_submenu_item_hovers: Vec::new(),
+        rail_submenu_child_hovers: Vec::new(),
         rail_submenu_item_clicks: Vec::new(),
         rail_submenu_bounds: None,
     }
@@ -69,7 +71,7 @@ impl SidebarPanelEngine {
             let row_count = signature.len();
             let branch_count = signature.iter().filter(|(_, branch)| *branch).count();
             let mut handlers = SidebarPanelTemplateHandlers {
-                row_bounds: Rc::new(Vec::with_capacity(if model.collapsed { row_count } else { 0 })),
+                row_bounds: Rc::new(Vec::with_capacity(row_count)),
                 row_hovers: Rc::new(Vec::with_capacity(row_count)),
                 row_mouse_downs: Rc::new(Vec::with_capacity(row_count)),
                 row_mouse_ups: Rc::new(Vec::with_capacity(row_count)),
@@ -83,6 +85,7 @@ impl SidebarPanelEngine {
                 rail_submenu_mouse_down_out: None,
                 rail_submenu_context: None,
                 rail_submenu_item_hovers: Vec::new(),
+                rail_submenu_child_hovers: Vec::new(),
                 rail_submenu_item_clicks: Vec::new(),
                 rail_submenu_bounds: None,
             };
@@ -127,6 +130,25 @@ impl SidebarPanelEngine {
                     })) as _
                 })
                 .collect();
+            handlers.rail_submenu_child_hovers = rail_submenu
+                .items
+                .iter()
+                .enumerate()
+                .map(|(index, item)| {
+                    (0..item.submenu_items().len())
+                        .map(|child| {
+                            Box::new(cx.listener(move |this, hovered: &bool, _, cx| {
+                                if *hovered
+                                    && let Some(menu) = &this.rail_submenu_content
+                                    && this.rail_menu.hover_submenu_item(&menu.items, index, child)
+                                {
+                                    cx.notify();
+                                }
+                            })) as _
+                        })
+                        .collect()
+                })
+                .collect();
             handlers.rail_submenu_item_clicks = self
                 .rail_submenu_click_node_ids(&parent_node_id)
                 .into_iter()
@@ -143,8 +165,6 @@ impl SidebarPanelEngine {
 
     pub(super) fn close_rail_submenu(&mut self, cx: &mut Context<Self>) -> bool {
         if self.open_rail_submenu.is_none()
-            && self.rail_submenu_open_submenu.is_none()
-            && self.rail_submenu_active_path.is_none()
             && !self.rail_submenu_lifecycle.is_open()
             && !self.rail_submenu_lifecycle.presence().is_animating()
         {
@@ -152,8 +172,7 @@ impl SidebarPanelEngine {
         }
 
         self.open_rail_submenu = None;
-        self.rail_submenu_open_submenu = None;
-        self.rail_submenu_active_path = None;
+        self.rail_menu.clear();
         self.rail_submenu_lifecycle.close();
         cx.emit(SidebarPanelEngineEvent::RailSubmenuOpenChanged { node_id: None });
         true
@@ -164,41 +183,40 @@ impl SidebarPanelEngine {
             self.close_rail_submenu(cx);
         } else {
             self.open_rail_submenu = Some(node_id.clone());
-            self.rail_submenu_open_submenu = None;
-            self.rail_submenu_active_path = None;
+            self.rail_menu.clear();
             self.rail_submenu_lifecycle.open();
             cx.emit(SidebarPanelEngineEvent::RailSubmenuOpenChanged { node_id: Some(node_id) });
         }
     }
 
-    pub(super) fn rendered_rail_submenu(&self) -> Option<RenderedRailSubmenu> {
+    pub(super) fn rendered_rail_submenu(&self, cx: &gpui::App) -> Option<RenderedRailSubmenu> {
         let parent_node_id = self.open_rail_submenu.as_ref()?;
-        let parent = self.find_top_level_main_node(parent_node_id)?;
+        let parent = self.find_rail_node(parent_node_id)?;
         if !parent.has_children() || !collapsed_rail_node_visible(parent) {
             return None;
         }
 
         let parent_bounds = *self.rail_node_bounds.get(parent_node_id)?;
-        let items = parent.children.iter().filter(|node| node.visible).map(nav_node_to_menu_item).collect();
+        let items = rail_items(parent, cx);
 
         Some(RenderedRailSubmenu {
             id: format!("{}-rail-submenu-{}", self.model.id, parent_node_id).into(),
             parent_node_id: parent_node_id.clone(),
             parent_bounds,
             items,
-            open_submenu: self.rail_submenu_open_submenu,
-            active_path: self.rail_submenu_active_path,
+            open_submenu: self.rail_menu.open_submenu(),
+            active_path: self.rail_menu.active_path(),
             presence: self.rail_submenu_lifecycle.presence(),
             content_size: self.rail_submenu_content_size,
         })
     }
 
     pub(super) fn rail_submenu_click_node_ids(&self, parent_node_id: &SharedString) -> Vec<SharedString> {
-        let Some(parent) = self.find_top_level_main_node(parent_node_id) else {
+        let Some(parent) = self.find_rail_node(parent_node_id) else {
             return Vec::new();
         };
 
-        nav_menu_click_node_ids(&parent.children, self.rail_submenu_open_submenu)
+        nav_menu_click_node_ids(&parent.children, self.rail_menu.open_submenu())
     }
 
     pub(super) fn handle_node_hover(&mut self, node_id: SharedString, hovered: bool, cx: &mut Context<Self>) {
@@ -321,7 +339,7 @@ impl SidebarPanelEngine {
             return;
         }
 
-        if self.find_top_level_main_node(&node_id).is_some_and(|node| !node.has_children()) {
+        if self.find_rail_node(&node_id).is_some_and(|node| !node.has_children()) {
             self.close_rail_submenu(cx);
             self.activate_node(node_id, cx);
         } else {
@@ -361,8 +379,7 @@ impl SidebarPanelEngine {
         if cx.stop_active_drag(window) {
             cx.stop_propagation();
         } else if self.open_rail_submenu.is_some() && self.model.rail_dismiss.escape {
-            self.close_rail_submenu(cx);
-            cx.notify();
+            self.close_rail_level(cx);
         } else {
             cx.propagate();
         }
@@ -375,15 +392,15 @@ impl SidebarPanelEngine {
         position: gpui::Point<gpui::Pixels>,
         cx: &mut Context<Self>,
     ) {
-        let Some(MenuPath::Root(index)) = self.rail_submenu_active_path else {
+        let Some(menu) = &self.rail_submenu_content else { return };
+        if &menu.parent_node_id != parent_node_id {
             return;
-        };
-        let node_id = self
-            .find_top_level_main_node(parent_node_id)
-            .and_then(|parent| parent.children.iter().filter(|node| node.visible).nth(index))
-            .filter(|node| node.enabled)
-            .map(|node| node.id.clone());
-        if let Some(node_id) = node_id {
+        }
+        if let Some(item) = MenuNavigator::new(&menu.items)
+            .active_item(self.rail_menu.active_path())
+            .filter(|item| item.is_enabled())
+        {
+            let node_id = item.id().clone();
             cx.emit(SidebarPanelEngineEvent::ItemContextRequested { node_id, position });
         }
     }
@@ -399,16 +416,9 @@ impl SidebarPanelEngine {
             return;
         }
 
-        let open_submenu = self
-            .find_top_level_main_node(&parent_node_id)
-            .and_then(|parent| parent.children.iter().filter(|node| node.visible).nth(index))
-            .is_some_and(|node| node.enabled && node.has_children())
-            .then_some(index);
-        let active_path = Some(MenuPath::Root(index));
-
-        if self.rail_submenu_open_submenu != open_submenu || self.rail_submenu_active_path != active_path {
-            self.rail_submenu_open_submenu = open_submenu;
-            self.rail_submenu_active_path = active_path;
+        if let Some(menu) = &self.rail_submenu_content
+            && self.rail_menu.hover_root_item(&menu.items, index)
+        {
             cx.notify();
         }
     }
@@ -436,13 +446,12 @@ impl SidebarPanelEngine {
             return;
         }
 
-        let label = node.label.clone().unwrap_or_else(|| node_id.clone());
         if self.model.selected_id.as_ref() != Some(&node_id) {
             self.model.selected_id = Some(node_id.clone());
             cx.notify();
         }
 
-        cx.emit(SidebarPanelEngineEvent::Activate { node_id, label });
+        cx.emit(SidebarPanelEngineEvent::Activate { node_id });
     }
 
     /// Press `pressed_node` (or none), reporting the row released first and then the one pressed.
@@ -492,7 +501,44 @@ impl SidebarPanelEngine {
             .find_map(|(target, focus_handle)| focus_handle.is_focused(window).then(|| target.clone()))
     }
 
+    fn open_rail_from_keyboard(&mut self, id: SharedString, cx: &mut Context<Self>) {
+        if !self.can_interact_with_rail_node(&id) {
+            return;
+        }
+        if self.open_rail_submenu.as_ref() != Some(&id) {
+            if !self.find_rail_node(&id).is_some_and(NavNode::has_children) {
+                return;
+            }
+            self.set_open_rail_submenu(id, cx);
+        }
+        if let Some(menu) = self.rendered_rail_submenu(cx) {
+            if self.rail_menu.active_path().is_none() {
+                self.rail_menu.move_to_boundary(&menu.items, true);
+            } else {
+                self.rail_menu.open_active_submenu(&menu.items);
+            }
+        }
+        cx.notify();
+    }
+
+    fn close_rail_level(&mut self, cx: &mut Context<Self>) {
+        if !self.rail_menu.close_active_submenu() {
+            self.close_rail_submenu(cx);
+        }
+        cx.notify();
+    }
+
     pub(super) fn move_focus(&mut self, window: &mut Window, cx: &mut Context<Self>, direction: FocusDirection) {
+        if let Some(menu) = self.rendered_rail_submenu(cx) {
+            match direction {
+                FocusDirection::Previous => self.rail_menu.step(&menu.items, FloatingMenuStepDirection::Previous),
+                FocusDirection::Next => self.rail_menu.step(&menu.items, FloatingMenuStepDirection::Next),
+                FocusDirection::First => self.rail_menu.move_to_boundary(&menu.items, true),
+                FocusDirection::Last => self.rail_menu.move_to_boundary(&menu.items, false),
+            };
+            cx.notify();
+            return;
+        }
         let Some((target, next_focus_handle)) = next_focus_target(&self.visible_focus_nodes, window, direction) else {
             return;
         };
@@ -533,10 +579,18 @@ impl SidebarPanelEngine {
         };
 
         if self.model.collapsed {
-            return;
-        };
-
-        self.change_node_expanded(node_id, true, cx);
+            self.open_rail_from_keyboard(node_id, cx);
+        } else if let Some(node) = self.find_node(&node_id) {
+            if node.expanded {
+                if let Some(child) = node.children.iter().find(|child| child.visible && child.enabled)
+                    && let Some(handle) = self.row_focus_handles.get(&child.id)
+                {
+                    handle.focus(window, cx);
+                }
+            } else {
+                self.change_node_expanded(node_id, true, cx);
+            }
+        }
     }
 
     pub(super) fn handle_close_submenu(&mut self, _: &CloseSubmenu, window: &mut Window, cx: &mut Context<Self>) {
@@ -546,8 +600,7 @@ impl SidebarPanelEngine {
 
         if self.model.collapsed {
             if self.open_rail_submenu.is_some() {
-                self.close_rail_submenu(cx);
-                cx.notify();
+                self.close_rail_level(cx);
             }
             return;
         }
@@ -556,7 +609,13 @@ impl SidebarPanelEngine {
             return;
         };
 
-        self.change_node_expanded(node_id, false, cx);
+        if self.find_node(&node_id).is_some_and(|node| node.expanded && node.has_children()) {
+            self.change_node_expanded(node_id, false, cx);
+        } else if let Some(parent) = self.parent_of(&node_id)
+            && let Some(handle) = self.row_focus_handles.get(&parent.id)
+        {
+            handle.focus(window, cx);
+        }
     }
 
     /// Any key: the activating one is not known here.
@@ -593,12 +652,20 @@ impl SidebarPanelEngine {
         }
 
         if self.model.collapsed {
-            if self.find_top_level_main_node(&node_id).is_some_and(|node| !node.has_children()) {
+            if self.find_rail_node(&node_id).is_some_and(|node| !node.has_children()) {
                 self.close_rail_submenu(cx);
                 self.activate_node(node_id, cx);
-            } else {
-                self.set_open_rail_submenu(node_id, cx);
+            } else if let Some(menu) = self.rendered_rail_submenu(cx)
+                && menu.parent_node_id == node_id
+                && self.rail_menu.active_path().is_some()
+            {
+                if let FloatingMenuActivateResult::Select { item_id, .. } = self.rail_menu.activate(&menu.items) {
+                    self.close_rail_submenu(cx);
+                    self.activate_node(item_id, cx);
+                }
                 cx.notify();
+            } else {
+                self.open_rail_from_keyboard(node_id, cx);
             }
         } else if self.find_node(&node_id).is_some_and(|node| node.has_children()) {
             self.toggle_node_expanded(node_id, cx);
@@ -619,11 +686,17 @@ impl SidebarPanelEngine {
             self.focus_subscriptions.push(cx.on_focus_in(&focus_handle, window, {
                 let node_id = target.clone();
                 move |this, _window, cx| {
+                    if this.open_rail_submenu.as_ref().is_some_and(|parent| parent != &node_id) {
+                        this.close_rail_submenu(cx);
+                        cx.notify();
+                    }
+                    // Reveal the actual row after layout. Translated labels and descriptions can wrap.
+                    if !this.model.collapsed {
+                        this.reveal_row = Some(node_id.clone());
+                        cx.notify();
+                    }
                     let focus_changed = this.emit_focus_changed(true, cx);
-                    cx.emit(SidebarPanelEngineEvent::ItemFocused {
-                        node_id: node_id.clone(),
-                        label: this.node_label(&node_id),
-                    });
+                    cx.emit(SidebarPanelEngineEvent::ItemFocused { node_id: node_id.clone() });
                     if focus_changed {
                         cx.notify();
                     }
@@ -654,9 +727,17 @@ impl SidebarPanelEngine {
     }
 }
 
-pub(super) fn nav_node_to_menu_item(node: &NavNode) -> MenuItem {
-    let label = node.label.clone().unwrap_or_else(|| node.id.clone());
-    let mut item = MenuItem::new(node.id.clone()).label(label).enabled(node.enabled);
+fn rail_items(parent: &NavNode, cx: &gpui::App) -> Vec<MenuItem> {
+    let mut items: Vec<_> = parent.children.iter().filter(|node| node.visible).map(nav_node_to_menu_item).collect();
+    MenuItem::resolve_labels(&mut items, cx);
+    items
+}
+
+fn nav_node_to_menu_item(node: &NavNode) -> MenuItem {
+    let mut item = MenuItem::new(node.id.clone()).enabled(node.enabled);
+    if let Some(label) = &node.label {
+        item = item.label(label.clone());
+    }
 
     if let Some(icon) = node.icon {
         item = item.icon(icon);
@@ -721,12 +802,21 @@ pub(super) fn push_template_handlers(
             }
         }
 
-        if matches!(interaction, SidebarNodeInteraction::Rail) {
-            let bounds_id = node.id.clone();
-            Rc::make_mut(&mut handlers.row_bounds).push(Rc::new(cx.listener(move |this, bounds, window, cx| {
-                this.handle_rail_node_bounds(bounds_id.clone(), bounds, window, cx);
-            })));
-        }
+        let bounds_id = node.id.clone();
+        Rc::make_mut(&mut handlers.row_bounds).push(Rc::new(cx.listener(
+            move |this, bounds: &Bounds<Pixels>, window, cx| match interaction {
+                SidebarNodeInteraction::Rail => this.handle_rail_node_bounds(bounds_id.clone(), bounds, window, cx),
+                SidebarNodeInteraction::Default if this.reveal_row.as_ref() == Some(&bounds_id) => {
+                    this.reveal_row = None;
+                    if super::nodes::find_node_in_nodes(&this.model.nodes, &bounds_id).is_some() {
+                        let scroll = &this.main_scroll;
+                        let top = bounds.top() - scroll.drag_scroll_handle().bounds().top() + scroll.vertical_offset();
+                        scroll.ensure_vertical_bounds_visible(top, top + bounds.size.height, cx);
+                    }
+                }
+                SidebarNodeInteraction::Default => {}
+            },
+        )));
 
         let mouse_down_id = node.id.clone();
         match interaction {

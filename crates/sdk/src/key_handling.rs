@@ -147,7 +147,7 @@ impl ControlKeyProfile {
                 KeyBinding::new("home", MoveToStart, Some(context)),
                 KeyBinding::new("end", MoveToEnd, Some(context)),
             ],
-            Self::Menu | Self::ContextMenu => {
+            Self::Menu | Self::ContextMenu | Self::Navigation => {
                 let ltr = format!("{context} && !LumaMenuRtl");
                 let rtl = format!("{context} && LumaMenuRtl");
                 let mut bindings = vec![
@@ -166,6 +166,9 @@ impl ControlKeyProfile {
                     KeyBinding::new("enter", ActivateControl::key("enter"), Some(context)),
                     KeyBinding::new("space", ActivateControl::key("space"), Some(context)),
                 ];
+                if self == Self::Navigation {
+                    bindings.push(KeyBinding::new("escape", crate::focus::EscapeFocus, Some(context)));
+                }
                 if self == Self::ContextMenu {
                     bindings.push(KeyBinding::new("shift-f10", OpenContextMenu, Some(context)));
                     bindings.push(KeyBinding::new("menu", OpenContextMenu, Some(context)));
@@ -210,21 +213,6 @@ impl ControlKeyProfile {
                 KeyBinding::new("pageup", DecreaseValueLarge, Some(context)),
                 KeyBinding::new("right", TreeArrow { right: true }, Some(context)),
                 KeyBinding::new("left", TreeArrow { right: false }, Some(context)),
-            ],
-            Self::Navigation => vec![
-                KeyBinding::new("escape", crate::focus::EscapeFocus, Some(context)),
-                KeyBinding::new("down", SelectNextItem, Some(context)),
-                KeyBinding::new("up", SelectPreviousItem, Some(context)),
-                KeyBinding::new("home", SelectFirstItem, Some(context)),
-                KeyBinding::new("end", SelectLastItem, Some(context)),
-                KeyBinding::new("cmd-up", SelectFirstItem, Some(context)),
-                KeyBinding::new("cmd-down", SelectLastItem, Some(context)),
-                KeyBinding::new("ctrl-a", SelectFirstItem, Some(context)),
-                KeyBinding::new("ctrl-e", SelectLastItem, Some(context)),
-                KeyBinding::new("right", OpenSubmenu, Some(context)),
-                KeyBinding::new("left", CloseSubmenu, Some(context)),
-                KeyBinding::new("enter", ActivateControl::key("enter"), Some(context)),
-                KeyBinding::new("space", ActivateControl::key("space"), Some(context)),
             ],
             Self::TabList => vec![
                 KeyBinding::new("escape", crate::focus::EscapeFocus, Some(context)),
@@ -280,7 +268,7 @@ mod tests {
 
     #[test]
     fn default_control_key_bindings_are_parseable() {
-        assert_eq!(default_control_key_bindings().len(), 110);
+        assert_eq!(default_control_key_bindings().len(), 112);
     }
 
     #[test]
@@ -294,7 +282,7 @@ mod tests {
         assert_eq!(ControlKeyProfile::TreeView.default_bindings().len(), 15);
         assert_eq!(ControlKeyProfile::TreeViewExtended.default_bindings().len(), 5);
         assert_eq!(ControlKeyProfile::ContextMenu.default_bindings().len(), 16);
-        assert_eq!(ControlKeyProfile::Navigation.default_bindings().len(), 13);
+        assert_eq!(ControlKeyProfile::Navigation.default_bindings().len(), 15);
         assert_eq!(ControlKeyProfile::TabList.default_bindings().len(), 13);
     }
 
@@ -323,6 +311,8 @@ mod tests {
         assert!(has_binding::<SelectLastItem>(&bindings, "ctrl-e"));
         assert!(has_binding::<OpenSubmenu>(&bindings, "right"));
         assert!(has_binding::<CloseSubmenu>(&bindings, "left"));
+        assert!(has_binding::<OpenSubmenu>(&bindings, "left"));
+        assert!(has_binding::<CloseSubmenu>(&bindings, "right"));
         assert!(has_binding::<ActivateControl>(&bindings, "enter"));
         assert!(has_binding::<ActivateControl>(&bindings, "space"));
     }
