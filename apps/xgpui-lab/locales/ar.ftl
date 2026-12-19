@@ -143,3 +143,7 @@ textfield-sample = رد سريع
 
 textarea-notes = ملاحظات
 textarea-prompt = دوّن بعض الأفكار السريعة…
+
+badge-beta = تجريبي
+badge-upgrade = ترقية
+badge-legacy = قديم

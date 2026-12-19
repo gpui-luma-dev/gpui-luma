@@ -143,3 +143,7 @@ textfield-sample = Quickly typed
 
 textarea-notes = Notes
 textarea-prompt = Jot down a few quick thoughts…
+
+badge-beta = Beta
+badge-upgrade = Upgrade
+badge-legacy = Legacy

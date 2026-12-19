@@ -43,6 +43,29 @@ trigger_button { chevron_position = { ltr: right, rtl: left } }
 In app-lab, choose Trigger Button on the Button page. Use Design mode to
 switch between a title and a title with a description or to change placement.
 
+## Badge
+
+```rust
+Badge::new(msg_badge_upgrade()).icon(Icon::Sparkles)
+```
+
+The SDK, Radix and Shadcn accept a literal or localized label. A badge stays
+passive. Its decorative icon follows the app's reading direction by default.
+
+```lss
+badge { icon_position = { ltr: left, rtl: right } }
+```
+
+Swap the sides to put the icon after the label in reading order, or set
+`left` or `right` to pin it. An explicit `.icon_placement(BadgeIconPlacement::End)`
+overrides LSS. Shadcn's existing `.start_icon()` and `.end_icon()` now follow
+reading order. The original Shadcn import for `BadgeIconPlacement` still works.
+
+Build badges on the UI thread because `UiText` may retain a message.
+`into_element()` still returns a `Div`. Looks with their own frame can use
+`into_content()` to share the SDK's label and icon layout. Existing strings
+and stylesheets still work. There is no change to serialization.
+
 ## Text Field
 
 ```rust

@@ -1,9 +1,13 @@
 //! The badge read from `.lss` (issue #285): `badge.lss`.
 
-use crate::style::PartRead;
-use gpui::{Div, IntoElement, SharedString, div, prelude::*, px};
-
-use crate::style::StyleBinding;
+use crate::infra::icon::{IconSource, render_icon_source};
+use crate::infra::label::{ReadingDirection, UiText};
+use crate::infra::popup_placement::LayoutDirection;
+use crate::style::{
+    PartRead, StyleBinding,
+    lss::{InlinePosition, Prop},
+};
+use gpui::{Div, IntoElement, RenderOnce, div, prelude::*, px};
 
 /// The badge's `.lss` values for one binding (the `badge` control, with the look's variant and size).
 #[derive(Clone)]
@@ -27,17 +31,43 @@ impl StyledBadge {
     }
 }
 
-/// A badge drawn from `.lss`: a short label in the badge's colors and frame. Looks keep their own badge
-/// elements; this is the SDK's.
+/// A passive label with an optional decorative icon. Text resolves in the current language at render time.
 pub struct Badge {
-    label: SharedString,
+    label: UiText,
+    icon: Option<IconSource>,
+    placement: Option<BadgeIconPlacement>,
     styled: StyledBadge,
 }
 
+/// Explicit icon placement in reading order. Without an override, LSS chooses the side.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum BadgeIconPlacement {
+    #[default]
+    Start,
+    End,
+}
+
 impl Badge {
-    /// A badge from the SDK's `.lss` alone.
-    pub fn new(label: impl Into<SharedString>) -> Self {
-        Self { label: label.into(), styled: StyledBadge::sdk() }
+    /// A badge from the SDK's LSS with a literal or localized label.
+    pub fn new(label: impl Into<UiText>) -> Self {
+        Self { label: label.into(), icon: None, placement: None, styled: StyledBadge::sdk() }
+    }
+
+    /// Show a decorative icon on the side specified by `icon_position`.
+    pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
+        self.icon = Some(icon.into());
+        self
+    }
+
+    /// Override the stylesheet for a look that specifies start or end explicitly.
+    pub fn icon_placement(mut self, placement: BadgeIconPlacement) -> Self {
+        self.placement = Some(placement);
+        self
+    }
+
+    /// Render just the label and optional icon inside a look's own frame.
+    pub fn into_content(self) -> impl IntoElement {
+        BadgeContent(self)
     }
 
     /// Draw from `styled` (a look's binding, variant or size) instead of the SDK alone.
@@ -60,7 +90,6 @@ impl IntoElement for Badge {
             .flex_none()
             .items_center()
             .justify_center()
-            .gap(px(root.number("gap")))
             .min_h(px(root.number("min_height")))
             .px(px(root.number("padding_x")))
             .py(px(root.number("padding_y")))
@@ -72,7 +101,41 @@ impl IntoElement for Badge {
             .text_size(px(typography.size))
             .line_height(px(typography.line_height))
             .when_some(border, |badge, border| badge.border(px(root.number("border_width"))).border_color(border))
-            .child(self.label)
+            .child(self.into_content())
+    }
+}
+
+// Keeping the outer Div lets callers refine the frame and inherited typography.
+#[derive(IntoElement)]
+struct BadgeContent(Badge);
+
+impl RenderOnce for BadgeContent {
+    fn render(self, _: &mut gpui::Window, cx: &mut gpui::App) -> impl IntoElement {
+        let Badge { label, icon, placement, styled } = self.0;
+        let label = label.resolve(cx);
+        let Some(icon) = icon else {
+            return label.into_any_element();
+        };
+        let direction = ReadingDirection::of(cx);
+        let resolved = styled.binding.reading_direction(direction).resolve(&[], 1.);
+        let root = resolved.root();
+        let right = match placement {
+            None => root.get(Prop::new("icon_position")) == Some(InlinePosition::Right),
+            Some(BadgeIconPlacement::Start) => direction == LayoutDirection::RightToLeft,
+            Some(BadgeIconPlacement::End) => direction == LayoutDirection::LeftToRight,
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap(px(root.number("gap")))
+            .when(right, |row| row.flex_row_reverse())
+            .child(div().debug_selector(|| "badge-icon".into()).child(render_icon_source(
+                &icon,
+                root.color("foreground"),
+                root.number("icon_size"),
+            )))
+            .child(div().debug_selector(|| "badge-label".into()).child(label))
+            .into_any_element()
     }
 }
 
