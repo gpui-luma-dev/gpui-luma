@@ -12,17 +12,16 @@ pub(crate) struct Choice {
     labels: Rc<RefCell<Vec<String>>>,
 }
 
-/// A Radix toggle group of text segments: the joined style Radix Studio shows (`icon_group_builder` with
-/// `icon_group_item_template`), each item drawn as its label. Add `.single_required()` and the items.
+/// Joined Radix segments showing each item's resolved title. Add `.single_required()` and the items.
 pub(crate) fn toggle_group<T>(look: &Look, id: impl Into<SharedString>, size: RadixSize) -> ControlGroupBuilder<T>
 where
     T: ControlGroupItemLike + Clone + 'static,
 {
-    xgpui_luma_look_radix::icon_group_builder(look, id).item_template(xgpui_luma_look_radix::text_group_item_template(
-        look,
-        size,
-        |item: &T| div().child(ControlGroupItemLike::label(item).clone()).into_any_element(),
-    ))
+    xgpui_luma_look_radix::icon_group_builder(look, id).item_template(
+        xgpui_luma_look_radix::labeled_group_item_template(look, size, |_, label| {
+            div().child(label.title.clone()).into_any_element()
+        }),
+    )
 }
 
 pub(crate) fn labels(values: &[&str]) -> Vec<String> {

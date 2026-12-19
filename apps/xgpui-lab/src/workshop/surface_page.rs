@@ -19,6 +19,7 @@ use xgpui_luma::controls::resizable_panels::{ResizablePanelSpec, ResizablePanels
 use xgpui_luma::controls::slider::Slider;
 use xgpui_luma::controls::button::ButtonContentContext;
 use xgpui_luma::controls::switch::{Switch, SwitchData};
+use xgpui_luma::infra::popup_placement::LayoutDirection;
 use xgpui_luma::prelude::HasPresenter;
 use xgpui_luma::style::lss::{ControlId, Source, StateId, StyleKey, Stylesheet, Theme};
 
@@ -656,18 +657,18 @@ impl ControlSide {
             // Each item: its state's icon (the default icon for none), then its label (`:` and the state as
             // the control names it), on the Radix toggle face.
             let group = xgpui_luma_look_radix::icon_group_builder(look.as_ref(), "workshop-surface-interaction")
-                .item_template(xgpui_luma_look_radix::text_group_item_template(
+                .item_template(xgpui_luma_look_radix::labeled_group_item_template(
                     look.as_ref(),
                     xgpui_luma_look_radix::RadixSize::One,
-                    |item: &ControlGroupItem| {
-                        let state = (item.id().as_ref() != NO_INTERACTION)
-                            .then(|| item.label().as_ref().trim_start_matches(':'));
+                    |item: &ControlGroupItem, label| {
+                        let state = (item.id().as_ref() != NO_INTERACTION).then_some(item.id().as_ref());
                         div()
                             .flex()
                             .items_center()
                             .gap(px(4.))
+                            .when(label.direction == LayoutDirection::RightToLeft, |row| row.flex_row_reverse())
                             .children(state_icon_in_text_color(state))
-                            .child(item.label().clone())
+                            .child(label.title.clone())
                             .into_any_element()
                     },
                 ))

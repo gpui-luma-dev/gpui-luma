@@ -79,6 +79,29 @@ The item and the transient `ButtonRenderModel::content` presenter can now hold
 UI-thread data. Keep them on the UI thread. Stored button presenters retain
 their existing thread-safety requirements. No serialized data changes.
 
+## Icon Group
+
+Icon Group uses Control Group's selection, accessibility and navigation. Give the
+group and each icon a localized name. Use the stable ID to choose the glyph.
+
+```rust
+radix::icon_group_builder(&look, "alignment")
+    .aria_label(msg_alignment())
+    .items([
+        IconGroupItem::new("left").aria_label(msg_align_left()),
+        IconGroupItem::new("center").aria_label(msg_align_center()),
+        IconGroupItem::new("right").aria_label(msg_align_right()),
+    ])
+    .item_template(radix::icon_group_item_template(&look, radix::RadixSize::Two, alignment_icon))
+    .spawn(cx);
+```
+
+Shadcn's `IconGroup` also accepts `.aria_label()`. Radix mirrors joined horizontal
+faces in RTL and keeps vertical order. For text beside an icon, set `.label(...)`
+and use `radix::labeled_group_item_template`. Its callback receives
+`|item, label|` with the resolved title, description and reading direction.
+Existing one-argument callbacks and serialized data are unchanged.
+
 ## Radio Group
 
 ```rust

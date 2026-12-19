@@ -1,6 +1,5 @@
-//! The SDK toggle group on the design surface page (issue #409): the SDK control group with SDK toggle faces
-//! (there is no separate SDK toggle group type). The page is about the group: its states are the group's own
-//! (`disabled`, keyboard focus), while hover, press and selection belong to the items and are tried live in Test.
+//! The Toggle Group workspace uses the SDK Icon Group preset with text or icon faces.
+//! Design shows group states. Test exercises hover, press and selection on individual items.
 //! The frame is `control_group.lss`; the faces are `toggle.lss`, in its own inspector.
 
 use std::cell::RefCell;
@@ -14,6 +13,7 @@ use xgpui_luma::controls::control_group::{
     ControlGroupItemTemplate, ControlGroupLayout, ControlGroupTemplate, ControlSelectionMode, StyledControlGroupTheme,
     ThemedControlGroupTemplate, animated_toggle_button_item_template, resolve_control_group,
 };
+use xgpui_luma::controls::icon_group;
 use xgpui_luma::controls::switch::Switch;
 use xgpui_luma::controls::toggle::{ToggleData, default_toggle_template};
 use xgpui_luma::style::PartRead;
@@ -131,7 +131,7 @@ impl ToggleGroupSurface {
             pinned: None,
         }));
         let initial = setup.borrow().clone();
-        let group = control_group::new("workshop-sdk-toggle-group")
+        let group = icon_group::new("workshop-sdk-toggle-group")
             .horizontal()
             .item_template(initial.item_template(None))
             .aria_label(msg_alignment())
@@ -361,6 +361,12 @@ mod tests {
 
     #[test]
     fn language_changes_mirror_the_row_and_preserve_focus_and_selection() {
+        for icons in [false, true] {
+            check_group_navigation(icons);
+        }
+    }
+
+    fn check_group_navigation(icons: bool) {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "toggle-group");
         let side = cx.update(|_, cx| page.read(cx).side());
@@ -368,6 +374,13 @@ mod tests {
             let surface = side.read(cx).control_as::<ToggleGroupSurface>().unwrap();
             (surface.group(), surface.language.clone(), surface.details.clone())
         });
+        let text_option = "workshop-surface-toggle-group-content-text";
+        let icon_option = "workshop-surface-toggle-group-content-icons";
+        assert!(cx.debug_bounds(text_option).unwrap().left() < cx.debug_bounds(icon_option).unwrap().left());
+        if icons {
+            click(cx, icon_option);
+            cx.update(|_, cx| assert_eq!(group.read(cx).items()[0].accessible_name(cx).as_deref(), Some("Left")));
+        }
         let left = "group-item-left";
         let right = "group-item-right";
         let active = |cx: &mut gpui::VisualTestContext| cx.update(|_, cx| group.read(cx).active_id().unwrap().clone());
@@ -383,7 +396,13 @@ mod tests {
         cx.update(|_, cx| language.select(1, cx));
         cx.run_until_parked();
         assert!(cx.debug_bounds(left).unwrap().left() > cx.debug_bounds(right).unwrap().left());
+        assert!(cx.debug_bounds(text_option).unwrap().left() > cx.debug_bounds(icon_option).unwrap().left());
         cx.update(|window, cx| {
+            if icons {
+                let item = &group.read(cx).items()[0];
+                assert_eq!(item.accessible_name(cx).as_deref(), Some("يسار"));
+                assert!(item.resolve_label(cx).title.is_empty());
+            }
             assert!(group.read(cx).focus_handle(cx).is_focused(window));
             assert_eq!(group.read(cx).selected_id().unwrap(), SELECTED);
         });
@@ -407,6 +426,12 @@ mod tests {
         cx.simulate_keystrokes("up");
         cx.run_until_parked();
         assert_eq!(active(cx), "left");
+        if icons {
+            cx.simulate_keystrokes("space");
+            cx.run_until_parked();
+            cx.update(|_, cx| assert!(group.read(cx).selected_ids().iter().any(|id| id == "left")));
+            return;
+        }
         side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
         cx.run_until_parked();
         let title = cx.debug_bounds(left).unwrap();
