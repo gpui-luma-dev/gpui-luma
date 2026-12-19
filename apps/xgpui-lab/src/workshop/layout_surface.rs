@@ -9,10 +9,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
-use xgpui_luma::DockPanel;
+use xgpui_luma::{DockPanel, DockSide};
 use xgpui_luma::controls::dock_splitter::{
-    DockSplitter, DockSplitterBuilder, DockSplitterEvent, DockSplitterTheme, SplitterOrientation,
-    StyledDockSplitterTheme, ThemedDockSplitterTemplate,
+    DockSplitter, DockSplitterBuilder, DockSplitterEvent, DockSplitterTheme, StyledDockSplitterTheme,
+    ThemedDockSplitterTemplate,
 };
 use xgpui_luma::controls::resizable_panels::{
     ResizablePanelSpec, ResizablePanels, ResizablePanelsBuilder, ResizablePanelsEvent, ResizablePanelsTheme,
@@ -44,6 +44,12 @@ fn pane(label: impl Into<SharedString>) -> gpui::Div {
         .bg(palette.background)
         .text_color(palette.foreground)
         .child(label.into())
+}
+
+fn localized_pane(text: SharedString, cx: &App) -> gpui::Div {
+    let right = ReadingDirection::of(cx) == LayoutDirection::RightToLeft
+        && !cx.text_system().paragraph_support().supports_bidi();
+    pane(text).text_left().when(right, |pane| pane.text_right())
 }
 
 fn binding(control: &'static str, theme: Theme) -> StyleBinding {
@@ -98,9 +104,9 @@ fn dock_splitter_theme(theme: Theme, enabled: Option<bool>) -> Arc<PinnedDockSpl
 }
 
 /// The library's and the console's sizes at rest, and how far a drag can take them.
-const LEFT_WIDTH: f32 = 140.;
+const LIBRARY_WIDTH: f32 = 140.;
 const BOTTOM_HEIGHT: f32 = 80.;
-const LEFT_RANGE: (f32, f32) = (80., 260.);
+const LIBRARY_RANGE: (f32, f32) = (80., 260.);
 const BOTTOM_RANGE: (f32, f32) = (40., 160.);
 /// The docked layout's size on the stage.
 const DOCK_SIZE: (f32, f32) = (520., 300.);
@@ -108,88 +114,121 @@ const DOCK_SIZE: (f32, f32) = (520., 300.);
 const SPLIT_SIZE: (f32, f32) = (460., 240.);
 
 /// A splitter drawn with its grip (the thumb), as Luma Studio shows them.
-fn grip_splitter(id: impl Into<SharedString>, orientation: SplitterOrientation) -> DockSplitterBuilder {
-    DockSplitter::new(id, orientation).template(Arc::new(ThemedDockSplitterTemplate::new(true)))
+fn library_splitter(id: impl Into<SharedString>, width: f32) -> DockSplitterBuilder {
+    DockSplitter::for_pane(id, DockSide::Start, px(width), px(LIBRARY_RANGE.0)..=px(LIBRARY_RANGE.1))
+        .aria_label(msg_dock_library())
+        .template(Arc::new(ThemedDockSplitterTemplate::new(true)))
 }
 
 /// A toolbar, a library, a console and a playground, docked in order; a splitter (with its grip) resizes
 /// the library and another the console, so both orientations show.
 struct DockHost {
-    left_splitter: Entity<DockSplitter>,
+    library_splitter: Entity<DockSplitter>,
     bottom_splitter: Entity<DockSplitter>,
-    left_width: f32,
+    library_width: f32,
     bottom_height: f32,
-    drag_start: f32,
+    library_start: f32,
+    console_start: f32,
 }
 
 impl DockHost {
     fn new(cx: &mut Context<Self>) -> Self {
-        let left_splitter = grip_splitter("workshop-sdk-dock-splitter", SplitterOrientation::Vertical).spawn(cx);
-        let bottom_splitter =
-            grip_splitter("workshop-sdk-dock-bottom-splitter", SplitterOrientation::Horizontal).spawn(cx);
-        cx.subscribe(&left_splitter, |this: &mut Self, _, event: &DockSplitterEvent, cx| match event {
-            DockSplitterEvent::ResizeStarted => this.drag_start = this.left_width,
+        let library_splitter = library_splitter("workshop-sdk-dock-splitter", LIBRARY_WIDTH).spawn(cx);
+        let bottom_splitter = DockSplitter::for_pane(
+            "workshop-sdk-dock-bottom-splitter",
+            DockSide::Bottom,
+            px(BOTTOM_HEIGHT),
+            px(BOTTOM_RANGE.0)..=px(BOTTOM_RANGE.1),
+        )
+        .aria_label(msg_dock_console())
+        .template(Arc::new(ThemedDockSplitterTemplate::new(true)))
+        .spawn(cx);
+        cx.subscribe(&library_splitter, |this: &mut Self, splitter, event: &DockSplitterEvent, cx| match event {
+            DockSplitterEvent::ResizeStarted => this.library_start = this.library_width,
             DockSplitterEvent::Resized { total_delta } => {
-                this.left_width = (this.drag_start + total_delta).clamp(LEFT_RANGE.0, LEFT_RANGE.1);
+                let delta = DockSide::Start.resize_delta(*total_delta, cx);
+                this.library_width = (this.library_start + delta).clamp(LIBRARY_RANGE.0, LIBRARY_RANGE.1);
+                splitter.update(cx, |control, cx| control.set_pane_size(px(this.library_width), cx));
                 cx.notify();
             }
             _ => {}
         })
         .detach();
-        // The console sits below its splitter, so dragging down shrinks it.
-        cx.subscribe(&bottom_splitter, |this: &mut Self, _, event: &DockSplitterEvent, cx| match event {
-            DockSplitterEvent::ResizeStarted => this.drag_start = this.bottom_height,
+        cx.subscribe(&bottom_splitter, |this: &mut Self, splitter, event: &DockSplitterEvent, cx| match event {
+            DockSplitterEvent::ResizeStarted => this.console_start = this.bottom_height,
             DockSplitterEvent::Resized { total_delta } => {
-                this.bottom_height = (this.drag_start - total_delta).clamp(BOTTOM_RANGE.0, BOTTOM_RANGE.1);
+                let delta = DockSide::Bottom.resize_delta(*total_delta, cx);
+                this.bottom_height = (this.console_start + delta).clamp(BOTTOM_RANGE.0, BOTTOM_RANGE.1);
+                splitter.update(cx, |control, cx| control.set_pane_size(px(this.bottom_height), cx));
                 cx.notify();
             }
             _ => {}
         })
         .detach();
-        Self { left_splitter, bottom_splitter, left_width: LEFT_WIDTH, bottom_height: BOTTOM_HEIGHT, drag_start: 0. }
+        Self {
+            library_splitter,
+            bottom_splitter,
+            library_width: LIBRARY_WIDTH,
+            bottom_height: BOTTOM_HEIGHT,
+            library_start: 0.,
+            console_start: 0.,
+        }
     }
 }
 
 impl Render for DockHost {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div().debug_selector(|| "workshop-layout-viewport".into()).size_full().child(
             DockPanel::new()
-                .top(div().debug_selector(|| "workshop-dock-top".into()).h(px(40.)).flex_none().child(pane("Toolbar")))
-                .left(
+                .top(
                     div()
-                        .debug_selector(|| "workshop-dock-left".into())
-                        .w(px(self.left_width))
+                        .debug_selector(|| "workshop-dock-top".into())
+                        .h(px(40.))
                         .flex_none()
-                        .child(pane("Library")),
+                        .child(localized_pane(cx.tr_message(msg_dock_toolbar()), cx)),
                 )
-                .left(self.left_splitter.clone())
+                .start(
+                    div()
+                        .debug_selector(|| "workshop-dock-library".into())
+                        .w(px(self.library_width))
+                        .flex_none()
+                        .child(localized_pane(cx.tr_message(msg_dock_library()), cx)),
+                )
+                .start(self.library_splitter.clone())
                 .bottom(
                     div()
                         .debug_selector(|| "workshop-dock-bottom".into())
                         .h(px(self.bottom_height))
                         .flex_none()
-                        .child(pane("Console")),
+                        .child(localized_pane(cx.tr_message(msg_dock_console()), cx)),
                 )
                 .bottom(self.bottom_splitter.clone())
-                .fill(div().debug_selector(|| "workshop-dock-fill".into()).size_full().child(pane("Playground"))),
+                .fill(
+                    div()
+                        .debug_selector(|| "workshop-dock-fill".into())
+                        .size_full()
+                        .child(localized_pane(cx.tr_message(msg_dock_playground()), cx)),
+                ),
         )
     }
 }
 
 pub(super) struct DockPanelSurface {
     host: Entity<DockHost>,
+    language: Choice,
     splitters: [Entity<DockSplitter>; 2],
     cells: Cells,
 }
 
 impl DockPanelSurface {
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let language = language_picker("dock-panel", look, cx);
         let host = cx.new(DockHost::new);
         let splitters = {
             let host = host.read(cx);
-            [host.left_splitter.clone(), host.bottom_splitter.clone()]
+            [host.library_splitter.clone(), host.bottom_splitter.clone()]
         };
-        Box::new(Self { host, splitters, cells: Cells::default() })
+        Box::new(Self { host, language, splitters, cells: Cells::default() })
     }
 }
 
@@ -239,28 +278,34 @@ impl SurfaceControl for DockPanelSurface {
                 on_event(side, SurfaceEvent { line: format!("{name}: {event:?}"), state: None }, cx);
             })
         };
-        let left = follow(&self.splitters[0], "library", cx);
+        let library = follow(&self.splitters[0], "library", cx);
         let bottom = follow(&self.splitters[1], "console", cx);
-        Subscription::join(left, bottom)
+        Subscription::join(library, bottom)
     }
 
     /// A library, a playground and the splitter (with its grip) between them.
     fn cell(&self, theme: &Theme, id: SharedString, states: &StateSet, _: &mut Window, cx: &mut App) -> AnyElement {
         let splitter = self.cells.get(&id, || {
-            grip_splitter(id.clone(), SplitterOrientation::Vertical)
+            library_splitter(id.clone(), 100.)
                 .enabled(false)
                 .theme(dock_splitter_theme(theme.clone(), pinned_enabled(Some(states))))
                 .spawn(cx)
                 .into()
         });
         div()
-            .flex()
             .w(px(240.))
             .h(px(96.))
-            .child(div().w(px(100.)).flex_none().child(pane("Library")))
-            .child(splitter)
-            .child(div().flex_1().child(pane("Playground")))
+            .child(
+                DockPanel::new()
+                    .start(div().w(px(100.)).flex_none().child(localized_pane(cx.tr_message(msg_dock_library()), cx)))
+                    .start(splitter)
+                    .fill(localized_pane(cx.tr_message(msg_dock_playground()), cx)),
+            )
             .into_any_element()
+    }
+
+    fn options(&self) -> Option<AnyElement> {
+        Some(self.language.clone().into_any_element())
     }
 
     #[cfg(all(test, feature = "test-support"))]
@@ -446,20 +491,16 @@ fn split_theme(theme: Theme, enabled: Option<bool>) -> Arc<PinnedSplitViewTheme>
 const SPLIT_POSITIONS: [SplitViewPosition; 4] =
     [SplitViewPosition::Start, SplitViewPosition::End, SplitViewPosition::Left, SplitViewPosition::Right];
 
-fn split_pane(text: SharedString, cx: &App) -> gpui::Div {
-    let right = ReadingDirection::of(cx) == LayoutDirection::RightToLeft
-        && !cx.text_system().paragraph_support().supports_bidi();
-    pane(text).text_left().when(right, |pane| pane.text_right())
-}
-
 fn split(id: impl Into<SharedString>) -> SplitViewBuilder {
     SplitViewBuilder::new(id)
         .separator_aria_label(msg_split_view_separator())
         .sidebar_with(|cx| {
-            split_pane(cx.tr_message(msg_split_view_sidebar()), cx).debug_selector(|| "workshop-layout-sidebar".into())
+            localized_pane(cx.tr_message(msg_split_view_sidebar()), cx)
+                .debug_selector(|| "workshop-layout-sidebar".into())
         })
         .content_with(|cx| {
-            split_pane(cx.tr_message(msg_split_view_content()), cx).debug_selector(|| "workshop-layout-content".into())
+            localized_pane(cx.tr_message(msg_split_view_content()), cx)
+                .debug_selector(|| "workshop-layout-content".into())
         })
 }
 
@@ -596,10 +637,10 @@ mod tests {
         let side = cx.update(|_, cx| page.read(cx).side());
         assert!(cx.update(|_, cx| side.read(cx).control_as::<DockPanelSurface>().is_some()));
         let top = cx.debug_bounds("workshop-dock-top").expect("top");
-        let left = cx.debug_bounds("workshop-dock-left").expect("left");
+        let left = cx.debug_bounds("workshop-dock-library").expect("left");
         let fill = cx.debug_bounds("workshop-dock-fill").expect("fill");
         assert_eq!(top.size.height, px(40.));
-        assert_eq!(left.size.width, px(LEFT_WIDTH));
+        assert_eq!(left.size.width, px(LIBRARY_WIDTH));
         assert_eq!(fill.top(), top.bottom());
         assert!(fill.left() >= left.right(), "the splitter and fill follow the library");
 
@@ -611,7 +652,7 @@ mod tests {
         cx.simulate_mouse_up(end, MouseButton::Left, Default::default());
         cx.run_until_parked();
         assert!(
-            cx.debug_bounds("workshop-dock-left").expect("left").size.width > left.size.width,
+            cx.debug_bounds("workshop-dock-library").expect("left").size.width > left.size.width,
             "dragging resizes"
         );
 
@@ -631,6 +672,82 @@ mod tests {
         assert!(text.contains("console: ResizeEnd"), "each splitter's events are labelled: {text}");
 
         pin_disabled_and_show_matrix(&side, cx);
+    }
+
+    #[test]
+    fn dock_panel_preserves_sizes_and_focus_and_only_mirrors_the_library() {
+        use gpui::Focusable;
+        let mut app = TestAppContext::single();
+        app.update(xgpui_luma::focus::bind_default_focus_keys);
+        let (page, cx) = open_surface(&mut app, "dock-panel");
+        let (language, [library, console]) = cx.update(|_, cx| {
+            let side = page.read(cx).side();
+            let surface = side.read(cx).control_as::<DockPanelSurface>().unwrap();
+            (surface.language.clone(), surface.splitters.clone())
+        });
+        let library_bounds = |cx: &mut gpui::VisualTestContext| cx.debug_bounds("workshop-dock-library").unwrap();
+        let bottom = |cx: &mut gpui::VisualTestContext| cx.debug_bounds("workshop-dock-bottom").unwrap();
+        let fill = |cx: &mut gpui::VisualTestContext| cx.debug_bounds("workshop-dock-fill").unwrap();
+        let top = cx.debug_bounds("workshop-dock-top").unwrap();
+        cx.update(|window, cx| library.focus_handle(cx).focus(window, cx));
+        cx.simulate_keystrokes("shift-right up");
+        cx.run_until_parked();
+        let before = library_bounds(cx);
+        assert_eq!(before.size.width, px(LIBRARY_WIDTH + 10.));
+        assert_eq!(before.left(), top.left());
+        cx.update(|_, cx| language.select(1, cx));
+        cx.run_until_parked();
+        let mirrored = library_bounds(cx);
+        assert_eq!(mirrored.size, before.size);
+        assert_eq!(mirrored.right(), top.right());
+        assert!(fill(cx).right() <= mirrored.left());
+        assert_eq!(bottom(cx).left(), fill(cx).left());
+        assert!(cx.update(|window, cx| library.focus_handle(cx).is_focused(window)));
+        cx.simulate_keystrokes("left");
+        cx.run_until_parked();
+        assert_eq!(library_bounds(cx).size.width, mirrored.size.width + px(2.));
+        let start = point((library_bounds(cx).left() + fill(cx).right()) / 2., mirrored.center().y);
+        let moved = start - point(px(32.), px(0.));
+        cx.simulate_mouse_down(start, MouseButton::Left, Default::default());
+        cx.simulate_mouse_move(start - point(px(12.), px(0.)), MouseButton::Left, Default::default());
+        cx.simulate_mouse_move(moved, MouseButton::Left, Default::default());
+        cx.run_until_parked();
+        assert_eq!(library_bounds(cx).size.width, mirrored.size.width + px(34.));
+        cx.simulate_mouse_move(start, MouseButton::Left, Default::default());
+        cx.run_until_parked();
+        assert_eq!(library_bounds(cx).size.width, mirrored.size.width + px(2.));
+        cx.simulate_mouse_move(moved, MouseButton::Left, Default::default());
+        cx.run_until_parked();
+        cx.update(|_, cx| language.select(0, cx));
+        cx.run_until_parked();
+        let beyond = moved - point(px(12.), px(0.));
+        cx.simulate_mouse_move(beyond, MouseButton::Left, Default::default());
+        cx.simulate_mouse_up(beyond, MouseButton::Left, Default::default());
+        cx.run_until_parked();
+        assert_eq!(library_bounds(cx).size.width, mirrored.size.width + px(34.));
+        assert_eq!(library_bounds(cx).left(), top.left());
+
+        cx.update(|window, cx| console.focus_handle(cx).focus(window, cx));
+        cx.simulate_keystrokes("shift-up left");
+        cx.run_until_parked();
+        assert_eq!(bottom(cx).size.height, px(BOTTOM_HEIGHT + 10.));
+        cx.update(|_, cx| language.select(1, cx));
+        cx.run_until_parked();
+        assert_eq!(bottom(cx).size.height, px(BOTTOM_HEIGHT + 10.));
+        assert!(cx.update(|window, cx| console.focus_handle(cx).is_focused(window)));
+        for (splitter, range, vertical) in [(library, LIBRARY_RANGE, true), (console, BOTTOM_RANGE, false)] {
+            cx.update(|window, cx| splitter.focus_handle(cx).focus(window, cx));
+            for (key, expected) in [("home", range.0), ("end", range.1)] {
+                cx.simulate_keystrokes(key);
+                cx.run_until_parked();
+                let actual = if vertical {
+                    library_bounds(cx).size.width
+                } else {
+                    bottom(cx).size.height
+                };
+                assert_eq!(actual, px(expected), "{key}");
+            }
+        }
     }
 
     #[test]

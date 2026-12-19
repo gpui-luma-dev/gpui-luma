@@ -227,3 +227,8 @@ slide-panel-resize = تغيير حجم اللوحة
 split-view-sidebar = المشاريع
 split-view-content = معاينة الخطوط
 split-view-separator = لوحة المشاريع
+
+dock-toolbar = شريط الأدوات
+dock-library = المكتبة
+dock-console = وحدة التحكم
+dock-playground = ساحة التجربة

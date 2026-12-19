@@ -636,6 +636,35 @@ Modal dialogs keep Tab and Shift-Tab inside. Modeless dialogs let focus move
 back to the page. Closing returns focus to the opener unless focus has already
 moved outside the dialog.
 
+## DockPanel and DockSplitter
+
+```rust
+let divider = DockSplitter::for_pane("library-divider", DockSide::Start, px(140.), px(80.)..=px(260.))
+    .aria_label(msg_dock_library())
+    .spawn(cx);
+
+DockPanel::new().start(library).start(divider).fill(playground)
+```
+
+Use the same edge for the pane and its divider. `start` and `end` follow the
+language in both the builder and `dock_panel!`. The four physical edges stay
+fixed. Changing languages preserves docking order, focus and pane sizes.
+A drag ends if the pane switches sides.
+
+The app owns the size. Save it on `ResizeStarted`. On `Resized`, add
+`DockSide::Start.resize_delta(total_delta, cx)` to the saved width, clamp
+the result to the pane limits and call `set_pane_size` on the divider.
+This keeps the accessible value current without emitting another resize.
+
+Arrow keys move the divider along its axis. Shift uses a larger step.
+`for_pane` derives the orientation, enables Home and End for the size limits
+and exposes the range and resize actions to assistive technology.
+`DockSplitter::new` still works for standalone dividers with no known range.
+
+Exhaustive matches on `DockSide` need `Start` and `End`. Custom render model
+literals need `aria_label`, `pane` and `keyboard_step`, and handler literals
+need `set_value`. No LSS or serialization changes are required.
+
 ## Split View
 
 ```rust

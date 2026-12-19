@@ -405,6 +405,9 @@ fn splitter_sample(
         .text_xs();
     if cell.kind == Kind::DockSplitter {
         let model = dock_splitter::DockSplitterRenderModel {
+            aria_label: None,
+            pane: None,
+            keyboard_step: 2.,
             id,
             orientation: if cell.variant == 0 {
                 dock_splitter::SplitterOrientation::Vertical

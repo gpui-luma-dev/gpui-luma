@@ -125,6 +125,7 @@ pub fn pager_handlers() -> xgpui_luma::controls::pager::PagerTemplateHandlers {
 
 pub fn dock_splitter_handlers() -> xgpui_luma::controls::dock_splitter::DockSplitterTemplateHandlers {
     xgpui_luma::controls::dock_splitter::DockSplitterTemplateHandlers {
+        set_value: std::rc::Rc::new(|_, _, _| {}),
         hover: Box::new(noop_hover),
         mouse_down: Box::new(noop_mouse_down),
         mouse_up: Box::new(noop_mouse_up),

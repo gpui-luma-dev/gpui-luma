@@ -26,7 +26,7 @@ pub use motion::{
 };
 pub use init::init;
 pub use theme::provenance::*;
-pub use layouts::{DockPanel, GridLayout, GridTrack, LayerStack, WideMiddle, WideMiddleLayout, spawn_wide_middle};
+pub use layouts::{DockPanel, DockSide, GridLayout, GridTrack, LayerStack, WideMiddle, WideMiddleLayout, spawn_wide_middle};
 
 #[cfg(all(test, feature = "test-support"))]
 mod interaction_tests;

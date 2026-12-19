@@ -227,3 +227,8 @@ slide-panel-resize = Resize drawer
 split-view-sidebar = Projects
 split-view-content = Typography preview
 split-view-separator = Projects pane
+
+dock-toolbar = Toolbar
+dock-library = Library
+dock-console = Console
+dock-playground = Playground
