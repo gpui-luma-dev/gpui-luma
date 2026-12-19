@@ -414,30 +414,28 @@ impl Render for OverlayWindowControl {
 
         let shell = self.dialog_shell(shell, cx).occlude().on_drag_move(cx.listener(Self::handle_drag_move));
         let viewport = window.viewport_size();
-        let size = self.shell_bounds.map(|bounds| bounds.size).unwrap_or_else(|| {
-            gpui::size(
-                px(self.model.width.unwrap_or(look.number("min_width")).max(look.number("min_width"))),
-                px(look.number("estimated_height")),
-            )
-        });
-        let origin = resolve_overlay_window_origin(self.model.position, ReadingDirection::of(cx), viewport, look, size);
+        let position = self.model.position;
+        let direction = ReadingDirection::of(cx);
+        let backdrop = look.color("backdrop");
         let owner = cx.entity();
-        let placed = div()
-            .absolute()
-            .left(origin.x)
-            .top(origin.y)
-            .on_children_prepainted(move |bounds, _, cx| {
-                if let Some(&bounds) = bounds.first() {
-                    owner.update(cx, |this, cx| {
-                        let resized = this.shell_bounds.map(|b| b.size) != Some(bounds.size);
-                        this.shell_bounds = Some(bounds);
-                        if resized {
-                            cx.notify();
-                        }
-                    });
-                }
-            })
-            .child(shell);
+        // Place the shell from this frame's layout so the first click can't move its target.
+        let placed = gpui::canvas(
+            move |_, window, cx| {
+                let mut shell = shell.into_any_element();
+                let size = shell.layout_as_root(
+                    Size { width: gpui::AvailableSpace::MaxContent, height: gpui::AvailableSpace::MaxContent },
+                    window,
+                    cx,
+                );
+                let origin = resolve_overlay_window_origin(position, direction, viewport, resolved.root(), size);
+                owner.update(cx, |this, _| this.shell_bounds = Some(gpui::Bounds::new(origin, size)));
+                shell.prepaint_at(origin, window, cx);
+                shell
+            },
+            |_, mut shell, window, cx| shell.paint(window, cx),
+        )
+        .absolute()
+        .inset_0();
         let layer = div()
             .id((self.model.id.clone(), 0usize))
             .relative()
@@ -454,7 +452,7 @@ impl Render for OverlayWindowControl {
                             .absolute()
                             .inset_0()
                             .occlude()
-                            .bg(look.color("backdrop"))
+                            .bg(backdrop)
                             .on_mouse_down(MouseButton::Left, cx.listener(Self::handle_backdrop_mouse_down)),
                     )
             })
@@ -617,6 +615,29 @@ mod dialog_tests {
         cx.simulate_keystrokes("tab shift-tab");
         cx.run_until_parked();
         assert!(cx.update(|window, cx| dialog.focus_handle(cx).is_focused(window)));
+    }
+
+    #[test]
+    fn opening_centers_the_measured_dialog_before_the_first_click() {
+        let mut app = TestAppContext::single();
+        let (dialog, cx) = app.add_window_view(|_, cx| {
+            OverlayWindowControl::from_builder(
+                OverlayWindowBuilder::new("details")
+                    .position(OverlayWindowPosition::Center)
+                    .content(|_, _, _| div().h(px(480.)).into_any_element()),
+                cx,
+            )
+        });
+        let viewport = gpui::size(px(1200.), px(900.));
+        cx.simulate_resize(viewport);
+        cx.run_until_parked();
+        dialog.update(cx, |dialog, cx| dialog.open(cx));
+        cx.run_until_parked();
+        let bounds = cx.update(|_, app| dialog.read(app).shell_bounds.unwrap());
+        assert_eq!(bounds.center(), point(viewport.width * 0.5, viewport.height * 0.5));
+        cx.simulate_mouse_down(bounds.center(), MouseButton::Left, Default::default());
+        cx.run_until_parked();
+        assert_eq!(cx.update(|_, app| dialog.read(app).shell_bounds), Some(bounds));
     }
 
     struct Host {
