@@ -2,7 +2,7 @@ use gpui::{Context, Pixels};
 
 use super::super::math::{apply_pair_delta_px, content_axis_size, solve_layout_px_with_min_overrides};
 use super::super::model::{PanelId, ResizablePanelSpec, ResizablePanelsOrientation};
-use super::{ResizablePanels, ResizablePanelsEvent};
+use super::ResizablePanels;
 
 impl ResizablePanels {
     pub(super) fn axis_position(&self, position: gpui::Point<Pixels>) -> f32 {
@@ -30,29 +30,24 @@ impl ResizablePanels {
         content_axis_size(self.main_axis_px(), 0.0, panel_count)
     }
 
-    pub(super) fn drag_content_axis_size_px(&self) -> f32 {
-        self.drag_content_axis_px.unwrap_or_else(|| self.content_axis_size_px())
-    }
-
     pub(super) fn apply_pair_delta(&mut self, index: usize, delta_px: f32, cx: &mut Context<Self>) -> bool {
         if index + 1 >= self.layout_states.len() {
             return false;
         }
 
+        let (axis, sizes) = match self.drag {
+            Some(drag) => (drag.axis, drag.sizes),
+            None => (self.content_axis_size_px(), [self.panel_sizes_px[index], self.panel_sizes_px[index + 1]]),
+        };
+        if !apply_pair_delta_px(&self.model.panels, &mut self.layout_states, sizes, index, delta_px, axis) {
+            return false;
+        }
         self.clear_pair_restore_state(index, cx);
-        // Direct dragging takes over from any complete-collapse transition.
         self.transitions[index].snap_to(1.0);
         self.transitions[index + 1].snap_to(1.0);
-        let content_main_px = self.drag_content_axis_size_px();
-        apply_pair_delta_px(&self.model.panels, &mut self.layout_states, index, delta_px, content_main_px)
+        true
     }
-    pub(super) fn emit_sizes_changed_if_needed(&mut self, changed: bool, cx: &mut Context<Self>) {
-        if !changed {
-            return;
-        }
-        cx.emit(ResizablePanelsEvent::SizesChanged { sizes_px: self.panel_sizes_px.clone() });
-        cx.notify();
-    }
+
     pub(super) fn refresh_panel_sizes_px(&mut self) {
         let raw_sizes = solve_layout_px_with_min_overrides(
             &self.model.panels,
@@ -76,6 +71,7 @@ impl ResizablePanels {
             if p0 < 1.0 || self.transitions[0].is_animating() {
                 let full_w0 = self.panel_hide_restore[0]
                     .as_ref()
+                    .map(|(_, restore)| restore)
                     .or_else(|| self.collapse_restore.iter().flatten().find(|restore| restore.target_index == 0))
                     .map(|restore| restore.left_px)
                     .unwrap_or(raw_sizes[0]);
@@ -85,6 +81,7 @@ impl ResizablePanels {
             } else if p1 < 1.0 || self.transitions[1].is_animating() {
                 let full_w1 = self.panel_hide_restore[1]
                     .as_ref()
+                    .map(|(_, restore)| restore)
                     .or_else(|| self.collapse_restore.iter().flatten().find(|restore| restore.target_index == 1))
                     .map(|restore| restore.right_px)
                     .unwrap_or(raw_sizes[1]);

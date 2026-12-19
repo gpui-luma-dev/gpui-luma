@@ -361,6 +361,8 @@ impl SurfacePage {
         let column = cx.new(|cx| InspectorColumn::new(&look, (primary, inspector.clone()), composed, cx));
         let side_view = side.clone();
         let split = xgpui_luma_look_radix::resizable_panels_builder(&look, "workshop-surface-split")
+            // Keep the inspector on the right when the specimen switches languages.
+            .layout_direction(xgpui_luma::infra::popup_placement::LayoutDirection::LeftToRight)
             .show_border(false)
             .panel(ResizablePanelSpec::new_render(move || side_view.clone()).weight(2.).min(px(MIN_SIDE_WIDTH)))
             .panel(ResizablePanelSpec::new_render(move || column.clone()).weight(1.).min(px(MIN_INSPECTOR_WIDTH)))

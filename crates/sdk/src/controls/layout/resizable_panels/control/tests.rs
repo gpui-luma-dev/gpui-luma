@@ -123,3 +123,142 @@ fn parent_resize_publishes_solved_sizes_to_dependent_chrome() {
     });
     assert_eq!(sizes.borrow().len(), count, "cross-axis resizing must not publish unchanged widths");
 }
+
+#[test]
+fn minimum_hide_retains_a_resizable_handle_and_complete_hide_requires_explicit_restore() {
+    for motion in [false, true] {
+        let app = TestAppContext::single();
+        app.update(|cx| {
+            let panels = builder(motion).spawn(cx);
+            panels.update(cx, |panels, cx| {
+                panels.set_measured_size(size(px(1000.), px(600.)), cx);
+                panels.hide_panel(0, PanelHideMode::ToMinSize, cx);
+                assert_eq!(panels.panel_sizes_px(), [200., 800.]);
+                assert!(!panels.transitions[0].is_animating());
+                assert!(!panels.render_model(cx).panel_hidden[0]);
+                assert!(!panels.apply_pair_delta(0, -20., cx));
+                assert!(panels.is_panel_hidden(0));
+                assert!(panels.apply_pair_delta(0, 30., cx));
+                panels.refresh_panel_sizes_px();
+                assert_eq!(panels.panel_sizes_px(), [230., 770.]);
+                assert!(!panels.is_panel_hidden(0));
+
+                panels.hide_panel(0, PanelHideMode::ToMinSize, cx);
+                panels.set_enabled(false, cx);
+                panels.set_enabled(true, cx);
+                panels.show_panel(0, cx);
+                assert_eq!(panels.panel_sizes_px(), [230., 770.]);
+                panels.hide_panel(0, PanelHideMode::Completely, cx);
+                assert!(panels.render_model(cx).panel_hidden[0]);
+            });
+        });
+    }
+}
+
+#[test]
+fn collapse_uses_live_direction_and_restores_the_original_region_after_a_language_change() {
+    use crate::infra::popup_placement::{LayoutDirection::*, set_layout_direction};
+    use ResizeCollapseDirection::*;
+    for (side, ltr, rtl) in [(Start, 0, 0), (End, 1, 1), (Left, 0, 1), (Right, 1, 0)] {
+        let app = TestAppContext::single();
+        app.update(|cx| {
+            let id = PanelId::new("tools");
+            let panels = ResizablePanels::horizontal("group")
+                .motion_enabled(false)
+                .double_click_collapse(Some(ResizeCollapseBehavior::new(ResizeCollapseMode::ToMinSize, side)))
+                .region(id.clone(), ResizablePanelSpec::new_render(div).weight(2.).min(px(40.)))
+                .panel(ResizablePanelSpec::new_render(div).weight(3.).min(px(40.)))
+                .spawn(cx);
+            panels.update(cx, |panels, cx| {
+                panels.set_measured_size(size(px(500.), px(200.)), cx);
+                for (direction, other, target) in [(LeftToRight, RightToLeft, ltr), (RightToLeft, LeftToRight, rtl)] {
+                    set_layout_direction(direction, cx);
+                    assert!(panels.apply_double_click_collapse(0, cx));
+                    assert_eq!(panels.panel_sizes_px()[target], 40.);
+                    set_layout_direction(other, cx);
+                    assert_eq!(panels.panel_index_for_region(&id), Some(0));
+                    assert!(panels.apply_double_click_collapse(0, cx));
+                    assert_eq!(panels.panel_sizes_px(), [200., 300.]);
+                }
+            });
+        });
+    }
+}
+
+#[test]
+fn splitter_accessibility_tracks_the_controlled_pane_and_available_range() {
+    use super::super::template::accessible_handle;
+    use crate::infra::{
+        label::UiText,
+        popup_placement::{LayoutDirection::*, layout_direction, set_layout_direction},
+    };
+    use gpui::{
+        Element, InteractiveElement,
+        accesskit::{Action, Node, Orientation},
+    };
+    fn info(panels: &ResizablePanels, index: usize, cx: &mut Context<ResizablePanels>) -> Node {
+        let model = panels.render_model(cx);
+        let handle = accessible_handle(div().id("handle"), index, &model, &panels.handle_focuses[index], cx);
+        let mut node = Node::new(handle.a11y_role().unwrap());
+        handle.write_a11y_info(&mut node);
+        node
+    }
+    let mut app = TestAppContext::single();
+    let (view, cx) = app.add_window_view(|_, cx| {
+        let panels = ResizablePanels::horizontal("private")
+            .motion_enabled(false)
+            .double_click_collapse(Some(ResizeCollapseBehavior::new(
+                ResizeCollapseMode::ToMinSize,
+                ResizeCollapseDirection::End,
+            )))
+            .panel(ResizablePanelSpec::new_render(div).size(px(150.)).min(px(80.)).max(px(220.)))
+            .panel(ResizablePanelSpec::new_render(div).size(px(150.)).min(px(40.)).aria_label(UiText::localized(
+                |cx| match layout_direction(cx) {
+                    LeftToRight => "Tools".into(),
+                    RightToLeft => "الأدوات".into(),
+                },
+            )))
+            .panel(ResizablePanelSpec::new_render(div).weight(1.));
+        ResizablePanels::from_builder(panels, cx)
+    });
+    cx.update(|window, cx| {
+        view.update(cx, |panels, cx| {
+            panels.set_measured_size(size(px(500.), px(200.)), cx);
+            assert_eq!(info(panels, 1, cx).label(), None);
+            for (direction, name) in [(LeftToRight, "Tools"), (RightToLeft, "الأدوات")] {
+                set_layout_direction(direction, cx);
+                let node = info(panels, 0, cx);
+                assert_eq!(node.role(), gpui::Role::Splitter);
+                assert_eq!(node.orientation(), Some(Orientation::Vertical));
+                assert_eq!(node.label(), Some(name));
+                assert_eq!(node.min_numeric_value(), Some(80.));
+                assert_eq!(node.max_numeric_value(), Some(220.));
+                assert_eq!(node.numeric_value(), Some(150.));
+                assert_eq!(node.numeric_value_step(), Some(2.));
+                assert_eq!(node.is_expanded(), Some(true));
+                for action in [Action::Focus, Action::Increment, Action::Decrement, Action::SetValue, Action::Collapse]
+                {
+                    assert!(node.supports_action(action));
+                }
+                panels.handle_action(0, Action::Increment, None, window, cx);
+                assert_eq!(panels.panel_sizes_px(), [148., 152., 200.]);
+                panels.handle_action(0, Action::Decrement, None, window, cx);
+                panels.handle_action(0, Action::Collapse, None, window, cx);
+                let closed = info(panels, 0, cx);
+                assert_eq!(closed.is_expanded(), Some(false));
+                assert_eq!(closed.numeric_value(), Some(80.));
+                assert!(closed.supports_action(Action::Expand));
+                panels.handle_action(0, Action::Expand, None, window, cx);
+                assert_eq!(panels.panel_sizes_px(), [150., 150., 200.]);
+            }
+            panels.handle_action(0, Action::SetValue, Some(300.), window, cx);
+            assert_eq!(panels.panel_sizes_px(), [80., 220., 200.]);
+            panels.set_enabled(false, cx);
+            let disabled = info(panels, 0, cx);
+            assert!(!disabled.supports_action(Action::Focus));
+            assert!(!disabled.supports_action(Action::Decrement));
+            panels.handle_action(0, Action::Decrement, None, window, cx);
+            assert_eq!(panels.panel_sizes_px(), [80., 220., 200.]);
+        })
+    });
+}

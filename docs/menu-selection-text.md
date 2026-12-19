@@ -636,6 +636,44 @@ Modal dialogs keep Tab and Shift-Tab inside. Modeless dialogs let focus move
 back to the page. Closing returns focus to the opener unless focus has already
 moved outside the dialog.
 
+## Resizable Panels
+
+```rust
+let tools = ResizablePanelSpec::new_render_with(|cx| tools_view(cx))
+    .aria_label(msg_tools())
+    .min(px(80.));
+
+ResizablePanels::horizontal("workspace")
+    .double_click_collapse(Some(ResizeCollapseBehavior::new(
+        ResizeCollapseMode::ToMinSize,
+        ResizeCollapseDirection::Start,
+    )))
+    .panel(tools)
+    .panel(ResizablePanelSpec::new_render(editor))
+    .spawn(cx);
+```
+
+Use `new_render_with` for content that needs the current language. Existing
+`new_render` callbacks still work. A divider takes its accessible name and
+size from the pane it collapses, or the first pane in the pair by default.
+Supply `.aria_label(...)` on that pane. Its range respects both panes' limits.
+
+Horizontal strips follow reading direction. Vertical strips stay top to bottom.
+For fixed window chrome, use `.layout_direction(LayoutDirection::LeftToRight)`
+to keep the first pane on the left. Panel IDs, indices and size events always
+follow declaration order. Changing sides ends a drag at the last applied size.
+
+Arrows move the divider physically. Shift increases the step. Home and End
+choose the controlled pane's minimum and maximum. When double-click collapse
+is enabled, Enter or Space also collapses and restores the same pane, even
+across a language change. Programmatic `PanelHideMode::ToMinSize` keeps the
+divider usable. `PanelHideMode::Completely` requires the app to show the pane.
+
+Exhaustive matches on `ResizeCollapseDirection` need `Start` and `End`.
+`Left` and `Right` remain physical. Custom render model literals need
+`reversed` and `handles`. The SDK handles direction, input and accessibility
+across looks. No LSS or serialization changes are required.
+
 ## DockPanel and DockSplitter
 
 ```rust

@@ -16,7 +16,8 @@ use xgpui_luma::controls::dock_splitter::{
 };
 use xgpui_luma::controls::resizable_panels::{
     ResizablePanelSpec, ResizablePanels, ResizablePanelsBuilder, ResizablePanelsEvent, ResizablePanelsTheme,
-    ResizeHandleMetrics, StyledResizablePanelsTheme,
+    ResizeHandleMetrics, StyledResizablePanelsTheme, ResizeCollapseBehavior, ResizeCollapseDirection,
+    ResizeCollapseMode,
 };
 use xgpui_luma::controls::split_view::{
     SplitView, SplitViewBuilder, SplitViewEvent, SplitViewPosition, SplitViewTheme, StyledSplitViewTheme,
@@ -339,19 +340,20 @@ fn resizable_theme(theme: Theme, enabled: Option<bool>) -> Arc<PinnedResizablePa
     })
 }
 
-/// Two panels split by a divider drawn with its grip, always shown, as Luma Studio shows them.
-fn panels(id: impl Into<SharedString>, first: &'static str, second: &'static str) -> ResizablePanelsBuilder {
-    ResizablePanelsBuilder::new(id)
-        .show_handle(true)
-        .handle_grip(true)
-        .panel(
-            ResizablePanelSpec::new_render(move || pane(first).debug_selector(|| "workshop-layout-first".into()))
-                .min(px(60.)),
-        )
-        .panel(
-            ResizablePanelSpec::new_render(move || pane(second).debug_selector(|| "workshop-layout-second".into()))
-                .min(px(60.)),
-        )
+fn typography() -> ResizablePanelSpec {
+    ResizablePanelSpec::new_render_with(|cx| {
+        localized_pane(cx.tr_message(msg_resizable_typography()), cx).debug_selector(|| "workshop-layout-first".into())
+    })
+    .aria_label(msg_resizable_typography())
+    .min(px(60.))
+}
+
+fn display() -> ResizablePanelSpec {
+    ResizablePanelSpec::new_render_with(|cx| {
+        localized_pane(cx.tr_message(msg_resizable_display()), cx).debug_selector(|| "workshop-layout-display".into())
+    })
+    .aria_label(msg_resizable_display())
+    .min(px(40.))
 }
 
 /// Gives the panels, which fill their parent, a size on the stage.
@@ -366,6 +368,7 @@ impl Render for PanelsHost {
 }
 
 pub(super) struct ResizablePanelsSurface {
+    language: Choice,
     /// The outer, side-by-side split and the stacked split nested in its second panel.
     panels: [Entity<ResizablePanels>; 2],
     host: Entity<PanelsHost>,
@@ -373,22 +376,33 @@ pub(super) struct ResizablePanelsSurface {
 }
 
 impl ResizablePanelsSurface {
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let language = language_picker("resizable-panels", look, cx);
         let stacked = ResizablePanelsBuilder::vertical("workshop-sdk-resizable-stacked")
             .show_handle(true)
             .handle_grip(true)
-            .panel(ResizablePanelSpec::new_render(|| pane("Display")).min(px(40.)))
-            .panel(ResizablePanelSpec::new_render(|| pane("Spacing")).min(px(40.)))
+            .double_click_collapse(Some(ResizeCollapseBehavior::new(
+                ResizeCollapseMode::ToMinSize,
+                ResizeCollapseDirection::Top,
+            )))
+            .panel(display())
+            .panel(
+                ResizablePanelSpec::new_render_with(|cx| {
+                    localized_pane(cx.tr_message(msg_resizable_spacing()), cx)
+                        .debug_selector(|| "workshop-layout-spacing".into())
+                })
+                .min(px(40.)),
+            )
             .spawn(cx);
         let nested = stacked.clone();
         let outer = ResizablePanelsBuilder::new("workshop-sdk-resizable-panels")
             .show_handle(true)
             .handle_grip(true)
-            .panel(
-                ResizablePanelSpec::new_render(|| pane("Typography").debug_selector(|| "workshop-layout-first".into()))
-                    .weight(2.)
-                    .min(px(60.)),
-            )
+            .double_click_collapse(Some(ResizeCollapseBehavior::new(
+                ResizeCollapseMode::Completely,
+                ResizeCollapseDirection::Start,
+            )))
+            .panel(typography().weight(2.))
             .panel(
                 ResizablePanelSpec::new_render(move || {
                     div().debug_selector(|| "workshop-layout-second".into()).size_full().child(nested.clone())
@@ -398,7 +412,7 @@ impl ResizablePanelsSurface {
             )
             .spawn(cx);
         let host = cx.new(|_| PanelsHost { panels: outer.clone() });
-        Box::new(Self { panels: [outer, stacked], host, cells: Cells::default() })
+        Box::new(Self { language, panels: [outer, stacked], host, cells: Cells::default() })
     }
 }
 
@@ -455,13 +469,21 @@ impl SurfaceControl for ResizablePanelsSurface {
 
     fn cell(&self, theme: &Theme, id: SharedString, states: &StateSet, _: &mut Window, cx: &mut App) -> AnyElement {
         let panels = self.cells.get(&id, || {
-            panels(id.clone(), "Typography", "Display")
+            ResizablePanelsBuilder::new(id.clone())
+                .show_handle(true)
+                .handle_grip(true)
+                .panel(typography())
+                .panel(display().min(px(60.)))
                 .enabled(false)
                 .theme(resizable_theme(theme.clone(), pinned_enabled(Some(states))))
                 .spawn(cx)
                 .into()
         });
         div().w(px(240.)).h(px(96.)).child(panels).into_any_element()
+    }
+
+    fn options(&self) -> Option<AnyElement> {
+        Some(self.language.clone().into_any_element())
     }
 
     #[cfg(all(test, feature = "test-support"))]
@@ -748,6 +770,92 @@ mod tests {
                 assert_eq!(actual, px(expected), "{key}");
             }
         }
+    }
+
+    #[test]
+    fn resizable_panels_mirror_the_horizontal_split_and_restore_both_handles_in_place() {
+        use xgpui_luma::controls::resizable_panels::PanelHideMode;
+        let mut app = TestAppContext::single();
+        app.update(xgpui_luma::focus::bind_default_focus_keys);
+        let (page, cx) = open_surface(&mut app, "resizable-panels");
+        let ([outer, stacked], language) = cx.update(|_, cx| {
+            let side = page.read(cx).side();
+            let surface = side.read(cx).control_as::<ResizablePanelsSurface>().unwrap();
+            (surface.panels.clone(), surface.language.clone())
+        });
+        cx.update(|_, cx| outer.update(cx, |panels, cx| panels.set_motion_enabled(false, cx)));
+        let first = |cx: &mut gpui::VisualTestContext| cx.debug_bounds("workshop-layout-first").unwrap();
+        let second = |cx: &mut gpui::VisualTestContext| cx.debug_bounds("workshop-layout-second").unwrap();
+        let display = |cx: &mut gpui::VisualTestContext| cx.debug_bounds("workshop-layout-display").unwrap();
+        let spacing = |cx: &mut gpui::VisualTestContext| cx.debug_bounds("workshop-layout-spacing").unwrap();
+        let original = first(cx);
+        let height = display(cx).size.height;
+        let start = point(original.right(), original.center().y);
+        cx.simulate_mouse_down(start, MouseButton::Left, Default::default());
+        for dx in [12., 32., 0.] {
+            cx.simulate_mouse_move(start + point(px(dx), px(0.)), MouseButton::Left, Default::default());
+            cx.run_until_parked();
+            if dx != 12. {
+                assert_eq!(first(cx).size.width, original.size.width + px(dx));
+            }
+        }
+        cx.simulate_mouse_up(start, MouseButton::Left, Default::default());
+        cx.update(|_, cx| language.select(1, cx));
+        cx.run_until_parked();
+        assert_eq!(first(cx).size, original.size);
+        assert_eq!(second(cx).right(), first(cx).left());
+        assert_eq!(display(cx).bottom(), spacing(cx).top());
+        assert_eq!(display(cx).size.height, height);
+        cx.simulate_keystrokes("shift-left down");
+        cx.run_until_parked();
+        assert_eq!(first(cx).size.width, original.size.width + px(10.));
+        let start = point(first(cx).left(), original.center().y);
+        cx.simulate_mouse_down(start, MouseButton::Left, Default::default());
+        for dx in [12., 30.] {
+            cx.simulate_mouse_move(start - point(px(dx), px(0.)), MouseButton::Left, Default::default());
+        }
+        cx.run_until_parked();
+        let resized = first(cx).size.width;
+        assert_eq!(resized, original.size.width + px(40.));
+        cx.update(|_, cx| language.select(0, cx));
+        cx.run_until_parked();
+        let end = start - point(px(50.), px(0.));
+        cx.simulate_mouse_move(end, MouseButton::Left, Default::default());
+        cx.simulate_mouse_up(end, MouseButton::Left, Default::default());
+        cx.run_until_parked();
+        assert_eq!(first(cx).size.width, resized);
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert_eq!(cx.update(|_, cx| outer.read(cx).panel_sizes_px()[0]), 0.);
+        cx.update(|_, cx| language.select(1, cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("space");
+        cx.run_until_parked();
+        assert_eq!(first(cx).size.width, resized);
+
+        cx.update(|_, cx| stacked.update(cx, |panels, cx| panels.hide_panel(0, PanelHideMode::ToMinSize, cx)));
+        cx.run_until_parked();
+        assert_eq!(display(cx).size.height, px(40.));
+        let handle = point(display(cx).center().x, display(cx).bottom());
+        cx.simulate_click(handle, Default::default());
+        cx.simulate_keystrokes("down right");
+        cx.run_until_parked();
+        assert_eq!(display(cx).size.height, px(42.));
+        assert!(!cx.update(|_, cx| stacked.read(cx).is_panel_hidden(0)));
+        cx.simulate_keystrokes("end");
+        cx.run_until_parked();
+        assert_eq!(spacing(cx).size.height, px(40.));
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert_eq!(display(cx).size.height, px(40.));
+        cx.update(|_, cx| language.select(0, cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert_eq!(spacing(cx).size.height, px(40.));
+        cx.simulate_keystrokes("home");
+        cx.run_until_parked();
+        assert_eq!(display(cx).size.height, px(40.));
     }
 
     #[test]

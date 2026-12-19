@@ -218,6 +218,8 @@ fn panels(look: &Look, id: &SharedString, cell: &Cell) -> AnyElement {
     let seam = (extent - 2.0 * resolved.number("border_width")) / 2.0;
     let sizes = [seam, seam];
     let model = ResizablePanelsRenderModel {
+        reversed: false,
+        handles: Vec::new(),
         id,
         orientation,
         frame_width: Some(px(160.0)),

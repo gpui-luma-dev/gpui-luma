@@ -63,22 +63,31 @@ pub enum ResizablePanelsEvent {
         hovered: bool,
     },
 }
+/// Snapshot the adjacent panes once so every pointer move uses the same origin.
+#[derive(Clone, Copy)]
+struct PanelDrag {
+    index: usize,
+    start: f32,
+    reversed: bool,
+    axis: f32,
+    states: [PanelLayoutState; 2],
+    sizes: [f32; 2],
+    min_overrides: [bool; 2],
+    restore: Option<CollapseRestoreState>,
+}
+
 pub struct ResizablePanels {
     model: ResizablePanelsModel,
     layout_states: Vec<PanelLayoutState>,
     collapsed_min_overrides: Vec<bool>,
     collapse_restore: Vec<Option<CollapseRestoreState>>,
-    panel_hide_restore: Vec<Option<CollapseRestoreState>>,
+    panel_hide_restore: Vec<Option<(PanelHideMode, CollapseRestoreState)>>,
     panel_sizes_px: Vec<f32>,
     handle_focuses: Vec<FocusHandle>,
     handle_focus_subscriptions: Vec<Subscription>,
     emitted_focused_handles: Vec<bool>,
     hovered_handle: Option<usize>,
-    dragging_handle: Option<usize>,
-    drag_start_axis_px: f32,
-    drag_start_states: Vec<PanelLayoutState>,
-    /// Content-axis size at drag start; stabilizes weight panes during handle moves.
-    drag_content_axis_px: Option<f32>,
+    drag: Option<PanelDrag>,
     measured_size: Option<gpui::Size<Pixels>>,
     transitions: Vec<VisualTransition>,
 }
@@ -115,7 +124,7 @@ impl ResizablePanels {
         };
 
         let handle_count = builder.model.panels.len().saturating_sub(1);
-        let handle_focuses = (0..handle_count).map(|_| cx.focus_handle()).collect();
+        let handle_focuses = (0..handle_count).map(|_| cx.focus_handle().tab_stop(true)).collect();
 
         let collapsed_min_overrides = vec![false; builder.model.panels.len()];
         let collapse_restore = vec![None; handle_count];
@@ -140,10 +149,7 @@ impl ResizablePanels {
             handle_focus_subscriptions: Vec::new(),
             emitted_focused_handles: vec![false; handle_count],
             hovered_handle: None,
-            dragging_handle: None,
-            drag_start_axis_px: 0.0,
-            drag_start_states: Vec::new(),
-            drag_content_axis_px: None,
+            drag: None,
             measured_size: None,
             transitions,
         }
@@ -200,14 +206,10 @@ impl ResizablePanels {
             if let Some(handle_index) = self.hovered_handle.take() {
                 cx.emit(ResizablePanelsEvent::HandleHoverChanged { handle_index, hovered: false });
             }
-            if self.dragging_handle.take().is_some() {
-                cx.emit(ResizablePanelsEvent::ResizeEnded { sizes_px: self.panel_sizes_px.clone() });
-            }
-            self.drag_content_axis_px = None;
+            self.end_drag(cx);
             for index in 0..self.emitted_focused_handles.len() {
                 self.emit_handle_focus_changed(index, false, cx);
             }
-            self.clear_all_restore_state(cx);
         }
         cx.notify();
     }
@@ -431,12 +433,17 @@ impl ResizablePanels {
             return;
         }
 
-        self.panel_hide_restore[panel_index] = Some(restore);
-        self.transitions[panel_index].set_target(0.0);
+        self.panel_hide_restore[panel_index] = Some((mode, restore));
+        let animate = self.model.motion_enabled && mode == PanelHideMode::Completely && self.model.panels.len() == 2;
+        if animate {
+            self.transitions[panel_index].set_target(0.0);
+        } else {
+            self.transitions[panel_index].snap_to(1.0);
+        }
         self.refresh_panel_sizes_px();
         let sizes_px = self.panel_sizes_px.clone();
         cx.emit(ResizablePanelsEvent::ResizeStarted);
-        if !self.model.motion_enabled {
+        if !animate {
             cx.emit(ResizablePanelsEvent::SizesChanged { sizes_px: sizes_px.clone() });
             cx.emit(ResizablePanelsEvent::ResizeEnded { sizes_px });
         }
@@ -446,35 +453,25 @@ impl ResizablePanels {
 
     /// Restores a panel hidden with [`Self::hide_panel`] or collapsed by double-click.
     pub fn show_panel(&mut self, panel_index: usize, cx: &mut Context<Self>) {
-        let restore = self.panel_hide_restore.get(panel_index).and_then(Option::as_ref).cloned().or_else(|| {
-            self.collapse_restore.iter().flatten().find(|restore| restore.target_index == panel_index).cloned()
-        });
+        let hidden = self.panel_hide_restore.get(panel_index).and_then(Option::as_ref);
+        let restore = hidden
+            .map(|(_, restore)| restore)
+            .or_else(|| self.collapse_restore.iter().flatten().find(|restore| restore.target_index == panel_index));
         let Some(restore) = restore else {
             return;
         };
-        if !self.is_panel_hidden(panel_index) {
-            let motion_enabled = self.model.motion_enabled
-                && self.model.panels.len() == 2
-                && (self.transitions[panel_index].is_animating() || self.transitions[panel_index].progress() < 1.0);
-            if self.apply_restore_state(restore, !motion_enabled, cx) && motion_enabled {
+        let animate = self.model.motion_enabled
+            && self.model.panels.len() == 2
+            && (self.transitions[panel_index].is_animating() || self.transitions[panel_index].progress() < 1.0);
+        if self.apply_restore_state(*restore, !animate, cx) {
+            if animate {
                 self.transitions[panel_index].set_target(1.0);
                 self.refresh_panel_sizes_px();
                 cx.emit(ResizablePanelsEvent::ResizeStarted);
             }
-            return;
-        }
-        // When animated, suppress settle events here — render defers them when the transition ends.
-        if self.apply_restore_state(restore, !self.model.motion_enabled, cx) {
-            if let Some(panel_restore) = self.panel_hide_restore.get_mut(panel_index) {
-                *panel_restore = None;
+            if self.panel_hide_restore[panel_index].take().is_some() {
+                self.emit_panel_hidden_changed(panel_index, false, cx);
             }
-            self.transitions[panel_index].set_target(1.0);
-            self.refresh_panel_sizes_px();
-            if self.model.motion_enabled {
-                cx.emit(ResizablePanelsEvent::ResizeStarted);
-            }
-            self.emit_panel_hidden_changed(panel_index, false, cx);
-            cx.notify();
         }
     }
 

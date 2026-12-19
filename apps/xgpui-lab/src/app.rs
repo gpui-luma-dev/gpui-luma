@@ -276,6 +276,8 @@ impl XgpuiLabApp {
             &look.with_size(xgpui_luma_look_radix::RadixSize::One),
             "shell-2026-panels",
         )
+        // The shell's rail and sidebar background are anchored to the left edge.
+        .layout_direction(xgpui_luma::infra::popup_placement::LayoutDirection::LeftToRight)
         .show_border(false)
         .motion_enabled(true)
         .handle_visibility(ResizeHandleVisibility::Hover)

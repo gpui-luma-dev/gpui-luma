@@ -232,3 +232,7 @@ dock-toolbar = شريط الأدوات
 dock-library = المكتبة
 dock-console = وحدة التحكم
 dock-playground = ساحة التجربة
+
+resizable-typography = الطباعة
+resizable-display = العرض
+resizable-spacing = التباعد

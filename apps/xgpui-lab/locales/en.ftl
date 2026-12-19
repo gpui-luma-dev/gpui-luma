@@ -232,3 +232,7 @@ dock-toolbar = Toolbar
 dock-library = Library
 dock-console = Console
 dock-playground = Playground
+
+resizable-typography = Typography
+resizable-display = Display
+resizable-spacing = Spacing
