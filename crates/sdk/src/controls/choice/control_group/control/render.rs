@@ -207,6 +207,9 @@ where
             self.group_accessibility(group, cx)
                 .track_focus(&self.focus_handle)
                 .key_context(ControlKeyProfile::TabList.context())
+                .on_action(cx.listener(|this, arrow: &crate::key_handling::GroupArrow, window, cx| {
+                    this.move_horizontal(arrow.right, window, cx);
+                }))
                 .on_action(cx.listener(Self::handle_select_previous_item))
                 .on_action(cx.listener(Self::handle_select_next_item))
                 .on_action(cx.listener(Self::handle_select_previous_row))

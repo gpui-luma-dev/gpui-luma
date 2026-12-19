@@ -38,6 +38,14 @@ actions!(
     ]
 );
 
+// A hosted menu or selector also listens for SelectNextItem/SelectPreviousItem
+// to move vertically. Keep physical arrows distinct from those actions.
+#[derive(Clone, Debug, Default, PartialEq, Action)]
+#[action(namespace = luma_controls, no_json)]
+pub(crate) struct GroupArrow {
+    pub right: bool,
+}
+
 // Physical arrows follow the current reading direction. Explicit ExpandNode
 // and CollapseNode bindings always retain their semantic meaning.
 #[derive(Clone, Debug, Default, PartialEq, Action)]
@@ -212,8 +220,8 @@ impl ControlKeyProfile {
             ],
             Self::TabList => vec![
                 KeyBinding::new("escape", crate::focus::EscapeFocus, Some(context)),
-                KeyBinding::new("left", SelectPreviousItem, Some(context)),
-                KeyBinding::new("right", SelectNextItem, Some(context)),
+                KeyBinding::new("left", GroupArrow { right: false }, Some(context)),
+                KeyBinding::new("right", GroupArrow { right: true }, Some(context)),
                 KeyBinding::new("up", SelectPreviousRow, Some(context)),
                 KeyBinding::new("down", SelectNextRow, Some(context)),
                 KeyBinding::new("home", SelectFirstItem, Some(context)),
@@ -315,9 +323,9 @@ mod tests {
     fn tab_list_profile_binds_roving_tab_accelerators() {
         let bindings = ControlKeyProfile::TabList.default_bindings();
 
-        assert!(has_binding::<SelectPreviousItem>(&bindings, "left"));
+        assert!(has_binding::<super::GroupArrow>(&bindings, "left"));
         assert!(has_binding::<SelectPreviousRow>(&bindings, "up"));
-        assert!(has_binding::<SelectNextItem>(&bindings, "right"));
+        assert!(has_binding::<super::GroupArrow>(&bindings, "right"));
         assert!(has_binding::<SelectNextRow>(&bindings, "down"));
         assert!(has_binding::<SelectFirstItem>(&bindings, "home"));
         assert!(has_binding::<SelectLastItem>(&bindings, "end"));

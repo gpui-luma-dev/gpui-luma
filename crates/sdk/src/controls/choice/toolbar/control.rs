@@ -4,6 +4,8 @@ use gpui::{
 };
 
 use super::model::{ToolbarBuilder, ToolbarItem, ToolbarItemSource};
+use crate::infra::attachments::AttachmentTarget;
+use crate::infra::label::Label;
 use super::theme::ToolbarVariant;
 use crate::controls::button::ButtonEvent;
 use crate::controls::control_group::{
@@ -39,10 +41,9 @@ pub struct ToolbarControl {
     focus_strategy: ControlGroupFocusStrategy,
     template: std::sync::Arc<dyn super::ToolbarTemplate>,
     enabled: bool,
-    /// Hosted controls this toolbar disabled while it is disabled, re-enabled with it. Controls the host
-    /// disabled itself are not in here, so they stay disabled.
+    /// Only restore controls disabled by this toolbar or one of its items.
     held_disabled: Vec<ToolbarItemSource>,
-    _item_subscriptions: Vec<Subscription>,
+    item_subscriptions: Vec<Subscription>,
 }
 
 impl EventEmitter<ToolbarEvent> for ToolbarControl {}
@@ -59,15 +60,24 @@ impl ToolbarControl {
 
     pub(crate) fn from_builder(builder: ToolbarBuilder, cx: &mut Context<Self>) -> Self {
         let model = builder.model.clone();
-        let group = ControlGroupControl::new(model.id)
+        let mut group = ControlGroupControl::new(model.id);
+        if let Some(name) = model.aria_label {
+            group = group.aria_label(name);
+        }
+        let group = group
             .items(model.items.clone())
             .selection_mode(ControlSelectionMode::SingleAllowNone)
             .layout(ControlGroupLayout::Horizontal)
             .focus_strategy(model.focus_strategy)
-            .with_focus_target_provider(|item, _window, _cx| {
-                item.focus_handle
-                    .clone()
-                    .map(|focus_handle| ControlGroupFocusTarget { focus_handle, arrow_policy: item.arrow_policy })
+            .with_focus_target_provider(|item, _window, cx| {
+                let focus_handle = item.focus_handle.clone()?;
+                let arrow_policy = match &item.event_source {
+                    Some(ToolbarItemSource::Selector(selector)) if selector.read(cx).is_open() => {
+                        ControlGroupArrowPolicy::ChildOwnsWhenFocused
+                    }
+                    _ => item.arrow_policy,
+                };
+                Some(ControlGroupFocusTarget { focus_handle, arrow_policy })
             })
             .enabled(model.enabled)
             .template(builder.control_group_template())
@@ -81,7 +91,7 @@ impl ToolbarControl {
             template: model.template,
             enabled: model.enabled,
             held_disabled: Vec::new(),
-            _item_subscriptions: Vec::new(),
+            item_subscriptions: Vec::new(),
         };
         // The group owns the toolbar's focus.
         cx.subscribe(&toolbar.group, |_, _, event: &ControlGroupEvent, cx| {
@@ -90,8 +100,8 @@ impl ToolbarControl {
             }
         })
         .detach();
-        toolbar.rewire_item_subscriptions(cx);
-        toolbar.hold_sources(cx);
+        cx.on_release(|toolbar, cx| toolbar.detach_sources(cx)).detach();
+        toolbar.attach_sources(cx);
         toolbar
     }
 
@@ -114,13 +124,12 @@ impl ToolbarControl {
     }
 
     pub fn set_items(&mut self, items: impl IntoIterator<Item = ToolbarItem>, cx: &mut Context<Self>) {
-        self.release_sources(cx);
+        self.detach_sources(cx);
         self.items = items.into_iter().collect();
         self.group.update(cx, |group, cx| {
             group.set_items(self.items.clone(), cx);
         });
-        self.rewire_item_subscriptions(cx);
-        self.hold_sources(cx);
+        self.attach_sources(cx);
     }
 
     /// Enable or disable the toolbar and the controls it hosts. A hosted control that was already
@@ -135,9 +144,9 @@ impl ToolbarControl {
         self.enabled = enabled;
         if enabled {
             self.release_sources(cx);
-        } else {
-            self.hold_sources(cx);
         }
+        self.hold_sources(cx);
+        self.sync_enabled_items(cx);
     }
 
     pub fn is_enabled(&self) -> bool {
@@ -182,25 +191,60 @@ impl ToolbarControl {
         });
     }
 
-    fn rewire_item_subscriptions(&mut self, cx: &mut Context<Self>) {
-        self._item_subscriptions = wire_item_subscriptions(&self.items, cx);
+    fn attach_sources(&mut self, cx: &mut Context<Self>) {
+        self.hold_sources(cx);
+        for item in &self.items {
+            if let (Some(source), Some(label)) = (&item.event_source, &item.label) {
+                source.set_host_label(Some(label.clone()), cx);
+            }
+        }
+        self.item_subscriptions = wire_item_subscriptions(&self.items, cx);
+        self.sync_enabled_items(cx);
     }
 
-    /// While disabled, disable every hosted control that is enabled, and remember it.
-    fn hold_sources(&mut self, cx: &mut Context<Self>) {
-        if self.enabled {
+    fn detach_sources(&mut self, cx: &mut App) {
+        self.item_subscriptions.clear();
+        self.release_sources(cx);
+        for item in &self.items {
+            if let Some(source) = &item.event_source
+                && item.label.is_some()
+            {
+                source.set_host_label(None, cx);
+            }
+        }
+    }
+
+    // Keep the navigation list in step with controls disabled independently by the application.
+    fn sync_enabled_items(&self, cx: &mut Context<Self>) {
+        if !self.enabled {
             return;
         }
-        for source in self.items.iter().filter_map(|item| item.event_source.clone()) {
-            if source.is_enabled(cx) {
+        let enabled = |item: &ToolbarItem| item.enabled && item.event_source.as_ref().is_none_or(|s| s.is_enabled(cx));
+        if self
+            .items
+            .iter()
+            .zip(self.group.read(cx).items())
+            .any(|(item, grouped)| enabled(item) != grouped.enabled)
+        {
+            let items = self.items.iter().map(|item| item.clone().enabled(enabled(item))).collect::<Vec<_>>();
+            self.group.update(cx, |group, cx| group.set_items(items, cx));
+        }
+    }
+
+    fn hold_sources(&mut self, cx: &mut Context<Self>) {
+        for item in &self.items {
+            if (!self.enabled || !item.enabled)
+                && let Some(source) = &item.event_source
+                && source.is_enabled(cx)
+            {
                 source.set_enabled(false, cx);
-                self.held_disabled.push(source);
+                self.held_disabled.push(source.clone());
             }
         }
     }
 
     /// Re-enable the hosted controls [`Self::hold_sources`] disabled.
-    fn release_sources(&mut self, cx: &mut Context<Self>) {
+    fn release_sources(&mut self, cx: &mut App) {
         for source in std::mem::take(&mut self.held_disabled) {
             source.set_enabled(true, cx);
         }
@@ -221,6 +265,24 @@ impl ToolbarControl {
     }
 }
 
+impl ToolbarItemSource {
+    fn set_host_label(&self, label: Option<Label>, cx: &mut App) {
+        fn set<T: AttachmentTarget>(entity: &Entity<T>, label: Option<Label>, cx: &mut App) {
+            entity.update(cx, |target, cx| {
+                target.attachments_mut().host_label = label;
+                cx.notify();
+            });
+        }
+        match self {
+            Self::CommandButton(button) => set(button, label, cx),
+            Self::ToggleButton(toggle) => set(&toggle.read(cx).button.clone(), label, cx),
+            Self::Menu(menu) => set(menu, label, cx),
+            Self::Selector(selector) => set(selector, label, cx),
+            Self::TextField(field) => set(field, label, cx),
+        }
+    }
+}
+
 fn wire_item_subscriptions(items: &[ToolbarItem], cx: &mut Context<ToolbarControl>) -> Vec<Subscription> {
     let mut subscriptions = Vec::new();
     for item in items {
@@ -230,6 +292,7 @@ fn wire_item_subscriptions(items: &[ToolbarItem], cx: &mut Context<ToolbarContro
         let id = item.id.clone();
         match source {
             ToolbarItemSource::CommandButton(entity) => {
+                subscriptions.push(cx.observe(&entity, |toolbar, _, cx| toolbar.sync_enabled_items(cx)));
                 subscriptions.push(cx.subscribe(&entity, move |this, _, event: &ButtonEvent, cx| {
                     if matches!(event, ButtonEvent::Activate) {
                         this.dispatch_click(&id, cx);
@@ -237,6 +300,7 @@ fn wire_item_subscriptions(items: &[ToolbarItem], cx: &mut Context<ToolbarContro
                 }));
             }
             ToolbarItemSource::ToggleButton(entity) => {
+                subscriptions.push(cx.observe(&entity, |toolbar, _, cx| toolbar.sync_enabled_items(cx)));
                 subscriptions.push(cx.subscribe(&entity, move |this, _, event: &ToggleEvent, cx| {
                     if let ToggleEvent::ValueChanged { selected } = event {
                         this.dispatch_click(&id, cx);
@@ -245,6 +309,7 @@ fn wire_item_subscriptions(items: &[ToolbarItem], cx: &mut Context<ToolbarContro
                 }));
             }
             ToolbarItemSource::Menu(entity) => {
+                subscriptions.push(cx.observe(&entity, |toolbar, _, cx| toolbar.sync_enabled_items(cx)));
                 subscriptions.push(cx.subscribe(&entity, move |this, _, event: &PopupMenuEvent, cx| {
                     if let PopupMenuEvent::Select { item_id, .. } = event {
                         this.dispatch_change(&id, ToolbarValue::String(item_id.clone()), cx);
@@ -252,6 +317,7 @@ fn wire_item_subscriptions(items: &[ToolbarItem], cx: &mut Context<ToolbarContro
                 }));
             }
             ToolbarItemSource::Selector(entity) => {
+                subscriptions.push(cx.observe(&entity, |toolbar, _, cx| toolbar.sync_enabled_items(cx)));
                 subscriptions.push(cx.subscribe(&entity, move |this, _, event: &SelectorEvent, cx| {
                     if let SelectorEvent::SelectionChanged { item_id, .. } = event {
                         this.dispatch_change(&id, ToolbarValue::String(item_id.clone()), cx);
@@ -259,6 +325,7 @@ fn wire_item_subscriptions(items: &[ToolbarItem], cx: &mut Context<ToolbarContro
                 }));
             }
             ToolbarItemSource::TextField(entity) => {
+                subscriptions.push(cx.observe(&entity, |toolbar, _, cx| toolbar.sync_enabled_items(cx)));
                 subscriptions.push(cx.subscribe(&entity, move |this, _, event: &TextFieldEvent, cx| {
                     if let TextFieldEvent::ValueChanged { value } = event {
                         this.dispatch_change(&id, ToolbarValue::String(SharedString::from(value.clone())), cx);
@@ -330,6 +397,15 @@ mod tests {
                 ("after", cx.focus_handle().tab_stop(true)),
             ];
             let bar = ToolbarBuilder::new("bar")
+                .with_template_modifier(|root, model| {
+                    use gpui::{Element, Role, accesskit::Node};
+                    assert_eq!(root.a11y_role(), Some(Role::Toolbar));
+                    let mut node = Node::new(Role::Toolbar);
+                    root.write_a11y_info(&mut node);
+                    assert_eq!(node.orientation(), Some(gpui::Orientation::Horizontal));
+                    assert!(model.items[0].label.title.is_empty());
+                    root
+                })
                 .item(ToolbarItem::command_button("one", one, cx))
                 .item(ToolbarItem::command_button("two", two, cx))
                 .spawn(cx);
@@ -355,6 +431,102 @@ mod tests {
         }
     }
 
+    #[test]
+    fn hosted_field_keeps_its_caret_and_navigation_skips_disabled_controls() {
+        use crate::controls::{button::Button, textfield::TextFieldBuilder};
+        use crate::infra::popup_placement::LayoutDirection;
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::key_handling::bind_default_control_keys);
+        let (host, cx) = app.add_window_view(|window, cx| {
+            window.activate_window();
+            let first = Button::new("first").spawn(cx);
+            let last = Button::new("last").spawn(cx);
+            let field = TextFieldBuilder::new("field").spawn(cx);
+            let stops = [
+                ("first", first.read(cx).focus_handle(cx)),
+                ("last", last.read(cx).focus_handle(cx)),
+                ("field", field.read(cx).focus_handle(cx)),
+                ("outside", cx.focus_handle()),
+            ];
+            let bar = ToolbarBuilder::new("bar")
+                .item(ToolbarItem::command_button("first", first, cx))
+                .separator("split")
+                .item(ToolbarItem::command_button("last", last, cx))
+                .item(ToolbarItem::textfield_control("field", field, cx))
+                .spawn(cx);
+            stops[0].1.focus(window, cx);
+            Host { bar, stops, scope: cx.focus_handle() }
+        });
+        cx.run_until_parked();
+        let (button, field) = cx.update(|_, cx| {
+            let items = &host.read(cx).bar.read(cx).items;
+            let Some(super::ToolbarItemSource::CommandButton(button)) = &items[2].event_source else {
+                unreachable!()
+            };
+            let Some(super::ToolbarItemSource::TextField(field)) = &items[3].event_source else {
+                unreachable!()
+            };
+            (button.clone(), field.clone())
+        });
+        button.update(cx, |button, cx| button.set_enabled(false, cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("right");
+        cx.run_until_parked();
+        cx.update(|window, cx| assert!(field.read(cx).focus_handle(cx).is_focused(window)));
+        cx.simulate_input("abc");
+        cx.run_until_parked();
+        cx.simulate_keystrokes("left");
+        cx.update(|_, cx| {
+            cx.set_global(LayoutDirection::RightToLeft);
+            cx.refresh_windows();
+        });
+        cx.run_until_parked();
+        cx.simulate_input("x");
+        cx.simulate_keystrokes("right");
+        cx.simulate_input("y");
+        cx.simulate_keystrokes("home");
+        cx.simulate_input("z");
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            assert!(field.read(cx).focus_handle(cx).is_focused(window));
+            assert_eq!(field.read(cx).value(), "zabxcy");
+        });
+    }
+
+    #[test]
+    fn toolbar_names_the_hosted_button_and_releases_its_label_on_removal() {
+        use crate::controls::button::Button;
+        use crate::infra::attachments::AttachmentTarget;
+        use crate::infra::label::{Label, UiText};
+        use gpui::{Element, Role, accesskit::Node};
+        let mut app = gpui::TestAppContext::single();
+        let (_, cx) = app.add_window_view(|_, _| gpui::Empty);
+        let owner = cx.new(|_| ());
+        let (bar, button) = owner.update(cx, |_, cx| {
+            let button = Button::new("internal").spawn(cx);
+            let label = Label::new(UiText::localized(|_| "حفظ".into())).description("حفظ الملف");
+            let bar = ToolbarBuilder::new("bar")
+                .aria_label("أوامر")
+                .item(ToolbarItem::command_button("private", button.clone(), cx).label(label))
+                .spawn(cx);
+            (bar, button)
+        });
+        let inspect = |cx: &mut gpui::VisualTestContext| {
+            button.update(cx, |button, cx| {
+                let root = button.attachments().render(div().id("button"), Default::default(), cx);
+                assert_eq!(root.a11y_role(), Some(Role::Button));
+                let mut node = Node::new(Role::Button);
+                root.write_a11y_info(&mut node);
+                node
+            })
+        };
+        let node = inspect(cx);
+        assert_eq!((node.label(), node.description()), (Some("حفظ"), Some("حفظ الملف")));
+        bar.update(cx, |bar, cx| bar.set_items([ToolbarItem::command_button("private", button.clone(), cx)], cx));
+        let node = inspect(cx);
+        assert_eq!((node.label(), node.description()), (None, None));
+    }
+
     /// A disabled toolbar disables the controls it hosts; one already disabled stays so afterwards (#409).
     #[test]
     fn a_disabled_toolbar_disables_hosted_controls_and_restores_only_those() {
@@ -365,12 +537,15 @@ mod tests {
         owner.update(cx, |_, cx| {
             let on = crate::controls::button::Button::new("on").spawn(cx);
             let off = crate::controls::button::Button::new("off").enabled(false).spawn(cx);
+            let blocked = crate::controls::button::Button::new("blocked").spawn(cx);
             let toolbar = ToolbarBuilder::new("bar")
                 .item(ToolbarItem::command_button("on", on.clone(), cx))
                 .item(ToolbarItem::command_button("off", off.clone(), cx))
+                .item(ToolbarItem::command_button("blocked", blocked.clone(), cx).enabled(false))
                 .spawn(cx);
             for (enabled, expected) in [(false, [false, false]), (true, [true, false])] {
                 toolbar.update(cx, |toolbar, cx| toolbar.set_enabled(enabled, cx));
+                assert!(!blocked.read(cx).is_enabled());
                 assert_eq!([&on, &off].map(|button| button.read(cx).is_enabled()), expected, "toolbar: {enabled}");
             }
         });

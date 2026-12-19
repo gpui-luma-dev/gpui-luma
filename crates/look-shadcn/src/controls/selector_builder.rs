@@ -24,7 +24,7 @@ where
 
     id: SharedString,
     look: Option<ShadcnLook>,
-    label: Option<SharedString>,
+    label: Option<xgpui_luma::prelude::UiText>,
     items: Vec<T>,
     selected_id: Option<SharedString>,
     size: ShadcnSize,
@@ -165,7 +165,7 @@ where
         self
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
         self.label = Some(label.into());
         self
     }
@@ -309,7 +309,7 @@ where
             .opening_mode(self.opening_mode)
             .trigger_style(self.trigger_style);
         if let Some(label) = self.label {
-            builder = builder.label(label);
+            builder = builder.placeholder(label);
         }
         if let Some(selected_id) = self.selected_id {
             builder = builder.selected_id(selected_id);
@@ -339,7 +339,7 @@ mod tests {
         let selector = Selector::new("theme").ghost().size(ShadcnSize::Sm).label("Theme");
         assert_eq!(selector.trigger_style, SelectorTriggerStyle::Ghost);
         assert_eq!(selector.size, ShadcnSize::Sm);
-        assert_eq!(selector.label.as_deref(), Some("Theme"));
+        gpui::TestAppContext::single().update(|cx| assert_eq!(selector.label.unwrap().resolve(cx).as_ref(), "Theme"));
     }
 
     #[test]

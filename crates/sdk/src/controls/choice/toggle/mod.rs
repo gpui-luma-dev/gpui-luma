@@ -65,7 +65,7 @@ pub struct ToggleControl {
     transition_override: Option<Transition>,
     /// The button's template, kept here so transitions resolve without reading the button.
     template: Arc<dyn ButtonTemplate<ToggleData>>,
-    button: Entity<Button<ToggleData>>,
+    pub(super) button: Entity<Button<ToggleData>>,
     _subscriptions: Vec<Subscription>,
 }
 

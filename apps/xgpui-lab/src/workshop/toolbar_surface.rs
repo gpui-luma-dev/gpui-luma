@@ -1,14 +1,17 @@
 //! The SDK toolbar on the design surface page (issue #376), shell only. The toolbar's `.lss`
 //! (`toolbar`) styles its shell, whose one state is `:disabled`; the buttons, toggles, menus and
 //! selectors inside it keep their own `.lss` and stay live, but aren't picked or inspected here (states
-//! that belong to items are #302's to design). The page has no options: the toolbar's focus strategy
-//! is keyboard behavior, not part of its look.
+//! that belong to items are #302's to design). The language picker updates the live controls in place.
 
 use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, Context, SharedString, Subscription, Window, div, prelude::*};
 use lucide_svg_static::Icon as LucideIcon;
-use xgpui_luma::controls::button::{Button, HasPresenter};
+use xgpui_luma::controls::button::Button;
+use xgpui_luma::prelude::UiText;
+use xgpui_luma_l10n::{L10nExt, Localizer};
+use super::choice_labels::{language_picker, messages::*};
+use crate::lab_controls::Choice;
 use xgpui_luma::controls::selector::SelectorItem;
 use xgpui_luma::controls::toolbar::{
     StyledToolbarTheme, Toolbar, ToolbarBuilder, ToolbarEvent, ToolbarItem, ToolbarItemKind, ToolbarRenderModel,
@@ -24,11 +27,13 @@ use crate::theme::Look;
 
 pub(super) struct ToolbarSurface {
     toolbar: Toolbar,
+    language: Choice,
 }
 
 impl ToolbarSurface {
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        Box::new(Self { toolbar: editing_toolbar(cx) })
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let language = language_picker("toolbar", look, cx);
+        Box::new(Self { toolbar: editing_toolbar(cx), language })
     }
 }
 
@@ -61,6 +66,10 @@ impl ToolbarTheme for PinnedToolbarTheme {
 impl SurfaceControl for ToolbarSurface {
     fn title(&self) -> &'static str {
         "Toolbar"
+    }
+
+    fn options(&self) -> Option<AnyElement> {
+        Some(self.language.clone().into_any_element())
     }
 
     fn view(&self) -> AnyView {
@@ -107,12 +116,22 @@ impl SurfaceControl for ToolbarSurface {
             enabled: !states.has("disabled"),
             variant: ToolbarVariant::Outline,
         };
-        let item = |text: &'static str| ToolbarRenderedItem {
+        let item = |text: SharedString| ToolbarRenderedItem {
+            on_bounds: None,
             kind: ToolbarItemKind::Hosted,
             element: div().px_1().child(text).into_any_element(),
         };
-        let separator = || ToolbarRenderedItem { kind: ToolbarItemKind::Separator, element: div().into_any_element() };
-        let items = vec![item("Heading"), item("Quote"), separator(), item("Typography")];
+        let separator = || ToolbarRenderedItem {
+            on_bounds: None,
+            kind: ToolbarItemKind::Separator,
+            element: div().into_any_element(),
+        };
+        let items = vec![
+            item(cx.tr_message(msg_toolbar_heading())),
+            item(cx.tr_message(msg_toolbar_quote())),
+            separator(),
+            item(cx.tr_message(msg_tab_typography())),
+        ];
         template.render(&model, items, window, cx).into_any_element()
     }
 
@@ -125,74 +144,76 @@ impl SurfaceControl for ToolbarSurface {
 /// An editing toolbar built only from SDK builders and their default themes.
 fn editing_toolbar(cx: &mut Context<ControlSide>) -> Toolbar {
     ToolbarBuilder::new("workshop-sdk-toolbar")
+        .aria_label(msg_toolbar_editor())
         .item(toolbar_menu(
             "assistant",
-            "Assistant",
+            msg_toolbar_assistant(),
             LucideIcon::WandSparkles,
             [
-                MenuItem::new("rewrite").label("Rewrite"),
-                MenuItem::new("summarize").label("Summarize"),
-                MenuItem::new("continue").label("Continue writing"),
+                MenuItem::new("rewrite").label(msg_toolbar_rewrite()),
+                MenuItem::new("summarize").label(msg_toolbar_summarize()),
+                MenuItem::new("continue").label(msg_toolbar_continue()),
             ],
             cx,
         ))
         .separator("assistant-separator")
         .item(toolbar_selector(
             "style",
-            "Paragraph",
+            msg_toolbar_style(),
             [
-                SelectorItem::new("paragraph").label("Paragraph").icon(LucideIcon::Pilcrow),
-                SelectorItem::new("heading").label("Heading").icon(LucideIcon::TypeIcon),
-                SelectorItem::new("quote").label("Quote").icon(LucideIcon::BookType),
+                SelectorItem::new("paragraph").label(msg_toolbar_paragraph()).icon(LucideIcon::Pilcrow),
+                SelectorItem::new("heading").label(msg_toolbar_heading()).icon(LucideIcon::TypeIcon),
+                SelectorItem::new("quote").label(msg_toolbar_quote()).icon(LucideIcon::BookType),
             ],
             "paragraph",
             cx,
         ))
         .separator("style-separator")
-        .item(toolbar_toggle("bold", LucideIcon::Bold, cx))
-        .item(toolbar_toggle("italic", LucideIcon::Italic, cx))
-        .item(toolbar_toggle("underline", LucideIcon::Underline, cx))
+        .item(toolbar_toggle("bold", msg_toolbar_bold(), LucideIcon::Bold, cx))
+        .item(toolbar_toggle("italic", msg_toolbar_italic(), LucideIcon::Italic, cx))
+        .item(toolbar_toggle("underline", msg_toolbar_underline(), LucideIcon::Underline, cx))
         .item(toolbar_label_menu(
             "color",
-            "A",
+            msg_toolbar_color_sample(),
+            msg_toolbar_color(),
             [
-                MenuItem::new("default").label("Default color"),
-                MenuItem::new("muted").label("Muted"),
-                MenuItem::new("accent").label("Accent"),
+                MenuItem::new("default").label(msg_toolbar_default()),
+                MenuItem::new("muted").label(msg_toolbar_muted()),
+                MenuItem::new("accent").label(msg_toolbar_accent()),
             ],
             cx,
         ))
         .separator("format-separator")
         .item(toolbar_menu(
             "alignment",
-            "Alignment",
+            msg_alignment(),
             LucideIcon::TextAlignStart,
             [
-                MenuItem::new("left").label("Align left").icon(LucideIcon::TextAlignStart),
-                MenuItem::new("center").label("Align center").icon(LucideIcon::TextAlignCenter),
-                MenuItem::new("right").label("Align right").icon(LucideIcon::TextAlignEnd),
-                MenuItem::new("justify").label("Justify").icon(LucideIcon::TextAlignJustify),
+                MenuItem::new("left").label(msg_align_left()).icon(LucideIcon::TextAlignStart),
+                MenuItem::new("center").label(msg_align_center()).icon(LucideIcon::TextAlignCenter),
+                MenuItem::new("right").label(msg_align_right()).icon(LucideIcon::TextAlignEnd),
+                MenuItem::new("justify").label(msg_toolbar_justify()).icon(LucideIcon::TextAlignJustify),
             ],
             cx,
         ))
         .separator("insert-separator")
-        .item(toolbar_button("link", LucideIcon::Link, cx))
-        .item(toolbar_button("image", LucideIcon::Image, cx))
-        .item(toolbar_button("video", LucideIcon::Video, cx))
+        .item(toolbar_button("link", msg_toolbar_link(), LucideIcon::Link, cx))
+        .item(toolbar_button("image", msg_toolbar_image(), LucideIcon::Image, cx))
+        .item(toolbar_button("video", msg_toolbar_video(), LucideIcon::Video, cx))
         .item(toolbar_menu(
             "more",
-            "More",
+            msg_toolbar_more(),
             LucideIcon::Ellipsis,
             [
-                MenuItem::new("clear").label("Clear formatting"),
-                MenuItem::new("divider").label("Insert divider"),
-                MenuItem::new("comment").label("Add comment"),
+                MenuItem::new("clear").label(msg_toolbar_clear()),
+                MenuItem::new("divider").label(msg_toolbar_divider()),
+                MenuItem::new("comment").label(msg_toolbar_comment()),
             ],
             cx,
         ))
         .separator("code-separator")
         .item(toolbar_search(cx))
-        .item(toolbar_button("code", LucideIcon::Code, cx))
+        .item(toolbar_button("code", msg_toolbar_code(), LucideIcon::Code, cx))
         .spawn(cx)
 }
 
@@ -212,13 +233,14 @@ fn format_toolbar_event(event: &ToolbarEvent) -> Option<String> {
 
 fn toolbar_menu<T: 'static>(
     id: &'static str,
-    label: &'static str,
+    label: impl Into<UiText>,
     icon: LucideIcon,
     items: impl IntoIterator<Item = MenuItem>,
     cx: &mut Context<T>,
 ) -> ToolbarItem {
+    let label = label.into();
     let menu = xgpui_luma::controls::popup_menu::PopupMenuBuilder::new(id)
-        .label(label)
+        .label(label.clone())
         .icon(icon)
         .items(items)
         .spawn(cx);
@@ -227,47 +249,66 @@ fn toolbar_menu<T: 'static>(
 
 fn toolbar_label_menu<T: 'static>(
     id: &'static str,
-    label: &'static str,
+    label: impl Into<UiText>,
+    name: impl Into<UiText>,
     items: impl IntoIterator<Item = MenuItem>,
     cx: &mut Context<T>,
 ) -> ToolbarItem {
     let menu = xgpui_luma::controls::popup_menu::PopupMenuBuilder::new(id).label(label).items(items).spawn(cx);
-    ToolbarItem::menu_control(id, menu, cx).label(label)
+    ToolbarItem::menu_control(id, menu, cx).label(name)
 }
 
 fn toolbar_selector<T: 'static>(
     id: &'static str,
-    label: &'static str,
+    label: impl Into<UiText>,
     items: impl IntoIterator<Item = SelectorItem>,
     selected: &'static str,
     cx: &mut Context<T>,
 ) -> ToolbarItem {
+    let label = label.into();
     let selector = xgpui_luma::controls::selector::SelectorBuilder::new(id)
-        .label(label)
+        .placeholder(label.clone())
         .items(items)
         .selected_id(selected)
         .spawn(cx);
     ToolbarItem::selector_control(id, selector, cx).label(label)
 }
 
-fn toolbar_toggle<T: 'static>(id: &'static str, icon: LucideIcon, cx: &mut Context<T>) -> ToolbarItem {
-    let toggle = xgpui_luma::controls::toggle::new(id)
-        .content(move |model, _| xgpui_luma::infra::icon::lucide_icon(icon, model.foreground(), model.icon_size()))
-        .spawn(cx);
-    ToolbarItem::toggle_button(id, toggle, cx).label(id)
+fn toolbar_toggle<T: 'static>(
+    id: &'static str,
+    name: impl Into<UiText>,
+    icon: LucideIcon,
+    cx: &mut Context<T>,
+) -> ToolbarItem {
+    let toggle = xgpui_luma::controls::toggle::new(id).icon(icon).compact().spawn(cx);
+    ToolbarItem::toggle_button(id, toggle, cx).label(name)
 }
 
-fn toolbar_button<T: 'static>(id: &'static str, icon: LucideIcon, cx: &mut Context<T>) -> ToolbarItem {
+fn toolbar_button<T: 'static>(
+    id: &'static str,
+    name: impl Into<UiText>,
+    icon: LucideIcon,
+    cx: &mut Context<T>,
+) -> ToolbarItem {
     let button = Button::new(id)
         .role(xgpui_luma::controls::button_family::ButtonFamilyRole::Icon)
         .icon(icon)
+        .compact()
         .spawn(cx);
-    ToolbarItem::command_button(id, button, cx).label(id)
+    ToolbarItem::command_button(id, button, cx).label(name)
 }
 
-fn toolbar_search<T: 'static>(cx: &mut Context<T>) -> ToolbarItem {
-    let field = xgpui_luma::controls::textfield::TextFieldBuilder::new("search").placeholder("Search...").spawn(cx);
-    ToolbarItem::textfield_control("search", field, cx)
+fn toolbar_search(cx: &mut Context<ControlSide>) -> ToolbarItem {
+    let field = xgpui_luma::controls::textfield::TextFieldBuilder::new("search")
+        .placeholder(cx.tr_message(msg_toolbar_search()))
+        .spawn(cx);
+    let search = field.downgrade();
+    cx.observe_global::<Localizer>(move |_, cx| {
+        let placeholder = cx.tr_message(msg_toolbar_search());
+        let _ = search.update(cx, |field, cx| field.set_placeholder(placeholder.to_string(), cx));
+    })
+    .detach();
+    ToolbarItem::textfield_control("search", field, cx).label(msg_toolbar_search())
 }
 
 #[cfg(all(test, feature = "test-support"))]
@@ -300,16 +341,54 @@ mod tests {
     }
 
     #[test]
-    fn the_toolbar_page_shows_the_shell_without_options() {
+    fn the_toolbar_mirrors_in_place_and_design_pins_only_the_shell() {
         let mut app = TestAppContext::single();
         let (_, page, cx) = open(&mut app);
         for id in ["workshop-surface-pane", "workshop-surface-control", "style-inspector"] {
             assert!(cx.debug_bounds(id).is_some(), "{id} rendered");
         }
         assert!(cx.debug_bounds("workshop-style-column").is_none(), "no old inspector column");
-        // Focus strategy is keyboard behavior, not look, so the page offers no options.
-        assert!(cx.debug_bounds("workshop-surface-options").is_none(), "no focus option");
+        assert!(cx.debug_bounds("workshop-surface-options").is_some());
         let side = cx.update(|_, cx| page.read(cx).side());
+        let (toolbar, language) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<ToolbarSurface>().unwrap();
+            (surface.toolbar.clone(), surface.language.clone())
+        });
+        let x = |cx: &mut VisualTestContext, id: &'static str| cx.debug_bounds(id).unwrap().center().x;
+        assert!(x(cx, "link-icon") < x(cx, "image-icon"));
+        let link = cx.debug_bounds("link-icon").unwrap().center();
+        cx.simulate_click(link, Default::default());
+        cx.run_until_parked();
+        cx.simulate_keystrokes("right");
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(toolbar.read(cx).active_id(cx).as_deref(), Some("image"));
+            language.select(1, cx);
+        });
+        cx.run_until_parked();
+        assert!(x(cx, "link-icon") > x(cx, "image-icon"));
+        cx.update(|_, cx| assert_eq!(toolbar.read(cx).active_id(cx).as_deref(), Some("image")));
+        cx.simulate_keystrokes("left space");
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(toolbar.read(cx).active_id(cx).as_deref(), Some("video"));
+            assert!(side.read(cx).events_text(cx).contains("video"));
+        });
+
+        // Closed menus and selectors participate in the row. The open selector keeps focus.
+        for (keys, expected) in [
+            ("home", "assistant"),
+            ("left", "style"),
+            ("space left", "style"),
+            ("down enter", "style"),
+            ("left", "bold"),
+            ("right", "style"),
+        ] {
+            cx.simulate_keystrokes(keys);
+            cx.run_until_parked();
+            cx.update(|_, cx| assert_eq!(toolbar.read(cx).active_id(cx).as_deref(), Some(expected), "{keys}"));
+        }
+        cx.update(|_, cx| assert!(side.read(cx).events_text(cx).contains("heading")));
 
         // Shell only: one state, :disabled, picked in Design.
         side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
@@ -321,8 +400,6 @@ mod tests {
         assert_eq!(rows, ["base"]);
         side.update(cx, |side, cx| side.show_matrix(cx));
         cx.run_until_parked();
-        let toolbar =
-            cx.update(|_, cx| side.read(cx).control_as::<ToolbarSurface>().expect("a toolbar").toolbar.clone());
         assert!(
             cx.update(|_, cx| toolbar.read(cx).is_enabled()),
             "Design keeps the items enabled, not drawn :disabled"

@@ -14,7 +14,7 @@ use crate::size::ShadcnSize;
 
 enum TriggerFace {
     Default,
-    Label(SharedString),
+    Label(xgpui_luma::prelude::UiText),
     Icon(ControlIcon),
     Content(ControlPresenter<PopupMenuTriggerModel>),
 }
@@ -180,7 +180,7 @@ impl PopupMenu {
         self
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
         self.face = TriggerFace::Label(label.into());
         self
     }

@@ -172,7 +172,12 @@ where
             return true;
         }
 
-        !target.arrow_policy.child_owns_axis(axis)
+        if target.arrow_policy.child_owns_axis(axis) {
+            // GPUI dispatches actions before raw key events. Let the focused editor receive the key.
+            cx.propagate();
+            return false;
+        }
+        true
     }
 
     pub(super) fn set_active_id_from_focus(&mut self, item_id: SharedString, cx: &mut Context<Self>) {
@@ -404,7 +409,7 @@ where
         }
     }
 
-    fn move_horizontal(&mut self, right: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn move_horizontal(&mut self, right: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !self.group_handles_arrow_action(ControlGroupArrowAxis::Horizontal, window, cx) {
             return;
         }
@@ -470,9 +475,14 @@ where
     pub(super) fn handle_activate_control(
         &mut self,
         activate: &ActivateControl,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // A hosted control handles its own Enter and Space, including text entry.
+        if self.any_item_focus_target_focused(window) {
+            cx.propagate();
+            return;
+        }
         if !self.model.enabled {
             return;
         }

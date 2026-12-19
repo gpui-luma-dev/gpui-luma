@@ -189,6 +189,11 @@ where
         cx.notify();
     }
 
+    /// An open selector keeps arrow navigation inside its popup.
+    pub(crate) fn is_open(&self) -> bool {
+        self.open
+    }
+
     /// Whether the control takes input.
     pub fn is_enabled(&self) -> bool {
         self.model.enabled

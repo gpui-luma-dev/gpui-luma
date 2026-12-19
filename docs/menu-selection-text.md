@@ -43,6 +43,38 @@ trigger_button { chevron_position = { ltr: right, rtl: left } }
 In app-lab, choose Trigger Button on the Button page. Use Design mode to
 switch between a title and a title with a description or to change placement.
 
+## Toolbar
+
+```rust
+let link = Button::icon("link-button", Icon::Link).spawn(cx);
+let bold = toggle::new("bold-button").icon(Icon::Bold).spawn(cx);
+
+toolbar::new("editor")
+    .aria_label(msg_toolbar_editor())
+    .item(ToolbarItem::command_button("link", link, cx).label(msg_toolbar_link()))
+    .separator("format")
+    .item(ToolbarItem::toggle_button("bold", bold, cx).label(msg_toolbar_bold()))
+    .spawn(cx);
+```
+
+Use `.label()` for an icon command's accessible name. A `Label` description
+supplies help. The toolbar attaches these to the hosted control itself and
+leaves its visible content, focus, selection and input handling in place.
+An explicit button name takes precedence. Missing labels stay empty.
+Events keep the same IDs across language changes.
+
+The default horizontal row mirrors in RTL. Left and Right follow the drawn
+positions. A focused text field keeps its caret keys. Custom presenters
+receive the resolved `ToolbarItemRenderModel::label` and own their semantics.
+Custom toolbar templates should report each child's bounds through
+`ToolbarRenderedItem::on_bounds` in logical order, including separators.
+For inert previews, set the new field to `None`.
+
+The SDK, Radix and Shadcn builders accept `.aria_label()`. Literal labels
+still work. Shadcn toolbar menu and selector helpers now accept `Into<UiText>`.
+Update those signatures in third-party implementations of
+`ShadcnToolbarItemExt`. No LSS or serialized data migration is needed.
+
 ## Control Group
 
 ```rust

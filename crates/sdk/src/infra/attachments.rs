@@ -22,6 +22,7 @@ pub struct AttachmentHost {
     tooltip: Option<Attachment>,
     blocked: bool,
     accessible_role: Option<gpui::Role>,
+    pub(crate) host_label: Option<crate::infra::label::Label>,
     checked: Option<bool>,
     tooltip_theme: Option<Arc<dyn TooltipTheme>>,
 }
@@ -61,6 +62,14 @@ impl AttachmentHost {
         let root = match (root.a11y_role(), self.accessible_role) {
             (None, Some(role)) => root.role(role),
             _ => root,
+        };
+        // Name the existing focusable node. A button's own label and tooltip still take precedence.
+        let root = if let Some(label) = &self.host_label {
+            let label = label.resolve(cx);
+            root.when(!label.title.is_empty(), |root| root.aria_label(label.title))
+                .when_some(label.description, |root, help| root.aria_description(help))
+        } else {
+            root
         };
         let root = match self.checked {
             Some(checked) => root.aria_toggled(if checked {

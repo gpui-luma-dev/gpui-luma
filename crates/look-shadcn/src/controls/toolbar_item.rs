@@ -96,7 +96,7 @@ pub trait ShadcnToolbarItemExt {
     fn toolbar_menu<M: 'static>(
         &self,
         id: impl Into<SharedString>,
-        label: impl Into<SharedString>,
+        label: impl Into<xgpui_luma::prelude::UiText>,
         icon: impl Into<ControlIcon>,
         items: impl IntoIterator<Item = MenuItem>,
         cx: &mut Context<M>,
@@ -106,7 +106,7 @@ pub trait ShadcnToolbarItemExt {
     fn toolbar_label_menu<M: 'static>(
         &self,
         id: impl Into<SharedString>,
-        label: impl Into<SharedString>,
+        label: impl Into<xgpui_luma::prelude::UiText>,
         items: impl IntoIterator<Item = MenuItem>,
         cx: &mut Context<M>,
     ) -> ToolbarItem;
@@ -115,7 +115,7 @@ pub trait ShadcnToolbarItemExt {
     fn toolbar_selector<M: 'static>(
         &self,
         id: impl Into<SharedString>,
-        label: impl Into<SharedString>,
+        label: impl Into<xgpui_luma::prelude::UiText>,
         items: impl IntoIterator<Item = SelectorItem>,
         selected_id: impl Into<SharedString>,
         cx: &mut Context<M>,
@@ -154,15 +154,16 @@ impl ShadcnToolbarItemExt for ShadcnLook {
     fn toolbar_menu<M: 'static>(
         &self,
         id: impl Into<SharedString>,
-        label: impl Into<SharedString>,
+        label: impl Into<xgpui_luma::prelude::UiText>,
         icon: impl Into<ControlIcon>,
         items: impl IntoIterator<Item = MenuItem>,
         cx: &mut Context<M>,
     ) -> ToolbarItem {
         let id = id.into();
+        let label = label.into();
         let mut builder = PopupMenu::new(format!("toolbar-menu-{id}"))
             .look(self)
-            .label(label)
+            .label(label.clone())
             .ghost()
             .tab_stop(false)
             .items(items);
@@ -170,44 +171,46 @@ impl ShadcnToolbarItemExt for ShadcnLook {
             builder = builder.icon(lucide);
         }
         let entity = builder.spawn(cx);
-        ToolbarItem::menu_control(id, entity, cx)
+        ToolbarItem::menu_control(id, entity, cx).label(label)
     }
 
     fn toolbar_label_menu<M: 'static>(
         &self,
         id: impl Into<SharedString>,
-        label: impl Into<SharedString>,
+        label: impl Into<xgpui_luma::prelude::UiText>,
         items: impl IntoIterator<Item = MenuItem>,
         cx: &mut Context<M>,
     ) -> ToolbarItem {
         let id = id.into();
+        let label = label.into();
         let entity = PopupMenu::new(format!("toolbar-menu-{id}"))
             .look(self)
-            .label(label)
+            .label(label.clone())
             .ghost()
             .tab_stop(false)
             .items(items)
             .spawn(cx);
-        ToolbarItem::menu_control(id, entity, cx)
+        ToolbarItem::menu_control(id, entity, cx).label(label)
     }
 
     fn toolbar_selector<M: 'static>(
         &self,
         id: impl Into<SharedString>,
-        label: impl Into<SharedString>,
+        label: impl Into<xgpui_luma::prelude::UiText>,
         items: impl IntoIterator<Item = SelectorItem>,
         selected_id: impl Into<SharedString>,
         cx: &mut Context<M>,
     ) -> ToolbarItem {
         let id = id.into();
+        let label = label.into();
         let entity = Selector::new(format!("toolbar-selector-{id}"))
             .look(self)
-            .label(label)
+            .label(label.clone())
             .tab_stop(false)
             .items(items)
             .selected_id(selected_id)
             .spawn(cx);
-        ToolbarItem::selector_control(id, entity, cx)
+        ToolbarItem::selector_control(id, entity, cx).label(label)
     }
 
     fn toolbar_textfield(&self, id: impl Into<SharedString>) -> ToolbarTextFieldItemBuilder {
@@ -242,7 +245,7 @@ impl ShadcnToolbarItemExt for Arc<ShadcnLook> {
     fn toolbar_menu<M: 'static>(
         &self,
         id: impl Into<SharedString>,
-        label: impl Into<SharedString>,
+        label: impl Into<xgpui_luma::prelude::UiText>,
         icon: impl Into<ControlIcon>,
         items: impl IntoIterator<Item = MenuItem>,
         cx: &mut Context<M>,
@@ -253,7 +256,7 @@ impl ShadcnToolbarItemExt for Arc<ShadcnLook> {
     fn toolbar_label_menu<M: 'static>(
         &self,
         id: impl Into<SharedString>,
-        label: impl Into<SharedString>,
+        label: impl Into<xgpui_luma::prelude::UiText>,
         items: impl IntoIterator<Item = MenuItem>,
         cx: &mut Context<M>,
     ) -> ToolbarItem {
@@ -263,7 +266,7 @@ impl ShadcnToolbarItemExt for Arc<ShadcnLook> {
     fn toolbar_selector<M: 'static>(
         &self,
         id: impl Into<SharedString>,
-        label: impl Into<SharedString>,
+        label: impl Into<xgpui_luma::prelude::UiText>,
         items: impl IntoIterator<Item = SelectorItem>,
         selected_id: impl Into<SharedString>,
         cx: &mut Context<M>,
