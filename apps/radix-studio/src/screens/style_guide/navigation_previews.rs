@@ -438,6 +438,11 @@ fn splitter_sample(
     let theme = radix::split_view_theme(&fork);
     let collapsed = cell.variant == 1;
     let model = split_view::SplitViewRenderModel {
+        sidebar_on_right: split_view::SplitViewPosition::Start.is_right(cx),
+        sidebar_min_width: px(0.),
+        sidebar_max_width: px(96.),
+        separator_aria_label: None,
+        separator_focus: None,
         id,
         sidebar_width: px(48.0),
         sidebar_collapsed_width: px(0.0),

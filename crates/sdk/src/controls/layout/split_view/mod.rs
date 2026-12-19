@@ -5,7 +5,8 @@ pub(crate) mod theme;
 
 pub use control::{SplitView, SplitViewEvent};
 pub use model::{
-    PaneRender, SplitViewBuilder, SplitViewModel, SplitViewRenderModel, SplitViewSeparatorVisibility, render_pane,
+    PaneRender, SplitViewBuilder, SplitViewPosition, SplitViewModel, SplitViewRenderModel,
+    SplitViewSeparatorVisibility, render_pane,
 };
 pub use template::{
     SplitViewTemplate, SplitViewTemplateModifier, SplitViewTemplateHandlers, ThemedSplitViewTemplate,

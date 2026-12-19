@@ -18,7 +18,9 @@ use xgpui_luma::controls::resizable_panels::{
     ResizablePanelSpec, ResizablePanels, ResizablePanelsBuilder, ResizablePanelsEvent, ResizablePanelsTheme,
     ResizeHandleMetrics, StyledResizablePanelsTheme,
 };
-use xgpui_luma::controls::split_view::{SplitView, SplitViewBuilder, SplitViewEvent, SplitViewTheme, StyledSplitViewTheme};
+use xgpui_luma::controls::split_view::{
+    SplitView, SplitViewBuilder, SplitViewEvent, SplitViewPosition, SplitViewTheme, StyledSplitViewTheme,
+};
 use xgpui_luma::style::lss::Theme;
 use xgpui_luma::style::{StyleBinding, ThemeSource};
 use xgpui_luma::theme::ThemeTokens;
@@ -26,9 +28,13 @@ use xgpui_luma::theme::ThemeTokens;
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
 use crate::theme::Look;
+use crate::lab_controls::{Choice, labels};
+use super::choice_labels::{language_picker, messages::*};
+use xgpui_luma_l10n::L10nExt;
+use xgpui_luma::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
 
 /// A passive pane of content in the SDK's panel colors (layout contents, not interactive chrome).
-fn pane(label: &'static str) -> gpui::Div {
+fn pane(label: impl Into<SharedString>) -> gpui::Div {
     let palette = ThemeTokens::default().palette.surface.panel;
     div()
         .size_full()
@@ -37,7 +43,7 @@ fn pane(label: &'static str) -> gpui::Div {
         .p(px(12.))
         .bg(palette.background)
         .text_color(palette.foreground)
-        .child(label)
+        .child(label.into())
 }
 
 fn binding(control: &'static str, theme: Theme) -> StyleBinding {
@@ -437,10 +443,24 @@ fn split_theme(theme: Theme, enabled: Option<bool>) -> Arc<PinnedSplitViewTheme>
     Arc::new(PinnedSplitViewTheme { base: StyledSplitViewTheme::new(binding("split_view", theme)), enabled })
 }
 
+const SPLIT_POSITIONS: [SplitViewPosition; 4] =
+    [SplitViewPosition::Start, SplitViewPosition::End, SplitViewPosition::Left, SplitViewPosition::Right];
+
+fn split_pane(text: SharedString, cx: &App) -> gpui::Div {
+    let right = ReadingDirection::of(cx) == LayoutDirection::RightToLeft
+        && !cx.text_system().paragraph_support().supports_bidi();
+    pane(text).text_left().when(right, |pane| pane.text_right())
+}
+
 fn split(id: impl Into<SharedString>) -> SplitViewBuilder {
     SplitViewBuilder::new(id)
-        .sidebar(|| pane("Projects").debug_selector(|| "workshop-layout-sidebar".into()))
-        .content(|| pane("Typography preview").debug_selector(|| "workshop-layout-content".into()))
+        .separator_aria_label(msg_split_view_separator())
+        .sidebar_with(|cx| {
+            split_pane(cx.tr_message(msg_split_view_sidebar()), cx).debug_selector(|| "workshop-layout-sidebar".into())
+        })
+        .content_with(|cx| {
+            split_pane(cx.tr_message(msg_split_view_content()), cx).debug_selector(|| "workshop-layout-content".into())
+        })
 }
 
 /// Gives the split view, which fills its parent, a size on the stage.
@@ -457,14 +477,30 @@ impl Render for SplitHost {
 pub(super) struct SplitViewSurface {
     split: Entity<SplitView>,
     host: Entity<SplitHost>,
+    language: Choice,
+    position: Choice,
     cells: Cells,
 }
 
 impl SplitViewSurface {
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let language = language_picker("split-view", look, cx);
         let split = split("workshop-sdk-split-view").spawn(cx);
         let host = cx.new(|_| SplitHost { split: split.clone() });
-        Box::new(Self { split, host, cells: Cells::default() })
+        let target = split.clone();
+        let position = Choice::new(
+            "split-view-position",
+            "Sidebar",
+            look,
+            labels(&["Start", "End", "Left", "Right"]),
+            0,
+            cx,
+            move |_, index, cx| {
+                target.update(cx, |split, cx| split.set_sidebar_position(SPLIT_POSITIONS[index], cx));
+                cx.notify();
+            },
+        );
+        Box::new(Self { split, host, language, position, cells: Cells::default() })
     }
 }
 
@@ -511,8 +547,11 @@ impl SurfaceControl for SplitViewSurface {
     }
 
     fn cell(&self, theme: &Theme, id: SharedString, states: &StateSet, _: &mut Window, cx: &mut App) -> AnyElement {
-        let split = self.cells.get(&id, || {
+        let position = self.split.read(cx).sidebar_position();
+        let key = SharedString::from(format!("{id}-{position:?}"));
+        let split = self.cells.get(&key, || {
             split(id.clone())
+                .sidebar_position(position)
                 .sidebar_min_width(px(60.))
                 .sidebar_width(px(90.))
                 .enabled(false)
@@ -521,6 +560,19 @@ impl SurfaceControl for SplitViewSurface {
                 .into()
         });
         div().w(px(240.)).h(px(72.)).child(split).into_any_element()
+    }
+
+    fn options(&self) -> Option<AnyElement> {
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(16.))
+                .child(self.language.clone())
+                .child(self.position.clone())
+                .into_any_element(),
+        )
     }
 
     #[cfg(all(test, feature = "test-support"))]
@@ -605,6 +657,121 @@ mod tests {
 
             pin_disabled_and_show_matrix(&side, cx);
         }
+    }
+
+    #[test]
+    fn split_view_mirrors_live_keeps_focus_and_resizes_from_either_side() {
+        use gpui::Focusable;
+        let mut app = TestAppContext::single();
+        app.update(xgpui_luma::focus::bind_default_focus_keys);
+        let (page, cx) = open_surface(&mut app, "split-view-unified");
+        let (split, language, position) = cx.update(|_, cx| {
+            let side = page.read(cx).side();
+            let surface = side.read(cx).control_as::<SplitViewSurface>().unwrap();
+            (surface.split.clone(), surface.language.clone(), surface.position.clone())
+        });
+        let focus = cx.update(|window, cx| {
+            split.update(cx, |split, cx| split.set_motion_enabled(false, cx));
+            let focus = split.focus_handle(cx);
+            focus.focus(window, cx);
+            focus
+        });
+        cx.run_until_parked();
+        let sidebar = |cx: &mut gpui::VisualTestContext| cx.debug_bounds("workshop-layout-sidebar").unwrap();
+        let separator = |cx: &mut gpui::VisualTestContext| cx.debug_bounds("split-view-separator").unwrap();
+        // GPUI turns an Enter press and release on the focused separator into a click.
+        let press_enter = |cx: &mut gpui::VisualTestContext| {
+            cx.simulate_keystrokes("enter");
+            cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse("enter").unwrap() });
+            cx.run_until_parked();
+        };
+        let initial = sidebar(cx);
+        assert!(initial.right() <= separator(cx).left());
+        cx.simulate_keystrokes("right");
+        cx.run_until_parked();
+        let expanded = sidebar(cx);
+        assert_eq!(expanded.size.width, initial.size.width + px(10.));
+        cx.update(|_, cx| language.select(1, cx));
+        cx.run_until_parked();
+        assert_eq!(sidebar(cx).size, expanded.size);
+        assert!(sidebar(cx).left() >= separator(cx).right());
+        assert!(cx.update(|window, _| focus.is_focused(window)));
+        cx.simulate_keystrokes("left");
+        cx.run_until_parked();
+        assert_eq!(sidebar(cx).size.width, expanded.size.width + px(10.));
+        let start = separator(cx).center();
+        let end = start - point(px(32.), px(0.));
+        cx.simulate_mouse_down(start, MouseButton::Left, Default::default());
+        cx.simulate_mouse_move(start - point(px(12.), px(0.)), MouseButton::Left, Default::default());
+        cx.simulate_mouse_move(end, MouseButton::Left, Default::default());
+        cx.simulate_mouse_up(end, MouseButton::Left, Default::default());
+        cx.run_until_parked();
+        let resized = sidebar(cx);
+        assert_eq!(resized.size.width, expanded.size.width + px(42.));
+        press_enter(cx);
+        let frame = cx.debug_bounds("workshop-layout-viewport").unwrap();
+        assert!(cx.update(|_, cx| split.read(cx).collapsed()));
+        assert_eq!(separator(cx).right(), frame.right());
+        cx.update(|_, cx| language.select(0, cx));
+        cx.run_until_parked();
+        assert_eq!(separator(cx).left(), frame.left());
+        assert!(cx.update(|window, _| focus.is_focused(window)));
+        press_enter(cx);
+        assert_eq!(sidebar(cx).size, resized.size);
+        for (index, english_right, arabic_right) in
+            [(1, true, false), (2, false, false), (3, true, true), (0, false, true)]
+        {
+            cx.update(|_, cx| position.select(index, cx));
+            for (lang, right) in [(0, english_right), (1, arabic_right)] {
+                cx.update(|_, cx| language.select(lang, cx));
+                cx.run_until_parked();
+                assert_eq!(sidebar(cx).left() > separator(cx).left(), right);
+                assert_eq!(sidebar(cx).size, resized.size);
+            }
+        }
+        cx.simulate_keystrokes("home");
+        cx.run_until_parked();
+        let min = sidebar(cx).size.width;
+        assert!(min < initial.size.width);
+        cx.simulate_keystrokes("end");
+        cx.run_until_parked();
+        let max = sidebar(cx).size.width;
+        assert!(max > resized.size.width && separator(cx).left() >= frame.left());
+        let handle = separator(cx).center();
+        cx.simulate_click(handle, Default::default());
+        cx.run_until_parked();
+        assert!(cx.update(|_, cx| split.read(cx).collapsed()));
+        let handle = separator(cx).center();
+        cx.simulate_click(handle, Default::default());
+        cx.run_until_parked();
+        assert_eq!(sidebar(cx).size.width, max);
+    }
+
+    #[test]
+    fn switching_sides_during_a_drag_finishes_it_once_and_keeps_the_last_width() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "split-view-unified");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let language = cx.update(|_, cx| side.read(cx).control_as::<SplitViewSurface>().unwrap().language.clone());
+        let start = cx.debug_bounds("split-view-separator").unwrap().center();
+        let end = start + point(px(30.), px(0.));
+        cx.simulate_mouse_down(start, MouseButton::Left, Default::default());
+        cx.simulate_mouse_move(start + point(px(12.), px(0.)), MouseButton::Left, Default::default());
+        cx.simulate_mouse_move(end, MouseButton::Left, Default::default());
+        cx.run_until_parked();
+        let before = cx.debug_bounds("workshop-layout-sidebar").unwrap();
+        cx.update(|_, cx| language.select(1, cx));
+        cx.run_until_parked();
+        let moved = end + point(px(25.), px(0.));
+        cx.simulate_mouse_move(moved, MouseButton::Left, Default::default());
+        cx.simulate_mouse_up(moved, MouseButton::Left, Default::default());
+        cx.run_until_parked();
+        let after = cx.debug_bounds("workshop-layout-sidebar").unwrap();
+        assert_eq!(before.size, after.size);
+        assert!(after.left() > before.left());
+        let text = cx.update(|_, cx| side.read(cx).events_text(cx));
+        assert_eq!(text.matches("ResizeStarted").count(), 1, "{text}");
+        assert_eq!(text.matches("ResizeEnded").count(), 1, "{text}");
     }
 
     fn pin_disabled_and_show_matrix(side: &Entity<ControlSide>, cx: &mut gpui::VisualTestContext) {

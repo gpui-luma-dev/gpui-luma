@@ -134,6 +134,8 @@ pub fn dock_splitter_handlers() -> xgpui_luma::controls::dock_splitter::DockSpli
 }
 pub fn split_view_handlers() -> xgpui_luma::controls::split_view::SplitViewTemplateHandlers {
     xgpui_luma::controls::split_view::SplitViewTemplateHandlers {
+        available_width: std::rc::Rc::new(|_, _, _| {}),
+        separator_resize: std::rc::Rc::new(|_, _, _| {}),
         separator_hover: Box::new(noop_hover),
         separator_mouse_down: Box::new(noop_mouse_down),
         separator_click: Box::new(noop_click),

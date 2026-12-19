@@ -636,6 +636,38 @@ Modal dialogs keep Tab and Shift-Tab inside. Modeless dialogs let focus move
 back to the page. Closing returns focus to the opener unless focus has already
 moved outside the dialog.
 
+## Split View
+
+```rust
+SplitView::new("workspace")
+    .separator_aria_label(msg_split_view_separator())
+    .sidebar_with(|cx| projects(cx))
+    .content_with(|cx| preview(cx))
+    .spawn(cx);
+```
+
+The sidebar defaults to `SplitViewPosition::Start`. Use `.sidebar_position(...)`
+to choose `End` or pin the sidebar to `Left` or `Right`. Call
+`set_sidebar_position` to change it on a live view. Both pane callbacks and
+the optional accessible name resolve on each render. Changing languages
+keeps the preferred width, collapse state and separator focus. A drag ends
+if the sidebar switches sides.
+
+Focus the divider and use Left and Right to move it physically. Home and End
+choose the smallest and largest available widths. Enter or Space toggles
+collapse, including on a fixed-width pane. The splitter exposes its expanded
+state and, when resizable, its width and limits to assistive technology.
+
+The SDK owns placement and interaction across looks. Existing `sidebar`,
+`content`, `render_pane` and `set_panes` calls still work. To keep the old
+left placement in RTL, set `SplitViewPosition::Left`. Custom templates can
+read `sidebar_on_right`, `sidebar_min_width`, `sidebar_max_width`,
+`separator_focus` and `separator_aria_label` on `SplitViewRenderModel`. Supply
+those fields in struct literals. In `SplitViewTemplateHandlers`, report the
+space remaining after the separator through `available_width` and send
+keyboard and accessibility width requests through `separator_resize`.
+No serialization or LSS changes are required.
+
 ## Slide Panel
 
 ```rust

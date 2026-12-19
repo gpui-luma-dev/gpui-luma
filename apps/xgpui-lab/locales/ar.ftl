@@ -223,3 +223,7 @@ slide-panel-body = اسحب الفاصل أو انقل التركيز إليه �
 slide-panel-language = التبديل إلى الإنجليزية
 slide-panel-close = إغلاق
 slide-panel-resize = تغيير حجم اللوحة
+
+split-view-sidebar = المشاريع
+split-view-content = معاينة الخطوط
+split-view-separator = لوحة المشاريع

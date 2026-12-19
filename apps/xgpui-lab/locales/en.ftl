@@ -223,3 +223,7 @@ slide-panel-body = Drag the divider or focus it and use the arrow keys to resize
 slide-panel-language = Switch to Arabic
 slide-panel-close = Close
 slide-panel-resize = Resize drawer
+
+split-view-sidebar = Projects
+split-view-content = Typography preview
+split-view-separator = Projects pane

@@ -5,12 +5,41 @@ crate::motion_profile!(SplitViewMotion => split_view {
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{AnyElement, AppContext, Entity, Hsla, IntoElement, Pixels, SharedString, div, px};
+use crate::infra::label::{ReadingDirection, UiText};
+use crate::infra::popup_placement::LayoutDirection;
+use gpui::{AnyElement, App, AppContext, FocusHandle, Entity, Hsla, IntoElement, Pixels, SharedString, div, px};
 
 use super::{SplitView, SplitViewTemplate, SplitViewTheme, default_split_view_template, default_split_view_theme};
 use super::template::modified_split_view_template;
 
 pub type PaneRender = Rc<dyn Fn() -> AnyElement>;
+type PaneWithContext = Rc<dyn Fn(&App) -> AnyElement>;
+
+/// Which side of the content the sidebar occupies.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum SplitViewPosition {
+    /// Left in LTR, right in RTL.
+    #[default]
+    Start,
+    /// Right in LTR, left in RTL.
+    End,
+    /// Always on the left.
+    Left,
+    /// Always on the right.
+    Right,
+}
+
+impl SplitViewPosition {
+    /// Resolve the sidebar side using the current reading direction.
+    pub fn is_right(self, cx: &App) -> bool {
+        match self {
+            Self::Start => ReadingDirection::of(cx) == LayoutDirection::RightToLeft,
+            Self::End => ReadingDirection::of(cx) == LayoutDirection::LeftToRight,
+            Self::Left => false,
+            Self::Right => true,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum SplitViewSeparatorVisibility {
@@ -35,13 +64,24 @@ pub struct SplitViewModel {
     pub(crate) theme: Arc<dyn SplitViewTheme>,
     pub(crate) separator_color_override: Option<Hsla>,
     pub(crate) separator_hover_color_override: Option<Hsla>,
-    pub(crate) sidebar: PaneRender,
-    pub(crate) content: PaneRender,
+    pub(crate) sidebar_position: SplitViewPosition,
+    pub(crate) separator_aria_label: Option<UiText>,
+    pub(crate) sidebar: PaneWithContext,
+    pub(crate) content: PaneWithContext,
     pub(crate) template: Arc<dyn SplitViewTemplate>,
 }
 
 pub struct SplitViewRenderModel<'a> {
     pub id: &'a SharedString,
+    /// Physical placement resolved for this render.
+    pub sidebar_on_right: bool,
+    /// Limits accounting for the available space.
+    pub sidebar_min_width: Pixels,
+    pub sidebar_max_width: Pixels,
+    /// Accessible name resolved in the current language.
+    pub separator_aria_label: Option<SharedString>,
+    /// The same focus target in both expanded and collapsed states.
+    pub separator_focus: Option<&'a FocusHandle>,
     pub sidebar_width: Pixels,
     pub sidebar_collapsed_width: Pixels,
     pub effective_sidebar_width: Pixels,
@@ -159,8 +199,10 @@ impl SplitViewBuilder {
                 theme: default_split_view_theme(),
                 separator_color_override: None,
                 separator_hover_color_override: None,
-                sidebar: render_pane(|| div()),
-                content: render_pane(|| div()),
+                sidebar_position: SplitViewPosition::Start,
+                separator_aria_label: None,
+                sidebar: Rc::new(|_| div().into_any_element()),
+                content: Rc::new(|_| div().into_any_element()),
                 template: default_split_view_template(),
             },
         }
@@ -235,22 +277,44 @@ impl SplitViewBuilder {
         self
     }
 
-    pub fn sidebar<E, F>(mut self, render: F) -> Self
-    where
-        E: IntoElement,
-        F: Fn() -> E + 'static,
-    {
-        self.model.sidebar = render_pane(render);
+    /// Follow reading start by default. Use Left or Right to pin a physical side.
+    pub fn sidebar_position(mut self, position: SplitViewPosition) -> Self {
+        self.model.sidebar_position = position;
         self
     }
 
-    pub fn content<E, F>(mut self, render: F) -> Self
+    /// Name the separator for assistive technology with a literal or a localized message.
+    pub fn separator_aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.model.separator_aria_label = Some(label.into());
+        self
+    }
+
+    /// Render sidebar content using the current application and language.
+    pub fn sidebar_with<E: IntoElement>(mut self, render: impl Fn(&App) -> E + 'static) -> Self {
+        self.model.sidebar = Rc::new(move |cx| render(cx).into_any_element());
+        self
+    }
+
+    /// Render main content using the current application and language.
+    pub fn content_with<E: IntoElement>(mut self, render: impl Fn(&App) -> E + 'static) -> Self {
+        self.model.content = Rc::new(move |cx| render(cx).into_any_element());
+        self
+    }
+
+    pub fn sidebar<E, F>(self, render: F) -> Self
     where
         E: IntoElement,
         F: Fn() -> E + 'static,
     {
-        self.model.content = render_pane(render);
-        self
+        self.sidebar_with(move |_| render())
+    }
+
+    pub fn content<E, F>(self, render: F) -> Self
+    where
+        E: IntoElement,
+        F: Fn() -> E + 'static,
+    {
+        self.content_with(move |_| render())
     }
 
     pub fn template(mut self, template: Arc<dyn SplitViewTemplate>) -> Self {
