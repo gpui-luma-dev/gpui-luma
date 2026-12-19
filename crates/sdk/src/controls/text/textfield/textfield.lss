@@ -12,6 +12,8 @@ textfield {
   gap          = metrics.control.gap
   radius       = exact(metrics.control.radius)
   border_width = exact(metrics.border_width)
+  /// The app's reading direction positions the prefix independently of the typed text.
+  prefix_icon_position: inline_position = { ltr: left, rtl: right }
   /// Leading and trailing icon size.
   icon_size: length = metrics.control.icon_size
   /// Painted caret width, and its extra height over the line.

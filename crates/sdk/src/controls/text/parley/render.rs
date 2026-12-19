@@ -2,35 +2,6 @@
 
 use super::*;
 
-/// Paint the glyphs near `visible`, skipping the rest of a long text. As
-/// `gpui::paint_paragraph`, which paints every glyph.
-pub(super) fn paint_visible(
-    layout: &dyn PlatformParagraphLayout,
-    origin: Point<Pixels>,
-    visible: Bounds<Pixels>,
-    color_for_index: impl Fn(usize) -> Hsla,
-    window: &mut Window,
-) -> Result<()> {
-    let font_size = layout.font_size();
-    let margin = font_size * 2.0;
-    let (left, right) = (visible.left() - margin, visible.right() + margin);
-    let (top, bottom) = (visible.top() - margin, visible.bottom() + margin);
-    for run in layout.runs() {
-        for glyph in &run.glyphs {
-            let position = origin + glyph.position;
-            if position.x < left || position.x > right || position.y < top || position.y > bottom {
-                continue;
-            }
-            if glyph.is_emoji {
-                window.paint_emoji(position, run.font_id, glyph.id, font_size)?;
-            } else {
-                window.paint_glyph(position, run.font_id, glyph.id, font_size, color_for_index(glyph.index))?;
-            }
-        }
-    }
-    Ok(())
-}
-
 impl Focusable for ParleyTextField {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
@@ -52,7 +23,6 @@ impl Render for ParleyTextField {
         let entity = cx.entity();
         let focus = self.focus.clone();
         let (anchor, caret, marked) = (self.anchor, self.caret, self.marked.clone());
-        let selected = self.selected_range();
         let caret_visible = focused && self.caret_visible;
         let dragging = self.dragging;
         let canvas_look = look.clone();
@@ -83,52 +53,7 @@ impl Render for ParleyTextField {
                 let Some(geometry) = geometry else {
                     return;
                 };
-                let look = canvas_look;
-                let layout = geometry.layout.as_ref();
-                let origin = geometry.origin;
-                window.with_content_mask(Some(ContentMask { bounds: geometry.viewport }), |window| {
-                    if let Ok(rects) = layout.selection_bounds(anchor, caret) {
-                        for rect in rects {
-                            window.paint_quad(fill(
-                                Bounds::new(origin + rect.origin, rect.size),
-                                look.selection_background,
-                            ));
-                        }
-                    }
-                    let color = |index: usize| -> Hsla {
-                        if selected.contains(&index) {
-                            look.selection_foreground
-                        } else {
-                            look.foreground
-                        }
-                    };
-                    if let Err(error) = paint_visible(layout, origin, geometry.viewport, color, window) {
-                        eprintln!("Parley text field paint: {error:#}");
-                    }
-                    if let Some(marked) = &marked
-                        && let Ok(rects) = layout.selection_bounds(at(marked.start), at(marked.end))
-                    {
-                        let thickness = px(look.composition_underline_width.max(1.0));
-                        for rect in rects {
-                            window.paint_quad(fill(
-                                Bounds::new(
-                                    origin + point(rect.left(), rect.bottom() - thickness),
-                                    size(rect.size.width, thickness),
-                                ),
-                                look.foreground,
-                            ));
-                        }
-                    }
-                    if caret_visible
-                        && selected.is_empty()
-                        && let Ok(rect) = layout.caret_bounds(caret)
-                    {
-                        window.paint_quad(fill(
-                            Bounds::new(origin + rect.origin, size(px(look.caret_width), rect.size.height)),
-                            look.caret,
-                        ));
-                    }
-                });
+                canvas_look.paint.draw(&geometry, anchor, caret, marked, caret_visible, window);
             },
         )
         .size_full();
@@ -140,9 +65,10 @@ impl Render for ParleyTextField {
         // A text area: the template draws the box, focus ring and resize handle around the text.
         let state = self.state();
         let style = self.style_in(state);
+        let placeholder = self.placeholder.resolve(cx);
         let chrome_model = AreaChrome {
             id: &self.id,
-            placeholder: &self.placeholder,
+            placeholder: &placeholder,
             show_placeholder,
             enabled,
             full_width: self.options.full_width,
@@ -173,6 +99,8 @@ impl Render for ParleyTextField {
                 self.template
                     .render_area(&chrome_model, text.into_any_element(), scrollbar, handlers, window, cx)
                     .track_focus(&self.focus),
+                &placeholder,
+                cx,
             ),
             cx,
         );
@@ -184,16 +112,20 @@ impl ParleyTextField {
     /// Accessibility of the focused element: the SDK text field's `TextInput`
     /// role (`MultilineTextInput` for a text area), plus the label, the current
     /// text as the value, and the placeholder.
-    pub(super) fn accessible(&self, root: Stateful<Div>) -> Stateful<Div> {
+    pub(super) fn accessible(&self, root: Stateful<Div>, placeholder: &SharedString, cx: &App) -> Stateful<Div> {
         let role = if self.is_multiline() {
             Role::MultilineTextInput
         } else {
             Role::TextInput
         };
-        root.role(role)
-            .aria_value(self.value())
-            .when(!self.placeholder.is_empty(), |root| root.aria_placeholder(self.placeholder.clone()))
-            .when_some(self.aria_label.clone(), |root, label| root.aria_label(label))
+        super::super::field::accessible(
+            root.role(role),
+            self.value().into(),
+            placeholder,
+            self.aria_label.as_ref().map(|name| name.resolve(cx)),
+            self.enabled,
+            self.invalid,
+        )
     }
 
     /// Attached help: the tooltip, and its text as the accessible description.
@@ -221,11 +153,12 @@ impl ParleyTextField {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let state = self.state();
+        let state = TextFieldState { reading_direction: crate::infra::label::ReadingDirection::of(cx), ..self.state() };
         let style = self.style_in(state);
+        let placeholder = self.placeholder.resolve(cx);
         let chrome_model = FieldChrome {
             id: &self.id,
-            placeholder: &self.placeholder,
+            placeholder: &placeholder,
             show_placeholder: self.value.is_empty() && !self.focused,
             prefix_icon: self.options.prefix_icon.as_ref(),
             enabled: self.enabled,
@@ -242,6 +175,8 @@ impl ParleyTextField {
                 self.template
                     .render(&chrome_model, text.into_any_element(), handlers, window, cx)
                     .track_focus(&self.focus),
+                &placeholder,
+                cx,
             ),
             cx,
         );

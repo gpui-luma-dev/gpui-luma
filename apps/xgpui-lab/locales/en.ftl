@@ -136,3 +136,7 @@ toolbar-divider = Insert divider
 toolbar-comment = Add comment
 toolbar-search = Search
 toolbar-code = Code
+
+textfield-reply = Reply
+textfield-prompt = Type a quick reply…
+textfield-sample = Quickly typed

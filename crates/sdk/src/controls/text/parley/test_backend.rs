@@ -10,7 +10,7 @@ const ARABIC: &[u8] = include_bytes!("../../../../tests/fonts/NotoSansArabic.ttf
 const HEBREW: &[u8] = include_bytes!("../../../../tests/fonts/NotoSansHebrew.ttf");
 
 /// The Parley text system the tests run on.
-pub(super) fn backend() -> Arc<xgpui_parley::ParleyTextSystem> {
+pub(in crate::controls::text) fn backend() -> Arc<xgpui_parley::ParleyTextSystem> {
     let mut fonts = xgpui_parley::parley::FontContext::new();
     for data in [PLEX, INTER, ARABIC, HEBREW] {
         fonts

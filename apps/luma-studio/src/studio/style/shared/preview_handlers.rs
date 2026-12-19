@@ -49,6 +49,7 @@ pub(crate) fn input_noop_textfield_drag_move(_: &DragMoveEvent<TextFieldDrag>, _
 
 pub(crate) fn input_textfield_handlers() -> TextFieldTemplateHandlers {
     TextFieldTemplateHandlers {
+        editor: None,
         hover: Box::new(input_noop_hover) as TextFieldHoverHandler,
         mouse_down: Box::new(input_noop_mouse_down) as TextFieldMouseDownHandler,
         mouse_move: Box::new(input_noop_mouse_move) as TextFieldMouseMoveHandler,

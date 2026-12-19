@@ -1,15 +1,12 @@
 //! The Parley text field's chrome template (#105): a counterpart of the SDK's `ThemedTextFieldTemplate` that draws the
 //! field's box, placeholder, prefix icon and focus ring, and leaves the text to a **content slot**.
 //!
-//! The SDK template draws the text itself, with a `shape_line` canvas inside its text viewport. The Parley control
-//! lays its own paragraph out, so the template takes the finished text element as `content` and puts it where the
-//! SDK puts its canvas: over the placeholder, which sizes the field, inside the clipped text viewport. The control no
-//! longer repeats the template's padding, icon and focus-gap geometry to place an overlay (the previous design).
+//! Both editors share the clipped text viewport, prompt and prefix icon.
 use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Div, DragMoveEvent, MouseButton, MouseDownEvent, MouseUpEvent, SharedString, Stateful, Window,
-    div, prelude::*, px, svg,
+    div, prelude::*, px,
 };
 use crate::{
     controls::{
@@ -17,10 +14,7 @@ use crate::{
         text::resolve_text_field,
         textfield::{TextFieldState, TextFieldTheme},
     },
-    infra::{
-        focus_adorner::FocusAdorner,
-        icon::{lucide_icon, render_icon_source},
-    },
+    infra::{focus_adorner::FocusAdorner, icon::render_icon_source},
     theme::stylesheet::{CommonStylesheet, IconRole, SharedGeometry},
     style::{
         StyleBinding,
@@ -70,7 +64,7 @@ pub fn static_content(style: &Resolved, text: SharedString) -> AnyElement {
         .size_full()
         .flex()
         .items_center()
-        .text_color(look.foreground)
+        .text_color(look.paint.foreground)
         .text_size(px(look.typography.size))
         .line_height(px(look.typography.line_height))
         .font_family(look.font_family.clone())
@@ -192,33 +186,17 @@ impl ParleyFieldTemplate for ThemedParleyFieldTemplate {
         content: AnyElement,
         handlers: FieldHandlers,
         _window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) -> Stateful<Div> {
         let look = Face::read(&chrome.style);
-        let line_height = px(look.typography.line_height);
-
-        // Keep intrinsic placeholder measurement independent of focus: the content paints over the same viewport
-        // instead of replacing its layout subtree.
-        let mut text_viewport = div()
-            .relative()
-            .min_w(px(0.0))
-            .flex_1()
-            .h(line_height)
-            .overflow_hidden()
-            .text_color(look.placeholder)
-            .child(div().opacity(if chrome.show_placeholder { 1.0 } else { 0.0 }).child(chrome.placeholder.clone()))
-            .child(div().absolute().inset_0().overflow_hidden().child(content));
-
-        if let Some(icon) = chrome.prefix_icon {
-            text_viewport = div()
-                .min_w(px(0.0))
-                .flex_1()
-                .flex()
-                .items_center()
-                .gap(px(look.gap))
-                .child(render_prefix_icon(icon, look.icon, look.icon_size))
-                .child(text_viewport);
-        }
+        let text_viewport = super::super::field::content(
+            &chrome.style,
+            chrome.placeholder,
+            if chrome.show_placeholder { 1. } else { 0. },
+            chrome.prefix_icon,
+            content,
+            cx,
+        );
 
         // Always fill the focus-ring root so a stretched ring cannot leave a content-sized entry box centered inside
         // it (for example fixed-width hosts without full_width).
@@ -418,21 +396,5 @@ impl ParleyFieldTemplate for ThemedParleyFieldTemplate {
             style: chrome.style.clone(),
         };
         self.modifiers.iter().fold(root, |root, modifier| modifier(root, &as_field))
-    }
-}
-
-fn render_prefix_icon(icon: &ControlIcon, color: gpui::Hsla, size: f32) -> AnyElement {
-    match icon {
-        ControlIcon::Lucide(icon) => div()
-            .size(px(size))
-            .flex()
-            .items_center()
-            .justify_center()
-            .text_size(px(size))
-            .line_height(px(size))
-            .text_color(color)
-            .child(lucide_icon(*icon, color, size))
-            .into_any_element(),
-        ControlIcon::SvgPath(path) => svg().size(px(size)).text_color(color).path(path.clone()).into_any_element(),
     }
 }

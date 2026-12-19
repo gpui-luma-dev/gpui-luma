@@ -4,7 +4,7 @@
 //! paragraphs are left-to-right only (xgpui#325 A4); tests of bidirectional
 //! behavior then skip those checks.
 use super::*;
-use gpui::{Entity, InputHandler, Modifiers, TestAppContext, TestDispatcher, VisualTestContext};
+use gpui::{Hsla, size, Entity, InputHandler, Modifiers, TestAppContext, TestDispatcher, VisualTestContext};
 use std::{cell::RefCell, rc::Rc};
 
 /// Window and field width. The field is also the window's root view, so both
@@ -1019,24 +1019,27 @@ fn autoscroll_speed_grows_with_distance_and_is_capped() {
 /// Role, value, placeholder and label the control gives its focused element,
 /// read as the SDK's accessibility tests do (GPUI's test windows build no
 /// accessibility tree, since no assistive technology is connected).
-fn accessibility(field: &ParleyTextField) -> (Option<Role>, Option<String>, Option<String>, Option<String>) {
+fn accessibility(fixture: &mut Fixture) -> (Option<Role>, Option<String>, Option<String>, Option<String>) {
     use gpui::Element as _;
-    let root = field.accessible(div().id("probe"));
-    let role = root.a11y_role();
-    let mut node = gpui::accesskit::Node::new(role.unwrap_or(Role::Unknown));
-    root.write_a11y_info(&mut node);
-    (
-        role,
-        node.value().map(str::to_owned),
-        node.placeholder().map(str::to_owned),
-        node.label().map(str::to_owned),
-    )
+    fixture.visual.update(|_, cx| {
+        let field = fixture.field.read(cx);
+        let root = field.accessible(div().id("probe"), &field.placeholder.resolve(cx), cx);
+        let role = root.a11y_role();
+        let mut node = gpui::accesskit::Node::new(role.unwrap_or(Role::Unknown));
+        root.write_a11y_info(&mut node);
+        (
+            role,
+            node.value().map(str::to_owned),
+            node.placeholder().map(str::to_owned),
+            node.label().map(str::to_owned),
+        )
+    })
 }
 
 #[test]
 fn fields_and_areas_expose_text_input_accessibility() {
     let mut field = Fixture::with("hello", |builder| builder.placeholder("Name").aria_label("Full name"));
-    let (role, value, placeholder, label) = field.read(accessibility);
+    let (role, value, placeholder, label) = accessibility(&mut field);
     assert_eq!(role, Some(Role::TextInput), "the SDK text field's role");
     assert_eq!(value.as_deref(), Some("hello"));
     assert_eq!(placeholder.as_deref(), Some("Name"));
@@ -1044,10 +1047,10 @@ fn fields_and_areas_expose_text_input_accessibility() {
     // The value follows edits.
     field.visual.simulate_input("!");
     field.draw();
-    assert_eq!(field.read(accessibility).1.as_deref(), Some("hello!"));
+    assert_eq!(accessibility(&mut field).1.as_deref(), Some("hello!"));
 
     let mut area = Fixture::area("one\ntwo", 3);
-    let (role, value, placeholder, label) = area.read(accessibility);
+    let (role, value, placeholder, label) = accessibility(&mut area);
     assert_eq!(role, Some(Role::MultilineTextInput));
     assert_eq!(value.as_deref(), Some("one\ntwo"), "line breaks as \\n");
     assert_eq!((placeholder, label), (None, None), "none set");

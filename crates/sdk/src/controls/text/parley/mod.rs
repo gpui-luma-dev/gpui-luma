@@ -15,17 +15,17 @@
 //! Up/Down keep the caret's horizontal
 //! position, Home/End go to the visual line's ends and the content scrolls
 //! vertically.
+use crate::infra::label::UiText;
 use std::{cell::Cell, ops::Range, sync::Arc, time::Duration};
 
 use anyhow::Result;
 
 use gpui::{
-    Div, DragMoveEvent, Entity, Role, Subscription, Stateful, AnyElement, App, Bounds, ClipboardItem, ContentMask,
-    Context, ElementInputHandler, EntityInputHandler, EventEmitter, DispatchPhase, FocusHandle, Focusable, Font,
-    FontId, FontRun, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParagraphPosition,
+    Div, DragMoveEvent, Entity, Role, Subscription, Stateful, AnyElement, App, Bounds, ClipboardItem, Context,
+    ElementInputHandler, EntityInputHandler, EventEmitter, DispatchPhase, FocusHandle, Focusable, Font, FontId,
+    FontRun, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParagraphPosition,
     ParagraphShapeOptions, Pixels, PlatformParagraphLayout, Point, Render, SharedString, ScrollEvent, Task,
-    TextAffinity, TextDirection, UTF16Selection, VisualDirection, Window, canvas, div, fill, point, prelude::*, px,
-    size,
+    TextAffinity, TextDirection, UTF16Selection, VisualDirection, Window, canvas, div, point, prelude::*, px,
 };
 
 use unicode_segmentation::UnicodeSegmentation;
@@ -42,9 +42,6 @@ use crate::{
     style::lss::{Overrides, PartId, Prop, Resolved},
     theme::InteractionState,
 };
-
-/// Keep this much room between the caret and the viewport edge when scrolling.
-const REVEAL_PADDING: f32 = 24.0;
 
 const CARET_BLINK: Duration = Duration::from_millis(500);
 
@@ -114,18 +111,6 @@ impl Default for Options {
     }
 }
 
-/// Geometry of the last painted frame, for hit testing and IME bounds.
-#[derive(Clone)]
-struct Geometry {
-    /// Visible text area inside the padding.
-    viewport: Bounds<Pixels>,
-    /// Window position of the layout's local origin (scroll applied).
-    origin: Point<Pixels>,
-    layout: Arc<dyn PlatformParagraphLayout>,
-    /// Unit of drag autoscroll.
-    line_height: Pixels,
-}
-
 pub struct ParleyTextField {
     id: SharedString,
     theme: Arc<dyn TextFieldTheme>,
@@ -166,7 +151,7 @@ pub struct ParleyTextField {
     focus_count: usize,
     blur_count: usize,
     validator: Option<Validator>,
-    aria_label: Option<SharedString>,
+    aria_label: Option<UiText>,
     undo_stack: Vec<Snapshot>,
     redo_stack: Vec<Snapshot>,
     /// The edit group the last edit belongs to, while it can still grow.
@@ -178,7 +163,7 @@ pub struct ParleyTextField {
     /// One-line content width for (revision, font, font size), measured once per
     /// text change rather than on every frame.
     measured: Cell<Option<(u64, FontId, Pixels, Pixels)>>,
-    placeholder: SharedString,
+    placeholder: UiText,
     /// Horizontal caret position kept across Up/Down, in layout coordinates.
     preferred_x: Option<Pixels>,
     anchor: ParagraphPosition,
@@ -231,6 +216,7 @@ mod stacked;
 use stacked::StackedLayout;
 use editing::{EditGroup, Snapshot};
 use text::*;
+use super::paragraph::{at, previous_grapheme, next_grapheme, previous_word, next_word, word_at, Geometry};
 
 pub use builder::ParleyTextFieldBuilder;
 pub use callback::ParleyTextFieldEventExt;
@@ -241,7 +227,7 @@ pub use template::{
 };
 
 #[cfg(all(test, feature = "test-support"))]
-mod test_backend;
+pub(super) mod test_backend;
 
 #[cfg(all(test, feature = "test-support"))]
 mod tests;
@@ -252,28 +238,20 @@ mod sdk_parity_tests;
 /// What the Parley field reads of its resolved style (#433).
 #[derive(Clone)]
 pub(super) struct Face {
-    pub(super) composition_underline_width: f32,
-    pub(super) caret_width: f32,
     pub(super) opacity: f32,
     pub(super) background: gpui::Hsla,
-    pub(super) foreground: gpui::Hsla,
+    pub(super) paint: crate::controls::text::paragraph::TextPaint,
     pub(super) border: gpui::Hsla,
     pub(super) focus_border: gpui::Hsla,
     pub(super) placeholder: gpui::Hsla,
-    pub(super) icon: gpui::Hsla,
-    pub(super) selection_background: gpui::Hsla,
-    pub(super) selection_foreground: gpui::Hsla,
-    pub(super) caret: gpui::Hsla,
     pub(super) shadow: Option<Vec<gpui::BoxShadow>>,
     pub(super) typography: crate::theme::LumaTextStyle,
     pub(super) font_family: SharedString,
     pub(super) min_height: f32,
     pub(super) padding_x: f32,
     pub(super) padding_y: f32,
-    pub(super) gap: f32,
     pub(super) radius: f32,
     pub(super) border_width: f32,
-    pub(super) icon_size: f32,
 }
 
 impl Face {
@@ -281,28 +259,20 @@ impl Face {
         use crate::style::PartRead;
         let root = resolved.root();
         Self {
-            composition_underline_width: crate::theme::stylesheet::SharedGeometry::sdk().composition_underline_width,
-            caret_width: root.number("caret_width"),
             opacity: root.opacity(),
             background: root.color("background"),
-            foreground: root.color("foreground"),
+            paint: crate::controls::text::paragraph::TextPaint::read(resolved),
             border: root.color("border"),
             focus_border: root.color("focus_border"),
             placeholder: root.color("placeholder"),
-            icon: root.color("icon"),
-            selection_background: root.color("selection_background"),
-            selection_foreground: root.color("selection_foreground"),
-            caret: root.color("caret"),
             shadow: root.box_shadow_opt(),
             typography: crate::controls::text::input_typography(root),
             font_family: root.font_family_name(),
             min_height: root.height().unwrap_or(0.0),
             padding_x: root.number("padding_x"),
             padding_y: root.number("padding_y"),
-            gap: root.gap().unwrap_or(0.0),
             radius: root.radius().unwrap_or(0.0),
             border_width: root.number("border_width"),
-            icon_size: root.number("icon_size"),
         }
     }
 }

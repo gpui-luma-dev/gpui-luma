@@ -34,12 +34,12 @@ const DEFAULT_TOOLBAR_TEXTFIELD_WIDTH: f32 = 140.0;
 pub struct ToolbarTextFieldItemBuilder {
     look: ShadcnLook,
     id: SharedString,
-    placeholder: SharedString,
+    placeholder: xgpui_luma::prelude::UiText,
     width: Pixels,
 }
 
 impl ToolbarTextFieldItemBuilder {
-    pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    pub fn placeholder(mut self, placeholder: impl Into<xgpui_luma::prelude::UiText>) -> Self {
         self.placeholder = placeholder.into();
         self
     }
@@ -217,7 +217,7 @@ impl ShadcnToolbarItemExt for ShadcnLook {
         ToolbarTextFieldItemBuilder {
             look: self.clone(),
             id: id.into(),
-            placeholder: SharedString::new(""),
+            placeholder: xgpui_luma::prelude::UiText::from(""),
             width: px(DEFAULT_TOOLBAR_TEXTFIELD_WIDTH),
         }
     }

@@ -1,6 +1,8 @@
 //! Text family: fields plus the shared editing engine.
 
 mod editing;
+mod field;
+mod paragraph;
 mod runs;
 mod state;
 mod styled;

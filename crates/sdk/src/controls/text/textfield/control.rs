@@ -1,3 +1,4 @@
+use crate::infra::label::UiText;
 use crate::infra::attachments::{AttachmentHost, AttachmentTarget};
 use crate::theme::InteractionState;
 use std::sync::Arc;
@@ -6,35 +7,18 @@ use std::{ops::Range, time::Duration};
 use gpui::{
     App, Bounds, ClipboardItem, Context, DragMoveEvent, ElementInputHandler, Empty, EntityInputHandler, EventEmitter,
     FocusHandle, Focusable, IntoElement, KeyDownEvent, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
-    Render, SharedString, ShapedLine, Task, TextRun, UTF16Selection, Window, canvas, div, font, point, px, prelude::*,
+    Render, SharedString, Task, ParagraphPosition, TextAffinity, VisualDirection, UTF16Selection, Window, canvas, div,
+    font, point, px, prelude::*,
 };
 
 use super::{TextFieldBuilder, TextFieldRenderModel, TextFieldState, TextFieldTemplateHandlers, model::TextFieldModel};
 use crate::controls::text::{
-    EditableTextPolicy, FocusNavigation, cap_clipboard_paste, handle_key_down, select_all, word_cluster_range,
+    field, EditableTextPolicy, FocusNavigation, cap_clipboard_paste, handle_key_down, select_all,
+    paragraph::{self, at, Geometry},
 };
 use crate::style::lss::{Overrides, Prop};
 use crate::theme::observe_theme_revision;
 use crate::style::lss::{PartId, Resolved};
-
-#[derive(Clone)]
-struct TextFieldLayoutCache {
-    bounds: Bounds<Pixels>,
-    text_viewport: Bounds<Pixels>,
-    text_origin: Point<Pixels>,
-    content_width: Pixels,
-    line: ShapedLine,
-}
-
-const TEXTFIELD_TRAILING_HITBOX_WIDTH: f32 = 4.0;
-const TEXTFIELD_SCROLL_REVEAL_PADDING: f32 = 24.0;
-
-#[derive(Clone)]
-struct TextFieldLayoutPreview {
-    character_offsets: Vec<f32>,
-    style: Arc<Resolved>,
-    values: super::template::FieldValues,
-}
 
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -95,7 +79,9 @@ pub struct TextFieldControl {
     suppress_select_all_on_next_focus: bool,
     marked_range: Option<Range<usize>>,
     horizontal_scroll: Pixels,
-    layout_cache: Option<TextFieldLayoutCache>,
+    layout_cache: Option<Geometry>,
+    caret_affinity: TextAffinity,
+    anchor_affinity: TextAffinity,
 }
 
 impl EventEmitter<TextFieldEvent> for TextFieldControl {}
@@ -129,6 +115,8 @@ impl TextFieldControl {
             marked_range: None,
             horizontal_scroll: px(0.0),
             layout_cache: None,
+            caret_affinity: TextAffinity::Downstream,
+            anchor_affinity: TextAffinity::Downstream,
         };
         this.focus_handle = this.focus_handle.clone().tab_stop(this.model.enabled && this.model.tab_stop);
         this.recompute_invalid();
@@ -205,6 +193,7 @@ impl TextFieldControl {
     }
 
     pub fn set_value(&mut self, value: impl Into<String>, cx: &mut Context<Self>) {
+        self.reset_affinity();
         self.model.value = value.into().into();
         self.state.cursor = self.model.value.chars().count();
         self.state.clear_selection();
@@ -271,8 +260,14 @@ impl TextFieldControl {
         cx.notify();
     }
 
-    pub fn set_placeholder(&mut self, placeholder: impl Into<String>, cx: &mut Context<Self>) {
-        self.model.placeholder = placeholder.into().into();
+    pub fn set_placeholder(&mut self, placeholder: impl Into<UiText>, cx: &mut Context<Self>) {
+        self.model.placeholder = placeholder.into();
+        cx.notify();
+    }
+
+    /// Replace or clear the accessible name without changing the value.
+    pub fn set_aria_label(&mut self, label: Option<UiText>, cx: &mut Context<Self>) {
+        self.model.aria_label = label;
         cx.notify();
     }
 
@@ -331,12 +326,13 @@ impl TextFieldControl {
 
     fn render_model_with_offsets<'a>(
         &'a self,
+        placeholder: &'a SharedString,
         character_offsets: Vec<f32>,
         style: Arc<Resolved>,
     ) -> TextFieldRenderModel<'a> {
         TextFieldRenderModel {
             id: &self.model.id,
-            placeholder: &self.model.placeholder,
+            placeholder,
             value: &self.model.value,
             prefix_icon: self.model.prefix_icon.as_ref(),
             enabled: self.model.enabled,
@@ -350,34 +346,39 @@ impl TextFieldControl {
         }
     }
 
-    fn layout_preview(&self, window: &mut Window) -> TextFieldLayoutPreview {
-        let style = self.resolved_style();
-        let look = super::template::FieldValues::read(&style);
-        let run = TextRun {
-            len: self.model.value.len(),
-            font: {
-                let mut font = font(look.font_family.clone());
-                font.weight = look.typography.weight;
-                font
-            },
-            color: look.foreground,
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        };
-        let line = window.text_system().shape_line(self.model.value.clone(), px(look.typography.size), &[run], None);
-        let chars = self.model.value.chars().count();
-        let mut character_offsets = Vec::with_capacity(chars + 1);
-        for char_offset in 0..=chars {
-            let byte_offset = Self::char_to_byte_offset(self.model.value.as_ref(), char_offset);
-            character_offsets.push(line.x_for_index(byte_offset).as_f32());
-        }
-
-        TextFieldLayoutPreview { character_offsets, style, values: look }
+    fn input_root(
+        &self,
+        input_root: gpui::Stateful<gpui::Div>,
+        placeholder: &SharedString,
+        cx: &Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let input_root = self
+            .attachments
+            .render(
+                input_root,
+                InteractionState {
+                    hovered: self.state.hovered,
+                    focused: self.state.focused,
+                    disabled: !self.model.enabled,
+                    ..Default::default()
+                },
+                cx,
+            )
+            .track_focus(&self.focus_handle)
+            .tab_stop(self.model.enabled && self.model.tab_stop);
+        field::accessible(
+            input_root,
+            self.model.value.clone(),
+            placeholder,
+            self.model.aria_label.as_ref().map(|name| name.resolve(cx)),
+            self.model.enabled,
+            self.state.invalid,
+        )
     }
 
-    fn template_handlers(&self, cx: &mut Context<Self>) -> TextFieldTemplateHandlers {
+    fn template_handlers(&self, editor: gpui::AnyElement, cx: &mut Context<Self>) -> TextFieldTemplateHandlers {
         TextFieldTemplateHandlers {
+            editor: Some(editor),
             hover: Box::new(cx.listener(Self::handle_hover_changed)),
             mouse_down: Box::new(cx.listener(Self::handle_mouse_down)),
             mouse_move: Box::new(cx.listener(Self::handle_mouse_move)),
@@ -504,6 +505,7 @@ impl TextFieldControl {
     }
 
     fn emit_change(&mut self, cx: &mut Context<Self>) {
+        self.reset_affinity();
         self.change_count += 1;
         cx.emit(TextFieldEvent::ValueChanged { value: self.model.value.to_string() });
     }
@@ -520,14 +522,44 @@ impl TextFieldControl {
         cx.notify();
     }
 
-    fn char_offset_for_point(&self, point: Point<Pixels>) -> usize {
-        let Some(cache) = self.layout_cache.as_ref() else {
-            return self.model.value.chars().count();
-        };
+    fn reset_affinity(&mut self) {
+        self.caret_affinity = TextAffinity::Downstream;
+        self.anchor_affinity = TextAffinity::Downstream;
+    }
 
-        let local_x = point.x - cache.text_origin.x;
-        let byte_index = cache.line.closest_index_for_x(local_x.max(px(0.0)));
-        Self::byte_to_char_offset(self.model.value.as_ref(), byte_index)
+    fn position(&self, index: usize) -> ParagraphPosition {
+        at(Self::char_to_byte_offset(&self.model.value, index))
+    }
+
+    fn positions(&self) -> (ParagraphPosition, ParagraphPosition) {
+        let mut caret = self.position(self.state.cursor);
+        caret.affinity = self.caret_affinity;
+        let anchor = self
+            .state
+            .selection_anchor
+            .map_or(caret, |index| ParagraphPosition { affinity: self.anchor_affinity, ..self.position(index) });
+        (anchor, caret)
+    }
+
+    fn set_position(&mut self, position: ParagraphPosition, extend: bool) {
+        if self.state.selection_anchor.is_none() {
+            self.anchor_affinity = self.caret_affinity;
+        }
+        self.caret_affinity = position.affinity;
+        self.state.set_cursor(Self::byte_to_char_offset(&self.model.value, position.byte_index), extend);
+        self.state.preferred_column = None;
+    }
+
+    fn geometry(&self) -> Option<&Geometry> {
+        self.layout_cache.as_ref().filter(|cache| cache.layout.source() == self.model.value.as_ref())
+    }
+
+    fn hit(&self, position: Point<Pixels>) -> Option<ParagraphPosition> {
+        let geometry = self.geometry()?;
+        geometry
+            .layout
+            .hit_test(point(position.x - geometry.origin.x, geometry.layout.size().height / 2.))
+            .ok()
     }
 
     fn handle_mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -538,37 +570,22 @@ impl TextFieldControl {
 
         self.suppress_select_all_on_next_focus = true;
         self.focus_handle.focus(window, cx);
-        let chars = self.model.value.chars().collect::<Vec<_>>();
-        let len = chars.len();
-        let index = self.char_offset_for_point(event.position).min(len);
-
-        if event.click_count >= 3 {
-            select_all(&mut self.state, len);
+        let Some(hit) = self.hit(event.position) else { return };
+        if event.click_count >= 2 {
+            let range = if event.click_count == 2 {
+                paragraph::word_at(&self.model.value, hit.byte_index)
+            } else {
+                0..self.model.value.len()
+            };
+            self.set_position(at(range.start), false);
+            self.set_position(at(range.end), true);
             self.mouse_selecting = false;
             self.pause_caret_blink(cx);
             cx.notify();
             return;
         }
 
-        if event.click_count == 2 {
-            if let Some((start, end)) = word_cluster_range(&chars, index) {
-                self.state.selection_anchor = Some(start);
-                self.state.cursor = end;
-                self.state.preferred_column = None;
-                self.mouse_selecting = false;
-                self.pause_caret_blink(cx);
-                cx.notify();
-            }
-            return;
-        }
-
-        if event.modifiers.shift {
-            self.state.set_cursor(index, true);
-        } else {
-            self.state.set_cursor(index, false);
-        }
-        self.state.preferred_column = None;
-
+        self.set_position(hit, event.modifiers.shift);
         self.mouse_selecting = true;
         self.pause_caret_blink(cx);
         cx.notify();
@@ -579,9 +596,8 @@ impl TextFieldControl {
             return;
         }
 
-        let index = self.char_offset_for_point(event.position).min(self.model.value.chars().count());
-        self.state.set_cursor(index, true);
-        self.state.preferred_column = None;
+        let Some(hit) = self.hit(event.position) else { return };
+        self.set_position(hit, true);
         self.pause_caret_blink(cx);
         cx.notify();
     }
@@ -592,9 +608,10 @@ impl TextFieldControl {
         }
 
         self.mouse_selecting = true;
-        let index = self.char_offset_for_point(event.event.position).min(self.model.value.chars().count());
-        self.state.set_cursor(index, true);
-        self.state.preferred_column = None;
+        let Some(hit) = self.hit(event.event.position) else {
+            return;
+        };
+        self.set_position(hit, true);
         self.pause_caret_blink(cx);
         cx.notify();
     }
@@ -613,13 +630,68 @@ impl TextFieldControl {
         }
     }
 
+    fn horizontal_target(&self, right: bool, extend: bool, word: bool, line: bool) -> Option<ParagraphPosition> {
+        let layout = &self.geometry()?.layout;
+        let (anchor, caret) = self.positions();
+        if word || line {
+            let start = at(0);
+            let end = ParagraphPosition { byte_index: self.model.value.len(), affinity: TextAffinity::Upstream };
+            let rtl = match self.model.direction {
+                gpui::TextDirection::Auto => {
+                    layout.caret_bounds(start).ok()?.left() > layout.caret_bounds(end).ok()?.left()
+                }
+                direction => direction == gpui::TextDirection::RightToLeft,
+            };
+            let forward = right != rtl;
+            if line {
+                return Some(if forward { end } else { start });
+            }
+            return Some(at(if forward {
+                paragraph::next_word(&self.model.value, caret.byte_index)
+            } else {
+                paragraph::previous_word(&self.model.value, caret.byte_index)
+            }));
+        }
+        let direction = if right {
+            VisualDirection::Right
+        } else {
+            VisualDirection::Left
+        };
+        paragraph::visual_target(layout.as_ref(), anchor, caret, direction, extend)
+    }
+
     fn handle_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if !self.model.enabled {
             cx.stop_propagation();
             return;
         }
 
-        let secondary = event.keystroke.modifiers.secondary(cx);
+        if self.marked_range.is_some() {
+            return; // Let the IME handle navigation while composing.
+        }
+        let modifiers = event.keystroke.modifiers;
+        let secondary = modifiers.secondary(cx);
+        let key = event.keystroke.key.as_str();
+        if matches!(key, "left" | "right")
+            && let Some(next) = self.horizontal_target(key == "right", modifiers.shift, modifiers.alt, secondary)
+        {
+            self.set_position(next, modifiers.shift);
+            window.prevent_default();
+            cx.stop_propagation();
+            self.pause_caret_blink(cx);
+            cx.notify();
+            return;
+        }
+        if matches!(key, "backspace" | "delete") && !self.state.has_selection() && !secondary {
+            let index = self.position(self.state.cursor).byte_index;
+            let boundary = match (key, modifiers.alt) {
+                ("backspace", true) => paragraph::previous_word(&self.model.value, index),
+                ("backspace", false) => paragraph::previous_grapheme(&self.model.value, index),
+                (_, true) => paragraph::next_word(&self.model.value, index),
+                (_, false) => paragraph::next_grapheme(&self.model.value, index),
+            };
+            self.set_position(at(boundary), true);
+        }
         let clipboard_text = if secondary && event.keystroke.key == "v" {
             cx.read_from_clipboard().and_then(|item| item.text())
         } else {
@@ -659,6 +731,9 @@ impl TextFieldControl {
         }
 
         if result.handled {
+            if matches!(key, "home" | "end" | "homekey" | "endkey" | "a") {
+                self.reset_affinity();
+            }
             window.prevent_default();
             if !(self.model.propagate_home_end_to_parent
                 && matches!(event.keystroke.key.as_str(), "home" | "end" | "homekey" | "endkey"))
@@ -694,91 +769,88 @@ impl Render for TextFieldControl {
         }
 
         self.sync_focus(window, cx);
-        let layout_preview = self.layout_preview(window);
-        let entity = cx.entity();
-        let input_focus_handle = self.focus_handle.clone();
+        self.state.reading_direction = crate::infra::label::ReadingDirection::of(cx);
+        let style = self.resolved_style();
+        let look = super::template::FieldValues::read(&style);
+        let mut font = font(look.font_family);
+        font.weight = look.typography.weight;
+        let font_id = window.text_system().resolve_font(&font);
+        let font_size = px(look.typography.size);
         let value = self.model.value.clone();
-        let style = layout_preview.style.clone();
-        let canvas_look = layout_preview.values.clone();
-        let has_prefix_icon = self.model.prefix_icon.is_some();
-        let horizontal_scroll = self.horizontal_scroll;
-
-        let input_root = self.model.template.render(
-            &self.render_model_with_offsets(layout_preview.character_offsets.clone(), style),
-            self.template_handlers(cx),
-            window,
-            cx,
-        );
-        let input_root = self
-            .attachments
-            .render(
-                input_root,
-                InteractionState {
-                    hovered: self.state.hovered,
-                    focused: self.state.focused,
-                    disabled: !self.model.enabled,
-                    ..Default::default()
-                },
-                cx,
-            )
-            .track_focus(&self.focus_handle)
-            .tab_stop(self.model.enabled && self.model.tab_stop);
+        let direction = field::field_direction(self.model.direction, value.is_empty(), cx);
+        let mut measured = None;
+        let mut layout_for = move |width, window: &Window| {
+            paragraph::single_line_layout(window, value.clone(), font_id, font_size, direction, width, &mut measured)
+        };
+        // Templates can inspect offsets before layout. Use the last viewport as an estimate,
+        // then fit the editor to the actual slot during prepaint.
+        let width = self.layout_cache.as_ref().map_or(px(0.), |cache| cache.viewport.size.width);
+        let layout = layout_for(width, window).ok();
+        let offsets = layout
+            .as_ref()
+            .map(|layout| {
+                self.model
+                    .value
+                    .char_indices()
+                    .map(|(i, _)| i)
+                    .chain(std::iter::once(self.model.value.len()))
+                    .map(|i| layout.caret_bounds(at(i)).map_or(0., |rect| rect.left().as_f32()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let (anchor, caret) = self.positions();
+        let marked = self
+            .marked_range
+            .as_ref()
+            .map(|range| self.position(range.start).byte_index..self.position(range.end).byte_index);
+        let paint = look.paint;
+        let placeholder = self.model.placeholder.resolve(cx);
+        let model = self.render_model_with_offsets(&placeholder, offsets, style);
+        let caret_visible = model.caret_visible;
+        let entity = cx.entity();
+        let focus = self.focus_handle.clone();
+        let editor = canvas(
+            {
+                let entity = entity.clone();
+                move |viewport, window, cx| {
+                    let layout = if viewport.size.width == width {
+                        layout
+                    } else {
+                        layout_for(viewport.size.width, window).ok()
+                    };
+                    entity.update(cx, |this, _| {
+                        this.layout_cache = layout.map(|layout| {
+                            Geometry::prepare(
+                                layout,
+                                viewport,
+                                px(look.typography.line_height),
+                                &mut this.horizontal_scroll,
+                                Some(caret),
+                                false,
+                            )
+                            .0
+                        });
+                        this.layout_cache.clone()
+                    })
+                }
+            },
+            move |bounds, geometry, window, cx| {
+                window.handle_input(&focus, ElementInputHandler::new(bounds, entity), cx);
+                if let Some(geometry) = geometry {
+                    paint.draw(&geometry, anchor, caret, marked, caret_visible, window);
+                }
+            },
+        )
+        .size_full();
+        let input_root =
+            self.model
+                .template
+                .render(&model, self.template_handlers(editor.into_any_element(), cx), window, cx);
+        let input_root = self.input_root(input_root, &placeholder, cx);
         let root = div()
             .relative()
             .id((gpui::ElementId::from(("theme", self.theme_epoch)), self.model.id.clone()))
-            .child(input_root)
-            .child(
-                canvas(
-                    move |bounds, window, _| {
-                        let run = TextRun {
-                            len: value.len(),
-                            font: {
-                                let mut font = font(canvas_look.font_family.clone());
-                                font.weight = canvas_look.typography.weight;
-                                font
-                            },
-                            color: canvas_look.foreground,
-                            background_color: None,
-                            underline: None,
-                            strikethrough: None,
-                        };
-                        let line = window.text_system().shape_line(
-                            value.clone(),
-                            px(canvas_look.typography.size),
-                            &[run],
-                            None,
-                        );
-                        let x_offset = canvas_look.padding_left
-                            + if has_prefix_icon {
-                                canvas_look.icon_size + canvas_look.gap
-                            } else {
-                                0.0
-                            };
-                        let text_viewport = Bounds::from_corners(
-                            point(bounds.left() + px(x_offset), bounds.top()),
-                            point(bounds.right() - px(canvas_look.padding_right), bounds.bottom()),
-                        );
-                        TextFieldLayoutCache {
-                            bounds,
-                            text_viewport,
-                            text_origin: point(text_viewport.left() - horizontal_scroll, bounds.top()),
-                            content_width: line.x_for_index(value.len()) + px(TEXTFIELD_TRAILING_HITBOX_WIDTH),
-                            line,
-                        }
-                    },
-                    move |bounds, cache, window, cx| {
-                        window.handle_input(&input_focus_handle, ElementInputHandler::new(bounds, entity.clone()), cx);
-                        entity.update(cx, |this, cx| {
-                            if this.sync_horizontal_scroll(&cache) {
-                                cx.notify();
-                            }
-                            this.layout_cache = Some(cache);
-                        });
-                    },
-                )
-                .absolute()
-                .size_full(),
-            );
+            .child(input_root);
         root.into_any_element()
     }
 }
@@ -850,7 +922,7 @@ impl TextFieldControl {
         let inserted_len = new_text.chars().count();
         if let Some(range_utf16) = selected_range_utf16 {
             let mut rel_start = 0usize;
-            let mut rel_end = inserted_len;
+            let mut rel_end = 0usize;
             let mut utf16_count = 0usize;
             for (ix, ch) in new_text.chars().enumerate() {
                 if utf16_count < range_utf16.start {
@@ -878,41 +950,6 @@ impl TextFieldControl {
         self.emit_change(cx);
         cx.notify();
     }
-
-    fn range_bounds_from_cache(cache: &TextFieldLayoutCache, text: &str, range: Range<usize>) -> Bounds<Pixels> {
-        let start = Self::char_to_byte_offset(text, range.start);
-        let end = Self::char_to_byte_offset(text, range.end);
-        let start_x = cache.text_origin.x + cache.line.x_for_index(start);
-        let end_x = cache.text_origin.x + cache.line.x_for_index(end);
-        Bounds::from_corners(point(start_x, cache.bounds.top()), point(end_x.max(start_x), cache.bounds.bottom()))
-    }
-
-    fn sync_horizontal_scroll(&mut self, cache: &TextFieldLayoutCache) -> bool {
-        let viewport_width = cache.text_viewport.size.width;
-        let max_scroll = (cache.content_width - viewport_width).max(px(0.0));
-        let clamped_current = self.horizontal_scroll.min(max_scroll).max(px(0.0));
-        let caret_bounds =
-            Self::range_bounds_from_cache(cache, self.model.value.as_ref(), self.state.cursor..self.state.cursor);
-        let reveal_padding = px(TEXTFIELD_SCROLL_REVEAL_PADDING);
-        let left_reveal_edge = cache.text_viewport.left() + reveal_padding.min(viewport_width);
-        let right_reveal_edge = cache.text_viewport.right() - reveal_padding.min(viewport_width);
-        let mut target = clamped_current;
-
-        if caret_bounds.left() < left_reveal_edge {
-            target -= left_reveal_edge - caret_bounds.left();
-        } else if caret_bounds.right() > right_reveal_edge {
-            target += caret_bounds.right() - right_reveal_edge;
-        }
-
-        target = target.max(px(0.0)).min(max_scroll);
-        if (target - self.horizontal_scroll).abs() <= px(0.5) {
-            self.horizontal_scroll = clamped_current;
-            return false;
-        }
-
-        self.horizontal_scroll = target;
-        true
-    }
 }
 
 impl EntityInputHandler for TextFieldControl {
@@ -928,13 +965,29 @@ impl EntityInputHandler for TextFieldControl {
         Some(self.model.value.chars().skip(range.start).take(range.end.saturating_sub(range.start)).collect())
     }
 
+    fn text_length_utf16(&mut self, _: &mut Window, _: &mut Context<Self>) -> Option<usize> {
+        Some(self.model.value.encode_utf16().count())
+    }
+
+    fn set_selected_text_range(&mut self, range: Range<usize>, _: &mut Window, cx: &mut Context<Self>) {
+        let range = self.range_from_utf16(&range);
+        self.reset_affinity();
+        self.state.set_cursor(range.start, false);
+        self.state.set_cursor(range.end, true);
+        self.pause_caret_blink(cx);
+        cx.notify();
+    }
+
     fn selected_text_range(
         &mut self,
         _ignore_disabled_input: bool,
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<UTF16Selection> {
-        Some(UTF16Selection { range: self.range_to_utf16(&self.selected_range()), reversed: false })
+        Some(UTF16Selection {
+            range: self.range_to_utf16(&self.selected_range()),
+            reversed: self.state.selection_anchor.is_some_and(|anchor| anchor > self.state.cursor),
+        })
     }
 
     fn marked_text_range(&self, _window: &mut Window, _cx: &mut Context<Self>) -> Option<Range<usize>> {
@@ -987,10 +1040,11 @@ impl EntityInputHandler for TextFieldControl {
         _cx: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
         let range = self.range_from_utf16(&range_utf16);
-        self.layout_cache
-            .as_ref()
-            .map(|cache| Self::range_bounds_from_cache(cache, self.model.value.as_ref(), range))
-            .or(Some(element_bounds))
+        let Some(geometry) = self.geometry() else {
+            return Some(element_bounds);
+        };
+        let bytes = self.position(range.start).byte_index..self.position(range.end).byte_index;
+        geometry.bounds_for_range(bytes, self.positions().1)
     }
 
     fn character_index_for_point(
@@ -999,11 +1053,8 @@ impl EntityInputHandler for TextFieldControl {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<usize> {
-        let cache = self.layout_cache.as_ref()?;
-        let local_x = point.x - cache.text_origin.x;
-        let byte_index = cache.line.closest_index_for_x(local_x.max(px(0.0)));
-        let char_index = Self::byte_to_char_offset(self.model.value.as_ref(), byte_index);
-        Some(self.offset_to_utf16(char_index))
+        let position = self.hit(point)?;
+        Some(self.model.value[..position.byte_index].encode_utf16().count())
     }
 }
 
@@ -1021,6 +1072,102 @@ mod tests {
     use gpui::{AppContext as _, EntityInputHandler as _, Focusable as _, TestAppContext, VisualTestContext, px, size};
 
     use super::{TextFieldBuilder, TextFieldControl};
+
+    #[test]
+    fn accessible_name_and_prompt_follow_language_independently_of_the_value() {
+        use crate::infra::{
+            label::{UiText, ReadingDirection},
+            popup_placement::LayoutDirection,
+        };
+        use gpui::{Element, InteractiveElement, Role, accesskit::Node, div};
+        let mut app = TestAppContext::single();
+        let (_, cx) = app.add_window_view(|_, _| gpui::Empty);
+        let field = TextFieldBuilder::new("private-id")
+            .value("Luma مرحبا")
+            .placeholder(UiText::localized(|cx| {
+                if ReadingDirection::of(cx) == LayoutDirection::RightToLeft {
+                    "اكتب".into()
+                } else {
+                    "Type".into()
+                }
+            }))
+            .aria_label(UiText::localized(|cx| {
+                if ReadingDirection::of(cx) == LayoutDirection::RightToLeft {
+                    "رد".into()
+                } else {
+                    "Reply".into()
+                }
+            }))
+            .spawn(cx);
+        let inspect = |cx: &mut VisualTestContext| {
+            field.update(cx, |field, cx| {
+                let root = field.input_root(div().id("probe"), &field.model.placeholder.resolve(cx), cx);
+                assert_eq!(root.a11y_role(), Some(Role::TextInput));
+                let mut node = Node::new(Role::TextInput);
+                root.write_a11y_info(&mut node);
+                assert_eq!(node.value(), Some("Luma مرحبا"));
+                node
+            })
+        };
+        let en = inspect(cx);
+        assert_eq!((en.label(), en.placeholder()), (Some("Reply"), Some("Type")));
+        cx.update(|_, cx| cx.set_global(LayoutDirection::RightToLeft));
+        let ar = inspect(cx);
+        assert_eq!((ar.label(), ar.placeholder()), (Some("رد"), Some("اكتب")));
+        field.update(cx, |field, cx| field.set_aria_label(None, cx));
+        assert_eq!(inspect(cx).label(), None);
+    }
+
+    #[cfg(feature = "test-support")]
+    #[test]
+    fn visual_navigation_hit_testing_and_ime_share_the_same_mixed_line() {
+        use crate::controls::text::parley::test_backend;
+        use gpui::{TestDispatcher, point};
+        let mut cx = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, test_backend::backend());
+        cx.update(|cx| crate::init(cx).unwrap());
+        let window = cx.open_window(size(px(300.), px(100.)), |_, cx| {
+            TextFieldControl::from_builder(TextFieldBuilder::new("mixed").full_width(true).value("שלום Luma"), cx)
+        });
+        let field = window.root(&mut cx).unwrap();
+        let mut visual = VisualTestContext::from_window(window.into(), &cx);
+        visual.update(|window, cx| field.read(cx).focus_handle(cx).focus(window, cx));
+        visual.run_until_parked();
+        visual.simulate_keystrokes("home left");
+        visual.run_until_parked();
+        visual.update(|window, cx| {
+            field.update(cx, |field, cx| {
+                assert_eq!(field.state.cursor, 1);
+                let viewport = field.geometry().unwrap().viewport;
+                let start = field.bounds_for_range(0..0, viewport, window, cx).unwrap();
+                let next = field.bounds_for_range(1..1, viewport, window, cx).unwrap();
+                assert!(start.left() > viewport.center().x && start.left() > next.left());
+                let hit = point(next.left(), viewport.center().y);
+                assert_eq!(field.character_index_for_point(hit, window, cx), Some(1));
+                field.set_selected_text_range(5..5, window, cx);
+            })
+        });
+        visual.run_until_parked();
+        visual.simulate_keystrokes("right");
+        visual.run_until_parked();
+        assert_eq!(cx.read_entity(&field, |f, _| f.state.cursor), 6, "right advances inside the Latin run");
+        visual.simulate_keystrokes("shift-left");
+        visual.run_until_parked();
+        visual.update(|window, cx| {
+            field.update(cx, |field, cx| {
+                let selected = field.selected_text_range(false, window, cx).unwrap();
+                assert_eq!(selected.range, 5..6);
+                assert!(selected.reversed);
+                field.replace_and_mark_text_in_range(None, "🙂", Some(0..0), window, cx);
+                assert_eq!(field.marked_text_range(window, cx), Some(5..7));
+                assert_eq!(field.selected_text_range(false, window, cx).unwrap().range, 5..5);
+                field.replace_text_in_range(None, "e\u{301}", window, cx);
+            })
+        });
+        visual.run_until_parked();
+        visual.simulate_keystrokes("backspace");
+        visual.run_until_parked();
+        assert_eq!(cx.read_entity(&field, |f, _| f.value()), "שלום uma");
+    }
 
     #[test]
     fn losing_focus_ends_the_composition_and_keeps_its_text() {

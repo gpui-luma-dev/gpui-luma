@@ -9,7 +9,7 @@ use gpui::{AnyElement, AnyView, App, Context, SharedString, Subscription, Window
 use lucide_svg_static::Icon as LucideIcon;
 use xgpui_luma::controls::button::Button;
 use xgpui_luma::prelude::UiText;
-use xgpui_luma_l10n::{L10nExt, Localizer};
+use xgpui_luma_l10n::L10nExt;
 use super::choice_labels::{language_picker, messages::*};
 use crate::lab_controls::Choice;
 use xgpui_luma::controls::selector::SelectorItem;
@@ -300,14 +300,8 @@ fn toolbar_button<T: 'static>(
 
 fn toolbar_search(cx: &mut Context<ControlSide>) -> ToolbarItem {
     let field = xgpui_luma::controls::textfield::TextFieldBuilder::new("search")
-        .placeholder(cx.tr_message(msg_toolbar_search()))
+        .placeholder(msg_toolbar_search())
         .spawn(cx);
-    let search = field.downgrade();
-    cx.observe_global::<Localizer>(move |_, cx| {
-        let placeholder = cx.tr_message(msg_toolbar_search());
-        let _ = search.update(cx, |field, cx| field.set_placeholder(placeholder.to_string(), cx));
-    })
-    .detach();
     ToolbarItem::textfield_control("search", field, cx).label(msg_toolbar_search())
 }
 

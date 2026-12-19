@@ -107,6 +107,7 @@ pub fn assert_textfield_layout(theme: std::sync::Arc<dyn crate::controls::textfi
                     style: theme.resolve_style(state, enabled),
                 };
                 let handlers = TextFieldTemplateHandlers {
+                    editor: None,
                     hover: Box::new(|_, _, _| {}),
                     mouse_down: Box::new(|_, _, _| {}),
                     mouse_move: Box::new(|_, _, _| {}),

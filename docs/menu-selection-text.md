@@ -43,6 +43,38 @@ trigger_button { chevron_position = { ltr: right, rtl: left } }
 In app-lab, choose Trigger Button on the Button page. Use Design mode to
 switch between a title and a title with a description or to change placement.
 
+## Text Field
+
+```rust
+textfield::new("reply")
+    .placeholder(msg_textfield_prompt())
+    .aria_label(msg_textfield_reply())
+    .prefix_icon(Icon::MessageSquare)
+    .spawn(cx);
+```
+
+Both Text Field and Parley Text Field resolve the hint and accessible name
+at render time. The hint, name and user-entered value are separate. The
+app language positions the hint and the empty caret. LSS places the icon.
+
+```lss
+textfield { prefix_icon_position = { ltr: left, rtl: right } }
+```
+
+Use a fixed `left` or `right` to pin the icon. Physical content insets stay
+on their assigned sides. Text follows the first strong character by default.
+Use `.direction(gpui::TextDirection::RightToLeft)` for a field that needs
+a fixed paragraph direction, including a digits-only value. Mixed-script
+editing requires a text backend with full bidirectional layout, such as
+Parley. The native fallback supports start alignment.
+
+Strings still work. Both look builders forward the SDK options. Build fields
+on the UI thread because `UiText` can retain a localized message. Custom SDK
+templates should place `handlers.editor` in their text viewport so pointer
+and IME coordinates match the painted text. Static previews can pass
+`editor: None`. Exhaustive `TextFieldState` literals need `reading_direction`
+or `..Default::default()`. Event payloads and serialization are unchanged.
+
 ## Toolbar
 
 ```rust

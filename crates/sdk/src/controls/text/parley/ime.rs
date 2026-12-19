@@ -75,19 +75,7 @@ impl EntityInputHandler for ParleyTextField {
         if geometry.layout.source() != self.value {
             return None;
         }
-        let range = self.byte_range(range);
-        let start = if range.start == self.caret.byte_index {
-            self.caret
-        } else {
-            at(range.start)
-        };
-        let caret = geometry.layout.caret_bounds(start).ok()?;
-        let rect = if range.is_empty() {
-            caret
-        } else {
-            geometry.layout.selection_bounds(start, at(range.end)).ok()?.first().copied().unwrap_or(caret)
-        };
-        Some(Bounds::new(geometry.origin + rect.origin, rect.size))
+        geometry.bounds_for_range(self.byte_range(range), self.caret)
     }
 
     fn character_index_for_point(

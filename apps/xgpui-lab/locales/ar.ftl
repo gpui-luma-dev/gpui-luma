@@ -136,3 +136,7 @@ toolbar-divider = إدراج فاصل
 toolbar-comment = إضافة تعليق
 toolbar-search = بحث
 toolbar-code = تعليمة برمجية
+
+textfield-reply = الرد
+textfield-prompt = اكتب ردًا سريعًا…
+textfield-sample = رد سريع

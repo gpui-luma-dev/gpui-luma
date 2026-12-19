@@ -32,6 +32,7 @@ fn noop_textfield_drag(_: &DragMoveEvent<TextFieldDrag>, _: &mut Window, _: &mut
 
 pub fn textfield_handlers() -> TextFieldTemplateHandlers {
     TextFieldTemplateHandlers {
+        editor: None,
         hover: Box::new(noop_hover) as TextFieldHoverHandler,
         mouse_down: Box::new(noop_mouse_down) as TextFieldMouseDownHandler,
         mouse_move: Box::new(noop_mouse_move) as TextFieldMouseMoveHandler,

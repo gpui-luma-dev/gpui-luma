@@ -62,6 +62,7 @@ impl ParleyTextField {
     pub(super) fn layout(
         &self,
         viewport: Pixels,
+        cx: &App,
         look: &Face,
         window: &Window,
     ) -> Result<Arc<dyn PlatformParagraphLayout>> {
@@ -95,24 +96,24 @@ impl ParleyTextField {
                 .collect::<Result<Vec<_>>>()?;
             return Ok(Arc::new(StackedLayout::new(self.value.clone(), LINE_SEPARATOR, font_size, layouts)?));
         }
-        let runs = runs(&self.value);
-        let text: SharedString = self.value.clone().into();
         let key = (self.revision, font_id, font_size);
-        let content = match self.measured.get() {
-            Some((revision, font, size, content)) if (revision, font, size) == key => content,
-            _ => {
-                let content = system.paragraph_content_widths_with_options(text.clone(), font_size, &runs, &options)?.1;
-                self.measured.set(Some((key.0, key.1, key.2, content)));
-                content
-            }
-        };
-        // GPUI's frame cache keeps this layout while the text and width stay the same.
-        let layout_width = if content <= width {
-            width
-        } else {
-            (content + px(1.0)).ceil()
-        };
-        system.layout_paragraph_with_options(text, font_size, &runs, &options, layout_width)
+        let mut measured = self
+            .measured
+            .get()
+            .filter(|&(revision, font, size, _)| (revision, font, size) == key)
+            .map(|(_, _, _, content)| content);
+        let direction = super::super::field::field_direction(self.direction, self.value.is_empty(), cx);
+        let layout = super::super::paragraph::single_line_layout(
+            window,
+            self.value.clone().into(),
+            font_id,
+            font_size,
+            direction,
+            viewport,
+            &mut measured,
+        )?;
+        self.measured.set(measured.map(|content| (key.0, key.1, key.2, content)));
+        Ok(layout)
     }
 
     /// Paragraph options for every line: the base direction. The width of a
@@ -131,7 +132,7 @@ impl ParleyTextField {
         cx: &mut Context<Self>,
     ) -> Option<Geometry> {
         self.honors_direction = window.text_system().paragraph_support().supports_layout();
-        let layout = match self.layout(viewport.size.width, look, window) {
+        let layout = match self.layout(viewport.size.width, cx, look, window) {
             Ok(layout) => {
                 self.layout_error = None;
                 layout
@@ -144,45 +145,19 @@ impl ParleyTextField {
         };
         // A field scrolls sideways, a text area vertically.
         let multiline = self.is_multiline();
-        let (content, visible) = if multiline {
-            (layout.size().height, viewport.size.height)
-        } else {
-            (layout.size().width, viewport.size.width)
-        };
-        let max_scroll = (content - visible).max(px(0.0));
-        self.scroll = self.scroll.clamp(px(0.0), max_scroll);
-        if self.reveal_caret
-            && let Ok(caret) = layout.caret_bounds(self.caret)
-        {
-            let padding = if multiline {
-                px(0.0)
-            } else {
-                px(REVEAL_PADDING).min(visible / 2.0)
-            };
-            let (near, far) = if multiline {
-                (caret.top(), caret.bottom())
-            } else {
-                (caret.left(), caret.right())
-            };
-            let (near, far) = (near - self.scroll, far - self.scroll);
-            if near < padding {
-                self.scroll -= padding - near;
-            } else if far > visible - padding {
-                self.scroll += far - (visible - padding);
-            }
-            self.scroll = self.scroll.clamp(px(0.0), max_scroll);
-        }
+        let (geometry, max_scroll) = Geometry::prepare(
+            layout,
+            viewport,
+            px(look.typography.line_height),
+            &mut self.scroll,
+            self.reveal_caret.then_some(self.caret),
+            multiline,
+        );
         self.reveal_caret = false;
-        let origin = if multiline {
-            point(viewport.left(), viewport.top() - self.scroll)
-        } else {
-            point(viewport.left() - self.scroll, viewport.top() + (viewport.size.height - layout.size().height) / 2.0)
-        };
-        let geometry = Geometry { viewport, origin, layout, line_height: px(look.typography.line_height) };
         self.geometry = Some(geometry.clone());
         self.max_scroll = max_scroll;
         if multiline {
-            self.sync_scrollbar(content, visible, px(look.typography.line_height), cx);
+            self.sync_scrollbar(geometry.layout.size().height, viewport.size.height, geometry.line_height, cx);
         }
         Some(geometry)
     }
