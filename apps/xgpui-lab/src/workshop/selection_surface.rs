@@ -484,7 +484,9 @@ fn autocomplete_theme(theme: Theme) -> Arc<dyn autocomplete::AutocompleteTheme> 
 
 fn quality_autocomplete(id: impl Into<SharedString>, descriptions: bool) -> autocomplete::AutocompleteBuilder {
     autocomplete::AutocompleteBuilder::from_selector_items(id, selector_items(descriptions))
-        .placeholder(messages::msg_search_quality())
+        .aria_label(messages::msg_search_quality())
+        .clear_aria_label(messages::msg_clear_selection())
+        .placeholder(messages::msg_search_quality_hint())
         .no_matches_text(messages::msg_no_matches())
 }
 
@@ -1293,6 +1295,26 @@ mod tests {
         let field = cx.debug_bounds("workshop-surface-control").unwrap();
         cx.simulate_click(field.center(), Default::default());
         cx.run_until_parked();
+        cx.simulate_input("a");
+        cx.run_until_parked();
+        // In the app shell Escape is bound to EscapeFocus before raw key handlers run.
+        cx.dispatch_action(xgpui_luma::focus::EscapeFocus);
+        cx.run_until_parked();
+        cx.update(|window, cx| assert!(control.read(cx).focus_handle(cx).is_focused(window)));
+        cx.simulate_keystrokes("home end pageup pagedown");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("autocomplete-popup").is_none());
+        cx.simulate_keystrokes("down");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("autocomplete-popup").is_some());
+        cx.simulate_keystrokes("end");
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let events = side.read(cx).events_text(cx);
+            assert!(events.contains("data-saver"), "{events}");
+            assert!(control.read(cx).selected_id().is_none());
+        });
+        cx.simulate_keystrokes("secondary-a");
         cx.simulate_input("Standard");
         cx.run_until_parked();
         for (locale, matches) in [(0, true), (1, false), (0, true)] {

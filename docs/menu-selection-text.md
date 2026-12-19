@@ -1447,10 +1447,29 @@ AutocompleteBuilder::from_selector_items("quality", [
         .label(Label::new(msg_quality()).description(msg_quality_description())),
     SelectorItem::new("standard").label(msg_standard()),
 ])
-.placeholder(msg_search_quality())
+.aria_label(msg_search_quality())
+.clear_aria_label(msg_clear_selection())
+.placeholder(msg_search_quality_hint())
 .no_matches_text(msg_no_matches())
 .spawn(cx)
 ```
+
+The field and clear button accept optional localized names in the SDK and
+both looks. The editable field exposes expand and collapse actions. The list
+announces the highlighted suggestion separately from the accepted ID and
+reports the empty message as a status. Activation uses the suggestion ID
+even if the results change order. Removed, filtered or disabled suggestions
+cannot be accepted by a delayed click.
+
+Escape dismisses suggestions. Down reopens results for the current query.
+An empty field stays closed. With the popup open, Home, End, Page Up and
+Page Down skip disabled suggestions. With it closed, Home and End move
+the caret.
+
+Existing builder calls and serialized styles are unchanged. Custom templates
+can apply `(handlers.clear_button_accessibility)(button)` to their clear
+button. Code constructing `AutocompleteTemplateHandlers` directly can use
+`..Default::default()` for the new handler.
 
 Typing filters the translated titles. Descriptions appear only in the popup.
 Click a suggestion or press Enter to accept it. Leaving the field closes the

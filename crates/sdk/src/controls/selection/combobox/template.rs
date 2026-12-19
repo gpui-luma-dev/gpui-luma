@@ -3,7 +3,7 @@ use std::sync::{Arc, OnceLock};
 
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, ScrollEvent,
-    SharedString, Stateful, Window, div, prelude::*, px,
+    SharedString, Window, div, prelude::*, px,
 };
 
 use crate::motion::overlay_presence::OverlayPresence;
@@ -16,11 +16,11 @@ pub type ComboBoxTriggerMouseDownHandler = Box<dyn Fn(&MouseDownEvent, &mut Wind
 pub type ComboBoxTriggerBoundsHandler = Box<dyn Fn(&Bounds<Pixels>, &mut Window, &mut App) + 'static>;
 pub type ComboBoxTemplateModifier = Box<dyn Fn(AnyElement, &mut App) -> AnyElement + Send + Sync + 'static>;
 
-pub type ComboBoxClearAccessibility = Box<dyn FnOnce(Stateful<gpui::Div>) -> Stateful<gpui::Div>>;
+use super::super::accessibility::ClearButtonAccessibility;
 
 pub struct ComboBoxTemplateHandlers {
     /// Apply the optional accessible name and activation to the clear button.
-    pub clear_button_accessibility: ComboBoxClearAccessibility,
+    pub clear_button_accessibility: ClearButtonAccessibility,
     pub key_down: ComboBoxKeyDownHandler,
     pub scroll_wheel: ComboBoxScrollWheelHandler,
     pub clear_click: ComboBoxClearClickHandler,

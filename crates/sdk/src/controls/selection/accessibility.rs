@@ -49,6 +49,34 @@ pub(super) fn trigger<T: 'static>(
     root
 }
 
+pub type ClearButtonAccessibility = Box<dyn FnOnce(Stateful<Div>) -> Stateful<Div>>;
+
+pub(super) fn clear_button<T: 'static>(
+    name: Option<&UiText>,
+    enabled: bool,
+    cx: &Context<T>,
+    clear: fn(&mut T, &mut Window, &mut Context<T>),
+) -> ClearButtonAccessibility {
+    let Some(name) = name.map(|text| text.resolve(cx)).filter(|s| !s.is_empty()) else {
+        return Box::new(std::convert::identity);
+    };
+    let owner = cx.weak_entity();
+    Box::new(move |button| {
+        let button = button.role(Role::Button).aria_label(name);
+        if !enabled {
+            return button.a11y_synthetic_children(|tree| {
+                let node = tree.parent_node();
+                node.set_disabled();
+                // GPUI also advertises a click for the template's pointer listener.
+                node.remove_action(Action::Click);
+            });
+        }
+        button.on_a11y_action(Action::Click, move |_, window, cx| {
+            let _ = owner.update(cx, |control, cx| clear(control, window, cx));
+        })
+    })
+}
+
 pub(super) fn status(root: Stateful<Div>, message: SharedString) -> Stateful<Div> {
     root.role(Role::Status)
         .aria_label(message.clone())

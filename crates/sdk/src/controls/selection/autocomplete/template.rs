@@ -1,3 +1,4 @@
+use super::super::accessibility;
 use crate::infra::template::ElementModifiers;
 use crate::infra::template::RootModifiers;
 use crate::infra::template::ModifiedTemplate;
@@ -23,6 +24,8 @@ pub type AutocompleteTemplateModifier =
     Box<dyn Fn(Stateful<gpui::Div>, &mut App) -> Stateful<gpui::Div> + Send + Sync + 'static>;
 
 pub struct AutocompleteTemplateHandlers {
+    /// Apply the optional accessible name and activation to the clear button.
+    pub clear_button_accessibility: accessibility::ClearButtonAccessibility,
     pub key_down: AutocompleteKeyDownHandler,
     pub scroll_wheel: AutocompleteScrollWheelHandler,
     pub clear_click: AutocompleteClearClickHandler,
@@ -39,6 +42,7 @@ impl Default for AutocompleteTemplateHandlers {
         Self {
             key_down: Box::new(noop_key_down),
             scroll_wheel: Box::new(noop_scroll_wheel),
+            clear_button_accessibility: Box::new(std::convert::identity),
             clear_click: Box::new(noop_click),
             trigger_bounds: Box::new(noop_bounds),
         }
@@ -147,7 +151,13 @@ impl AutocompleteTemplate for DefaultAutocompleteTemplate {
         _window: &mut Window,
         cx: &mut App,
     ) -> Stateful<gpui::Div> {
-        let AutocompleteTemplateHandlers { key_down, scroll_wheel, clear_click, trigger_bounds } = handlers;
+        let AutocompleteTemplateHandlers {
+            key_down,
+            scroll_wheel,
+            clear_click,
+            clear_button_accessibility,
+            trigger_bounds,
+        } = handlers;
 
         let has_status_text = !model.status_label.is_empty() || !model.status_detail.is_empty();
         let status_style = model.status_typography;
@@ -194,32 +204,31 @@ impl AutocompleteTemplate for DefaultAutocompleteTemplate {
                     .relative()
                     .child(model.textfield)
                     .when(!model.query_is_empty, |row| {
-                        row.child(
-                            div()
-                                .id("prototype-autocomplete-clear")
-                                .absolute()
-                                .top(px(0.0))
-                                .debug_selector(|| "autocomplete-clear".into())
-                                .when_else(
-                                    clear_on_left(&model.popup_menu),
-                                    |button| button.left(px(model.geometry.clear_inset)),
-                                    |button| button.right(px(model.geometry.clear_inset)),
-                                )
-                                .h_full()
-                                .w(px(model.geometry.clear_width))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .cursor_pointer()
-                                .text_color(model.muted_text_color)
-                                .hover(|style| style.text_color(model.status_color))
-                                .on_click(clear_click)
-                                .child(crate::infra::icon::render_icon_source(
-                                    &model.icons.resolve(crate::theme::stylesheet::IconRole::Clear),
-                                    model.muted_text_color,
-                                    model.geometry.clear_icon_size,
-                                )),
-                        )
+                        let button = div()
+                            .id("prototype-autocomplete-clear")
+                            .absolute()
+                            .top(px(0.0))
+                            .debug_selector(|| "autocomplete-clear".into())
+                            .when_else(
+                                clear_on_left(&model.popup_menu),
+                                |button| button.left(px(model.geometry.clear_inset)),
+                                |button| button.right(px(model.geometry.clear_inset)),
+                            )
+                            .h_full()
+                            .w(px(model.geometry.clear_width))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .text_color(model.muted_text_color)
+                            .hover(|style| style.text_color(model.status_color))
+                            .on_click(clear_click)
+                            .child(crate::infra::icon::render_icon_source(
+                                &model.icons.resolve(crate::theme::stylesheet::IconRole::Clear),
+                                model.muted_text_color,
+                                model.geometry.clear_icon_size,
+                            ));
+                        row.child(clear_button_accessibility(button))
                     }),
             )
             .when_some(model.popup_content, |root, popup_content| {
@@ -233,6 +242,11 @@ impl AutocompleteTemplate for DefaultAutocompleteTemplate {
                                 .id("prototype-autocomplete-popup-shell")
                                 .debug_selector(|| "autocomplete-popup".into()),
                         )
+                        .when(!model.presence.is_logical_open(), |shell| {
+                            shell
+                                .role(gpui::Role::Group)
+                                .a11y_synthetic_children(|tree| tree.parent_node().set_hidden())
+                        })
                         .w(model.popup_width)
                         .overflow_hidden()
                         .block_mouse_except_scroll()
@@ -325,13 +339,14 @@ impl AutocompleteItemsTemplate for DefaultAutocompleteItemsTemplate {
             style.item().number("height")
         };
 
-        let mut root = div()
+        let root = div()
             .id((model.id.clone(), 1usize))
             .relative()
             .flex()
             .flex_col()
             .min_w(px(style.panel().number("min_width")))
             .p(px(style.panel().number("padding")));
+        let mut root = accessibility::listbox(root, model.items.len(), true, model.highlighted_index);
         let mut clicks = item_clicks.into_iter();
 
         for (index, (item, hover)) in model.items.iter().zip(item_hovers).enumerate() {
@@ -347,11 +362,13 @@ impl AutocompleteItemsTemplate for DefaultAutocompleteItemsTemplate {
                 description: item.description_text().cloned(),
                 direction: model.menu.direction(),
             };
-            let mut row =
-                style.row(div().id(("row", index)), color).flex_shrink_0().min_h(px(height)).child(
+            let row =
+                style.row(div().id(item.id().clone()), color).flex_shrink_0().min_h(px(height)).child(
                     style.selector_label(&label, model.id, index).flex_1().whitespace_nowrap().overflow_hidden(),
                 );
 
+            let active = enabled_item && model.highlighted_index == Some(index);
+            let mut row = accessibility::option(row, label, index, item.is_selected(), enabled_item, active);
             if enabled_item {
                 row = row.cursor_pointer().on_hover(hover).hover({
                     let hover_background = colors.hover_background;
@@ -359,12 +376,12 @@ impl AutocompleteItemsTemplate for DefaultAutocompleteItemsTemplate {
                     move |style| style.bg(hover_background).text_color(hover_foreground)
                 });
 
-                if model.highlighted_index.is_some_and(|active| active == index) {
+                if active {
                     row = row.bg(colors.hover_background).text_color(colors.hover_foreground);
                 }
 
                 if let Some(click) = click {
-                    row = row.on_click(click);
+                    row = accessibility::option_click(row, click);
                 }
             } else {
                 row = crate::style::fade(row, style.disabled_opacity());

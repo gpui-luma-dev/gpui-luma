@@ -433,32 +433,18 @@ impl ComboBoxControl {
         }
     }
 
-    fn clear_button_accessibility(&self, cx: &Context<Self>) -> super::template::ComboBoxClearAccessibility {
-        let Some(name) = self.model.clear_aria_label.as_ref().map(|text| text.resolve(cx)).filter(|s| !s.is_empty())
-        else {
-            return Box::new(std::convert::identity);
-        };
-        let enabled = self.model.enabled;
-        let owner = cx.weak_entity();
-        Box::new(move |button| {
-            let button = button.role(gpui::Role::Button).aria_label(name);
-            if !enabled {
-                return button.a11y_synthetic_children(|tree| {
-                    let node = tree.parent_node();
-                    node.set_disabled();
-                    // GPUI also advertises a click for the template's pointer listener.
-                    node.remove_action(gpui::accesskit::Action::Click);
-                });
-            }
-            button.on_a11y_action(gpui::accesskit::Action::Click, move |_, window, cx| {
-                let _ = owner.update(cx, |combo, cx| {
-                    if combo.model.enabled && !combo.behavior.state.query.is_empty() {
-                        combo.clear(cx);
-                        combo.focus_handle(cx).focus(window, cx);
-                    }
-                });
-            })
-        })
+    fn clear_button_accessibility(&self, cx: &Context<Self>) -> super::super::accessibility::ClearButtonAccessibility {
+        super::super::accessibility::clear_button(
+            self.model.clear_aria_label.as_ref(),
+            self.model.enabled,
+            cx,
+            |control, window, cx| {
+                if control.model.enabled && !control.behavior.state.query.is_empty() {
+                    control.clear(cx);
+                    control.focus_handle(cx).focus(window, cx);
+                }
+            },
+        )
     }
 
     fn handle_clear_click(&mut self, event: &ClickEvent, _window: &mut Window, cx: &mut Context<Self>) {
