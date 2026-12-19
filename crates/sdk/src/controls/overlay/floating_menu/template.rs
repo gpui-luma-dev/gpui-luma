@@ -40,9 +40,12 @@ pub struct FloatingMenuRenderModel<'a> {
 }
 
 pub struct FloatingMenuTemplateHandlers {
+    /// Optional hover listeners in row order, including separators. An empty list keeps all rows.
     pub item_hovers: Vec<FloatingMenuHoverHandler>,
     pub submenu_hovers: Vec<Vec<FloatingMenuHoverHandler>>,
     pub controlled_hover: bool,
+    /// Enabled leaf handlers in [`super::FloatingMenuState::item_click_targets`] order.
+    /// Accessible activation delivers a keyboard click to the same handler.
     pub item_clicks: Vec<FloatingMenuClickHandler>,
 }
 
@@ -358,7 +361,11 @@ impl ThemedFloatingMenuTemplate {
         self.render_interactive_panes(model, handlers, outside, None, px(0.))
     }
 
-    pub(crate) fn render_interactive_panes(
+    /// Render a live menu with accessible rows and independently scrolling panes.
+    /// Pass the current window height for the submenu and the root's upper bound.
+    /// An inline host can further limit the returned root with `max_h` and
+    /// `overflow_y_scroll`. Use [`Self::render_panes`] for a passive preview.
+    pub fn render_interactive_panes(
         &self,
         model: &FloatingMenuRenderModel<'_>,
         handlers: FloatingMenuTemplateHandlers,
@@ -378,7 +385,11 @@ impl ThemedFloatingMenuTemplate {
             menu = menu.child(render_highlight(rect, style.item_radius(), colors.hover_background));
         }
 
+        let available = (viewport_height - px(2. * style.window_margin())).max(px(1.));
         if let Some(interaction) = interaction {
+            if px(geometry.padding * 2.0 + geometry.rows_height(model.items)) > available {
+                menu = menu.max_h(available).overflow_y_scroll();
+            }
             let active = model.active_path.map(|path| match path {
                 MenuPath::Root(index) => index,
                 MenuPath::Submenu { parent, .. } => parent,
@@ -397,7 +408,9 @@ impl ThemedFloatingMenuTemplate {
         // The exiting submenu can still paint after its handlers have been removed.
         let submenu_open = model.submenu_presence.is_logical_open();
 
-        for ((index, item), item_hover) in model.items.iter().enumerate().zip(item_hovers) {
+        let mut item_hovers = item_hovers.into_iter();
+        for (index, item) in model.items.iter().enumerate() {
+            let item_hover = item_hovers.next();
             if item.is_separator() {
                 let separator = self.separator_template.render(item, style.separator());
                 menu = menu.child(separator.when(interaction.is_some(), accessibility::separator));
@@ -423,7 +436,7 @@ impl ThemedFloatingMenuTemplate {
                 );
             }
             if enabled {
-                row = row.cursor_pointer().on_hover(item_hover);
+                row = row.cursor_pointer().when_some(item_hover, |row, hover| row.on_hover(hover));
                 if item.submenu_items().is_empty() {
                     if let Some(item_click) = item_clicks.next() {
                         row = if interaction.is_some() {
@@ -458,7 +471,6 @@ impl ThemedFloatingMenuTemplate {
 
         if let Some(mut submenu) = submenu {
             if interaction.is_some() {
-                let available = (viewport_height - px(2. * style.window_margin())).max(px(1.));
                 submenu = submenu.max_h(available).overflow_y_scroll();
             }
             if let Some(outside) = outside {

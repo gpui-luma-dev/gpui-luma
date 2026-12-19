@@ -1031,11 +1031,47 @@ let style = StyleBinding::new("floating_menu", source)
     .reading_direction(ReadingDirection::of(cx));
 ```
 
-Keep `FloatingMenuState` on the host so changing language preserves the
-open submenu. Use `ControlKeyProfile::Menu.menu_context(cx)` for directional
-keys and `ThemedFloatingMenuTemplate::render_panes` to handle clicks outside
-both panels. The host decides what closes. In app-lab the main menu stays
-visible after selection.
+Keep `FloatingMenuState` and two GPUI `ScrollHandle`s on the host.
+Build `MenuInteraction` each render so the accessible menu name follows the
+language. Pass the parent ID to `set_submenu_expanded` and request a reveal
+after keyboard or accessibility navigation. Normal pointer movement and
+manual scrolling should leave the scroll position alone.
+
+```rust
+let owner = cx.weak_entity();
+let interaction = MenuInteraction::new(
+    msg_save_page_menu(),
+    &self.root_scroll,
+    &self.submenu_scroll,
+    move |id, expand, window, cx| {
+        let _ = owner.update(cx, |panel, cx| {
+            if panel.state.set_submenu_expanded(&panel.items, id, expand) {
+                panel.focus.focus(window, cx);
+                panel.reveal_active = true;
+                cx.notify();
+            }
+        });
+    },
+    cx,
+).reveal_active(std::mem::take(&mut self.reveal_active));
+
+ThemedFloatingMenuTemplate::new()
+    .render_interactive_panes(
+        &model, handlers, outside, Some(&interaction), window.viewport_size().height,
+    )
+    .track_focus(&self.focus)
+    .key_context(ControlKeyProfile::Menu.menu_context(cx))
+```
+
+Use `item_click_targets` to build the click handlers in render order.
+Each handler captures the parent ID, if any, and the command ID. Look up
+the current command with `leaf_by_id` on both pointer and accessible clicks.
+Accessible clicks arrive as keyboard events. IDs must be unique within each
+pane. A child can only be activated or hovered while its parent is open.
+
+The host controls dismissal. In app-lab, Escape closes the submenu and
+returns to its parent. The main panel stays visible after selection.
+Existing previews can continue using `render_panes` with no API or LSS changes.
 
 ## Split Button
 

@@ -1,4 +1,4 @@
-//! Runtime support shared by the popup's two independently deferred menu panes.
+//! Accessibility and keyboard scrolling for hosted menus and standalone panes.
 use gpui::{App, ClickEvent, Div, Role, ScrollHandle, SharedString, Stateful, Window, prelude::*};
 use gpui::accesskit::{Action, HasPopup, Live, Node};
 use crate::infra::menu_item::MenuItem;
@@ -15,6 +15,34 @@ pub struct MenuInteraction {
     pub(crate) submenu_scroll: ScrollHandle,
     pub(crate) reveal_active: bool,
     pub(crate) submenu: Rc<SubmenuAction>,
+}
+
+impl MenuInteraction {
+    /// Create the interaction for this render. Retain both scroll handles on the host.
+    /// The accessible name is resolved now. The callback receives a stable parent ID
+    /// and the requested expanded state for [`super::FloatingMenuState::set_submenu_expanded`].
+    pub fn new(
+        name: impl Into<crate::infra::label::UiText>,
+        root_scroll: &ScrollHandle,
+        submenu_scroll: &ScrollHandle,
+        submenu: impl Fn(&SharedString, bool, &mut Window, &mut App) + 'static,
+        cx: &App,
+    ) -> Self {
+        Self {
+            name: name.into().resolve(cx),
+            root_scroll: root_scroll.clone(),
+            submenu_scroll: submenu_scroll.clone(),
+            reveal_active: false,
+            submenu: Rc::new(submenu),
+        }
+    }
+
+    /// Reveal the active row on this render after keyboard or accessible navigation.
+    /// Leave this off for pointer hover and manual scrolling.
+    pub fn reveal_active(mut self, reveal: bool) -> Self {
+        self.reveal_active = reveal;
+        self
+    }
 }
 
 pub(super) fn pane(
@@ -79,7 +107,7 @@ fn item_state(node: &mut Node, enabled: bool, branch: bool, active: bool) {
     if !enabled {
         node.set_disabled();
     } else if active && let Some(title) = node.label().map(str::to_owned) {
-        // Focus stays on the trigger. macOS announces a live node's value.
+        // Focus stays on the host. macOS announces a live node's value.
         node.set_value(title);
         node.set_live(Live::Polite);
     }

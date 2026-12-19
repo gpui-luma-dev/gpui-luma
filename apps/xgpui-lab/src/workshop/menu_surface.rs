@@ -15,7 +15,7 @@ use xgpui_luma::controls::context_menu::{
 };
 use xgpui_luma::controls::floating_menu::{
     FloatingMenuActivateResult, FloatingMenuHoverHandler, FloatingMenuRenderModel, FloatingMenuState,
-    FloatingMenuStepDirection, FloatingMenuTemplateHandlers, ThemedFloatingMenuTemplate,
+    FloatingMenuStepDirection, FloatingMenuTemplateHandlers, MenuInteraction, ThemedFloatingMenuTemplate,
     default_floating_menu_template, floating_menu_source,
 };
 use xgpui_luma::focus::EscapeFocus;
@@ -92,18 +92,18 @@ fn panel_model<'a>(
 fn preview_panel(
     id: &SharedString,
     theme: &Theme,
-    mut items: [MenuItem; 5],
+    mut items: Vec<MenuItem>,
     states: Option<&StateSet>,
     cx: &App,
 ) -> AnyElement {
     if states.is_some_and(|states| states.has("disabled")) {
-        items = items.map(|item| item.enabled(false));
+        items = items.into_iter().map(|item| item.enabled(false)).collect();
     }
     let icons = DisclosureIcons::default();
     let mut model = panel_model(id, theme, &mut items, &icons, cx);
     model.active_path = states.is_some_and(|states| states.has("hover")).then_some(MenuPath::Root(0));
     let handlers = FloatingMenuTemplateHandlers {
-        item_hovers: model.items.iter().map(|_| Box::new(|_: &bool, _: &mut Window, _: &mut App| {}) as _).collect(),
+        item_hovers: Vec::new(),
         submenu_hovers: Vec::new(),
         controlled_hover: true,
         item_clicks: Vec::new(),
@@ -116,8 +116,11 @@ struct MenuPanel {
     theme: Option<Theme>,
     pinned: Option<StateSet>,
     enabled: bool,
-    items: [MenuItem; 5],
+    items: Vec<MenuItem>,
     state: FloatingMenuState,
+    root_scroll: gpui::ScrollHandle,
+    submenu_scroll: gpui::ScrollHandle,
+    reveal_active: bool,
     focus: gpui::FocusHandle,
     blur: Option<Subscription>,
 }
@@ -125,6 +128,15 @@ struct MenuPanel {
 impl gpui::EventEmitter<MenuPanelEvent> for MenuPanel {}
 
 impl MenuPanel {
+    fn interactive(&self) -> bool {
+        self.enabled && self.pinned.is_none()
+    }
+
+    fn reveal(&mut self, cx: &mut Context<Self>) {
+        self.reveal_active = true;
+        cx.notify();
+    }
+
     fn clear(&mut self, cx: &mut Context<Self>) {
         if self.state.active_path().is_some() {
             self.state.clear();
@@ -140,13 +152,30 @@ impl MenuPanel {
     fn hover_handler(path: MenuPath, item: &MenuItem, cx: &Context<Self>) -> FloatingMenuHoverHandler {
         let item = item.id().clone();
         Box::new(cx.listener(move |panel, hovered: &bool, _, cx| {
+            if !panel.interactive() {
+                return;
+            }
+            let row = match path {
+                MenuPath::Root(index) => panel.items.get(index),
+                MenuPath::Submenu { parent, child } if panel.state.open_submenu() == Some(parent) => {
+                    panel.items.get(parent).and_then(|branch| branch.submenu_items().get(child))
+                }
+                _ => None,
+            };
+            if !row.is_some_and(|row| row.id() == &item && row.is_enabled()) {
+                return;
+            }
             cx.emit(MenuPanelEvent::Hover { item: item.clone(), hovered: *hovered });
             if *hovered {
+                let previous = panel.state.open_submenu();
                 let changed = match path {
                     MenuPath::Root(index) => panel.state.hover_root_item(&panel.items, index),
                     MenuPath::Submenu { parent, child } => panel.state.hover_submenu_item(&panel.items, parent, child),
                 };
                 if changed {
+                    if previous != panel.state.open_submenu() {
+                        panel.submenu_scroll.set_offset(Default::default());
+                    }
                     cx.notify();
                 }
             } else if panel.state.active_path() == Some(path) && panel.state.open_submenu().is_none() {
@@ -176,14 +205,13 @@ impl MenuPanel {
             .collect();
         let item_clicks = self
             .state
-            .item_click_paths(&self.items)
-            .into_iter()
-            .map(|path| {
-                Box::new(cx.listener(move |panel, event: &gpui::ClickEvent, _, cx| {
-                    if !event.is_keyboard()
-                        && let Some((id, label)) = panel.state.select_at_path(&panel.items, &path)
+            .item_click_targets(&self.items)
+            .map(|(parent, id)| {
+                Box::new(cx.listener(move |panel, _: &gpui::ClickEvent, _, cx| {
+                    if panel.interactive()
+                        && let Some(item) = panel.state.leaf_by_id(&panel.items, parent.as_ref(), &id)
                     {
-                        panel.select(id, label, cx);
+                        panel.select(item.id().clone(), item.label_text().clone(), cx);
                     }
                 })) as _
             })
@@ -192,63 +220,91 @@ impl MenuPanel {
     }
 
     fn close_submenu(&mut self, cx: &mut Context<Self>) {
-        if let Some(parent) = self.state.open_submenu() {
-            self.state.open_with(Some(MenuPath::Root(parent)));
-            cx.notify();
+        if self.state.close_active_submenu() {
+            self.reveal(cx);
         } else {
             cx.propagate();
         }
     }
-}
 
-impl Render for MenuPanel {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(theme) = &self.theme else {
-            return div().into_any_element();
-        };
-        if !self.enabled || self.pinned.is_some() {
-            return preview_panel(&self.id, theme, self.items.clone(), self.pinned.as_ref(), cx);
-        }
-
+    fn live_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui::Stateful<gpui::Div>> {
+        let theme = self.theme.as_ref()?;
         self.blur.get_or_insert_with(|| cx.on_blur(&self.focus, window, |panel, _, cx| panel.clear(cx)));
+        let owner = cx.weak_entity();
+        let interaction = MenuInteraction::new(
+            messages::msg_save_page_menu(),
+            &self.root_scroll,
+            &self.submenu_scroll,
+            move |id, expand, window, cx| {
+                let _ = owner.update(cx, |panel, cx| {
+                    if panel.interactive() && panel.state.set_submenu_expanded(&panel.items, id, expand) {
+                        panel.focus.focus(window, cx);
+                        panel.reveal(cx);
+                    }
+                });
+            },
+            cx,
+        )
+        .reveal_active(std::mem::take(&mut self.reveal_active));
         let handlers = self.handlers(cx);
         let icons = DisclosureIcons::default();
         let mut model = panel_model(&self.id, theme, &mut self.items, &icons, cx);
         model.open_submenu = self.state.open_submenu();
         model.active_path = self.state.active_path();
         let outside = cx.listener(|panel, _, _, cx| panel.clear(cx));
-        ThemedFloatingMenuTemplate::new()
-            .render_panes(&model, handlers, Some(Box::new(outside)))
+        let panel = ThemedFloatingMenuTemplate::new()
+            .render_interactive_panes(
+                &model,
+                handlers,
+                Some(Box::new(outside)),
+                Some(&interaction),
+                window.viewport_size().height,
+            )
+            .max_h(px(280.))
+            .overflow_y_scroll()
             .track_focus(&self.focus)
             .key_context(ControlKeyProfile::Menu.menu_context(cx))
             .on_action(cx.listener(|panel, _: &SelectPreviousItem, _, cx| {
                 panel.state.step(&panel.items, FloatingMenuStepDirection::Previous);
-                cx.notify();
+                panel.reveal(cx);
             }))
             .on_action(cx.listener(|panel, _: &SelectNextItem, _, cx| {
                 panel.state.step(&panel.items, FloatingMenuStepDirection::Next);
-                cx.notify();
+                panel.reveal(cx);
             }))
             .on_action(cx.listener(|panel, _: &SelectFirstItem, _, cx| {
                 panel.state.move_to_boundary(&panel.items, true);
-                cx.notify();
+                panel.reveal(cx);
             }))
             .on_action(cx.listener(|panel, _: &SelectLastItem, _, cx| {
                 panel.state.move_to_boundary(&panel.items, false);
-                cx.notify();
+                panel.reveal(cx);
             }))
             .on_action(cx.listener(|panel, _: &OpenSubmenu, _, cx| {
                 panel.state.open_active_submenu(&panel.items);
-                cx.notify();
+                panel.reveal(cx);
             }))
             .on_action(cx.listener(|panel, _: &CloseSubmenu, _, cx| panel.close_submenu(cx)))
             .on_action(cx.listener(|panel, _: &EscapeFocus, _, cx| panel.close_submenu(cx)))
             .on_action(cx.listener(|panel, _: &ActivateControl, _, cx| match panel.state.activate(&panel.items) {
                 FloatingMenuActivateResult::Select { item_id, label } => panel.select(item_id, label, cx),
-                FloatingMenuActivateResult::OpenedSubmenu => cx.notify(),
+                FloatingMenuActivateResult::OpenedSubmenu => panel.reveal(cx),
                 FloatingMenuActivateResult::None => {}
-            }))
-            .into_any_element()
+            }));
+        Some(panel)
+    }
+}
+
+impl Render for MenuPanel {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.interactive() {
+            if let Some(panel) = self.live_panel(window, cx) {
+                return panel.into_any_element();
+            }
+        } else if let Some(theme) = &self.theme {
+            return preview_panel(&self.id, theme, self.items.clone(), self.pinned.as_ref(), cx);
+        }
+        div().into_any_element()
     }
 }
 
@@ -264,15 +320,18 @@ impl FloatingMenuSurface {
             theme: None,
             pinned: None,
             enabled: true,
-            items: menu_items(true),
+            items: menu_items(true).into(),
             state: FloatingMenuState::default(),
+            root_scroll: gpui::ScrollHandle::new(),
+            submenu_scroll: gpui::ScrollHandle::new(),
+            reveal_active: false,
             focus: cx.focus_handle().tab_stop(true),
             blur: None,
         });
         let target = panel.clone();
         let options = MenuOptions::new("floating-menu", look, cx, move |items, cx| {
             target.update(cx, |panel, cx| {
-                panel.items = items;
+                panel.items = items.into();
                 panel.state.clear();
                 cx.notify();
             });
@@ -333,7 +392,7 @@ impl SurfaceControl for FloatingMenuSurface {
     }
 
     fn cell(&self, theme: &Theme, id: SharedString, states: &StateSet, _: &mut Window, cx: &mut App) -> AnyElement {
-        preview_panel(&id, theme, menu_items(self.options.descriptions(cx)), Some(states), cx)
+        preview_panel(&id, theme, menu_items(self.options.descriptions(cx)).into(), Some(states), cx)
     }
 
     #[cfg(all(test, feature = "test-support"))]
@@ -907,6 +966,84 @@ mod tests {
     }
 
     #[test]
+    fn floating_menu_ignores_closed_children_and_activates_reordered_commands_by_id() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "floating-menu");
+        let side = cx.update(|_, app| page.read(app).side());
+        let (panel, language) = cx.update(|_, app| {
+            let surface = side.read(app).control_as::<FloatingMenuSurface>().unwrap();
+            (surface.panel.clone(), surface.options.language.clone())
+        });
+        let (hover, child, command) = panel.update(cx, |panel, cx| {
+            panel.state.hover_root_item(&panel.items, 1);
+            let mut handlers = panel.handlers(cx);
+            panel.state.close_active_submenu();
+            (handlers.submenu_hovers[1].remove(0), handlers.item_clicks.remove(1), handlers.item_clicks.remove(0))
+        });
+        cx.update(|window, app| {
+            hover(&true, window, app);
+            child(&gpui::ClickEvent::Keyboard(Default::default()), window, app);
+            assert_eq!(panel.read(app).state.active_path(), Some(MenuPath::Root(1)));
+            assert!(panel.read(app).state.open_submenu().is_none());
+            language.select(1, app);
+        });
+        panel.update(cx, |panel, cx| {
+            panel.items.swap(0, 4);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        cx.update(|window, app| command(&gpui::ClickEvent::Keyboard(Default::default()), window, app));
+        cx.run_until_parked();
+        let events = cx.update(|_, app| side.read(app).events_text(app));
+        assert!(events.contains("item_id: duplicate, label: تكرار الصفحة"), "{events}");
+        assert!(!events.contains("item_id: pdf"), "{events}");
+    }
+
+    #[test]
+    fn floating_menu_reveals_keyboard_targets_in_each_scroll_pane() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "floating-menu");
+        let panel = cx.update(|_, app| {
+            page.read(app).side().read(app).control_as::<FloatingMenuSurface>().unwrap().panel.clone()
+        });
+        panel.update_in(cx, |panel, window, cx| {
+            let rows = |prefix: &'static str| {
+                (0..100).map(move |i| {
+                    MenuItem::new(format!("{prefix}-{i}")).label(Label::new("Item").description("Details"))
+                })
+            };
+            let branch = MenuItem::new("more").label("More").submenu(rows("child"));
+            panel.items = rows("root").chain([branch]).collect();
+            panel.focus.focus(window, cx);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        for (keys, id, child) in [
+            ("end", "menu-row-more", false),
+            ("right end", "menu-row-child-99", true),
+            ("home", "menu-row-child-0", true),
+            ("escape", "menu-row-more", false),
+            ("home", "menu-row-root-0", false),
+        ] {
+            cx.simulate_keystrokes(keys);
+            cx.run_until_parked();
+            let row = cx.debug_bounds(id).unwrap();
+            let pane = cx.update(|_, app| {
+                let panel = panel.read(app);
+                if child {
+                    panel.submenu_scroll.bounds()
+                } else {
+                    panel.root_scroll.bounds()
+                }
+            });
+            assert!(
+                row.top() >= pane.top() - px(1.) && row.bottom() <= pane.bottom() + px(1.),
+                "{keys}: {row:?} in {pane:?}"
+            );
+        }
+    }
+
+    #[test]
     fn floating_menu_opens_export_and_selects_a_leaf_by_pointer() {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "floating-menu");
@@ -931,8 +1068,10 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "floating-menu");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let language =
-            cx.update(|_, cx| side.read(cx).control_as::<FloatingMenuSurface>().unwrap().options.language.clone());
+        let (panel, language) = cx.update(|_, app| {
+            let surface = side.read(app).control_as::<FloatingMenuSurface>().unwrap();
+            (surface.panel.clone(), surface.options.language.clone())
+        });
         let export = cx.debug_bounds("menu-row-export").unwrap();
         cx.simulate_click(export.center(), Default::default());
         cx.run_until_parked();
@@ -941,6 +1080,21 @@ mod tests {
         for (locale, rtl) in [(0, false), (1, true)] {
             cx.update(|_, cx| language.select(locale, cx));
             cx.run_until_parked();
+            panel.update_in(cx, |panel, window, cx| {
+                use gpui::{Element, Role, accesskit::Node};
+                let root = panel.live_panel(window, cx).unwrap();
+                assert_eq!(root.a11y_role(), Some(Role::Menu));
+                let mut node = Node::new(Role::Menu);
+                root.write_a11y_info(&mut node);
+                assert_eq!(
+                    node.label(),
+                    Some(if rtl {
+                        "إجراءات الصفحة"
+                    } else {
+                        "Page actions"
+                    })
+                );
+            });
             let export = cx.debug_bounds("menu-row-export").unwrap();
             let pdf = cx.debug_bounds("menu-row-pdf").unwrap();
             let arrow = cx.debug_bounds("menu-arrow-export").unwrap();
@@ -961,8 +1115,7 @@ mod tests {
         cx.simulate_keystrokes("home down left");
         cx.run_until_parked();
         assert!(cx.debug_bounds("menu-row-pdf").is_some());
-        // The standalone Workshop test window omits the app shell's Escape binding.
-        cx.dispatch_action(EscapeFocus);
+        cx.simulate_keystrokes("escape");
         cx.run_until_parked();
         assert!(cx.debug_bounds("menu-row-pdf").is_none());
         cx.simulate_keystrokes("left");
