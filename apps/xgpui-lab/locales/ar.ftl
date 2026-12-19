@@ -150,6 +150,14 @@ badge-legacy = قديم
 
 callout-shipping-delay = قد يستغرق توصيل الطلبات إلى منطقتك وقتًا أطول هذا الأسبوع. تابع حالة طلبك عبر رابط التتبع.
 
+avatar-initial = قَ
+avatar-first-name = قَمر
+avatar-initials = جَخ
+avatar-full-name = جَنى خالد
+avatar-guest = ضيف
+avatar-photo-initials = نز
+avatar-photo-name = نادي الزهور
+
 card-title = تفضيلات توصيل طلباتك القادمة إلى عنوانك المنزلي
 card-description = اختر يوم التوصيل. سنرسل إليك رسالة إلكترونية عند شحن طلبك.
 card-day = كل يوم خميس

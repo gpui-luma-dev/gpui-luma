@@ -50,16 +50,45 @@ fn card(theme: &Theme, title: bool, description: bool, cx: &App) -> AnyElement {
     div().w(px(216.)).child(card.into_element().child(footer)).into_any_element()
 }
 
-/// SDK avatars with one- and two-letter and icon fallbacks.
-fn avatars(theme: &Theme) -> AnyElement {
+#[derive(Clone, Copy)]
+enum Photo {
+    Loaded,
+    Loading,
+    Unavailable,
+}
+
+impl Photo {
+    fn source(self) -> gpui::ImageSource {
+        // Reuse the lab's embedded photo and cache its bytes across renders.
+        static FLOWERS: std::sync::LazyLock<Arc<gpui::Image>> = std::sync::LazyLock::new(|| {
+            let bytes = include_bytes!("../../assets/color-labs/flowers/Flowers-sRGB.jpg");
+            Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Jpeg, bytes.to_vec()))
+        });
+        match self {
+            Self::Loaded => FLOWERS.clone().into(),
+            Self::Loading => gpui::ImageSource::Custom(Arc::new(|_, _| None)),
+            Self::Unavailable => {
+                gpui::ImageSource::Custom(Arc::new(|_, _| Some(Err(gpui::ImageCacheError::Asset("flowers".into())))))
+            }
+        }
+    }
+}
+
+fn avatars(theme: &Theme, photo: Photo) -> AnyElement {
     let styled = || StyledAvatar::new(binding("avatar", theme));
     div()
         .flex()
         .items_center()
         .gap(px(8.))
-        .child(Avatar::new("Q").styled(styled()))
-        .child(Avatar::new("JG").styled(styled()))
-        .child(Avatar::new("").icon(LucideIcon::User).styled(styled()))
+        .child(Avatar::new(msg_avatar_initial()).aria_label(msg_avatar_first_name()).styled(styled()))
+        .child(Avatar::new(msg_avatar_initials()).aria_label(msg_avatar_full_name()).styled(styled()))
+        .child(Avatar::new("").icon(LucideIcon::User).aria_label(msg_avatar_guest()).styled(styled()))
+        .child(
+            Avatar::new(msg_avatar_photo_initials())
+                .aria_label(msg_avatar_photo_name())
+                .image(photo.source())
+                .styled(styled()),
+        )
         .into_any_element()
 }
 
@@ -85,7 +114,7 @@ fn tooltip(theme: &Theme) -> AnyElement {
 
 #[derive(Clone, Copy)]
 enum Decoration {
-    Avatar,
+    Avatar(Photo),
     Card { title: bool, description: bool },
     Callout { icon: bool },
     Tooltip,
@@ -94,7 +123,7 @@ enum Decoration {
 impl Decoration {
     fn draw(self, theme: &Theme, cx: &App) -> AnyElement {
         match self {
-            Self::Avatar => avatars(theme),
+            Self::Avatar(photo) => avatars(theme, photo),
             Self::Card { title, description } => card(theme, title, description, cx),
             Self::Callout { icon } => callout(theme, icon),
             Self::Tooltip => tooltip(theme),
@@ -128,7 +157,7 @@ pub(super) struct DecorationSurface {
 struct DisplayOptions {
     language: Choice,
     content: Choice,
-    position: Choice,
+    position: Option<Choice>,
 }
 
 impl DecorationSurface {
@@ -166,12 +195,31 @@ impl DecorationSurface {
                 cx.notify();
             },
         );
-        surface.options = Some(DisplayOptions { language, content, position });
+        surface.options = Some(DisplayOptions { language, content, position: Some(position) });
         surface
     }
 
-    pub(super) fn make_avatar(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        Self::make("Avatar", "workshop-sdk-avatar", Decoration::Avatar, cx)
+    pub(super) fn make_avatar(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let mut surface = Self::make("Avatar", "workshop-sdk-avatar", Decoration::Avatar(Photo::Loaded), cx);
+        let language = language_picker("avatar", look, cx);
+        let host = surface.host.clone();
+        let content = Choice::new(
+            "avatar-photo",
+            "Photo",
+            look,
+            labels(&["Loaded", "Loading", "Unavailable"]),
+            0,
+            cx,
+            move |_, index, cx| {
+                host.update(cx, |host, cx| {
+                    host.example = Decoration::Avatar([Photo::Loaded, Photo::Loading, Photo::Unavailable][index]);
+                    cx.notify();
+                });
+                cx.notify();
+            },
+        );
+        surface.options = Some(DisplayOptions { language, content, position: None });
+        surface
     }
 
     pub(super) fn make_tooltip(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
@@ -209,7 +257,7 @@ impl DecorationSurface {
                 cx.notify();
             },
         );
-        surface.options = Some(DisplayOptions { language, content, position });
+        surface.options = Some(DisplayOptions { language, content, position: Some(position) });
         surface
     }
 }
@@ -235,7 +283,7 @@ impl SurfaceControl for DecorationSurface {
                 .items_center()
                 .gap(px(16.))
                 .child(options.content.clone())
-                .child(options.position.clone())
+                .children(options.position.clone())
                 .into_any_element(),
         )
     }
@@ -305,7 +353,7 @@ mod tests {
         let side = cx.update(|_, cx| page.read(cx).side());
         let (language, header, position) = cx.update(|_, cx| {
             let options = side.read(cx).control_as::<DecorationSurface>().unwrap().options.as_ref().unwrap();
-            (options.language.clone(), options.content.clone(), options.position.clone())
+            (options.language.clone(), options.content.clone(), options.position.clone().unwrap())
         });
         let footer_left = |cx: &mut gpui::VisualTestContext| {
             let row = cx.debug_bounds("card-footer").unwrap();
@@ -356,7 +404,7 @@ mod tests {
         let (language, content, position) = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<DecorationSurface>().unwrap();
             let options = surface.options.as_ref().unwrap();
-            (options.language.clone(), options.content.clone(), options.position.clone())
+            (options.language.clone(), options.content.clone(), options.position.clone().unwrap())
         });
         let icon_left = |cx: &mut gpui::VisualTestContext| {
             let icon = cx.debug_bounds("callout-icon").unwrap();
@@ -398,11 +446,10 @@ mod tests {
         assert!(!icon_left(cx));
     }
 
-    /// The Avatar and Callout pages draw the SDK's own elements, not stand-ins (#397).
     #[test]
-    fn the_avatar_and_callout_pages_draw_the_sdk_elements() {
+    fn avatar_language_and_photo_states_follow_the_live_and_matrix_settings() {
         let mut app = TestAppContext::single();
-        let (_, cx) = open_surface(&mut app, "avatar");
+        let (page, cx) = open_surface(&mut app, "avatar");
         let row = cx.debug_bounds("workshop-sdk-avatar").expect("the avatars are drawn");
         let diameter = {
             use xgpui_luma::style::PartRead;
@@ -410,6 +457,45 @@ mod tests {
         };
         assert_eq!(row.size.height, px(diameter), "a row of SDK avatars, one diameter tall");
 
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (language, photo) = cx.update(|_, cx| {
+            let options = side.read(cx).control_as::<DecorationSurface>().unwrap().options.as_ref().unwrap();
+            (options.language.clone(), options.content.clone())
+        });
+        assert!(cx.debug_bounds("workshop-surface-design-options").is_none());
+        assert!(cx.debug_bounds("avatar-image-unavailable").is_none());
+        side.update(cx, |side, cx| side.choose_work_mode(crate::workshop::surface_page::WorkMode::Design, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("workshop-surface-design-options").is_some());
+        cx.update(|_, cx| photo.select(1, cx));
+        cx.run_until_parked();
+        // GPUI times image loading with Instant, then schedules its redraw on the executor.
+        let delay = gpui::LOADING_DELAY + std::time::Duration::from_millis(1);
+        std::thread::sleep(delay);
+        cx.executor().advance_clock(delay);
+        cx.run_until_parked();
+        assert_eq!(cx.debug_bounds("avatar-image-loading").unwrap().size.width, px(diameter));
+        cx.update(|_, cx| language.select(1, cx));
+        cx.run_until_parked();
+        assert_eq!(cx.update(|_, cx| cx.tr_message(msg_avatar_initials())), "جَخ");
+        assert!(cx.debug_bounds("avatar-image-loading").is_some());
+        cx.update(|_, cx| photo.select(2, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("avatar-image-loading").is_none());
+        assert_eq!(cx.debug_bounds("avatar-image-unavailable").unwrap().size.width, px(diameter));
+        side.update(cx, |side, cx| side.show_matrix(cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("avatar-image-unavailable").is_some());
+        cx.update(|_, cx| language.select(0, cx));
+        cx.run_until_parked();
+        assert_eq!(cx.update(|_, cx| cx.tr_message(msg_avatar_initials())), "JG");
+        cx.update(|_, cx| photo.select(0, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("avatar-image-unavailable").is_none());
+    }
+
+    #[test]
+    fn the_callout_page_draws_the_sdk_element() {
         let mut app = TestAppContext::single();
         let (_, cx) = open_surface(&mut app, "callout");
         assert!(cx.debug_bounds("callout-text").is_some(), "the SDK callout's text is drawn");

@@ -115,6 +115,32 @@ page uses the same footer helper for its status badge.
 Strings still work. Build cards on the UI thread because localized
 `UiText` can retain a message. Serialization is unchanged.
 
+## Avatar
+
+```rust
+Avatar::new(msg_avatar_initials())
+    .aria_label(msg_avatar_full_name())
+    .image(profile_photo)
+```
+
+The app supplies initials and a separate accessible name. SDK and Radix
+resolve both at render time. The fallback trims whitespace, uppercases
+the text and keeps up to two grapheme clusters. A letter and its combining
+marks count as one for both truncation and font sizing. Use `.icon(...)`
+to replace the initials. All fallbacks stay centered in either direction.
+
+The image keeps its accessible name while loading and on failure.
+Omit the name for decorative avatars. The default ID comes from the
+constructor's call site. Use `.id(user_id)` for siblings built in a loop.
+
+Literal strings still work. SDK callers passing a custom `AsRef<str>`
+can pass `value.as_ref()` to the new `Into<UiText>` constructor. Both
+avatars now use `RenderOnce`. Wrap them in a `div()` if you previously
+styled the returned `Div` directly. Radix still exports `AvatarStyle`
+and applies its overrides after the SDK chooses the font size. Its
+context-free `resolve_style()` previews localized text at the single-letter
+size. LSS and serialization are unchanged.
+
 ## Text Field
 
 ```rust

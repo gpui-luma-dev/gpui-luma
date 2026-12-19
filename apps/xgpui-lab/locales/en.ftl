@@ -150,6 +150,14 @@ badge-legacy = Legacy
 
 callout-shipping-delay = Deliveries to your region may take longer this week. Check your tracking link for updates.
 
+avatar-initial = Q
+avatar-first-name = Quinn
+avatar-initials = JG
+avatar-full-name = Jordan Green
+avatar-guest = Guest
+avatar-photo-initials = FC
+avatar-photo-name = Flower Club
+
 card-title = Home delivery preferences for upcoming orders
 card-description = Choose a delivery day. We'll send you an email when your order ships.
 card-day = Every Thursday
