@@ -1068,6 +1068,18 @@ impl AttachmentTarget for TextFieldControl {
 }
 
 #[cfg(test)]
+impl TextFieldControl {
+    pub(crate) fn accessible_node(&self, cx: &Context<Self>) -> gpui::accesskit::Node {
+        use gpui::{Element, Role, accesskit::Node};
+        let root = self.input_root(div().id("probe"), &self.model.placeholder.resolve(cx), cx);
+        assert_eq!(root.a11y_role(), Some(Role::TextInput));
+        let mut node = Node::new(Role::TextInput);
+        root.write_a11y_info(&mut node);
+        node
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use gpui::{AppContext as _, EntityInputHandler as _, Focusable as _, TestAppContext, VisualTestContext, px, size};
 
@@ -1079,7 +1091,6 @@ mod tests {
             label::{UiText, ReadingDirection},
             popup_placement::LayoutDirection,
         };
-        use gpui::{Element, InteractiveElement, Role, accesskit::Node, div};
         let mut app = TestAppContext::single();
         let (_, cx) = app.add_window_view(|_, _| gpui::Empty);
         let field = TextFieldBuilder::new("private-id")
@@ -1101,10 +1112,7 @@ mod tests {
             .spawn(cx);
         let inspect = |cx: &mut VisualTestContext| {
             field.update(cx, |field, cx| {
-                let root = field.input_root(div().id("probe"), &field.model.placeholder.resolve(cx), cx);
-                assert_eq!(root.a11y_role(), Some(Role::TextInput));
-                let mut node = Node::new(Role::TextInput);
-                root.write_a11y_info(&mut node);
+                let node = field.accessible_node(cx);
                 assert_eq!(node.value(), Some("Luma مرحبا"));
                 node
             })

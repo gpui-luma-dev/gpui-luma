@@ -14,6 +14,7 @@ original = Original
 data-saver = Data saver
     .description = Use less data on mobile networks.
 search-quality = Search image quality
+search-quality-hint = Type to filter options
 no-matches = No matches
 save-page = Save page
     .menu = Page actions

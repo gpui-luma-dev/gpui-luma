@@ -11,6 +11,7 @@
 
 static EMPTY_LABEL: gpui::SharedString = gpui::SharedString::new_static("");
 
+mod accessibility;
 mod behavior;
 mod filtered_list;
 mod item;

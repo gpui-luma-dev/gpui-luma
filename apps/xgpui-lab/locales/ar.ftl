@@ -14,6 +14,7 @@ original = أصلية
 data-saver = توفير البيانات
     .description = قلّل استهلاك البيانات على شبكة الجوال.
 search-quality = ابحث عن جودة الصورة
+search-quality-hint = اكتب لتصفية الخيارات
 no-matches = لا توجد نتائج
 save-page = حفظ الصفحة
     .menu = إجراءات الصفحة

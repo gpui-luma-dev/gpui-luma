@@ -1356,11 +1356,24 @@ SearchSelectorBuilder::from_selector_items("quality", [
         .label(Label::new(msg_quality()).description(msg_quality_description())),
     SelectorItem::new("standard").label(msg_standard()),
 ])
+.aria_label(msg_image_quality())
 .placeholder(msg_select_quality())
-.search_placeholder(msg_search_quality())
+.search_aria_label(msg_search_quality())
+.search_placeholder(msg_search_quality_hint())
 .no_matches_text(msg_no_matches())
 .spawn(cx)
 ```
+
+Use `.aria_label()` for the trigger and `.search_aria_label()` for the popup
+input. Each name resolves independently of the hints, query and committed
+title. The SDK and both looks accept these optional messages. Existing
+calls work unchanged. There are no serialization or LSS changes.
+
+Enter, Space or Down opens the selector and focuses the filter. Space
+then edits the query. Home, End and paging skip disabled results. The
+list announces the highlighted option separately from the selection,
+and the localized empty message is a status. Escape returns focus to
+the trigger without committing a result.
 
 The trigger shows the selected title. The popup searches the translated title
 and can show a description below it. A locale change while searching refreshes

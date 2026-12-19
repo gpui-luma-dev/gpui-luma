@@ -5,6 +5,136 @@ use gpui::{Focusable, TestAppContext, div, prelude::*};
 use super::super::behavior::SelectionItem;
 
 #[test]
+fn accessible_trigger_and_search_keep_separate_names_values_and_focus() {
+    use crate::infra::popup_placement::{LayoutDirection, set_layout_direction};
+    use gpui::{Element, Role, accesskit::Node};
+
+    let localized = |en: &'static str, ar: &'static str| {
+        UiText::localized(move |cx| {
+            if ReadingDirection::of(cx) == LayoutDirection::RightToLeft {
+                ar.into()
+            } else {
+                en.into()
+            }
+        })
+    };
+    let mut app = TestAppContext::single();
+    let (selector, cx) = app.add_window_view(|window, cx| {
+        window.activate_window();
+        let builder =
+            SearchSelectorBuilder::new("private", [SelectionItem::new("b", "Beta"), SelectionItem::new("a", "Alpha")])
+                .aria_label(localized("Quality", "الجودة"))
+                .placeholder("Choose")
+                .search_aria_label(localized("Search", "بحث"))
+                .search_placeholder(localized("Type to filter", "اكتب للتصفية"))
+                .selected_id("b")
+                .motion_enabled(false);
+        SearchSelectorControl::from_builder(builder, cx)
+    });
+    cx.update(|window, app| selector.update(app, |control, cx| control.accessible_action(Action::Expand, window, cx)));
+    cx.run_until_parked();
+    cx.simulate_input("Al");
+    cx.run_until_parked();
+
+    for (direction, name, search, hint) in [
+        (LayoutDirection::LeftToRight, "Quality", "Search", "Type to filter"),
+        (LayoutDirection::RightToLeft, "الجودة", "بحث", "اكتب للتصفية"),
+    ] {
+        cx.update(|_, cx| set_layout_direction(direction, cx));
+        cx.run_until_parked();
+        cx.update(|window, app| {
+            selector.update(app, |control, cx| {
+                let root = control.trigger_root(window, cx);
+                assert_eq!(root.a11y_role(), Some(Role::ComboBox));
+                let mut trigger = Node::new(Role::ComboBox);
+                root.write_a11y_info(&mut trigger);
+                assert_eq!(trigger.label(), Some(name));
+                assert_eq!(trigger.value(), Some("Beta"));
+                assert_eq!(trigger.is_expanded(), Some(true));
+                assert!(trigger.supports_action(Action::Collapse));
+                control.popup_search_textfield.update(cx, |field, cx| {
+                    assert!(field.focus_handle(cx).is_focused(window));
+                    let input = field.accessible_node(cx);
+                    assert_eq!(input.label(), Some(search));
+                    assert_eq!(input.placeholder(), Some(hint));
+                    assert_eq!(input.value(), Some("Al"));
+                });
+            })
+        });
+    }
+    cx.update(|window, app| {
+        selector.update(app, |control, cx| {
+            // A delayed action on Beta must not activate Alpha at the same filtered position.
+            control.handle_item_click(&"b".into(), window, cx);
+            assert!(control.behavior.state.open);
+            control.accessible_action(Action::Collapse, window, cx);
+            assert!(control.focus_handle(cx).is_focused(window));
+            assert_eq!(control.selected_id().unwrap().as_ref(), "b");
+        })
+    });
+}
+
+#[test]
+fn enter_and_space_open_the_search_field_and_escape_restores_focus() {
+    let mut app = TestAppContext::single();
+    let (selector, cx) = app.add_window_view(|window, cx| {
+        window.activate_window();
+        let builder = SearchSelectorBuilder::new("keys", [SelectionItem::new("a", "Alpha")]).motion_enabled(false);
+        SearchSelectorControl::from_builder(builder, cx)
+    });
+    cx.update(|window, app| selector.read(app).focus_handle(app).focus(window, app));
+    cx.run_until_parked();
+    for key in ["enter", "space"] {
+        cx.simulate_keystrokes(key);
+        cx.run_until_parked();
+        cx.update(|window, app| {
+            let control = selector.read(app);
+            assert!(control.behavior.state.open, "{key}");
+            let field = control.popup_search_textfield.read(app);
+            assert!(field.focus_handle(app).is_focused(window));
+            assert_eq!(field.value(), "");
+            assert!(control.selected_id().is_none());
+        });
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        cx.update(|window, app| assert!(selector.read(app).focus_handle(app).is_focused(window)));
+    }
+}
+
+#[test]
+fn filtered_navigation_skips_disabled_edges_and_page_targets() {
+    let mut app = TestAppContext::single();
+    let (selector, cx) = app.add_window_view(|window, cx| {
+        window.activate_window();
+        let items = std::iter::once(SelectionItem::new("other", "Other"))
+            .chain((0..7).map(|i| SelectionItem::new(i.to_string(), format!("Match {i}")).enabled(i == 1 || i == 5)));
+        let builder = SearchSelectorBuilder::new("navigation", items)
+            .max_visible_rows(2)
+            .min_visible_rows(1)
+            .selected_id("other")
+            .motion_enabled(false);
+        SearchSelectorControl::from_builder(builder, cx)
+    });
+    cx.run_until_parked();
+    cx.simulate_click(gpui::point(px(25.), px(15.)), Default::default());
+    cx.run_until_parked();
+    cx.simulate_input("Match");
+    cx.run_until_parked();
+    for (key, target) in [("end", "5"), ("home", "1"), ("pagedown", "5"), ("pageup", "1"), ("end", "5")] {
+        cx.simulate_keystrokes(key);
+        cx.run_until_parked();
+        cx.update(|_, app| {
+            let control = selector.read(app);
+            assert_eq!(control.behavior.highlighted_id(&control.model.items).as_deref(), Some(target), "{key}");
+            assert_eq!(control.selected_id().unwrap().as_ref(), "other");
+        });
+    }
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    cx.update(|_, app| assert_eq!(selector.read(app).selected_id().unwrap().as_ref(), "5"));
+}
+
+#[test]
 fn empty_results_keep_the_popup_query_and_committed_selection() {
     let mut app = TestAppContext::single();
     let (selector, cx) = app.add_window_view(|window, cx| {

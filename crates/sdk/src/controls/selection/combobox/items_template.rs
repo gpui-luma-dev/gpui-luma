@@ -103,6 +103,7 @@ impl ComboBoxItemsTemplate for DefaultComboBoxItemsTemplate {
             active_visible_index: model.active_visible_index,
             enabled: model.enabled,
             trailing_icon_size: None,
+            expose_listbox: false,
         };
         let root = filtered_list::render(list, item_hovers, item_clicks, cx, |row, cx| {
             let template = model.item_template.as_ref()?;

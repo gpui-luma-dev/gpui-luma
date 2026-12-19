@@ -4,6 +4,8 @@ use crate::infra::focus_report::ReportsFocus as _;
 #[path = "click_tests.rs"]
 mod click_tests;
 
+use gpui::accesskit::Action;
+use super::super::accessibility;
 use crate::infra::popup_placement::PopupSpace;
 use crate::infra::label::{ReadingDirection, UiText};
 use super::super::item::SelectionItems;
@@ -74,7 +76,6 @@ pub type SearchSelector = Entity<SearchSelectorControl>;
 
 pub struct SearchSelectorControl {
     popup_search_textfield: text_selection::TextSelection,
-    search_placeholder: SharedString,
     popup_surface: PopupScrollSurface,
     model: super::model::SearchSelectorModel,
     attachments: AttachmentHost,
@@ -113,21 +114,24 @@ impl SearchSelectorControl {
         let motion = builder.model.motion.profile().clone();
         let motion_enabled = builder.model.motion.enabled();
         let model = builder.model;
-        let search_placeholder = model.search_placeholder.resolve(cx);
         let enabled = model.enabled;
         let geometry = model.geometry;
         let padding_reduction = geometry.search_padding_reduction;
         let height_floor = geometry.search_input_height_floor;
 
         let popup_search_textfield = text_selection::new(format!("{}-popup-search", model.id))
-            .placeholder(search_placeholder.clone())
+            .placeholder(model.search_placeholder.clone())
             .enabled(model.enabled)
             .full_width(true)
             .clean_on_escape(model.clean_on_escape)
             .propagate_home_end_to_parent(true)
             .overrides(search_field_overrides(&model, padding_reduction, height_floor))
-            .template(model.textfield_template.clone())
-            .spawn(cx);
+            .template(model.textfield_template.clone());
+        let popup_search_textfield = match builder.search_aria_label {
+            Some(label) => popup_search_textfield.aria_label(label),
+            None => popup_search_textfield,
+        }
+        .spawn(cx);
 
         let mut popup_surface =
             PopupScrollSurface::new(format!("{}-popup-surface", model.id), model.scrollbar_template.clone(), cx);
@@ -154,7 +158,6 @@ impl SearchSelectorControl {
 
         Self {
             popup_search_textfield,
-            search_placeholder,
             popup_surface,
             model,
             attachments: AttachmentHost::with_accessible_role(gpui::Role::ComboBox),
@@ -218,6 +221,17 @@ impl SearchSelectorControl {
             self.behavior.apply(SelectionEvent::Clear, &self.model.items);
         }
         cx.notify();
+    }
+
+    /// Replace or clear the accessible trigger name without changing the selection.
+    pub fn set_aria_label(&mut self, label: Option<UiText>, cx: &mut Context<Self>) {
+        self.model.aria_label = label;
+        cx.notify();
+    }
+
+    /// Replace or clear the accessible search field name without resetting its query.
+    pub fn set_search_aria_label(&mut self, label: Option<UiText>, cx: &mut Context<Self>) {
+        self.popup_search_textfield.update(cx, |field, cx| field.set_aria_label(label, cx));
     }
 
     pub fn set_placeholder(&mut self, placeholder: impl Into<UiText>, cx: &mut Context<Self>) {
@@ -352,13 +366,14 @@ impl SearchSelectorControl {
         }
     }
 
-    fn handle_item_click(&mut self, index: usize, event: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.model.enabled || event.is_keyboard() || !self.behavior.state.open {
+    fn handle_item_click(&mut self, id: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.model.enabled || !self.behavior.state.open {
             return;
         }
 
-        if let Some(item_index) = self.behavior.state.filtered.get(index).copied()
-            && self.model.items.get(item_index).is_some_and(|item| item.enabled)
+        if let Some(item_index) = self.model.items.index_by_id(id)
+            && self.behavior.state.filtered.contains(&item_index)
+            && self.model.items[item_index].enabled
         {
             self.select_item(item_index, false, cx);
             self.restore_trigger_focus(window, cx);
@@ -369,22 +384,19 @@ impl SearchSelectorControl {
         self.popup_surface.visible_row_count().clamp(1, 14)
     }
 
-    fn move_highlight_page(&mut self, forward: bool, page_size: usize) {
-        if self.behavior.state.filtered.is_empty() {
-            return;
-        }
-
-        let len = self.behavior.state.filtered.len();
-        let step = page_size.max(1);
-        let current = self.behavior.state.highlighted_filtered.unwrap_or(if forward { 0 } else { len - 1 });
+    // Page distances count visible rows, including disabled ones. Look past a
+    // disabled target in the direction of travel, clamping at the last enabled row.
+    fn move_highlight_to(&mut self, target: usize, forward: bool, cx: &mut Context<Self>) {
+        let visible = &self.behavior.state.filtered;
+        let enabled = |&index: &usize| self.model.items[visible[index]].enabled;
         let next = if forward {
-            (current + step).min(len - 1)
+            (target..visible.len()).find(enabled).or_else(|| (0..target).rev().find(enabled))
         } else {
-            current.saturating_sub(step)
+            (0..=target).rev().find(enabled).or_else(|| (target + 1..visible.len()).find(enabled))
         };
-
-        self.behavior.state.highlighted_filtered = Some(next);
-        self.behavior.state.open = true;
+        self.behavior.state.highlighted_filtered = next;
+        self.sync_popup_highlight_visibility(cx);
+        cx.notify();
     }
 
     fn handle_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -408,15 +420,13 @@ impl SearchSelectorControl {
                 window.prevent_default();
                 cx.stop_propagation();
             }
+            "enter" | "space" | "down" | "arrowdown" if !self.behavior.state.open => {
+                self.open_popup_with_all_items(cx);
+                self.focus_popup_search(window, cx);
+                window.prevent_default();
+                cx.stop_propagation();
+            }
             "down" | "arrowdown" => {
-                if !self.behavior.state.open {
-                    self.open_popup_with_all_items(cx);
-                    self.focus_popup_search(window, cx);
-                    window.prevent_default();
-                    cx.stop_propagation();
-                    return;
-                }
-
                 if !self.behavior.state.filtered.is_empty() {
                     self.behavior.apply(SelectionEvent::MoveNext, &self.model.items);
                     self.sync_popup_highlight_visibility(cx);
@@ -432,37 +442,22 @@ impl SearchSelectorControl {
                 cx.stop_propagation();
                 cx.notify();
             }
-            "pagedown" | "page_down" | "pgdown" if !self.behavior.state.filtered.is_empty() => {
-                self.set_popup_open(true, cx);
-                self.move_highlight_page(true, self.popup_page_size());
-                self.sync_popup_highlight_visibility(cx);
+            key @ ("home" | "end" | "pagedown" | "page_down" | "pgdown" | "pageup" | "page_up" | "pgup")
+                if self.behavior.state.open && !self.behavior.state.filtered.is_empty() =>
+            {
+                let last = self.behavior.state.filtered.len() - 1;
+                let current = self.behavior.state.highlighted_filtered;
+                let (target, forward) = match key {
+                    "home" => (0, true),
+                    "end" => (last, false),
+                    "pagedown" | "page_down" | "pgdown" => {
+                        ((current.unwrap_or(0) + self.popup_page_size()).min(last), true)
+                    }
+                    _ => (current.unwrap_or(last).saturating_sub(self.popup_page_size()), false),
+                };
+                self.move_highlight_to(target, forward, cx);
                 window.prevent_default();
                 cx.stop_propagation();
-                cx.notify();
-            }
-            "pageup" | "page_up" | "pgup" if !self.behavior.state.filtered.is_empty() => {
-                self.set_popup_open(true, cx);
-                self.move_highlight_page(false, self.popup_page_size());
-                self.sync_popup_highlight_visibility(cx);
-                window.prevent_default();
-                cx.stop_propagation();
-                cx.notify();
-            }
-            "home" if !self.behavior.state.filtered.is_empty() => {
-                self.set_popup_open(true, cx);
-                self.behavior.state.highlighted_filtered = Some(0);
-                self.sync_popup_highlight_visibility(cx);
-                window.prevent_default();
-                cx.stop_propagation();
-                cx.notify();
-            }
-            "end" if !self.behavior.state.filtered.is_empty() => {
-                self.set_popup_open(true, cx);
-                self.behavior.state.highlighted_filtered = Some(self.behavior.state.filtered.len() - 1);
-                self.sync_popup_highlight_visibility(cx);
-                window.prevent_default();
-                cx.stop_propagation();
-                cx.notify();
             }
             "enter" if self.behavior.state.open => {
                 let result = self.behavior.apply(SelectionEvent::Submit, &self.model.items);
@@ -486,6 +481,23 @@ impl SearchSelectorControl {
         self.popup_search_textfield.update(cx, |textfield, cx| textfield.set_value("", cx));
         self.filter_popup(SharedString::default(), cx);
         cx.notify();
+    }
+
+    fn accessible_action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.model.enabled {
+            return;
+        }
+        match (action, self.behavior.state.open) {
+            (Action::Click | Action::Expand, false) => {
+                self.open_popup_with_all_items(cx);
+                self.focus_popup_search(window, cx);
+            }
+            (Action::Click | Action::Collapse, true) => {
+                self.close_popup(cx);
+                self.restore_trigger_focus(window, cx);
+            }
+            _ => {}
+        }
     }
 
     fn handle_trigger_click(&mut self, event: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -700,12 +712,6 @@ impl SearchSelectorControl {
         self.close_popup(cx);
     }
 
-    fn set_popup_open(&mut self, open: bool, cx: &mut Context<Self>) -> bool {
-        let was_open = self.behavior.state.open;
-        self.behavior.state.open = open;
-        self.emit_open_changed_if_needed(was_open, false, cx)
-    }
-
     fn emit_open_changed_if_needed(&mut self, was_open: bool, dismissed: bool, cx: &mut Context<Self>) -> bool {
         if was_open == self.behavior.state.open {
             return false;
@@ -739,8 +745,8 @@ impl Focusable for SearchSelectorControl {
     }
 }
 
-impl Render for SearchSelectorControl {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl SearchSelectorControl {
+    fn trigger_root(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         self.disclosure_transition.sync();
         self.disclosure_transition.schedule_frame(window, cx);
         self.presence.sync();
@@ -761,12 +767,6 @@ impl Render for SearchSelectorControl {
         let menu = (self.model.popup_menu)().reading_direction(direction);
         let mut panel = crate::controls::selector_list::PanelGeometry::of(&menu);
         let placeholder = self.model.placeholder.resolve(cx);
-        let search_placeholder = self.model.search_placeholder.resolve(cx);
-        if self.search_placeholder != search_placeholder {
-            self.popup_search_textfield
-                .update(cx, |field, cx| field.set_placeholder(search_placeholder.to_string(), cx));
-            self.search_placeholder = search_placeholder;
-        }
         if self.behavior.state.open && self.model.items.resolve_labels(cx) {
             self.filter_popup(self.behavior.state.query.clone(), cx);
             self.report_highlight(cx);
@@ -817,10 +817,13 @@ impl Render for SearchSelectorControl {
             })
             .collect::<Vec<_>>();
 
-        let item_clicks = (0..visible_indices.len())
-            .map(|index| {
-                Box::new(cx.listener(move |this, event, window, cx| {
-                    this.handle_item_click(index, event, window, cx);
+        let item_clicks = visible_indices
+            .iter()
+            .map(|&source| {
+                // A deferred accessibility action may arrive after the query changed.
+                let id = self.model.items[source].id.clone();
+                Box::new(cx.listener(move |this, _event, window, cx| {
+                    this.handle_item_click(&id, window, cx);
                 })) as SelectorPanelClickHandler
             })
             .collect::<Vec<_>>();
@@ -882,13 +885,19 @@ impl Render for SearchSelectorControl {
             self.popup_surface.sync(cx);
 
             let list_content = if visible_indices.is_empty() {
-                super::super::filtered_list::render_empty_row(
+                let message = self.model.no_matches_text.resolve(cx);
+                let empty = super::super::filtered_list::render_empty_row(
                     "search-selector-empty",
-                    &self.model.no_matches_text.resolve(cx),
+                    &message,
                     &panel,
                     muted_text_color,
                     direction,
-                )
+                );
+                if self.behavior.state.open && !message.is_empty() {
+                    accessibility::status(div().id("search-selector-status"), message).child(empty).into_any_element()
+                } else {
+                    empty
+                }
             } else {
                 self.model
                     .items_template
@@ -901,7 +910,7 @@ impl Render for SearchSelectorControl {
                             visible_indices: &visible_indices,
                             selected_source_index: self.committed_selection,
                             active_visible_index: self.behavior.state.highlighted_filtered,
-                            open: self.presence.should_paint(),
+                            open: self.behavior.state.open,
                             enabled: self.model.enabled,
                             item_template: self.model.item_template.as_ref(),
                             menu: menu.clone(),
@@ -920,7 +929,7 @@ impl Render for SearchSelectorControl {
                     visible_indices: &visible_indices,
                     selected_source_index: self.committed_selection,
                     active_visible_index: self.behavior.state.highlighted_filtered,
-                    open: self.presence.should_paint(),
+                    open: self.behavior.state.open,
                     enabled: self.model.enabled,
                     item_template: self.model.item_template.as_ref(),
                     popup_bounds: self.trigger_bounds,
@@ -952,23 +961,25 @@ impl Render for SearchSelectorControl {
         };
 
         let interaction_state = self.interaction.render_state(self.model.enabled, window);
+        let visual_state = SelectorVisualState {
+            interaction: interaction_state,
+            open: self.behavior.state.open,
+            selected: self.committed_selection.is_some(),
+            invalid: self.model.invalid,
+        };
         let trigger = crate::controls::selector::resolve_selector_trigger(
             &self.model.selector_theme.style().reading_direction(direction),
             self.model.trigger_style,
-            SelectorVisualState {
-                interaction: interaction_state,
-                open: self.behavior.state.open,
-                selected: self.committed_selection.is_some(),
-                invalid: self.model.invalid,
-            },
+            visual_state,
             1.0,
         );
+        let trigger_label = selected_label.unwrap_or(placeholder);
         let render_model = SearchSelectorRenderModel {
             icons: self.model.icons.clone(),
             geometry,
             id: self.model.id.clone(),
-            trigger_label_is_placeholder: selected_label.is_none(),
-            trigger_label: selected_label.unwrap_or(placeholder),
+            trigger_label_is_placeholder: !visual_state.selected,
+            trigger_label: trigger_label.clone(),
             trigger_state: TextFieldState {
                 hovered: interaction_state.hovered,
                 focused: self.behavior.state.open || trigger_focused,
@@ -996,6 +1007,20 @@ impl Render for SearchSelectorControl {
         tip_state.disabled |= self.behavior.state.open;
         let root = self.model.template.render(render_model, handlers, window, cx);
         let root = self.attachments.render(root, tip_state, cx);
+        accessibility::trigger(
+            root,
+            self.model.aria_label.as_ref(),
+            trigger_label,
+            visual_state,
+            cx,
+            Self::accessible_action,
+        )
+    }
+}
+
+impl Render for SearchSelectorControl {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let root = self.trigger_root(window, cx);
         div()
             .when(self.model.full_width, |root| root.w_full().h_full())
             .child(root.track_focus(self.interaction.focus_handle()).capture_key_down(cx.listener(

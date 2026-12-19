@@ -34,6 +34,7 @@ pub struct SearchSelectorModel {
     pub(crate) geometry: crate::theme::stylesheet::SearchSelectorGeometry,
     pub(crate) id: SharedString,
     pub(crate) items: SelectionItems,
+    pub(crate) aria_label: Option<UiText>,
     pub(crate) placeholder: UiText,
     pub(crate) search_placeholder: UiText,
     pub(crate) no_matches_text: UiText,
@@ -68,6 +69,7 @@ pub struct SearchSelectorBuilder {
 
     pub(crate) model: SearchSelectorModel,
     pub(crate) initial_selected_id: Option<SharedString>,
+    pub(crate) search_aria_label: Option<UiText>,
 }
 
 impl SearchSelectorBuilder {
@@ -216,12 +218,14 @@ impl SearchSelectorBuilder {
             callbacks: Default::default(),
 
             initial_selected_id: None,
+            search_aria_label: None,
             model: SearchSelectorModel {
                 motion: Default::default(),
                 icons: crate::theme::stylesheet::CommonStylesheet::sdk_default().icons.clone(),
                 geometry: crate::theme::stylesheet::SearchSelectorGeometry::sdk(),
                 id: id.into(),
                 items: SelectionItems::plain(items),
+                aria_label: None,
                 placeholder: "".into(),
                 search_placeholder: "".into(),
                 no_matches_text: "".into(),
@@ -274,6 +278,18 @@ impl SearchSelectorBuilder {
 
     pub fn items(mut self, items: impl IntoIterator<Item = SelectionItem>) -> Self {
         self.model.items = SelectionItems::plain(items);
+        self
+    }
+
+    /// Name the trigger independently of its placeholder and committed selection.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(label.into());
+        self
+    }
+
+    /// Name the popup's editable filter independently of the trigger.
+    pub fn search_aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.search_aria_label = Some(label.into());
         self
     }
 

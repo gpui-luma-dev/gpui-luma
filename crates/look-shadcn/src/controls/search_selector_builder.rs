@@ -8,6 +8,7 @@ use xgpui_luma::controls::search_selector::{
     SearchSelectorTemplate, SelectionItem,
 };
 use xgpui_luma::controls::selector::SelectorTriggerStyle;
+use xgpui_luma::prelude::UiText;
 use crate::look::{ShadcnLook, resolve_look_from};
 use crate::size::ShadcnSize;
 
@@ -176,12 +177,30 @@ impl SearchSelector {
         self
     }
 
-    pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    /// Name the selector independently of its selected value.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.builder = self.builder.aria_label(label);
+        self
+    }
+
+    /// Name the editable filter in the popup.
+    pub fn search_aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.builder = self.builder.search_aria_label(label);
+        self
+    }
+
+    /// Message to show when the filter has no results.
+    pub fn no_matches_text(mut self, text: impl Into<UiText>) -> Self {
+        self.builder = self.builder.no_matches_text(text);
+        self
+    }
+
+    pub fn placeholder(mut self, placeholder: impl Into<UiText>) -> Self {
         self.builder = self.builder.placeholder(placeholder);
         self
     }
 
-    pub fn search_placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    pub fn search_placeholder(mut self, placeholder: impl Into<UiText>) -> Self {
         self.builder = self.builder.search_placeholder(placeholder);
         self
     }

@@ -3,11 +3,11 @@ use crate::infra::focus_report::ReportsFocus as _;
 use crate::infra::attachments::{AttachmentHost, AttachmentTarget};
 use std::sync::Arc;
 use crate::infra::label::UiText;
-use gpui::accesskit::{Action, HasPopup, Invalid};
+use gpui::accesskit::Action;
 
 use gpui::{
-    App, Bounds, ClickEvent, Context, Div, Element, EventEmitter, FocusOutEvent, Focusable, IntoElement,
-    MouseDownEvent, MouseUpEvent, Pixels, Render, Role, SharedString, Stateful, Window, div, prelude::*,
+    App, Bounds, ClickEvent, Context, Div, EventEmitter, FocusOutEvent, Focusable, IntoElement, MouseDownEvent,
+    MouseUpEvent, Pixels, Render, SharedString, Stateful, Window, div, prelude::*,
 };
 
 use super::{SelectorBuilder, SelectorPlacement, SelectorRenderModel, SelectorTemplateHandlers};
@@ -372,44 +372,15 @@ where
         let handlers = self.template_handlers(cx);
         let root = self.model.template.render(&model, handlers, window, cx);
         let root = self.attachments.render(root, tip_state, cx);
-        self.accessible_trigger(root, label, cx)
-    }
-
-    fn accessible_trigger(&self, root: Stateful<Div>, label: SharedString, cx: &Context<Self>) -> Stateful<Div> {
-        // Respect a custom template that supplies its own accessible tree.
-        if root.a11y_role() != Some(Role::ComboBox) {
-            return root;
-        }
-        let enabled = self.model.enabled;
-        let invalid = self.model.invalid;
-        let name = self.model.aria_label.as_ref().map(|text| text.resolve(cx)).filter(|name| !name.is_empty());
-        let mut root = root
-            .when_some(name, |root, name| root.aria_label(name))
-            .aria_expanded(self.open)
-            .a11y_synthetic_children(move |tree| {
-                let node = tree.parent_node();
-                node.set_has_popup(HasPopup::Listbox);
-                if !enabled {
-                    node.set_disabled();
-                }
-                if invalid {
-                    node.set_invalid(Invalid::True);
-                }
-            });
-        if self.selected_index.is_some() {
-            root = root.aria_value(label);
-        } else if !label.is_empty() {
-            root = root.aria_placeholder(label);
-        }
-        if enabled {
-            for action in [Action::Click, if self.open { Action::Collapse } else { Action::Expand }] {
-                let owner = cx.weak_entity();
-                root = root.on_a11y_action(action, move |_, window, cx| {
-                    let _ = owner.update(cx, |selector, cx| selector.accessible_action(action, window, cx));
-                });
-            }
-        }
-        root
+        let state = model.visual_state;
+        super::super::accessibility::trigger(
+            root,
+            self.model.aria_label.as_ref(),
+            label,
+            state,
+            cx,
+            Self::accessible_action,
+        )
     }
 
     fn accessible_action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
@@ -894,7 +865,7 @@ mod tests {
     #[test]
     fn accessible_trigger_keeps_name_hint_and_selection_separate() {
         use crate::infra::popup_placement::{LayoutDirection, layout_direction, set_layout_direction};
-        use gpui::accesskit::Node;
+        use gpui::{Element, Role, accesskit::Node};
         use crate::infra::label::Label;
 
         let message = |en: &'static str, ar: &'static str| {

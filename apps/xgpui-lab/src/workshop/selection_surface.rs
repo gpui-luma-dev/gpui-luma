@@ -759,8 +759,10 @@ fn search_selector_trigger(theme: Theme, pinned: Option<StateSet>) -> Arc<dyn Se
 
 fn search_quality(id: impl Into<SharedString>, descriptions: bool) -> search_selector::SearchSelectorBuilder {
     search_selector::SearchSelectorBuilder::from_selector_items(id, selector_items(descriptions))
+        .aria_label(messages::msg_image_quality())
         .placeholder(messages::msg_select_quality())
-        .search_placeholder(messages::msg_search_quality())
+        .search_aria_label(messages::msg_search_quality())
+        .search_placeholder(messages::msg_search_quality_hint())
         .no_matches_text(messages::msg_no_matches())
 }
 
@@ -1580,8 +1582,9 @@ mod tests {
             (surface.control.clone(), surface.options.language.clone())
         });
         control.update(cx, |control, cx| control.set_selected_id("standard", cx));
-        let at = cx.debug_bounds("workshop-surface-control").unwrap().center();
-        cx.simulate_click(at, Default::default());
+        cx.update(|window, cx| control.read(cx).focus_handle(cx).focus(window, cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("space");
         cx.run_until_parked();
         let row = "workshop-sdk-search-selector-label-0";
         let description = "workshop-sdk-search-selector-description-0";
