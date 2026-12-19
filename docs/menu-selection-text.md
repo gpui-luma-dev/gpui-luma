@@ -141,6 +141,40 @@ and applies its overrides after the SDK chooses the font size. Its
 context-free `resolve_style()` previews localized text at the single-letter
 size. LSS and serialization are unchanged.
 
+## Tooltip
+
+```rust
+button.help(msg_tooltip_help(), cx);
+
+let tip = Tooltip::new(msg_tooltip_help()).shortcut(msg_tooltip_shortcut());
+another_button.tooltip(tip, cx);
+```
+
+Attach once. The owner resolves the message and optional hint together on
+each render. The same text supplies the accessible description and the
+bubble. The control keeps its accessible name. Clearing help restores the
+control's own description. A blank message suppresses help and a blank
+shortcut leaves no gap.
+
+```lss
+tooltip { shortcut_position = { ltr: right, rtl: left } }
+```
+
+Use `left` or `right` to pin the shortcut. The message wraps and aligns
+with the app language independently. Above and below still describe the
+bubble's placement relative to its target.
+
+The SDK, Radix and Shadcn share this behavior. Strings still work. Build
+tooltip configurations on the UI thread because `UiText` can retain a
+localization callback. Custom templates receive resolved strings and
+`TooltipRenderModel::shortcut_position`. Code constructing that model by
+hand needs the new field. For standalone previews, pass a binding with
+the current reading direction to `resolve_tooltip` and use `from_resolved`.
+Serialization is unchanged.
+
+In app-lab, hover or keyboard-focus the Copy style button in Test mode.
+Design mode and the matrix show the open bubble.
+
 ## Text Field
 
 ```rust

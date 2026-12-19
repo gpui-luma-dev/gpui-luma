@@ -1027,10 +1027,6 @@ impl crate::infra::attachments::TooltipEntityExt for gpui::Entity<ComboBoxContro
         self.read(cx).textfield.clone().with_tooltip_theme(theme, cx);
         self
     }
-    fn help(self, text: impl Into<SharedString>, cx: &mut App) -> Self {
-        self.read(cx).textfield.clone().help(text, cx);
-        self
-    }
     fn tooltip(self, config: crate::controls::tooltip::Tooltip, cx: &mut App) -> Self {
         self.read(cx).textfield.clone().tooltip(config, cx);
         self

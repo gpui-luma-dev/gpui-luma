@@ -150,6 +150,10 @@ badge-legacy = قديم
 
 callout-shipping-delay = قد يستغرق توصيل الطلبات إلى منطقتك وقتًا أطول هذا الأسبوع. تابع حالة طلبك عبر رابط التتبع.
 
+tooltip-target = نسخ التنسيق
+tooltip-help = انسخ تنسيق النص المحدد لاستخدامه في مكان آخر.
+tooltip-shortcut = Ctrl+Shift+C
+
 avatar-initial = قَ
 avatar-first-name = قَمر
 avatar-initials = جَخ

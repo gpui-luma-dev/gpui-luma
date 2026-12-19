@@ -1,9 +1,5 @@
-//! SDK display decorations on the design surface page (issue #393): Card, Avatar, Callout and Tooltip (its
-//! bubble drawn open by the SDK's own renderer). Each `.lss`
-//! has no states, so the page offers its stylesheet and a single matrix cell, like Badge.
-//!
-//! Card, Avatar and Callout are the SDK's own elements (Avatar and Callout since #397), each drawn from its
-//! `.lss` bound to the page's theme.
+//! SDK display workspaces. Tooltip uses a real attachment in Test mode and
+//! the same open bubble in Design mode and the state matrix.
 
 use std::sync::Arc;
 
@@ -15,7 +11,9 @@ use xgpui_luma::controls::badge::Badge;
 use xgpui_luma::controls::card::{self, Card, StyledCard};
 use xgpui_luma::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
 use xgpui_luma_l10n::L10nExt;
-use xgpui_luma::controls::tooltip::{TooltipRenderModel, bubble, resolve_tooltip};
+use xgpui_luma::controls::button::{Button, StyledButtonTemplate};
+use xgpui_luma::controls::tooltip::{StyledTooltipTheme, Tooltip, TooltipRenderModel, bubble, resolve_tooltip};
+use xgpui_luma::prelude::TooltipEntityExt;
 use xgpui_luma::style::lss::Theme;
 use xgpui_luma::style::{StyleBinding, ThemeSource};
 
@@ -103,12 +101,27 @@ fn callout(theme: &Theme, show_icon: bool) -> AnyElement {
     div().w(px(320.)).child(message).into_any_element()
 }
 
-/// A tooltip bubble drawn open by the SDK's own renderer, with a shortcut after its text.
-fn tooltip(theme: &Theme) -> AnyElement {
+fn tooltip_target(theme: &Theme, shortcut: bool, cx: &mut Context<DecorationHost>) -> Entity<Button> {
+    let tip = Tooltip::new(msg_tooltip_help()).theme(Arc::new(StyledTooltipTheme::new(binding("tooltip", theme))));
+    let tip = if shortcut {
+        tip.shortcut(msg_tooltip_shortcut())
+    } else {
+        tip
+    };
+    Button::new("workshop-tooltip-target")
+        .label(msg_tooltip_target())
+        .icon(LucideIcon::Copy)
+        .template(Arc::new(StyledButtonTemplate::new(theme.clone())))
+        .spawn(cx)
+        .tooltip(tip, cx)
+}
+
+fn tooltip_preview(theme: &Theme, shortcut: bool, cx: &App) -> AnyElement {
+    let style = binding("tooltip", theme).reading_direction(ReadingDirection::of(cx));
     bubble(&TooltipRenderModel::from_resolved(
-        &resolve_tooltip(&binding("tooltip", theme)),
-        "Copy styling".into(),
-        Some("Ctrl+Shift+C".into()),
+        &resolve_tooltip(&style),
+        cx.tr_message(msg_tooltip_help()),
+        shortcut.then(|| cx.tr_message(msg_tooltip_shortcut())),
     ))
 }
 
@@ -117,7 +130,7 @@ enum Decoration {
     Avatar(Photo),
     Card { title: bool, description: bool },
     Callout { icon: bool },
-    Tooltip,
+    Tooltip { shortcut: bool },
 }
 
 impl Decoration {
@@ -126,13 +139,14 @@ impl Decoration {
             Self::Avatar(photo) => avatars(theme, photo),
             Self::Card { title, description } => card(theme, title, description, cx),
             Self::Callout { icon } => callout(theme, icon),
-            Self::Tooltip => tooltip(theme),
+            Self::Tooltip { shortcut } => tooltip_preview(theme, shortcut, cx),
         }
     }
 }
 
-/// Draws a passive decoration from the theme last bound; decorations are elements, so the page needs a view.
+/// Keep the tooltip target across renders, including a change of language.
 struct DecorationHost {
+    target: Option<Entity<Button>>,
     theme: Option<Theme>,
     example: Decoration,
     selector: &'static str,
@@ -141,13 +155,15 @@ struct DecorationHost {
 impl Render for DecorationHost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let selector = self.selector;
-        div()
-            .debug_selector(move || selector.into())
-            .children(self.theme.as_ref().map(|theme| self.example.draw(theme, cx)))
+        let root = div().debug_selector(move || selector.into());
+        match &self.target {
+            Some(target) => root.child(target.clone()),
+            None => root.children(self.theme.as_ref().map(|theme| self.example.draw(theme, cx))),
+        }
     }
 }
 
-/// A passive decoration page: no states, no input, no events.
+/// A display page with no editable interaction states.
 pub(super) struct DecorationSurface {
     title: &'static str,
     host: Entity<DecorationHost>,
@@ -167,7 +183,7 @@ impl DecorationSurface {
         example: Decoration,
         cx: &mut Context<ControlSide>,
     ) -> Box<Self> {
-        let host = cx.new(|_| DecorationHost { theme: None, example, selector });
+        let host = cx.new(|_| DecorationHost { theme: None, example, selector, target: None });
         Box::new(Self { title, host, options: None })
     }
 
@@ -222,8 +238,34 @@ impl DecorationSurface {
         surface
     }
 
-    pub(super) fn make_tooltip(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        Self::make("Tooltip", "workshop-sdk-tooltip", Decoration::Tooltip, cx)
+    pub(super) fn make_tooltip(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let mut surface = Self::make("Tooltip", "workshop-sdk-tooltip", Decoration::Tooltip { shortcut: true }, cx);
+        let language = language_picker("tooltip", look, cx);
+        let position =
+            position_picker("tooltip-shortcut-position", "Shortcut position", look, cx, |side, value, cx| {
+                side.set_root_property("shortcut_position", value, cx);
+            });
+        let picker = position.selector.clone();
+        let host = surface.host.clone();
+        let content = Choice::new(
+            "tooltip-content",
+            "Content",
+            look,
+            labels(&["Message", "Message + shortcut"]),
+            1,
+            cx,
+            move |_, index, cx| {
+                let shortcut = index == 1;
+                picker.update(cx, |picker, cx| picker.set_enabled(shortcut, cx));
+                host.update(cx, |host, cx| {
+                    host.example = Decoration::Tooltip { shortcut };
+                    cx.notify();
+                });
+                cx.notify();
+            },
+        );
+        surface.options = Some(DisplayOptions { language, content, position: Some(position) });
+        surface
     }
 
     pub(super) fn make_callout(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
@@ -288,14 +330,18 @@ impl SurfaceControl for DecorationSurface {
         )
     }
 
-    fn bind(&self, theme: Theme, _pinned: Option<&StateSet>, cx: &mut App) {
+    fn bind(&self, theme: Theme, pinned: Option<&StateSet>, cx: &mut App) {
         self.host.update(cx, |host, cx| {
+            host.target = match host.example {
+                Decoration::Tooltip { shortcut } if pinned.is_none() => Some(tooltip_target(&theme, shortcut, cx)),
+                _ => None,
+            };
             host.theme = Some(theme);
             cx.notify();
         });
     }
 
-    /// A decoration takes no input.
+    /// Binding the Design preview removes the live target.
     fn set_enabled(&self, _enabled: bool, _cx: &mut App) {}
 
     fn template_states(&self) -> Vec<&'static str> {
@@ -444,6 +490,91 @@ mod tests {
         cx.run_until_parked();
         assert!(cx.update(|_, cx| position.selector.read(cx).is_enabled()));
         assert!(!icon_left(cx));
+    }
+
+    #[test]
+    fn tooltip_tracks_language_while_open_and_uses_the_design_settings_in_test_and_matrix() {
+        use crate::workshop::surface_page::WorkMode;
+        use gpui::Focusable;
+        use std::time::Duration;
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "tooltip");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (host, language, content, position) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<DecorationSurface>().unwrap();
+            let options = surface.options.as_ref().unwrap();
+            (
+                surface.host.clone(),
+                options.language.clone(),
+                options.content.clone(),
+                options.position.clone().unwrap(),
+            )
+        });
+        let shortcut_left = |cx: &mut gpui::VisualTestContext| {
+            let text = cx.debug_bounds("tooltip-text").expect("tooltip message");
+            let shortcut = cx.debug_bounds("tooltip-shortcut").expect("shortcut");
+            let bubble = cx.debug_bounds("tooltip-bubble").unwrap();
+            assert!(text.size.height > shortcut.size.height, "long help wraps: {text:?}, {shortcut:?}");
+            assert!((bubble.size.width - px(260.)).abs() <= px(1.), "long help uses max_width: {bubble:?}");
+            shortcut.left() < text.left()
+        };
+        assert!(cx.debug_bounds("workshop-surface-design-options").is_none());
+        assert!(cx.debug_bounds("tooltip-bubble").is_none());
+        let center = cx.debug_bounds("workshop-sdk-tooltip").unwrap().center();
+        cx.simulate_mouse_move(center, None, gpui::Modifiers::default());
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(500));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("tooltip-text").is_some(), "hover at {center:?} opens the attached tooltip");
+        assert!(!shortcut_left(cx));
+        let before = cx.debug_bounds("workshop-sdk-tooltip");
+        cx.update(|_, cx| language.select(1, cx));
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(250));
+        cx.run_until_parked();
+        assert!(
+            cx.debug_bounds("tooltip-text").is_some(),
+            "changing locale keeps help visible, owner {before:?} -> {:?}",
+            cx.debug_bounds("workshop-sdk-tooltip")
+        );
+        assert!(shortcut_left(cx));
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("tooltip-bubble").is_none());
+
+        side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("workshop-surface-design-options").is_some());
+        for (index, rtl_left, ltr_left) in [(0, true, false), (1, false, true), (2, true, true), (3, false, false)] {
+            cx.update(|_, cx| position.select(index, cx));
+            cx.run_until_parked();
+            assert_eq!(shortcut_left(cx), rtl_left);
+            cx.update(|_, cx| language.select(0, cx));
+            cx.run_until_parked();
+            assert_eq!(shortcut_left(cx), ltr_left);
+            cx.update(|_, cx| language.select(1, cx));
+            cx.run_until_parked();
+        }
+        cx.update(|_, cx| content.select(0, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("tooltip-shortcut").is_none());
+        assert!(!cx.update(|_, cx| position.selector.read(cx).is_enabled()));
+        side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Test, cx));
+        cx.run_until_parked();
+        cx.simulate_mouse_move(gpui::point(px(2.), px(2.)), None, gpui::Modifiers::default());
+        cx.simulate_keystrokes("right");
+        cx.update(|window, cx| {
+            let button = host.read(cx).target.as_ref().unwrap();
+            button.read(cx).focus_handle(cx).focus(window, cx);
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("tooltip-text").is_some());
+        assert!(cx.debug_bounds("tooltip-shortcut").is_none());
+        side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+        cx.update(|_, cx| content.select(1, cx));
+        side.update(cx, |side, cx| side.show_matrix(cx));
+        cx.run_until_parked();
+        assert!(!shortcut_left(cx), "fixed right in Arabic");
     }
 
     #[test]

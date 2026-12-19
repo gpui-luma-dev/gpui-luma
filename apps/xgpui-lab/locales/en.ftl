@@ -150,6 +150,10 @@ badge-legacy = Legacy
 
 callout-shipping-delay = Deliveries to your region may take longer this week. Check your tracking link for updates.
 
+tooltip-target = Copy style
+tooltip-help = Copy the formatting of the selected text to use it elsewhere.
+tooltip-shortcut = Ctrl+Shift+C
+
 avatar-initial = Q
 avatar-first-name = Quinn
 avatar-initials = JG

@@ -128,7 +128,7 @@ impl SidebarMenuItemBuilder {
     }
 
     /// Attach help to this navigation item in either sidebar presentation.
-    pub fn help(self, text: impl Into<SharedString>) -> Self {
+    pub fn help(self, text: impl Into<crate::infra::label::UiText>) -> Self {
         self.tooltip(crate::controls::tooltip::Tooltip::new(text))
     }
 

@@ -14,7 +14,7 @@ pub mod segmented;
 
 /// Resolve and align each wrapping message independently, including mixed-script headers.
 #[derive(IntoElement)]
-struct Message(UiText);
+pub(crate) struct Message(pub(crate) UiText);
 
 impl RenderOnce for Message {
     fn render(self, window: &mut gpui::Window, cx: &mut gpui::App) -> impl IntoElement {
