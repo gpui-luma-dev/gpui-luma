@@ -37,6 +37,7 @@ pub struct ComboBoxModel {
     pub(crate) geometry: crate::theme::stylesheet::ComboBoxGeometry,
     pub(crate) id: SharedString,
     pub(crate) items: SelectionItems,
+    pub(crate) clear_aria_label: Option<UiText>,
     pub(crate) placeholder: UiText,
     pub(crate) no_matches_text: UiText,
     pub(crate) enabled: bool,
@@ -67,6 +68,7 @@ pub struct ComboBoxModel {
 pub struct ComboBoxBuilder {
     callbacks: crate::infra::callbacks::EventCallbacks<crate::controls::combobox::ComboBoxEvent>,
 
+    pub(crate) aria_label: Option<UiText>,
     pub(crate) model: ComboBoxModel,
 }
 
@@ -213,12 +215,14 @@ impl ComboBoxBuilder {
         Self {
             callbacks: Default::default(),
 
+            aria_label: None,
             model: ComboBoxModel {
                 motion: Default::default(),
                 icons: crate::theme::stylesheet::CommonStylesheet::sdk_default().icons.clone(),
                 geometry: crate::theme::stylesheet::ComboBoxGeometry::sdk(),
                 id: id.into(),
                 items: SelectionItems::plain(items),
+                clear_aria_label: None,
                 placeholder: "".into(),
                 no_matches_text: "".into(),
                 enabled: true,
@@ -269,6 +273,18 @@ impl ComboBoxBuilder {
 
     pub fn items(mut self, items: impl IntoIterator<Item = SelectionItem>) -> Self {
         self.model.items = SelectionItems::plain(items);
+        self
+    }
+
+    /// Name the editable field independently of its value and placeholder.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.aria_label = Some(label.into());
+        self
+    }
+
+    /// Name the clear button when it is visible.
+    pub fn clear_aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.model.clear_aria_label = Some(label.into());
         self
     }
 

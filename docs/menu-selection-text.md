@@ -1400,10 +1400,28 @@ ComboBoxBuilder::from_selector_items("quality", [
         .selected(true),
     SelectorItem::new("standard").label(msg_standard()),
 ])
+.aria_label(msg_image_quality())
+.clear_aria_label(msg_clear_selection())
 .placeholder(msg_select_quality())
 .no_matches_text(msg_no_matches())
 .spawn(cx)
 ```
+
+The editable field owns focus and the expand and collapse actions. Its
+accessible name stays independent of the typed text and the placeholder.
+Supply `.clear_aria_label()` to expose the visible clear button by name.
+The popup reports the highlighted option separately from the committed
+selection and announces the localized empty state.
+
+Down opens the list. While open, Home, End, Page Up and Page Down skip
+disabled results. Escape dismisses the list and preserves the query. When
+closed, these navigation keys leave the popup closed for text editing.
+
+The SDK and both looks accept the optional names. Existing builder calls
+and serialized styles require no migration. Custom templates can apply
+`(handlers.clear_button_accessibility)(button)` to the clear button.
+Code constructing `ComboBoxTemplateHandlers` directly can use
+`..Default::default()` for the new handler.
 
 The field displays the selected title. Only the popup shows descriptions.
 Changing language translates the selected title. During editing, the field

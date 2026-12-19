@@ -181,6 +181,32 @@ impl SelectionBehavior {
         SubmitResult::None
     }
 
+    /// Home, End and paging operate on visible rows only while the popup is open.
+    pub(super) fn navigate_list(&mut self, key: &str, items: &[SelectionItem], page_size: usize) -> bool {
+        let visible = &self.state.filtered;
+        if !self.state.open || visible.is_empty() {
+            return false;
+        }
+        let last = visible.len() - 1;
+        let current = self.state.highlighted_filtered;
+        let (target, forward) = match key {
+            "home" | "homekey" => (0, true),
+            "end" | "endkey" => (last, false),
+            "pagedown" | "page_down" | "pgdown" => ((current.unwrap_or(0) + page_size).min(last), true),
+            "pageup" | "page_up" | "pgup" => (current.unwrap_or(last).saturating_sub(page_size), false),
+            _ => return false,
+        };
+        // Pages include disabled rows. Search past a disabled target in the
+        // direction of travel, clamping to the last enabled row at the edge.
+        let enabled = |&index: &usize| items[visible[index]].enabled;
+        self.state.highlighted_filtered = if forward {
+            (target..visible.len()).find(enabled).or_else(|| (0..target).rev().find(enabled))
+        } else {
+            (0..=target).rev().find(enabled).or_else(|| (target + 1..visible.len()).find(enabled))
+        };
+        true
+    }
+
     fn move_highlight(&mut self, items: &[SelectionItem], next: bool) {
         if self.state.filtered.is_empty() {
             return;

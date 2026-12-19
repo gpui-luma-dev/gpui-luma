@@ -5,6 +5,63 @@ use gpui::{Focusable, TestAppContext, div, prelude::*};
 use super::super::behavior::SelectionItem;
 
 #[test]
+fn closed_popup_leaves_home_end_and_paging_to_the_editor() {
+    let mut app = TestAppContext::single();
+    let (combo, cx) = app.add_window_view(|window, cx| {
+        window.activate_window();
+        ComboBoxControl::from_builder(
+            ComboBoxBuilder::new("editor", [SelectionItem::new("a", "Alpha")]).motion_enabled(false),
+            cx,
+        )
+    });
+    cx.update(|window, app| combo.read(app).textfield.read(app).focus_handle(app).focus(window, app));
+    cx.run_until_parked();
+    cx.simulate_input("Al");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    for key in ["end", "pageup", "pagedown", "home"] {
+        cx.simulate_keystrokes(key);
+        cx.run_until_parked();
+        cx.update(|_, app| assert!(!combo.read(app).behavior.state.open, "{key}"));
+    }
+    cx.simulate_input("X");
+    cx.run_until_parked();
+    cx.update(|_, app| assert_eq!(combo.read(app).textfield.read(app).value(), "XAl"));
+}
+
+#[test]
+fn open_popup_skips_disabled_edges_and_page_targets() {
+    let mut app = TestAppContext::single();
+    let (combo, cx) = app.add_window_view(|window, cx| {
+        window.activate_window();
+        let items = std::iter::once(SelectionItem::new("other", "Other"))
+            .chain((0..7).map(|i| SelectionItem::new(i.to_string(), format!("Match {i}")).enabled(i == 1 || i == 5)));
+        let builder = ComboBoxBuilder::new("navigate", items)
+            .max_visible_rows(2)
+            .min_visible_rows(1)
+            .motion_enabled(false);
+        ComboBoxControl::from_builder(builder, cx)
+    });
+    cx.update(|window, app| combo.read(app).textfield.read(app).focus_handle(app).focus(window, app));
+    cx.run_until_parked();
+    cx.simulate_input("Match");
+    cx.run_until_parked();
+    for (key, target) in [("end", "5"), ("home", "1"), ("pagedown", "5"), ("pageup", "1")] {
+        cx.simulate_keystrokes(key);
+        cx.run_until_parked();
+        cx.update(|_, app| {
+            let control = combo.read(app);
+            assert_eq!(control.behavior.highlighted_id(&control.model.items).as_deref(), Some(target), "{key}");
+            assert!(control.selected_id().is_none());
+        });
+    }
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    cx.update(|_, app| assert_eq!(combo.read(app).selected_id().unwrap().as_ref(), "1"));
+}
+
+#[test]
 fn disabled_rows_preserve_click_targets_after_filtering() {
     for query in ["", "Match"] {
         for (target, selector_id) in [("a", "option-a"), ("c", "option-c")] {
@@ -130,6 +187,10 @@ fn no_matches_keeps_the_query_open_and_blur_restores_the_commit() {
 #[test]
 fn locale_changes_replace_only_committed_titles_and_never_commit_an_edit() {
     use crate::infra::label::{Label, UiText};
+    use gpui::{
+        Element, Role,
+        accesskit::{Action, Node},
+    };
 
     struct Language(bool);
     impl gpui::Global for Language {}
@@ -153,6 +214,8 @@ fn locale_changes_replace_only_committed_titles_and_never_commit_an_edit() {
                 SelectorItem::new("b").label(Label::new(text("Beta", "بيتا")).description("Details")),
             ],
         )
+        .aria_label(text("Quality", "الجودة"))
+        .clear_aria_label(text("Clear", "مسح"))
         .placeholder(text("Choose", "اختر"))
         .motion_enabled(false);
         ComboBoxControl::from_builder(builder, cx)
@@ -165,10 +228,30 @@ fn locale_changes_replace_only_committed_titles_and_never_commit_an_edit() {
         });
         cx.run_until_parked();
     };
+    let inspect = |cx: &mut gpui::VisualTestContext| {
+        combo.update(cx, |control, cx| {
+            let field = control.textfield.update(cx, |field, cx| field.accessible_node(cx));
+            let clear = control.clear_button_accessibility(cx)(div().id("clear"));
+            assert_eq!(clear.a11y_role(), Some(Role::Button));
+            let mut button = Node::new(Role::Button);
+            clear.write_a11y_info(&mut button);
+            (field, button)
+        })
+    };
+    let (field, clear) = inspect(cx);
+    assert_eq!(field.label(), Some("Quality"));
+    assert_eq!(field.placeholder(), Some("Choose"));
+    assert_eq!(field.value(), Some("Alpha"));
+    assert_eq!(field.is_expanded(), Some(false));
+    assert!(field.supports_action(Action::Expand));
+    assert_eq!(clear.label(), Some("Clear"));
+    assert!(clear.supports_action(Action::Click));
     language(true, cx);
+    let (field, clear) = inspect(cx);
+    assert_eq!(field.placeholder(), Some("اختر"));
+    assert_eq!(clear.label(), Some("مسح"));
     cx.update(|window, app| {
         let control = combo.read(app);
-        assert_eq!(control.placeholder.as_ref(), "اختر");
         let field = control.textfield.read(app);
         assert_eq!(field.value(), "ألفا");
         field.focus_handle(app).focus(window, app);
@@ -179,6 +262,12 @@ fn locale_changes_replace_only_committed_titles_and_never_commit_an_edit() {
     cx.simulate_input("Beta");
     cx.run_until_parked();
     language(true, cx);
+    let (field, _) = inspect(cx);
+    assert_eq!(field.label(), Some("الجودة"));
+    assert_eq!(field.value(), Some("Beta"));
+    assert_eq!(field.is_expanded(), Some(true));
+    assert!(field.supports_action(Action::Collapse));
+    assert!(!field.supports_action(Action::Expand));
     cx.update(|window, app| {
         let control = combo.read(app);
         assert!(control.behavior.state.open);
@@ -193,6 +282,11 @@ fn locale_changes_replace_only_committed_titles_and_never_commit_an_edit() {
         assert_eq!(control.textfield.read(app).value(), "ألفا");
         assert_eq!(control.selected_id().unwrap().as_ref(), "a");
     });
+    combo.update(cx, |control, cx| control.set_enabled(false, cx));
+    let (field, clear) = inspect(cx);
+    assert_eq!(field.is_expanded(), Some(false));
+    assert!(!field.supports_action(Action::Expand));
+    assert!(!clear.supports_action(Action::Click));
 }
 
 #[test]

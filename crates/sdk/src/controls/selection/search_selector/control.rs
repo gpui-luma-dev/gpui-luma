@@ -384,21 +384,6 @@ impl SearchSelectorControl {
         self.popup_surface.visible_row_count().clamp(1, 14)
     }
 
-    // Page distances count visible rows, including disabled ones. Look past a
-    // disabled target in the direction of travel, clamping at the last enabled row.
-    fn move_highlight_to(&mut self, target: usize, forward: bool, cx: &mut Context<Self>) {
-        let visible = &self.behavior.state.filtered;
-        let enabled = |&index: &usize| self.model.items[visible[index]].enabled;
-        let next = if forward {
-            (target..visible.len()).find(enabled).or_else(|| (0..target).rev().find(enabled))
-        } else {
-            (0..=target).rev().find(enabled).or_else(|| (target + 1..visible.len()).find(enabled))
-        };
-        self.behavior.state.highlighted_filtered = next;
-        self.sync_popup_highlight_visibility(cx);
-        cx.notify();
-    }
-
     fn handle_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if !self.model.enabled {
             return;
@@ -442,22 +427,11 @@ impl SearchSelectorControl {
                 cx.stop_propagation();
                 cx.notify();
             }
-            key @ ("home" | "end" | "pagedown" | "page_down" | "pgdown" | "pageup" | "page_up" | "pgup")
-                if self.behavior.state.open && !self.behavior.state.filtered.is_empty() =>
-            {
-                let last = self.behavior.state.filtered.len() - 1;
-                let current = self.behavior.state.highlighted_filtered;
-                let (target, forward) = match key {
-                    "home" => (0, true),
-                    "end" => (last, false),
-                    "pagedown" | "page_down" | "pgdown" => {
-                        ((current.unwrap_or(0) + self.popup_page_size()).min(last), true)
-                    }
-                    _ => (current.unwrap_or(last).saturating_sub(self.popup_page_size()), false),
-                };
-                self.move_highlight_to(target, forward, cx);
+            key if self.behavior.navigate_list(key, &self.model.items, self.popup_page_size()) => {
+                self.sync_popup_highlight_visibility(cx);
                 window.prevent_default();
                 cx.stop_propagation();
+                cx.notify();
             }
             "enter" if self.behavior.state.open => {
                 let result = self.behavior.apply(SelectionEvent::Submit, &self.model.items);
@@ -885,19 +859,14 @@ impl SearchSelectorControl {
             self.popup_surface.sync(cx);
 
             let list_content = if visible_indices.is_empty() {
-                let message = self.model.no_matches_text.resolve(cx);
-                let empty = super::super::filtered_list::render_empty_row(
+                super::super::filtered_list::render_empty_status(
                     "search-selector-empty",
-                    &message,
+                    self.model.no_matches_text.resolve(cx),
                     &panel,
                     muted_text_color,
                     direction,
-                );
-                if self.behavior.state.open && !message.is_empty() {
-                    accessibility::status(div().id("search-selector-status"), message).child(empty).into_any_element()
-                } else {
-                    empty
-                }
+                    self.behavior.state.open,
+                )
             } else {
                 self.model
                     .items_template

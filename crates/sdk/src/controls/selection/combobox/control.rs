@@ -11,7 +11,7 @@ use gpui::{
 };
 
 use crate::infra::popup_placement::PopupSpace;
-use crate::infra::label::ReadingDirection;
+use crate::infra::label::{ReadingDirection, UiText};
 use super::super::{filtered_list, item::SelectionItems};
 use crate::controls::selector::SelectorItem;
 use crate::controls::selector_list::{SelectorPanelClickHandler, SelectorPanelHoverHandler, fit_list_popup};
@@ -79,7 +79,6 @@ pub struct ComboBoxControl {
     committed_selection: Option<usize>,
     // Typed text can equal a title without being a committed choice.
     editing: bool,
-    placeholder: SharedString,
     text_insets: (f32, f32),
     open_popup_on_next_focus: bool,
     presence: OverlayPresence,
@@ -88,6 +87,12 @@ pub struct ComboBoxControl {
 }
 
 impl EventEmitter<ComboBoxEvent> for ComboBoxControl {}
+
+impl Focusable for ComboBoxControl {
+    fn focus_handle(&self, cx: &App) -> gpui::FocusHandle {
+        self.textfield.read(cx).focus_handle(cx)
+    }
+}
 
 impl ComboBoxControl {
     #[allow(clippy::new_ret_no_self)]
@@ -108,7 +113,6 @@ impl ComboBoxControl {
         let motion = builder.model.motion.profile().clone();
         let motion_enabled = builder.model.motion.enabled();
         let model = builder.model;
-        let placeholder = model.placeholder.resolve(cx);
         let committed_selection = model.items.initial_selection();
         let mut behavior = SelectionBehavior::new();
         if let Some(index) = committed_selection {
@@ -117,15 +121,21 @@ impl ComboBoxControl {
         }
 
         let textfield = text_selection::new(format!("{}-textfield", model.id))
-            .placeholder(placeholder.clone())
+            .placeholder(model.placeholder.clone())
             .value(behavior.state.query.clone())
             .enabled(model.enabled)
             .full_width(model.full_width)
             .clean_on_escape(model.clean_on_escape)
-            .propagate_home_end_to_parent(true)
             .template(model.textfield_template.clone())
             .spawn(cx);
-        textfield.update(cx, |textfield, cx| textfield.set_invalid(model.invalid, cx));
+        let owner = cx.weak_entity();
+        textfield.update(cx, |field, cx| {
+            field.set_invalid(model.invalid, cx);
+            field.set_aria_label(builder.aria_label, cx);
+            field.attach_listbox(move |expanded, window, cx| {
+                let _ = owner.update(cx, |combo, cx| combo.set_expanded(expanded, window, cx));
+            });
+        });
 
         let mut popup_surface =
             PopupScrollSurface::new(format!("{}-popup-surface", model.id), model.scrollbar_template.clone(), cx);
@@ -161,7 +171,6 @@ impl ComboBoxControl {
             last_keyboard_event: SharedString::from("none"),
             committed_selection,
             editing: false,
-            placeholder,
             text_insets: (0., 0.),
             open_popup_on_next_focus: false,
             presence: OverlayPresence::with_motion(false, motion_enabled, motion.presence.clone()),
@@ -208,8 +217,10 @@ impl ComboBoxControl {
             }
             if was_open {
                 self.behavior.state.filtered = (0..self.model.items.len()).collect();
-                self.behavior.state.highlighted_filtered =
-                    self.committed_selection.or_else(|| self.model.items.iter().position(|item| item.enabled));
+                self.behavior.state.highlighted_filtered = self
+                    .committed_selection
+                    .filter(|&i| self.model.items[i].enabled)
+                    .or_else(|| self.model.items.iter().position(|item| item.enabled));
             }
         }
         self.behavior.state.open = was_open;
@@ -354,13 +365,14 @@ impl ComboBoxControl {
         }
     }
 
-    fn handle_item_click(&mut self, index: usize, event: &ClickEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        if !self.model.enabled || event.is_keyboard() || !self.behavior.state.open {
+    fn handle_item_click(&mut self, id: &SharedString, cx: &mut Context<Self>) {
+        if !self.model.enabled || !self.behavior.state.open {
             return;
         }
 
-        if let Some(item_index) = self.behavior.state.filtered.get(index).copied()
-            && self.model.items.get(item_index).is_some_and(|item| item.enabled)
+        if let Some(item_index) = self.model.items.index_by_id(id)
+            && self.behavior.state.filtered.contains(&item_index)
+            && self.model.items[item_index].enabled
         {
             self.select_item(item_index, false, cx);
         }
@@ -368,23 +380,6 @@ impl ComboBoxControl {
 
     fn popup_page_size(&self) -> usize {
         self.popup_surface.visible_row_count().clamp(1, 14)
-    }
-
-    fn move_highlight_page(&mut self, forward: bool, page_size: usize) {
-        if self.behavior.state.filtered.is_empty() {
-            return;
-        }
-
-        let len = self.behavior.state.filtered.len();
-        let step = page_size.max(1);
-        let current = self.behavior.state.highlighted_filtered.unwrap_or(if forward { 0 } else { len - 1 });
-        let next = if forward {
-            (current + step).min(len - 1)
-        } else {
-            current.saturating_sub(step)
-        };
-
-        self.behavior.state.highlighted_filtered = Some(next);
     }
 
     fn handle_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -400,11 +395,7 @@ impl ComboBoxControl {
 
         match event.keystroke.key.as_str() {
             "escape" => {
-                let was_open = self.behavior.state.open;
-                // Escape dismisses the list without changing the field or its editing state.
-                self.behavior.state.open = false;
-                self.behavior.state.highlighted_filtered = None;
-                self.emit_open_changed_if_needed(was_open, true, cx);
+                self.set_expanded(false, window, cx);
                 window.prevent_default();
                 cx.stop_propagation();
                 cx.notify();
@@ -432,33 +423,7 @@ impl ComboBoxControl {
                 cx.stop_propagation();
                 cx.notify();
             }
-            "pagedown" | "page_down" | "pgdown" if !self.behavior.state.filtered.is_empty() => {
-                self.set_popup_open(true, cx);
-                self.move_highlight_page(true, self.popup_page_size());
-                self.sync_popup_highlight_visibility(cx);
-                window.prevent_default();
-                cx.stop_propagation();
-                cx.notify();
-            }
-            "pageup" | "page_up" | "pgup" if !self.behavior.state.filtered.is_empty() => {
-                self.set_popup_open(true, cx);
-                self.move_highlight_page(false, self.popup_page_size());
-                self.sync_popup_highlight_visibility(cx);
-                window.prevent_default();
-                cx.stop_propagation();
-                cx.notify();
-            }
-            "home" if !self.behavior.state.filtered.is_empty() => {
-                self.set_popup_open(true, cx);
-                self.behavior.state.highlighted_filtered = Some(0);
-                self.sync_popup_highlight_visibility(cx);
-                window.prevent_default();
-                cx.stop_propagation();
-                cx.notify();
-            }
-            "end" if !self.behavior.state.filtered.is_empty() => {
-                self.set_popup_open(true, cx);
-                self.behavior.state.highlighted_filtered = Some(self.behavior.state.filtered.len() - 1);
+            key if self.behavior.navigate_list(key, &self.model.items, self.popup_page_size()) => {
                 self.sync_popup_highlight_visibility(cx);
                 window.prevent_default();
                 cx.stop_propagation();
@@ -466,6 +431,34 @@ impl ComboBoxControl {
             }
             _ => {}
         }
+    }
+
+    fn clear_button_accessibility(&self, cx: &Context<Self>) -> super::template::ComboBoxClearAccessibility {
+        let Some(name) = self.model.clear_aria_label.as_ref().map(|text| text.resolve(cx)).filter(|s| !s.is_empty())
+        else {
+            return Box::new(std::convert::identity);
+        };
+        let enabled = self.model.enabled;
+        let owner = cx.weak_entity();
+        Box::new(move |button| {
+            let button = button.role(gpui::Role::Button).aria_label(name);
+            if !enabled {
+                return button.a11y_synthetic_children(|tree| {
+                    let node = tree.parent_node();
+                    node.set_disabled();
+                    // GPUI also advertises a click for the template's pointer listener.
+                    node.remove_action(gpui::accesskit::Action::Click);
+                });
+            }
+            button.on_a11y_action(gpui::accesskit::Action::Click, move |_, window, cx| {
+                let _ = owner.update(cx, |combo, cx| {
+                    if combo.model.enabled && !combo.behavior.state.query.is_empty() {
+                        combo.clear(cx);
+                        combo.focus_handle(cx).focus(window, cx);
+                    }
+                });
+            })
+        })
     }
 
     fn handle_clear_click(&mut self, event: &ClickEvent, _window: &mut Window, cx: &mut Context<Self>) {
@@ -506,29 +499,28 @@ impl ComboBoxControl {
     }
 
     fn handle_trigger_click(&mut self, event: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.model.enabled || event.is_keyboard() {
+        if self.model.enabled && !event.is_keyboard() {
+            self.set_expanded(!self.behavior.state.open, window, cx);
+            cx.stop_propagation();
+        }
+    }
+
+    fn set_expanded(&mut self, expanded: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.model.enabled || self.behavior.state.open == expanded {
             return;
         }
-
-        if self.behavior.state.open {
-            let was_open = self.behavior.state.open;
+        if !expanded {
             self.behavior.state.open = false;
             self.behavior.state.highlighted_filtered = None;
             self.open_popup_on_next_focus = false;
-            self.emit_open_changed_if_needed(was_open, true, cx);
-            cx.stop_propagation();
+            self.emit_open_changed_if_needed(true, true, cx);
             cx.notify();
-            return;
-        }
-
-        if self.is_textfield_focused(cx) {
+        } else if self.is_textfield_focused(cx) {
             self.open_popup_with_all_items(cx);
         } else {
             self.open_popup_on_next_focus = true;
-            self.textfield.read(cx).focus_handle(cx).focus(window, cx);
+            self.focus_handle(cx).focus(window, cx);
         }
-
-        cx.stop_propagation();
     }
 
     fn handle_trigger_mouse_down(&mut self, event: &MouseDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
@@ -600,6 +592,17 @@ impl ComboBoxControl {
         if policy.boundary.consumes(moved) {
             cx.stop_propagation();
         }
+    }
+
+    /// Replace or remove the field name without changing the query.
+    pub fn set_aria_label(&mut self, label: Option<UiText>, cx: &mut Context<Self>) {
+        self.textfield.update(cx, |field, cx| field.set_aria_label(label, cx));
+    }
+
+    /// Replace or remove the clear button name.
+    pub fn set_clear_aria_label(&mut self, label: Option<UiText>, cx: &mut Context<Self>) {
+        self.model.clear_aria_label = label;
+        cx.notify();
     }
 
     pub fn set_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
@@ -688,12 +691,6 @@ impl ComboBoxControl {
         }
     }
 
-    fn set_popup_open(&mut self, open: bool, cx: &mut Context<Self>) -> bool {
-        let was_open = self.behavior.state.open;
-        self.behavior.state.open = open;
-        self.emit_open_changed_if_needed(was_open, false, cx)
-    }
-
     fn emit_open_changed_if_needed(&mut self, was_open: bool, dismissed: bool, cx: &mut Context<Self>) -> bool {
         if was_open == self.behavior.state.open {
             return false;
@@ -703,6 +700,7 @@ impl ComboBoxControl {
 
         use crate::infra::attachments::AttachmentTarget;
         self.textfield.update(cx, |field, cx| {
+            field.set_listbox_expanded(self.behavior.state.open);
             field.attachments_mut().set_blocked(self.behavior.state.open);
             if self.behavior.state.open {
                 field.attachments().dismiss(cx);
@@ -744,10 +742,6 @@ impl Render for ComboBoxControl {
             self.textfield.update(cx, |field, cx| field.set_overrides(overrides, cx));
         }
         let placeholder = self.model.placeholder.resolve(cx);
-        if self.placeholder != placeholder {
-            self.textfield.update(cx, |field, cx| field.set_placeholder(placeholder.to_string(), cx));
-            self.placeholder = placeholder;
-        }
         if self.behavior.state.open || self.editing {
             if self.model.items.resolve_labels(cx) {
                 self.refresh_field(cx);
@@ -773,19 +767,17 @@ impl Render for ComboBoxControl {
             let mut text_font = font(".SystemUIFont");
             text_font.weight = textfield_typography.weight;
             let placeholder_run = TextRun {
-                len: self.placeholder.len(),
+                len: placeholder.len(),
                 font: text_font,
                 color: muted_text_color,
                 background_color: None,
                 underline: None,
                 strikethrough: None,
             };
-            let placeholder_line = window.text_system().shape_line(
-                self.placeholder.clone(),
-                px(textfield_typography.size),
-                &[placeholder_run],
-                None,
-            );
+            let placeholder_line =
+                window
+                    .text_system()
+                    .shape_line(placeholder, px(textfield_typography.size), &[placeholder_run], None);
             let placeholder_width = placeholder_line.width().as_f32();
 
             let textfield_side_padding =
@@ -805,10 +797,13 @@ impl Render for ComboBoxControl {
             })
             .collect::<Vec<_>>();
 
-        let item_clicks = (0..visible_indices.len())
-            .map(|index| {
-                Box::new(cx.listener(move |this, event, window, cx| {
-                    this.handle_item_click(index, event, window, cx);
+        let item_clicks = visible_indices
+            .iter()
+            .map(|&source| {
+                // A delayed action must still identify the same option after filtering.
+                let id = self.model.items[source].id.clone();
+                Box::new(cx.listener(move |this, _, _, cx| {
+                    this.handle_item_click(&id, cx);
                 })) as SelectorPanelClickHandler
             })
             .collect::<Vec<_>>();
@@ -854,12 +849,13 @@ impl Render for ComboBoxControl {
             self.popup_surface.sync(cx);
 
             let list_content = if visible_indices.is_empty() {
-                filtered_list::render_empty_row(
+                filtered_list::render_empty_status(
                     "combobox-empty",
-                    &self.model.no_matches_text.resolve(cx),
+                    self.model.no_matches_text.resolve(cx),
                     &panel,
                     muted_text_color,
                     direction,
+                    self.behavior.state.open,
                 )
             } else {
                 self.model
@@ -872,7 +868,7 @@ impl Render for ComboBoxControl {
                             visible_indices: &visible_indices,
                             selected_source_index: self.committed_selection,
                             active_visible_index: self.behavior.state.highlighted_filtered,
-                            open: self.presence.should_paint(),
+                            open: self.behavior.state.open,
                             enabled: self.model.enabled,
                             item_template: self.model.item_template.as_ref(),
                             menu: menu.clone(),
@@ -890,7 +886,7 @@ impl Render for ComboBoxControl {
                     visible_indices: &visible_indices,
                     selected_source_index: self.committed_selection,
                     active_visible_index: self.behavior.state.highlighted_filtered,
-                    open: self.presence.should_paint(),
+                    open: self.behavior.state.open,
                     enabled: self.model.enabled,
                     item_template: self.model.item_template.as_ref(),
                     popup_bounds: self.trigger_bounds,
@@ -913,6 +909,7 @@ impl Render for ComboBoxControl {
             // The popup surface owns wheel dispatch, even outside the trigger bounds.
             scroll_wheel: Box::new(|_, _, _| {}),
             clear_click: Box::new(cx.listener(Self::handle_clear_click)),
+            clear_button_accessibility: self.clear_button_accessibility(cx),
             trigger_click: Box::new(cx.listener(Self::handle_trigger_click)),
             trigger_mouse_down: Box::new(cx.listener(Self::handle_trigger_mouse_down)),
             trigger_bounds: Box::new(cx.listener(Self::handle_trigger_bounds)),
@@ -950,13 +947,17 @@ impl Render for ComboBoxControl {
         };
 
         let root = self.model.template.render(render_model, handlers, window, cx);
-        // Escape closes an open list before the text field can take it as "clear".
+        // An open list handles navigation before the editor moves the caret or clears the query.
         div()
             .when(self.model.full_width, |root| root.w_full())
             .flex()
             .flex_col()
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if this.behavior.state.open && event.keystroke.key == "escape" {
+                if this.behavior.state.open
+                    && (event.keystroke.key == "escape"
+                        || (event.keystroke.modifiers == gpui::Modifiers::default()
+                            && matches!(event.keystroke.key.as_str(), "home" | "end" | "homekey" | "endkey")))
+                {
                     this.handle_key_down(event, window, cx);
                 }
             }))

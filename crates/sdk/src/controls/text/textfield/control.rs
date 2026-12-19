@@ -59,7 +59,16 @@ impl Render for TextFieldDrag {
     }
 }
 
+type ListboxAction = dyn Fn(bool, &mut Window, &mut App);
+
+struct ListboxPopup {
+    expanded: bool,
+    // The field keeps the listener while each rendered action needs its own handle.
+    set_expanded: std::rc::Rc<ListboxAction>,
+}
+
 pub struct TextFieldControl {
+    listbox: Option<ListboxPopup>,
     attachments: AttachmentHost,
     model: TextFieldModel,
     state: TextFieldState,
@@ -96,6 +105,7 @@ impl TextFieldControl {
         let state = TextFieldState { cursor: builder.model.value.chars().count(), ..Default::default() };
 
         let mut this = Self {
+            listbox: None,
             attachments: AttachmentHost::with_accessible_role(gpui::Role::TextInput),
             model: builder.model,
             state,
@@ -346,6 +356,18 @@ impl TextFieldControl {
         }
     }
 
+    /// Keep the editable value, focus and popup actions on one accessibility node.
+    pub(crate) fn attach_listbox(&mut self, set_expanded: impl Fn(bool, &mut Window, &mut App) + 'static) {
+        self.attachments.set_accessible_role(gpui::Role::EditableComboBox);
+        self.listbox = Some(ListboxPopup { expanded: false, set_expanded: std::rc::Rc::new(set_expanded) });
+    }
+
+    pub(crate) fn set_listbox_expanded(&mut self, expanded: bool) {
+        if let Some(listbox) = &mut self.listbox {
+            listbox.expanded = expanded;
+        }
+    }
+
     fn input_root(
         &self,
         input_root: gpui::Stateful<gpui::Div>,
@@ -366,6 +388,19 @@ impl TextFieldControl {
             )
             .track_focus(&self.focus_handle)
             .tab_stop(self.model.enabled && self.model.tab_stop);
+        let input_root = if let Some(listbox) = &self.listbox
+            && gpui::Element::a11y_role(&input_root) == Some(gpui::Role::EditableComboBox)
+        {
+            use gpui::accesskit::Action;
+            let expand = !listbox.expanded;
+            input_root.aria_expanded(listbox.expanded).when(self.model.enabled, |root| {
+                let set_expanded = listbox.set_expanded.clone();
+                let action = if expand { Action::Expand } else { Action::Collapse };
+                root.on_a11y_action(action, move |_, window, cx| set_expanded(expand, window, cx))
+            })
+        } else {
+            input_root
+        };
         field::accessible(
             input_root,
             self.model.value.clone(),
@@ -1072,8 +1107,13 @@ impl TextFieldControl {
     pub(crate) fn accessible_node(&self, cx: &Context<Self>) -> gpui::accesskit::Node {
         use gpui::{Element, Role, accesskit::Node};
         let root = self.input_root(div().id("probe"), &self.model.placeholder.resolve(cx), cx);
-        assert_eq!(root.a11y_role(), Some(Role::TextInput));
-        let mut node = Node::new(Role::TextInput);
+        let role = if self.listbox.is_some() {
+            Role::EditableComboBox
+        } else {
+            Role::TextInput
+        };
+        assert_eq!(root.a11y_role(), Some(role));
+        let mut node = Node::new(role);
         root.write_a11y_info(&mut node);
         node
     }

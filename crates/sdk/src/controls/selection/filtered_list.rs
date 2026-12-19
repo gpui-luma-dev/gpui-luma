@@ -31,6 +31,22 @@ pub(super) fn render_empty_row(
         .into_any_element()
 }
 
+pub(super) fn render_empty_status(
+    id: &'static str,
+    text: SharedString,
+    panel: &crate::controls::selector_list::PanelGeometry,
+    muted_text_color: Hsla,
+    direction: LayoutDirection,
+    open: bool,
+) -> AnyElement {
+    let empty = render_empty_row(id, &text, panel, muted_text_color, direction);
+    if open && !text.is_empty() {
+        accessibility::status(div().id(id), text).child(empty).into_any_element()
+    } else {
+        empty
+    }
+}
+
 /// Scrolling, placement and row layout all need the same stride, including in mixed lists.
 pub(super) fn row_height(style: &MenuStyle, items: &[SelectionItem], visible: &[usize]) -> f32 {
     if visible.iter().any(|&index| items.get(index).is_some_and(|item| item.description.is_some())) {
@@ -50,7 +66,7 @@ pub(super) struct FilteredList<'a> {
     pub active_visible_index: Option<usize>,
     pub enabled: bool,
     pub trailing_icon_size: Option<f32>,
-    pub expose_listbox: bool,
+    pub open: bool,
 }
 
 pub(super) struct FilteredRow<'a> {
@@ -76,16 +92,14 @@ pub(super) fn render(
     let mark = crate::infra::icon::SelectionStatusIcons::default().selected;
     let height = row_height(&style, model.items, model.visible_indices);
 
-    let mut root = div()
+    let root = div()
         .id((model.menu_id.clone(), 0usize))
         .relative()
         .flex()
         .flex_col()
         .w_full()
         .p(px(style.panel().number("padding")));
-    if model.expose_listbox {
-        root = accessibility::listbox(root, model.visible_indices.len(), true, model.active_visible_index);
-    }
+    let mut root = accessibility::listbox(root, model.visible_indices.len(), model.open, model.active_visible_index);
     let mut clicks = item_clicks.into_iter();
 
     for (visible_index, (source_index, hover)) in model.visible_indices.iter().copied().zip(item_hovers).enumerate() {
@@ -123,14 +137,7 @@ pub(super) fn render(
         });
 
         let mut row = style
-            .row(
-                div().id(if model.expose_listbox {
-                    item.id.clone().into()
-                } else {
-                    gpui::ElementId::from(("row", visible_index))
-                }),
-                color,
-            )
+            .row(div().id(item.id.clone()), color)
             .flex_shrink_0()
             .min_h(px(height))
             .when(check_left, |row| row.flex_row_reverse())
@@ -139,9 +146,7 @@ pub(super) fn render(
                 crate::controls::selector_list::render_selection_checkmark(selected, color, style.icon_size(), &mark),
             ));
 
-        if model.expose_listbox {
-            row = accessibility::option(row, label, visible_index, selected, enabled_item, active);
-        }
+        row = accessibility::option(row, label, visible_index, selected, enabled_item, active);
         if enabled_item {
             row = row.cursor_pointer().on_hover(hover).hover({
                 let hover_background = colors.hover_background;
@@ -154,11 +159,7 @@ pub(super) fn render(
             }
 
             if let Some(click) = click {
-                row = if model.expose_listbox {
-                    accessibility::option_click(row, click)
-                } else {
-                    row.on_click(click)
-                };
+                row = accessibility::option_click(row, click);
             }
         } else {
             row = crate::style::fade(row, style.disabled_opacity());

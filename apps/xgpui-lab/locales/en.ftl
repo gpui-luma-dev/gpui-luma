@@ -5,6 +5,7 @@ quality = High quality
 display = Always-on display
     .description = Show the time on the lock screen.
 image-quality = Image quality
+clear-selection = Clear selection
 select-quality = Select image quality
 automatic = Automatic
 standard = Standard

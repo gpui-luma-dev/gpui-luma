@@ -610,6 +610,8 @@ pub(super) struct ComboBoxSurface {
 fn quality_combo(id: impl Into<SharedString>, descriptions: bool) -> combobox::ComboBoxBuilder {
     let [high, standard, original, saver] = selector_items(descriptions);
     combobox::ComboBoxBuilder::from_selector_items(id, [high.selected(true), standard, original, saver])
+        .aria_label(messages::msg_image_quality())
+        .clear_aria_label(messages::msg_clear_selection())
         .placeholder(messages::msg_select_quality())
         .no_matches_text(messages::msg_no_matches())
 }
@@ -1461,6 +1463,18 @@ mod tests {
         let field = cx.debug_bounds("workshop-surface-control").unwrap();
         cx.simulate_click(field.center(), Default::default());
         cx.run_until_parked();
+        cx.simulate_keystrokes("down end");
+        cx.run_until_parked();
+        cx.simulate_keystrokes("pageup pagedown");
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let events = side.read(cx).events_text(cx);
+            assert!(events.contains("data-saver"), "{events}");
+            assert!(!events.contains("original"), "{events}");
+        });
+        cx.simulate_keystrokes("escape home end pageup pagedown");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("workshop-sdk-combobox-label-0").is_none());
         cx.simulate_keystrokes("secondary-a");
         cx.simulate_input("standard");
         cx.run_until_parked();

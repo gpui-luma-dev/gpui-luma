@@ -3,7 +3,7 @@ use std::sync::{Arc, OnceLock};
 
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, ScrollEvent,
-    SharedString, Window, div, prelude::*, px,
+    SharedString, Stateful, Window, div, prelude::*, px,
 };
 
 use crate::motion::overlay_presence::OverlayPresence;
@@ -16,7 +16,11 @@ pub type ComboBoxTriggerMouseDownHandler = Box<dyn Fn(&MouseDownEvent, &mut Wind
 pub type ComboBoxTriggerBoundsHandler = Box<dyn Fn(&Bounds<Pixels>, &mut Window, &mut App) + 'static>;
 pub type ComboBoxTemplateModifier = Box<dyn Fn(AnyElement, &mut App) -> AnyElement + Send + Sync + 'static>;
 
+pub type ComboBoxClearAccessibility = Box<dyn FnOnce(Stateful<gpui::Div>) -> Stateful<gpui::Div>>;
+
 pub struct ComboBoxTemplateHandlers {
+    /// Apply the optional accessible name and activation to the clear button.
+    pub clear_button_accessibility: ComboBoxClearAccessibility,
     pub key_down: ComboBoxKeyDownHandler,
     pub scroll_wheel: ComboBoxScrollWheelHandler,
     pub clear_click: ComboBoxClearClickHandler,
@@ -36,6 +40,7 @@ impl Default for ComboBoxTemplateHandlers {
         Self {
             key_down: Box::new(noop_key_down),
             scroll_wheel: Box::new(noop_scroll_wheel),
+            clear_button_accessibility: Box::new(std::convert::identity),
             clear_click: Box::new(noop_click),
             trigger_click: Box::new(noop_click),
             trigger_mouse_down: Box::new(noop_mouse_down),
@@ -148,6 +153,7 @@ impl ComboBoxTemplate for DefaultComboBoxTemplate {
             key_down,
             scroll_wheel,
             clear_click,
+            clear_button_accessibility,
             trigger_click,
             trigger_mouse_down,
             trigger_bounds,
@@ -210,12 +216,12 @@ impl ComboBoxTemplate for DefaultComboBoxTemplate {
                     })
                     .when(model.show_clear_button && !model.query_is_empty, |row| {
                         row.child(
-                            button(
+                            clear_button_accessibility(button(
                                 "combobox-clear",
                                 layout.clear_left,
                                 layout.clear_inset,
                                 crate::theme::stylesheet::IconRole::Clear,
-                            )
+                            ))
                             .on_click(clear_click),
                         )
                     }),
