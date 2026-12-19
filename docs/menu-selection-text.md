@@ -321,6 +321,36 @@ In app-lab, choose a gradient in Color Slider, then Multiple stops. Click
 the track to add a stop, use Tab to move between stops and Delete to remove
 the active stop. At least two stops remain.
 
+## Color Field, Triangle and Wheel
+
+```rust
+ColorFieldState::saturation_value_triangle("fill", hsv, 16.)
+    .aria_label(msg_color_triangle())
+    .axis_labels(msg_color_saturation(), msg_color_value())
+    .value_text(|color| msg_field_sv_value(
+        (color.s * 100.).round(),
+        (color.v * 100.).round(),
+    ))
+```
+
+The field is one keyboard Tab stop. Its accessible group has two adjustable
+sliders in model order. Supply names and a color description with the three
+optional builders above. Names and values resolve in the current language.
+Each accessibility adjustment that changes the color emits one `ValueChanged`
+and one `Commit`. Disabled fields expose their values without actions.
+
+The first channel runs left to right and the second bottom to top before
+rotation. Hue uses degrees and the other channels use percentages. Wheels
+use hue and radius. A zero radius retains the hue. A triangle limits each
+channel to the positions available at the current value of the other one.
+Rotation changes the picture and pointer mapping. Arrows move on screen.
+Reading direction leaves the picture and input coordinates unchanged.
+
+These additions belong to `xgpui-luma-color` and work across looks. Existing
+calls and serialized colors need no migration. When a supplied color lands
+outside the domain, the constructor and setters project it to the thumb's
+position. Use `set_hsv` for live changes. No LSS changes are required.
+
 ## Tooltip
 
 ```rust

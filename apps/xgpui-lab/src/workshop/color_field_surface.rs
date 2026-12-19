@@ -15,7 +15,12 @@ use std::sync::Arc;
 use gpui::{AnyElement, AnyView, App, AppContext as _, Context, Entity, SharedString, Subscription, Window, div};
 use gpui::{prelude::*, px};
 use xgpui_luma::controls::control_group::{ControlGroup, ControlGroupEvent, ControlGroupItem};
-use xgpui_luma::controls::slider::Slider;
+use xgpui_luma::controls::slider::{self, Slider};
+use xgpui_luma::infra::label::UiText;
+use xgpui_luma_l10n::{L10nExt, Message};
+use xgpui_luma_look_radix::{SliderSize, slider_template_for};
+use crate::lab_controls::Choice;
+use super::choice_labels::{language_picker, messages::*};
 use xgpui_luma::style::lss::{PartId, Theme};
 use xgpui_luma::style::{PartRead, StyleBinding, ThemeSource};
 use xgpui_luma_color::color_field::{
@@ -43,7 +48,7 @@ const ROTATION_RANGE: std::ops::Range<f32> = 0.0..360.0;
 const BASE: Hsv = Hsv { h: 210., s: 0.7, v: 0.85, a: 1. };
 
 /// A color model the page offers: its id, label, and the model.
-type ModelOption = (&'static str, &'static str, fn() -> Arc<dyn ColorFieldModel2D>);
+type ModelOption = (&'static str, fn() -> UiText, fn() -> Arc<dyn ColorFieldModel2D>);
 
 /// How the field is drawn.
 const DRAWS: [(ColorFieldRenderer, &str, &str); 2] = [
@@ -86,10 +91,10 @@ impl FieldShape for RectField {
         Arc::new(RectDomain)
     }
     const MODELS: &'static [ModelOption] = &[
-        ("sv", "Sat · Value", || Arc::new(SvAtHueModel)),
-        ("hv", "Hue · Value", || Arc::new(HvAtSaturationModel)),
-        ("hs", "Hue · Sat", || Arc::new(HsAtValueModel)),
-        ("hsl", "HSL", || Arc::new(HueSaturationLightnessModel)),
+        ("sv", || msg_field_sv().into(), || Arc::new(SvAtHueModel)),
+        ("hv", || msg_field_hv().into(), || Arc::new(HvAtSaturationModel)),
+        ("hs", || msg_field_hs().into(), || Arc::new(HsAtValueModel)),
+        ("hsl", || "HSL".into(), || Arc::new(HueSaturationLightnessModel)),
     ];
     const STAGE: (f32, f32) = (240., 180.);
     const SQUARE: bool = false;
@@ -105,7 +110,7 @@ impl FieldShape for TriangleField {
     fn domain() -> Arc<dyn FieldDomain2D> {
         Arc::new(TriangleDomain::up())
     }
-    const MODELS: &'static [ModelOption] = &[("sv", "Sat · Value", || Arc::new(SvAtHueModel))];
+    const MODELS: &'static [ModelOption] = &[("sv", || msg_field_sv().into(), || Arc::new(SvAtHueModel))];
     const STAGE: (f32, f32) = (220., 220.);
     const SQUARE: bool = true;
     const CELL: (f32, f32) = (100., 100.);
@@ -121,11 +126,11 @@ impl FieldShape for WheelField {
         Arc::new(CircleDomain)
     }
     const MODELS: &'static [ModelOption] = &[
-        ("hsv", "HSV", || Arc::new(HueSaturationWheelModel)),
-        ("white", "White mix", || Arc::new(WhiteMixHueWheelModel)),
-        ("hsl", "HSL", || Arc::new(HslWheelModel)),
-        ("gamma", "Gamma HSV", || Arc::new(GammaCorrectedHsvWheelModel)),
-        ("oklch", "OKLCH", || Arc::new(OklchWheelModel)),
+        ("hsv", || "HSV".into(), || Arc::new(HueSaturationWheelModel)),
+        ("white", || msg_field_white().into(), || Arc::new(WhiteMixHueWheelModel)),
+        ("hsl", || "HSL".into(), || Arc::new(HslWheelModel)),
+        ("gamma", || msg_field_gamma().into(), || Arc::new(GammaCorrectedHsvWheelModel)),
+        ("oklch", || "OKLCH".into(), || Arc::new(OklchWheelModel)),
     ];
     const STAGE: (f32, f32) = (220., 220.);
     const SQUARE: bool = true;
@@ -188,6 +193,28 @@ struct Picked {
 }
 
 impl Picked {
+    fn axes<K: FieldShape>(&self) -> [fn() -> Message<'static>; 2] {
+        match (K::ID, K::MODELS[self.model.get()].0) {
+            (_, "sv") => [msg_color_saturation, msg_color_value],
+            (_, "hv") => [msg_color_hue, msg_color_value],
+            ("field", "hsl") => [msg_color_hue, msg_color_lightness],
+            ("wheel", "white" | "gamma" | "oklch") => [msg_color_hue, msg_field_radius],
+            _ => [msg_color_hue, msg_color_saturation],
+        }
+    }
+
+    fn description<K: FieldShape>(&self, hsv: Hsv) -> Message<'static> {
+        let percent = |value: f32| (value * 100.).round();
+        let hue = hsv.h.round();
+        match (K::ID, K::MODELS[self.model.get()].0) {
+            (_, "sv") => msg_field_sv_value(percent(hsv.s), percent(hsv.v)),
+            (_, "hv") => msg_field_hv_value(hue, percent(hsv.v)),
+            ("field", "hsl") => msg_field_hl_value(hue, percent(1. - HueSaturationLightnessModel.uv_from_hsv(&hsv).1)),
+            ("wheel", "white" | "gamma" | "oklch") => msg_field_hr_value(hue, percent(hsv.s)),
+            _ => msg_field_hs_value(hue, percent(hsv.s)),
+        }
+    }
+
     /// Give `field` the picked model, renderer and thumb position.
     fn apply<K: FieldShape>(&self, field: &mut ColorFieldState, cx: &mut Context<ColorFieldState>) {
         field.set_model((K::MODELS[self.model.get()].2)(), cx);
@@ -213,6 +240,7 @@ impl Design {
 
 pub(super) struct ColorFieldSurface<K: FieldShape> {
     field: Entity<ColorFieldState>,
+    language: Choice,
     picked: Rc<Picked>,
     /// The State matrix cells' fields, by cell id.
     cells: RefCell<HashMap<SharedString, Entity<ColorFieldState>>>,
@@ -242,11 +270,25 @@ fn bind_field(field: &Entity<ColorFieldState>, design: &Design, cx: &mut App) {
 
 impl<K: FieldShape> ColorFieldSurface<K> {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let language = language_picker(K::ID, look, cx);
         let picked =
             Rc::new(Picked { model: Cell::new(0), draw: Cell::new(0), thumb: Cell::new(0), rotation: Cell::new(0.) });
         let field = cx.new(|cx| {
+            let name = match K::ID {
+                "triangle" => msg_color_triangle(),
+                "wheel" => msg_color_wheel(),
+                _ => msg_color_field(),
+            };
+            let axis = |index: usize| {
+                let picked = picked.clone();
+                UiText::localized(move |cx| cx.tr_message(picked.axes::<K>()[index]()))
+            };
+            let selection = picked.clone();
             let mut field =
-                ColorFieldState::new(format!("workshop-color-{}", K::ID), BASE, K::domain(), (K::MODELS[0].2)());
+                ColorFieldState::new(format!("workshop-color-{}", K::ID), BASE, K::domain(), (K::MODELS[0].2)())
+                    .aria_label(name)
+                    .axis_labels(axis(0), axis(1))
+                    .value_text(move |hsv| selection.description::<K>(hsv));
             picked.apply::<K>(&mut field, cx);
             field
         });
@@ -269,7 +311,7 @@ impl<K: FieldShape> ColorFieldSurface<K> {
         );
         let model_picker = toggle_group(
             "model",
-            K::MODELS.iter().map(|&(id, label, _)| ControlGroupItem::new(id).label(label)).collect(),
+            K::MODELS.iter().map(|&(id, label, _)| ControlGroupItem::new(id).label(label())).collect(),
             K::MODELS[0].0,
         );
         let thumb_picker = toggle_group(
@@ -298,9 +340,13 @@ impl<K: FieldShape> ColorFieldSurface<K> {
 
         let rotation_slider = {
             let (field, picked) = (field.clone(), picked.clone());
-            xgpui_luma_look_radix::Slider::new(format!("workshop-surface-color-{}-rotation", K::ID))
-                .look(look.as_ref())
-                .size(xgpui_luma_look_radix::SliderSize::One)
+            let size = SliderSize::One;
+            let look = look.with_size(size.control_size());
+            slider::new(format!("workshop-surface-color-{}-rotation", K::ID))
+                .motion_defaults(look.motion_defaults().slider)
+                .template(slider_template_for(&look, Default::default(), size))
+                .aria_label(msg_field_rotation())
+                .value_text(msg_color_degrees)
                 .range(ROTATION_RANGE)
                 .step(1.)
                 .value(0.)
@@ -326,6 +372,7 @@ impl<K: FieldShape> ColorFieldSurface<K> {
         );
         Box::new(Self {
             field,
+            language,
             picked,
             cells: RefCell::default(),
             draw_picker,
@@ -366,6 +413,15 @@ impl<K: FieldShape> ColorFieldSurface<K> {
 /// Set `cell` to `index` when there is one; whether it was.
 fn set(cell: &Cell<usize>, index: Option<usize>) -> bool {
     index.map(|index| cell.set(index)).is_some()
+}
+
+#[derive(gpui::IntoElement)]
+struct FieldText(Message<'static>);
+
+impl gpui::RenderOnce for FieldText {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        cx.tr_message(self.0)
+    }
 }
 
 impl<K: FieldShape> SurfaceControl for ColorFieldSurface<K> {
@@ -449,7 +505,16 @@ impl<K: FieldShape> SurfaceControl for ColorFieldSurface<K> {
     /// The field's color: a swatch and its HSL.
     fn readout(&self, cx: &App) -> Option<AnyElement> {
         let field = self.field.read(cx);
-        Some(color_readout(field.model.thumb_color(&field.hsv)))
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(cx.tr_message(self.picked.description::<K>(field.hsv)))
+                .child(color_readout(field.model.thumb_color(&field.hsv)))
+                .into_any_element(),
+        )
     }
 
     /// Raster · Vector, the models with a `*` to their right (see [`Self::footnote`]), the thumb's positions, and
@@ -462,6 +527,7 @@ impl<K: FieldShape> SurfaceControl for ColorFieldSurface<K> {
                 .flex_wrap()
                 .items_center()
                 .gap(px(10.))
+                .child(self.language.clone())
                 .child(self.draw_picker.clone())
                 .child(div().flex().items_start().gap(px(2.)).child(self.model_picker.clone()).child("*"))
                 .child(self.thumb_picker.clone())
@@ -470,9 +536,9 @@ impl<K: FieldShape> SurfaceControl for ColorFieldSurface<K> {
                         .flex()
                         .items_center()
                         .gap(px(8.))
-                        .child("Rotation")
+                        .child(FieldText(msg_field_rotation()))
                         .child(div().w(px(160.)).child(self.rotation_slider.clone()))
-                        .child(div().font_family(MONO).child(format!("{degrees:.0}°")))
+                        .child(div().font_family(MONO).child(FieldText(msg_color_degrees(degrees.round()))))
                         .child("*"),
                 )
                 .into_any_element(),
@@ -506,13 +572,71 @@ impl<K: FieldShape> ColorFieldSurface<K> {
 
 #[cfg(all(test, feature = "test-support"))]
 mod tests {
-    use gpui::TestAppContext;
+    use gpui::{Focusable, TestAppContext, point};
     use xgpui_luma::controls::slider::{SliderEvent, ThumbId};
     use xgpui_luma::theme::InteractionState;
 
     use super::*;
     use crate::workshop::surface_page::WorkMode;
     use crate::workshop::tests_support::open_surface;
+
+    fn check_language_switch<K: FieldShape>(route: &'static str) {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, route);
+        let (field, language, picked, rotation) = cx.update(|_, cx| {
+            let side = page.read(cx).side();
+            let surface = side.read(cx).control_as::<ColorFieldSurface<K>>().unwrap();
+            (surface.field(), surface.language.clone(), surface.picked.clone(), surface.rotation_slider())
+        });
+        for (draw, angle) in [(0, 0.), (1, 90.)] {
+            picked.draw.set(draw);
+            rotation.update(cx, |_, cx| cx.emit(SliderEvent::ValueChanged { thumb_id: ThumbId::next(), value: angle }));
+            cx.run_until_parked();
+            let bounds = cx.debug_bounds("workshop-surface-control").unwrap();
+            let target =
+                point(bounds.center().x + bounds.size.width * 0.08, bounds.center().y + bounds.size.height * 0.05);
+            let mut expected = None;
+            for locale in [0, 1, 0] {
+                let before = cx.update(|window, cx| {
+                    let state = field.read(cx);
+                    let before = state.hsv;
+                    state.focus_handle(cx).focus(window, cx);
+                    language.select(locale, cx);
+                    before
+                });
+                cx.run_until_parked();
+                assert_eq!(cx.debug_bounds("workshop-surface-control").unwrap(), bounds);
+                cx.update(|window, cx| {
+                    let state = field.read(cx);
+                    assert_eq!(state.hsv, before);
+                    assert!(state.focus_handle(cx).is_focused(window));
+                    assert_eq!(state.field_rotation().degrees(), angle);
+                    assert_eq!(state.renderer, DRAWS[draw].0);
+                    let text = cx.tr_message(picked.description::<K>(before));
+                    assert!(text.contains(if locale == 1 { '٪' } else { '%' }), "{text}");
+                });
+                cx.simulate_click(target, Default::default());
+                cx.run_until_parked();
+                let at_click = cx.update(|_, cx| field.read(cx).hsv);
+                cx.simulate_keystrokes("right");
+                cx.run_until_parked();
+                let after_arrow = cx.update(|_, cx| field.read(cx).hsv);
+                assert_ne!(at_click, after_arrow);
+                assert_eq!(
+                    *expected.get_or_insert((at_click, after_arrow)),
+                    (at_click, after_arrow),
+                    "{route}, {angle} degrees"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn language_preserves_geometry_and_physical_input_on_all_fields() {
+        check_language_switch::<RectField>("color-field");
+        check_language_switch::<TriangleField>("color-triangle");
+        check_language_switch::<WheelField>("color-wheel");
+    }
 
     /// The page draws the live field at its stage size and the zoom, with a readout and the custom model noted;
     /// its options switch the renderer, the model and the thumb's position; Design's overrides size the thumb, the
@@ -564,7 +688,7 @@ mod tests {
             assert_eq!(field.renderer, ColorFieldRenderer::Vector, "{id} draws vector");
             assert_eq!(field.thumb_position, FieldThumbPosition::InsideField, "{id}: thumb inside");
             let expected = (last.2)().thumb_color(&field.hsv);
-            assert_eq!(field.model.thumb_color(&field.hsv), expected, "{id} shows the {} model", last.1);
+            assert_eq!(field.model.thumb_color(&field.hsv), expected, "{id} shows the {} model", last.0);
         });
 
         // The rotation turns the live field and the State matrix's cells; an angle past a turn wraps.

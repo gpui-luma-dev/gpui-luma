@@ -95,13 +95,18 @@ impl_wheel_model!(OklchWheelModel, OKLCH_WHEEL_CACHE_KEY, |hsv, uv| {
     rgba_to_hsla(r, g, b, hsv.a.clamp(0.0, 1.0))
 });
 
-fn apply_wheel_uv(hsv: &mut Hsv, uv: (f32, f32)) {
+pub(super) fn apply_wheel_uv(hsv: &mut Hsv, uv: (f32, f32)) {
     let (hue, saturation) = wheel_hs_from_uv(uv);
-    hsv.h = hue;
-    hsv.s = saturation;
+    // At the center there is no angle. Keep the hue for the next radial adjustment.
+    if saturation <= f32::EPSILON {
+        hsv.s = 0.;
+    } else {
+        hsv.h = hue;
+        hsv.s = saturation;
+    }
 }
 
-fn wheel_hs_from_uv(uv: (f32, f32)) -> (f32, f32) {
+pub(super) fn wheel_hs_from_uv(uv: (f32, f32)) -> (f32, f32) {
     let dx = uv.0 - 0.5;
     let dy = 0.5 - uv.1;
     let hue = dy.atan2(dx).rem_euclid(TAU).to_degrees();
@@ -109,7 +114,7 @@ fn wheel_hs_from_uv(uv: (f32, f32)) -> (f32, f32) {
     (hue, saturation)
 }
 
-fn wheel_uv_from_hs(hue_degrees: f32, saturation: f32) -> (f32, f32) {
+pub(super) fn wheel_uv_from_hs(hue_degrees: f32, saturation: f32) -> (f32, f32) {
     let angle = hue_degrees.rem_euclid(360.0).to_radians();
     let radius = saturation.clamp(0.0, 1.0) * 0.5;
     ((0.5 + radius * angle.cos()).clamp(0.0, 1.0), (0.5 - radius * angle.sin()).clamp(0.0, 1.0))
@@ -159,6 +164,26 @@ mod tests {
         // Relative: at ~210 degrees one f32 step is ~1.5e-5, above a fixed 1e-5 bound.
         let tolerance = 1e-5 * a.abs().max(b.abs()).max(1.0);
         assert!((a - b).abs() <= tolerance, "expected {a} ~= {b}, delta={}", (a - b).abs());
+    }
+
+    #[test]
+    fn every_wheel_preserves_hue_at_the_center() {
+        use crate::color_field::HueSaturationWheelModel;
+        let wheels: [&dyn ColorFieldModel2D; 5] = [
+            &HueSaturationWheelModel,
+            &WhiteMixHueWheelModel,
+            &HslWheelModel,
+            &GammaCorrectedHsvWheelModel,
+            &OklchWheelModel,
+        ];
+        for wheel in wheels {
+            let mut color = Hsv { h: 210., s: 0.7, v: 0.85, a: 0.4 };
+            wheel.apply_uv(&mut color, (0.5, 0.5));
+            assert_eq!((color.h, color.s, color.v, color.a), (210., 0., 0.85, 0.4));
+            wheel.apply_uv(&mut color, (0.5, 0.25));
+            approx_eq(color.h, 90.);
+            approx_eq(color.s, 0.5);
+        }
     }
 
     #[test]
