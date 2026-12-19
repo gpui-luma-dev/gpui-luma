@@ -273,3 +273,8 @@ field-hv-value = تدرّج اللون { $h }°، القيمة { $v }٪
 field-hs-value = تدرّج اللون { $h }°، التشبّع { $s }٪
 field-hl-value = تدرّج اللون { $h }°، الإضاءة { $l }٪
 field-hr-value = تدرّج اللون { $h }°، نصف القطر { $r }٪
+
+swatch-color = تدرّج اللون { $h }°، التشبّع { $s }٪، الإضاءة { $l }٪، العتامة { $a }٪
+swatch-invalid = لون غير صالح
+swatch-edit = تعديل اللون
+swatch-close = إغلاق محرر اللون

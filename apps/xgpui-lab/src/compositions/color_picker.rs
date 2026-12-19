@@ -23,12 +23,14 @@ const PICKER_HORIZONTAL_PADDING: f32 = 25.0;
 pub struct ColorPickerControlExposition {
     look: Arc<Look>,
     state: Entity<ColorPickerDemo>,
+    language: crate::lab_controls::Choice,
     event_stream: Entity<ControlEventStream>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl ColorPickerControlExposition {
     pub fn new(cx: &mut Context<Self>, look: Arc<Look>) -> Self {
+        let language = crate::language::language_picker("color-picker", &look, cx);
         xgpui_luma::theme::observe_theme_revision(cx, |this, cx| this.sync_look(this.look.clone(), cx)).detach();
 
         let state = cx.new(|cx| ColorPickerDemo::new(look.clone(), cx));
@@ -44,7 +46,7 @@ impl ColorPickerControlExposition {
 
         let subscriptions = wire_picker_events(&state, &event_stream, cx);
 
-        Self { look, state, event_stream, _subscriptions: subscriptions }
+        Self { look, state, language, event_stream, _subscriptions: subscriptions }
     }
 
     pub fn sync_look(&mut self, look: Arc<Look>, cx: &mut Context<Self>) {
@@ -60,6 +62,7 @@ impl Render for ColorPickerControlExposition {
         let color = self.state.read(cx).hsv.to_hsla_ext();
         let lede = "A picker composed from the saturation and value field, a hue slider and an alpha slider.";
         composition_screen("color-picker", &self.look, "Color Picker", lede, &self.event_stream, cx)
+            .control(self.language.clone())
             .hero(control_hero(&self.look, ColorPickerDemo::card_width(PICKER_HORIZONTAL_PADDING), self.state.clone()))
             .caption(color_caption(color))
     }
@@ -208,7 +211,7 @@ impl ColorPickerDemo {
 
 impl Render for ColorPickerDemo {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl gpui::IntoElement {
-        let selected = self.hsv.to_hsla_ext();
+        let selected = from_hsla(self.hsv.to_hsla_ext());
         let control_width = self.metrics.control_width;
         let swatch_height = self.metrics.swatch_height;
         let look = &self.look;
@@ -223,7 +226,8 @@ impl Render for ColorPickerDemo {
             .child(div().w(px(control_width)).child(self.alpha_slider.clone()))
             .child(
                 div().w_full().flex().flex_col().gap(px(10.0)).child(
-                    ColorSwatch::new(from_hsla(selected))
+                    ColorSwatch::new(selected)
+                        .aria_label(crate::color_stop::swatch_name(selected))
                         .checkerboard(true)
                         .height(px(swatch_height))
                         .rounded(px(composition_inset_radius(look))),
@@ -303,11 +307,27 @@ mod tests {
         let edited = cx.update(|_, cx| state.read(cx).hsv);
         assert!(edited.h > before, "the copied hue slider must still update the composed picker");
 
+        let language = picker.read_with(cx, |picker, _| picker.language.clone());
+        let name = crate::color_stop::swatch_name(from_hsla(edited.to_hsla_ext()));
+        cx.update(|_, cx| {
+            let english = name.resolve(cx);
+            assert!(english.contains("opacity") && english.contains("92"), "{english}");
+            language.select(1, cx);
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert!(name.resolve(cx).contains("العتامة"));
+            assert_eq!(state.read(cx).hsv, edited);
+        });
+
         for (index, (id, _)) in EXAMPLES.iter().enumerate() {
             gallery.update(cx, |gallery, cx| gallery.activate_page(id, cx));
             cx.run_until_parked();
             cx.update(|_, cx| assert_eq!(gallery.read(cx).active, index));
         }
+        cx.update(|_, cx| language.select(0, cx));
+        cx.run_until_parked();
+        cx.update(|_, cx| assert!(name.resolve(cx).contains("opacity")));
         gallery.update(cx, |gallery, cx| gallery.activate_page("picker", cx));
         cx.run_until_parked();
         cx.update(|_, cx| {

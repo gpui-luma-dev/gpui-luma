@@ -273,3 +273,8 @@ field-hv-value = Hue { $h }°, value { $v }%
 field-hs-value = Hue { $h }°, saturation { $s }%
 field-hl-value = Hue { $h }°, lightness { $l }%
 field-hr-value = Hue { $h }°, radius { $r }%
+
+swatch-color = Hue { $h }°, saturation { $s }%, lightness { $l }%, opacity { $a }%
+swatch-invalid = Invalid color
+swatch-edit = Edit color
+swatch-close = Close color editor

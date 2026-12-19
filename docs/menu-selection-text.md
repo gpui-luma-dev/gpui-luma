@@ -286,6 +286,32 @@ Wrappers should delegate it. Draw using `SliderRenderModel::reversed`,
 which already includes placement. The SDK owns input and accessibility
 across looks. No serialized values change.
 
+## Color Swatch
+
+```rust
+ColorSwatch::new(color).aria_label(msg_selected_color());
+
+Button::new("edit-fill")
+    .typed(ColorSwatchData { color, ..Default::default() })
+    .aria_label(msg_edit_fill())
+    .template(Arc::new(ColorSwatchButtonTemplate))
+    .spawn(cx);
+```
+
+A static swatch with a nonblank name exposes an image. Leave it unnamed
+for decoration or beside an equivalent readout. Use `.id(...)` for named
+siblings created in a loop. The default identity comes from the call site.
+
+For an editor trigger, name the button and keep `ColorSwatchData.open`
+in sync with the editor. The button announces its expanded state. Both
+names resolve in the current language. The app supplies the color description
+and updates it when the source color changes.
+
+These optional methods belong to `xgpui-luma-color` across looks. Existing
+render calls, payloads and serialized colors need no changes. Like other
+controls holding `UiText`, construct the swatch on the UI thread. Pass the
+source color between threads.
+
 ## Color Slider
 
 ```rust

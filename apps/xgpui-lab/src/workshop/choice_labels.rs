@@ -6,65 +6,23 @@ use gpui::{AnyElement, App, Context, Entity, EventEmitter, Subscription, Window,
 use xgpui_luma::controls::button::{ButtonRenderModel, ButtonTemplate};
 use xgpui_luma::controls::button_family::ButtonFamilyRole;
 use xgpui_luma::prelude::Label;
-use xgpui_luma_l10n::{self as l10n, L10nExt, Localizer};
+use xgpui_luma_l10n::{self as l10n, Localizer};
 
 use super::surface_control::{OnSurfaceEvent, SurfaceEvent};
 use super::surface_page::ControlSide;
 use crate::lab_controls::{Choice, labels};
 use crate::theme::Look;
 
-pub(super) mod messages {
-    include!(concat!(env!("OUT_DIR"), "/messages.rs"));
-}
+pub(super) use crate::language::{install_messages, messages};
 
-const LANGUAGES: [(&str, &str); 2] =
-    [("en", include_str!("../../locales/en.ftl")), ("ar", include_str!("../../locales/ar.ftl"))];
 pub(super) const POSITIONS: [&str; 4] = ["{ ltr: right, rtl: left }", "{ ltr: left, rtl: right }", "left", "right"];
 
 const CONTENT: [&str; 3] = ["No label", "Label", "Label + description"];
 const DEFAULT_CONTENT: usize = 2;
 
-const LANGUAGE_NAMES: [&str; 2] = ["English", "العربية"];
-
-fn language_index(cx: &App) -> usize {
-    LANGUAGES
-        .iter()
-        .position(|(tag, _)| cx.locale().is_some_and(|l| l.language_tag() == *tag))
-        .unwrap_or(0)
-}
-
-pub(super) fn install_messages(cx: &mut App) -> Result<(), l10n::Error> {
-    if cx.try_global::<Localizer>().is_none() {
-        let mut localizer = Localizer::new("en".parse()?);
-        for (tag, resource) in LANGUAGES {
-            localizer.add_resource(&tag.parse()?, resource)?;
-        }
-        l10n::install(localizer, cx)?;
-    }
-    Ok(())
-}
-
 pub(super) fn language_picker(id: &str, look: &Look, cx: &mut Context<ControlSide>) -> Choice {
-    install_messages(cx).expect("validated workshop messages");
-    let language = Choice::new(
-        format!("{id}-language"),
-        "Language",
-        look,
-        labels(&LANGUAGE_NAMES),
-        language_index(cx),
-        cx,
-        |_, index, cx| {
-            l10n::set_locale(LANGUAGES[index].0.parse().expect("known locale"), cx);
-        },
-    );
-    // The Workshop retains every opened page. A language change on any page updates the other pickers.
-    let picker = language.clone();
-    cx.observe_global::<Localizer>(move |side, cx| {
-        picker.sync(labels(&LANGUAGE_NAMES), language_index(cx), cx);
-        side.refresh_inspector_key(cx);
-        cx.notify();
-    })
-    .detach();
+    let language = crate::language::language_picker(id, look, cx);
+    cx.observe_global::<Localizer>(|side, cx| side.refresh_inspector_key(cx)).detach();
     language
 }
 
