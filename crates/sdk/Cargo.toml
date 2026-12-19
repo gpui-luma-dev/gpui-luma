@@ -30,6 +30,7 @@ web-time = "1.1"
 xgpui-color.workspace = true
 smallvec.workspace = true
 toml.workspace = true
+unicode-bidi = "0.3.18"
 unicode-segmentation = "1"
 
 [dev-dependencies]

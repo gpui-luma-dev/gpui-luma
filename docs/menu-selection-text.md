@@ -66,6 +66,28 @@ Build badges on the UI thread because `UiText` may retain a message.
 `into_content()` to share the SDK's label and icon layout. Existing strings
 and stylesheets still work. There is no change to serialization.
 
+## Callout
+
+```rust
+Callout::new(msg_callout_shipping_delay()).icon(Icon::Info)
+```
+
+The app language aligns every line of the message. The icon stays beside
+the first line, and LSS chooses its side independently.
+
+```lss
+callout { icon_position = { ltr: left, rtl: right } }
+```
+
+For example, set `icon_position = left` to keep the icon on the left while
+Arabic text stays right-aligned. Omit `.icon()` to give the message the full
+width. In app-lab, use Language in either mode and Content and Icon position
+in Design mode.
+
+The SDK and Radix helper now accept `UiText` and share the same renderer.
+Literal strings, existing SVG paths and the returned `Div` still work.
+Build callouts on the UI thread. Serialization is unchanged.
+
 ## Text Field
 
 ```rust

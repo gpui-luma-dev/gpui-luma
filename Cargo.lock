@@ -8276,6 +8276,7 @@ dependencies = [
  "thiserror 2.0.21",
  "toml 0.8.23",
  "ttf-parser",
+ "unicode-bidi",
  "unicode-segmentation",
  "web-time",
  "xgpui",

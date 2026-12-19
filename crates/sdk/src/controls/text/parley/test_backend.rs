@@ -10,7 +10,7 @@ const ARABIC: &[u8] = include_bytes!("../../../../tests/fonts/NotoSansArabic.ttf
 const HEBREW: &[u8] = include_bytes!("../../../../tests/fonts/NotoSansHebrew.ttf");
 
 /// The Parley text system the tests run on.
-pub(in crate::controls::text) fn backend() -> Arc<xgpui_parley::ParleyTextSystem> {
+pub(in crate::controls) fn backend() -> Arc<xgpui_parley::ParleyTextSystem> {
     let mut fonts = xgpui_parley::parley::FontContext::new();
     for data in [PLEX, INTER, ARABIC, HEBREW] {
         fonts
@@ -21,7 +21,7 @@ pub(in crate::controls::text) fn backend() -> Arc<xgpui_parley::ParleyTextSystem
 }
 
 /// The tests' font: Plex with Hebrew and Arabic fallbacks.
-pub(super) fn font() -> Font {
+pub(in crate::controls) fn font() -> Font {
     let mut font = gpui::font("IBM Plex Sans");
     font.fallbacks = Some(FontFallbacks::from_fonts(vec!["Noto Sans Hebrew".into(), "Noto Sans Arabic".into()]));
     font

@@ -1,9 +1,8 @@
-// SDK callout. Layer: sdk. Read by `StyledCallout` (callout.rs): a tinted message strip with a leading
-// icon. Looks add variants.
-
-/// A highlighted message with an icon.
+/// A highlighted message with an optional icon.
 callout {
-  /// The leading icon.
+  /// Side of the icon. A fixed side leaves the message alignment unchanged.
+  icon_position: inline_position = { ltr: left, rtl: right }
+  /// Size of the icon beside the first line.
   icon_size: length = exact(metrics.control.icon_size)
 
   part root {
@@ -14,5 +13,6 @@ callout {
     padding_y  = exact(12)
     gap        = exact(metrics.control.gap)
     font_size  = typography.text.label.size
+    line_height = typography.text.label.line_height
   }
 }

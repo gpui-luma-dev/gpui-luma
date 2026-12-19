@@ -16,6 +16,8 @@ use xgpui_luma::controls::tooltip::{TooltipRenderModel, bubble, resolve_tooltip}
 use xgpui_luma::style::lss::Theme;
 use xgpui_luma::style::{StyleBinding, ThemeSource};
 
+use super::choice_labels::{language_picker, messages::msg_callout_shipping_delay, POSITIONS};
+use crate::lab_controls::{Choice, labels};
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl};
 use super::surface_page::ControlSide;
 use crate::theme::Look;
@@ -51,16 +53,15 @@ fn avatars(theme: &Theme) -> AnyElement {
         .into_any_element()
 }
 
-/// An SDK callout with a leading icon.
-fn callout(theme: &Theme) -> AnyElement {
-    div()
-        .w(px(320.))
-        .child(
-            Callout::new("Shipping delays may apply to your region this week.")
-                .icon(LucideIcon::Info)
-                .styled(StyledCallout::new(binding("callout", theme))),
-        )
-        .into_any_element()
+/// Use a message long enough to wrap in both languages.
+fn callout<const WITH_ICON: bool>(theme: &Theme) -> AnyElement {
+    let message = Callout::new(msg_callout_shipping_delay()).styled(StyledCallout::new(binding("callout", theme)));
+    let message = if WITH_ICON {
+        message.icon(LucideIcon::Info)
+    } else {
+        message
+    };
+    div().w(px(320.)).child(message).into_any_element()
 }
 
 /// A tooltip bubble drawn open by the SDK's own renderer, with a shortcut after its text.
@@ -90,7 +91,13 @@ impl Render for DecorationHost {
 pub(super) struct DecorationSurface {
     title: &'static str,
     host: Entity<DecorationHost>,
-    draw: fn(&Theme) -> AnyElement,
+    callout: Option<CalloutOptions>,
+}
+
+struct CalloutOptions {
+    language: Choice,
+    content: Choice,
+    position: Choice,
 }
 
 impl DecorationSurface {
@@ -99,9 +106,9 @@ impl DecorationSurface {
         selector: &'static str,
         draw: fn(&Theme) -> AnyElement,
         cx: &mut Context<ControlSide>,
-    ) -> Box<dyn SurfaceControl> {
+    ) -> Box<Self> {
         let host = cx.new(|_| DecorationHost { theme: None, draw, selector });
-        Box::new(Self { title, host, draw })
+        Box::new(Self { title, host, callout: None })
     }
 
     pub(super) fn make_card(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
@@ -116,8 +123,39 @@ impl DecorationSurface {
         Self::make("Tooltip", "workshop-sdk-tooltip", tooltip, cx)
     }
 
-    pub(super) fn make_callout(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        Self::make("Callout", "workshop-sdk-callout", callout, cx)
+    pub(super) fn make_callout(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let mut surface = Self::make("Callout", "workshop-sdk-callout", callout::<true>, cx);
+        let language = language_picker("callout", look, cx);
+        let position = Choice::new(
+            "callout-icon-position",
+            "Icon position",
+            look,
+            labels(&POSITIONS),
+            1,
+            cx,
+            |side, index, cx| side.set_root_property("icon_position", POSITIONS[index], cx),
+        );
+        let position_picker = position.selector.clone();
+        let host = surface.host.clone();
+        let content = Choice::new(
+            "callout-content",
+            "Content",
+            look,
+            labels(&["Message", "Message + icon"]),
+            1,
+            cx,
+            move |_, index, cx| {
+                let show_icon = index == 1;
+                position_picker.update(cx, |picker, cx| picker.set_enabled(show_icon, cx));
+                host.update(cx, |host, cx| {
+                    host.draw = if show_icon { callout::<true> } else { callout::<false> };
+                    cx.notify();
+                });
+                cx.notify();
+            },
+        );
+        surface.callout = Some(CalloutOptions { language, content, position });
+        surface
     }
 }
 
@@ -128,6 +166,23 @@ impl SurfaceControl for DecorationSurface {
 
     fn view(&self) -> AnyView {
         self.host.clone().into()
+    }
+
+    fn options(&self) -> Option<AnyElement> {
+        Some(self.callout.as_ref()?.language.clone().into_any_element())
+    }
+
+    fn design_options(&self) -> Option<AnyElement> {
+        let options = self.callout.as_ref()?;
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(16.))
+                .child(options.content.clone())
+                .child(options.position.clone())
+                .into_any_element(),
+        )
     }
 
     fn bind(&self, theme: Theme, _pinned: Option<&StateSet>, cx: &mut App) {
@@ -149,8 +204,8 @@ impl SurfaceControl for DecorationSurface {
         cx.observe(&self.host, |_, _, _| {})
     }
 
-    fn cell(&self, theme: &Theme, _id: SharedString, _states: &StateSet, _: &mut Window, _: &mut App) -> AnyElement {
-        (self.draw)(theme)
+    fn cell(&self, theme: &Theme, _id: SharedString, _states: &StateSet, _: &mut Window, cx: &mut App) -> AnyElement {
+        (self.host.read(cx).draw)(theme)
     }
 
     #[cfg(all(test, feature = "test-support"))]
@@ -185,6 +240,57 @@ mod tests {
             cx.run_until_parked();
             assert!(cx.debug_bounds("workshop-surface-matrix-cell-0-0").is_some(), "{id}'s matrix draws");
         }
+    }
+
+    #[test]
+    fn callout_wraps_in_both_languages_and_shares_design_choices_with_the_matrix() {
+        use crate::workshop::surface_page::WorkMode;
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "callout");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (language, content, position) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<DecorationSurface>().unwrap();
+            let options = surface.callout.as_ref().unwrap();
+            (options.language.clone(), options.content.clone(), options.position.clone())
+        });
+        let icon_left = |cx: &mut gpui::VisualTestContext| {
+            let icon = cx.debug_bounds("callout-icon").unwrap();
+            let text = cx.debug_bounds("callout-text").unwrap();
+            assert!(icon.center().y < text.center().y, "icon stays beside the first line");
+            icon.left() < text.left()
+        };
+        assert!(cx.debug_bounds("workshop-surface-design-options").is_none());
+        assert!(icon_left(cx));
+        cx.update(|_, cx| language.select(1, cx));
+        cx.run_until_parked();
+        assert!(!icon_left(cx));
+
+        side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("workshop-surface-design-options").is_some());
+        for (index, rtl_left, ltr_left) in [(2, true, true), (3, false, false), (0, true, false), (1, false, true)] {
+            cx.update(|_, cx| position.select(index, cx));
+            cx.run_until_parked();
+            assert_eq!(icon_left(cx), rtl_left, "RTL {}", POSITIONS[index]);
+            cx.update(|_, cx| language.select(0, cx));
+            cx.run_until_parked();
+            assert_eq!(icon_left(cx), ltr_left, "LTR {}", POSITIONS[index]);
+            cx.update(|_, cx| language.select(1, cx));
+            cx.run_until_parked();
+        }
+        let with_icon = cx.debug_bounds("callout-text").unwrap();
+        cx.update(|_, cx| content.select(0, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("callout-icon").is_none());
+        assert!(cx.debug_bounds("callout-text").unwrap().size.width > with_icon.size.width);
+        assert!(!cx.update(|_, cx| position.selector.read(cx).is_enabled()));
+        side.update(cx, |side, cx| side.show_matrix(cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("callout-icon").is_none());
+        cx.update(|_, cx| content.select(1, cx));
+        cx.run_until_parked();
+        assert!(cx.update(|_, cx| position.selector.read(cx).is_enabled()));
+        assert!(!icon_left(cx));
     }
 
     /// The Avatar and Callout pages draw the SDK's own elements, not stand-ins (#397).

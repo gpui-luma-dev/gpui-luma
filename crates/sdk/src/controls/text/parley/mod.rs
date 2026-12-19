@@ -225,7 +225,7 @@ pub use template::{
 };
 
 #[cfg(all(test, feature = "test-support"))]
-pub(super) mod test_backend;
+pub(in crate::controls) mod test_backend;
 
 #[cfg(all(test, feature = "test-support"))]
 mod tests;

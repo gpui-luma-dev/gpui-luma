@@ -147,3 +147,5 @@ textarea-prompt = دوّن بعض الأفكار السريعة…
 badge-beta = تجريبي
 badge-upgrade = ترقية
 badge-legacy = قديم
+
+callout-shipping-delay = قد يستغرق توصيل الطلبات إلى منطقتك وقتًا أطول هذا الأسبوع. تابع حالة طلبك عبر رابط التتبع.

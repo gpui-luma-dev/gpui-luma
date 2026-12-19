@@ -147,3 +147,5 @@ textarea-prompt = Jot down a few quick thoughts…
 badge-beta = Beta
 badge-upgrade = Upgrade
 badge-legacy = Legacy
+
+callout-shipping-delay = Deliveries to your region may take longer this week. Check your tracking link for updates.
