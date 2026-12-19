@@ -75,6 +75,40 @@ and IME coordinates match the painted text. Static previews can pass
 `editor: None`. Exhaustive `TextFieldState` literals need `reading_direction`
 or `..Default::default()`. Event payloads and serialization are unchanged.
 
+## Text Area
+
+```rust
+textarea::new("notes")
+    .placeholder(msg_textarea_prompt())
+    .aria_label(msg_textarea_notes())
+    .rows(4)
+    .spawn(cx);
+```
+
+Both editors expose a multiline input. Changing language updates the prompt
+and accessible name without replacing the user's text. Each paragraph takes
+its direction from its first strong character. Soft wraps keep that direction.
+Empty paragraphs follow the app language. Use
+`.direction(gpui::TextDirection::RightToLeft)` to force every paragraph to RTL.
+Full mixed-script editing requires a bidi-capable backend such as Parley.
+
+```lss
+textarea {
+    scrollbar_position = { ltr: right, rtl: left }
+    resize_handle_position = right
+}
+```
+
+Here the scrollbar follows the app language and the grip stays at the bottom
+right. Both follow the app language by default.
+
+Strings still work in the SDK and both looks. Build on the UI thread.
+Custom SDK templates receive `handlers.content`. Place its editor in the
+clipped viewport, include the optional scrollbar and show the resize handle
+when enabled. Static previews pass `content: None`. Exhaustive
+`TextAreaState` literals need `reading_direction` or `..Default::default()`.
+Events and serialization are unchanged.
+
 ## Toolbar
 
 ```rust

@@ -144,7 +144,7 @@ pub trait ParleyFieldTemplate: Send + Sync {
     ) -> Stateful<Div>;
 
     /// A text area's chrome with `content` in the text slot: the box, the focus ring and, while enabled, the resize
-    /// handle at the bottom-right corner. `scrollbar` is the vertical bar while the text overflows: the box reserves a
+    /// handle at the configured bottom corner. `scrollbar` is the vertical bar while the text overflows: the box reserves a
     /// gutter for it at the right edge.
     fn render_area(
         &self,
@@ -261,7 +261,7 @@ impl ParleyFieldTemplate for ThemedParleyFieldTemplate {
         scrollbar: Option<AnyElement>,
         handlers: AreaHandlers,
         _window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) -> Stateful<Div> {
         let look = Face::read(&chrome.style);
         let geometry = SharedGeometry::sdk();
@@ -269,34 +269,18 @@ impl ParleyFieldTemplate for ThemedParleyFieldTemplate {
         let viewport_height = line_height * chrome.rows.max(1) as f32;
         let control_height = viewport_height + px(2.0 * (look.padding_y + look.border_width));
 
-        // The placeholder fills the viewport while the area is empty; the content paints over the same viewport.
-        let text_viewport = div()
-            .relative()
-            .min_w(px(0.0))
-            .flex_1()
-            .w_full()
-            .h(viewport_height)
-            .overflow_hidden()
-            .when(chrome.show_placeholder, |viewport| {
-                viewport.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .flex()
-                        .overflow_hidden()
-                        .text_color(look.placeholder)
-                        .child(chrome.placeholder.clone()),
-                )
-            })
-            .child(div().absolute().inset_0().overflow_hidden().child(content));
-
-        let scrollbar_width = px(geometry.textarea_scrollbar_width);
+        let text_viewport = super::super::field::area_viewport(
+            viewport_height,
+            content,
+            chrome.placeholder,
+            chrome.show_placeholder,
+            look.placeholder,
+            cx,
+        );
+        let placement = super::super::field::AreaPlacement::read(&chrome.style);
         let resize_color = look.border.opacity(geometry.textarea_resize_opacity);
         let resize_handle = div()
             .id("resize-handle")
-            .absolute()
-            .right(px(geometry.textarea_resize_inset))
-            .bottom(px(geometry.textarea_resize_inset))
             .w(px(geometry.textarea_resize_hit_size))
             .h(px(geometry.textarea_resize_hit_size))
             .cursor_pointer()
@@ -330,8 +314,6 @@ impl ParleyFieldTemplate for ThemedParleyFieldTemplate {
             .h(control_height)
             .flex()
             .items_start()
-            .pl(px(look.padding_x))
-            .pr(px(look.padding_x) + if scrollbar.is_some() { scrollbar_width } else { px(0.0) })
             .py(px(look.padding_y))
             .bg(look.background)
             .border(px(look.border_width))
@@ -343,21 +325,8 @@ impl ParleyFieldTemplate for ThemedParleyFieldTemplate {
             .when(chrome.enabled, |control| control.cursor_text())
             .when(!chrome.enabled, |control| control.cursor_not_allowed())
             .when(look.opacity < 1.0, |control| control.opacity(look.opacity))
-            .child(text_viewport)
-            .when_some(scrollbar, |control, bar| {
-                control.child(
-                    div()
-                        .absolute()
-                        .top(px(geometry.textarea_scrollbar_inset))
-                        .right(px(geometry.textarea_scrollbar_inset))
-                        .bottom(px(geometry.textarea_scrollbar_inset))
-                        .w(scrollbar_width)
-                        .flex()
-                        .justify_center()
-                        .child(bar),
-                )
-            })
-            .when(chrome.enabled, |control| control.child(resize_handle));
+            .child(text_viewport);
+        control = placement.decorate(control, look.padding_x, scrollbar, chrome.enabled.then_some(resize_handle));
 
         if chrome.enabled
             && let Some(shadows) = look.shadow.clone().filter(|shadows| !shadows.is_empty())

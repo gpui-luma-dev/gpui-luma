@@ -2,6 +2,8 @@ use crate::controls::text::TextSelectionState;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TextAreaState {
+    /// Reading direction for the prompt, scrollbar and resize handle.
+    pub reading_direction: crate::infra::popup_placement::LayoutDirection,
     pub hovered: bool,
     pub focused: bool,
     pub focus_visible: bool,

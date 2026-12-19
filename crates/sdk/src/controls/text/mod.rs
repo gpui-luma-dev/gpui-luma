@@ -3,7 +3,7 @@
 mod editing;
 mod field;
 mod paragraph;
-mod runs;
+mod stacked;
 mod state;
 mod styled;
 pub use styled::{
@@ -19,7 +19,7 @@ pub mod textfield;
 /// Override per control with `max_clipboard_paste_bytes`; `None` keeps the full clipboard.
 pub const DEFAULT_MAX_CLIPBOARD_PASTE_BYTES: usize = 1_048_576;
 
-pub(crate) use editing::{FocusNavigation, cap_clipboard_paste, handle_key_down, word_cluster_range};
+pub(crate) use editing::{FocusNavigation, cap_clipboard_paste, handle_key_down};
 pub(crate) use state::{EditableTextPolicy, TextSelectionState, select_all};
 
 /// The width a label takes when it is drawn as plain GPUI text, from its `shape_line` width.

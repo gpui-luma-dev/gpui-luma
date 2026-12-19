@@ -19,7 +19,9 @@ pub struct TextArea {
     look: Option<ShadcnLook>,
     style: ShadcnTextFieldStyle,
     size: ShadcnSize,
-    placeholder: SharedString,
+    placeholder: xgpui_luma::prelude::UiText,
+    aria_label: Option<xgpui_luma::prelude::UiText>,
+    direction: gpui::TextDirection,
     value: SharedString,
     enabled: bool,
     pointer_focus: xgpui_luma::interaction::PointerFocusPolicy,
@@ -107,7 +109,9 @@ impl TextArea {
             look: None,
             style: ShadcnTextFieldStyle::Primary,
             size: ShadcnSize::Md,
-            placeholder: SharedString::default(),
+            placeholder: xgpui_luma::prelude::UiText::from(""),
+            aria_label: None,
+            direction: gpui::TextDirection::Auto,
             value: SharedString::default(),
             enabled: true,
             pointer_focus: Default::default(),
@@ -156,8 +160,21 @@ impl TextArea {
         self
     }
 
-    pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    /// Hint shown in an empty area. Localized messages resolve at render time.
+    pub fn placeholder(mut self, placeholder: impl Into<xgpui_luma::prelude::UiText>) -> Self {
         self.placeholder = placeholder.into();
+        self
+    }
+
+    /// Accessible name, independent of the hint and the editable value.
+    pub fn aria_label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.aria_label = Some(label.into());
+        self
+    }
+
+    /// Set a base direction for every paragraph. Auto follows each paragraph's first strong character.
+    pub fn direction(mut self, direction: gpui::TextDirection) -> Self {
+        self.direction = direction;
         self
     }
 
@@ -277,6 +294,7 @@ impl TextArea {
             .template(template)
             .theme(theme)
             .placeholder(self.placeholder)
+            .direction(self.direction)
             .value(self.value)
             .enabled(self.enabled)
             .pointer_focus_policy(self.pointer_focus)
@@ -288,6 +306,9 @@ impl TextArea {
             .clean_on_escape(self.clean_on_escape)
             .select_all_on_tab_focus(self.select_all_on_tab_focus)
             .max_clipboard_paste_bytes(self.max_clipboard_paste_bytes);
+        if let Some(name) = self.aria_label {
+            builder = builder.aria_label(name);
+        }
         if let Some(icon) = self.resize_handle_icon {
             builder = builder.resize_handle_icon(icon);
         }
@@ -312,7 +333,7 @@ mod tests {
         assert!(matches!(area.style, ShadcnTextFieldStyle::Surface));
         assert_eq!(area.size, ShadcnSize::Lg);
         assert_eq!(area.rows, 6);
-        assert_eq!(area.placeholder.as_ref(), "Bio");
+        gpui::TestAppContext::single().update(|cx| assert_eq!(area.placeholder.resolve(cx).as_ref(), "Bio"));
         assert_eq!(area.value.as_ref(), "Hello");
     }
 

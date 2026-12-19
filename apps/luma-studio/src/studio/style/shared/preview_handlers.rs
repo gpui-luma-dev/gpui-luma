@@ -63,6 +63,7 @@ pub(crate) fn input_textfield_handlers() -> TextFieldTemplateHandlers {
 
 pub(crate) fn input_textarea_handlers() -> TextAreaTemplateHandlers {
     TextAreaTemplateHandlers {
+        content: None,
         hover: Box::new(input_noop_hover) as TextAreaHoverHandler,
         mouse_down: Box::new(input_noop_mouse_down) as TextAreaMouseDownHandler,
         mouse_move: Box::new(input_noop_mouse_move) as TextAreaMouseMoveHandler,

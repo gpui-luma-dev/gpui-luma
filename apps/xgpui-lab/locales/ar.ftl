@@ -140,3 +140,6 @@ toolbar-code = تعليمة برمجية
 textfield-reply = الرد
 textfield-prompt = اكتب ردًا سريعًا…
 textfield-sample = رد سريع
+
+textarea-notes = ملاحظات
+textarea-prompt = دوّن بعض الأفكار السريعة…

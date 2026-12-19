@@ -80,6 +80,94 @@ pub(super) fn content(
         .child(viewport)
 }
 
+/// Both editors reserve space on the same side that hosts the bar. The bottom
+/// corner grip moves independently and never reverses the vertical drag axis.
+pub(super) struct AreaPlacement {
+    pub bar_left: bool,
+    pub grip_left: bool,
+}
+
+impl AreaPlacement {
+    pub(super) fn read(style: &Resolved) -> Self {
+        let left = |name| style.root().get(Prop::new(name)) == Some(InlinePosition::Left);
+        Self { bar_left: left("scrollbar_position"), grip_left: left("resize_handle_position") }
+    }
+
+    pub(super) fn decorate(
+        &self,
+        control: Stateful<Div>,
+        padding: f32,
+        bar: Option<AnyElement>,
+        grip: Option<Stateful<Div>>,
+    ) -> Stateful<Div> {
+        let geometry = crate::theme::stylesheet::SharedGeometry::sdk();
+        let width = px(geometry.textarea_scrollbar_width);
+        let inset = px(geometry.textarea_scrollbar_inset);
+        let grip_inset = px(geometry.textarea_resize_inset);
+        let reserved = if bar.is_some() { width } else { px(0.) };
+        let shared_corner = grip.is_some() && self.bar_left == self.grip_left;
+        control
+            .pl(px(padding) + if self.bar_left { reserved } else { px(0.) })
+            .pr(px(padding) + if self.bar_left { px(0.) } else { reserved })
+            .when_some(bar, |control, bar| {
+                control.child(
+                    div()
+                        .absolute()
+                        .top(inset)
+                        .bottom(if shared_corner {
+                            px(geometry.textarea_resize_hit_size) + grip_inset
+                        } else {
+                            inset
+                        })
+                        .when(self.bar_left, |bar| bar.left(inset))
+                        .when(!self.bar_left, |bar| bar.right(inset))
+                        .w(width)
+                        .flex()
+                        .justify_center()
+                        .child(bar),
+                )
+            })
+            .when_some(grip, |control, grip| {
+                control.child(
+                    grip.absolute()
+                        .bottom(grip_inset)
+                        .when(self.grip_left, |grip| grip.left(grip_inset))
+                        .when(!self.grip_left, |grip| grip.right(grip_inset)),
+                )
+            })
+    }
+}
+
+pub(super) fn area_viewport(
+    height: gpui::Pixels,
+    editor: AnyElement,
+    hint: &SharedString,
+    show_hint: bool,
+    color: gpui::Hsla,
+    cx: &App,
+) -> Div {
+    div()
+        .relative()
+        .min_w(px(0.))
+        .flex_1()
+        .w_full()
+        .h(height)
+        .overflow_hidden()
+        .when(show_hint, |viewport| {
+            viewport.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .overflow_hidden()
+                    .when(rtl(cx), |row| row.justify_end())
+                    .text_color(color)
+                    .child(div().min_w(px(0.)).child(hint.clone())),
+            )
+        })
+        .child(div().absolute().inset_0().overflow_hidden().child(editor))
+}
+
 fn render_prefix_icon(icon: &ControlIcon, color: gpui::Hsla, size: f32) -> AnyElement {
     match icon {
         ControlIcon::Lucide(icon) => div()

@@ -23,9 +23,9 @@ use anyhow::Result;
 use gpui::{
     Div, DragMoveEvent, Entity, Role, Subscription, Stateful, AnyElement, App, Bounds, ClipboardItem, Context,
     ElementInputHandler, EntityInputHandler, EventEmitter, DispatchPhase, FocusHandle, Focusable, Font, FontId,
-    FontRun, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParagraphPosition,
-    ParagraphShapeOptions, Pixels, PlatformParagraphLayout, Point, Render, SharedString, ScrollEvent, Task,
-    TextAffinity, TextDirection, UTF16Selection, VisualDirection, Window, canvas, div, point, prelude::*, px,
+    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParagraphPosition, Pixels,
+    PlatformParagraphLayout, Point, Render, SharedString, ScrollEvent, Task, TextAffinity, TextDirection,
+    UTF16Selection, VisualDirection, Window, canvas, div, point, prelude::*, px,
 };
 
 use unicode_segmentation::UnicodeSegmentation;
@@ -211,9 +211,7 @@ mod text;
 
 mod template;
 
-mod stacked;
-
-use stacked::StackedLayout;
+use super::stacked::{StackedLayout, normalize as multi_line};
 use editing::{EditGroup, Snapshot};
 use text::*;
 use super::paragraph::{at, previous_grapheme, next_grapheme, previous_word, next_word, word_at, Geometry};

@@ -7,12 +7,15 @@ use super::template::template_with_modifier;
 use super::{TextArea, TextAreaState, TextAreaTemplate, default_textarea_template};
 use crate::controls::textarea::{TextAreaTheme, default_textarea_theme};
 use crate::infra::icon::IconSource;
+use crate::infra::label::UiText;
 
 pub type Validator = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 #[derive(Clone)]
 pub struct TextAreaModel {
     pub(crate) id: SharedString,
-    pub(crate) placeholder: SharedString,
+    pub(crate) placeholder: UiText,
+    pub(crate) aria_label: Option<UiText>,
+    pub(crate) direction: gpui::TextDirection,
     pub(crate) value: SharedString,
     pub(crate) enabled: bool,
     pub(crate) scroll_interaction: ScrollInteraction,
@@ -130,7 +133,9 @@ impl TextAreaBuilder {
 
             model: TextAreaModel {
                 id: id.into(),
-                placeholder: SharedString::default(),
+                placeholder: UiText::from(""),
+                aria_label: None,
+                direction: gpui::TextDirection::Auto,
                 value: SharedString::default(),
                 enabled: true,
                 scroll_interaction: ScrollInteraction::DOCUMENT,
@@ -152,13 +157,27 @@ impl TextAreaBuilder {
         }
     }
 
-    pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    /// Hint shown in an empty area. Localized messages resolve at render time.
+    pub fn placeholder(mut self, placeholder: impl Into<UiText>) -> Self {
         self.model.placeholder = placeholder.into();
         self
     }
 
+    /// Accessible name, independent of the hint and the editable value.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(label.into());
+        self
+    }
+
+    /// Set a base direction for every paragraph. Auto follows each paragraph's first strong character.
+    pub fn direction(mut self, direction: gpui::TextDirection) -> Self {
+        self.model.direction = direction;
+        self
+    }
+
     pub fn value(mut self, value: impl Into<SharedString>) -> Self {
-        self.model.value = value.into();
+        let value = value.into();
+        self.model.value = super::super::stacked::normalize(&value).into();
         self
     }
 

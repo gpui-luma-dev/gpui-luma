@@ -46,6 +46,7 @@ pub fn textfield_handlers() -> TextFieldTemplateHandlers {
 
 pub fn textarea_handlers() -> TextAreaTemplateHandlers {
     TextAreaTemplateHandlers {
+        content: None,
         hover: Box::new(noop_hover) as TextAreaHoverHandler,
         mouse_down: Box::new(noop_mouse_down) as TextAreaMouseDownHandler,
         mouse_move: Box::new(noop_mouse_move) as TextAreaMouseMoveHandler,

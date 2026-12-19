@@ -1,4 +1,4 @@
-//! Shared single-line layout, visual cursor movement and painting.
+//! Shared paragraph layout, visual cursor movement and painting.
 use gpui::{
     Bounds, FontId, FontRun, Hsla, ParagraphPosition, ParagraphShapeOptions, Pixels, PlatformParagraphLayout, Point,
     SharedString, TextAffinity, TextDirection, VisualDirection, Window, ContentMask, fill, point, px, size,
@@ -110,6 +110,54 @@ pub(super) struct Geometry {
 }
 
 impl Geometry {
+    /// Logical ends of the visual line holding the caret.
+    ///
+    /// A row is a contiguous logical range, but with mixed directions its visual
+    /// edges need not be its logical ends (in `abc אבג` the right edge is inside
+    /// the text), so the ends are found by binary search over the character
+    /// boundaries for the first and last caret on the row.
+    pub(super) fn line_bounds(&self, caret: ParagraphPosition) -> Option<Range<usize>> {
+        let layout = &self.layout;
+        let text = layout.source();
+        let row = layout.caret_bounds(caret).ok()?.center().y;
+        let boundaries: Vec<usize> = text.char_indices().map(|(index, _)| index).chain([text.len()]).collect();
+        let row_of = |byte_index: usize, affinity| {
+            layout
+                .caret_bounds(ParagraphPosition { byte_index, affinity })
+                .map_or(px(f32::MAX), |caret| caret.center().y)
+        };
+        // Rows hold increasing logical ranges, so a caret's row rises with its index.
+        let first = boundaries.partition_point(|index| row_of(*index, TextAffinity::Downstream) < row - px(0.5));
+        let after = boundaries.partition_point(|index| row_of(*index, TextAffinity::Upstream) <= row + px(0.5));
+        let last = boundaries.len() - 1;
+        let start = first.min(last);
+        Some(boundaries[start]..boundaries[after.saturating_sub(1).clamp(start, last)])
+    }
+
+    /// Move by one displayed row without losing the desired x on shorter rows.
+    pub(super) fn vertical_target(
+        &self,
+        caret: ParagraphPosition,
+        preferred: Option<Pixels>,
+        down: bool,
+    ) -> Option<(ParagraphPosition, Pixels)> {
+        let rect = self.layout.caret_bounds(caret).ok()?;
+        let x = preferred.unwrap_or(rect.left());
+        let y = if down {
+            rect.bottom() + px(1.)
+        } else {
+            rect.top() - px(1.)
+        };
+        let position = if y < px(0.) {
+            at(0)
+        } else if y >= self.layout.size().height {
+            at(self.layout.source().len())
+        } else {
+            self.layout.hit_test(point(x, y)).ok()?
+        };
+        Some((position, x))
+    }
+
     /// Keep the caret in view on the scroll axis, using the same origin for paint, IME and pointer hits.
     pub(super) fn prepare(
         layout: Arc<dyn PlatformParagraphLayout>,
@@ -253,18 +301,30 @@ impl TextPaint {
             if let Err(error) = paint_visible(layout, origin, geometry.viewport, color, window) {
                 eprintln!("Text field paint: {error:#}");
             }
-            if let Some(marked) = &marked
-                && let Ok(rects) = layout.selection_bounds(at(marked.start), at(marked.end))
-            {
+            if let Some(marked) = &marked {
                 let thickness = px(self.composition_underline_width.max(1.0));
-                for rect in rects {
-                    window.paint_quad(fill(
-                        Bounds::new(
-                            origin + point(rect.left(), rect.bottom() - thickness),
-                            size(rect.size.width, thickness),
-                        ),
-                        self.foreground,
-                    ));
+                // A composition can span a selection boundary, rows and different scripts.
+                let mut start = marked.start;
+                for end in [selected.start, selected.end, marked.end] {
+                    let end = end.min(marked.end);
+                    if end <= start {
+                        continue;
+                    }
+                    if let Ok(rects) = layout.selection_bounds(at(start), at(end)) {
+                        let underline = gpui::UnderlineStyle { thickness, color: Some(color(start)), wavy: false };
+                        for rect in rects {
+                            if rect.bottom() + origin.y > geometry.viewport.top()
+                                && rect.top() + origin.y < geometry.viewport.bottom()
+                            {
+                                window.paint_underline(
+                                    origin + point(rect.left(), rect.bottom() - thickness),
+                                    rect.size.width,
+                                    &underline,
+                                );
+                            }
+                        }
+                    }
+                    start = end;
                 }
             }
             if caret_visible

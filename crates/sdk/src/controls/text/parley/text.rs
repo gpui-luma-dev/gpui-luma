@@ -30,8 +30,3 @@ pub(super) const LINE_SEPARATOR: char = '\n';
 pub(super) fn single_line(text: &str) -> String {
     text.replace(['\r', '\n', '\u{2028}', '\u{2029}'], "")
 }
-
-/// A text area normalizes CRLF, CR, U+2028 and U+2029 to LF.
-pub(super) fn multi_line(text: &str) -> String {
-    text.replace("\r\n", "\n").replace(['\r', '\u{2028}', '\u{2029}'], "\n")
-}

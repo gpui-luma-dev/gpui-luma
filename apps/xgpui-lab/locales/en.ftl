@@ -140,3 +140,6 @@ toolbar-code = Code
 textfield-reply = Reply
 textfield-prompt = Type a quick reply…
 textfield-sample = Quickly typed
+
+textarea-notes = Notes
+textarea-prompt = Jot down a few quick thoughts…

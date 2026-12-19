@@ -21,12 +21,12 @@ impl ParleyTextField {
             );
         }
         let mut overrides = overrides.merge(&self.overrides);
+        let mut binding = self.theme.style();
+        if self.is_multiline() {
+            binding = binding.for_control("textarea");
+        }
         let resolve = |overrides: &Overrides| {
-            crate::controls::text::resolve_text_field(
-                &self.theme.style().with_overrides(overrides),
-                state,
-                self.enabled,
-            )
+            crate::controls::text::resolve_text_field(&binding.clone().with_overrides(overrides), state, self.enabled)
         };
         if self.options.invert_colors {
             use crate::style::PartRead;
@@ -69,32 +69,8 @@ impl ParleyTextField {
         let system = window.text_system();
         let font_size = px(look.typography.size);
         let font_id = system.resolve_font(&self.font(look));
-        let runs = |text: &str| {
-            if text.is_empty() {
-                Vec::new()
-            } else {
-                vec![FontRun { len: text.len(), font_id }]
-            }
-        };
-        let width = viewport.max(px(1.0));
-        let options = self.shape_options();
         if self.is_multiline() {
-            // Each hard line is its own paragraph, with its own base direction
-            // unless one is set, wrapped at the control width.
-            let layouts = self
-                .value
-                .split(LINE_SEPARATOR)
-                .map(|line| {
-                    system.layout_paragraph_with_options(
-                        line.to_owned().into(),
-                        font_size,
-                        &runs(line),
-                        &options,
-                        width,
-                    )
-                })
-                .collect::<Result<Vec<_>>>()?;
-            return Ok(Arc::new(StackedLayout::new(self.value.clone(), LINE_SEPARATOR, font_size, layouts)?));
+            return StackedLayout::shape(&self.value, font_id, font_size, viewport, self.direction, window, cx);
         }
         let key = (self.revision, font_id, font_size);
         let mut measured = self
@@ -114,13 +90,6 @@ impl ParleyTextField {
         )?;
         self.measured.set(measured.map(|content| (key.0, key.1, key.2, content)));
         Ok(layout)
-    }
-
-    /// Paragraph options for every line: the base direction. The width of a
-    /// one-line field's text is its max-content width
-    /// (`paragraph_content_widths`), from the same cached shape the layout uses.
-    pub(super) fn shape_options(&self) -> ParagraphShapeOptions {
-        ParagraphShapeOptions::default().with_direction(self.direction)
     }
 
     /// Lay out for this frame, keep the caret visible and record geometry.
@@ -265,57 +234,19 @@ impl ParleyTextField {
         self.schedule_autoscroll(cx);
     }
 
-    /// Logical ends of the visual line holding the caret.
-    ///
-    /// A row is a contiguous logical range, but with mixed directions its visual
-    /// edges need not be its logical ends (in `abc אבג` the right edge is inside
-    /// the text), so the ends are found by binary search over the character
-    /// boundaries for the first and last caret on the row.
     pub(super) fn line_bounds(&self) -> Option<Range<usize>> {
-        let geometry = self.geometry.as_ref()?;
-        let layout = &geometry.layout;
-        let row = layout.caret_bounds(self.caret).ok()?.center().y;
-        let boundaries: Vec<usize> =
-            self.value.char_indices().map(|(index, _)| index).chain([self.value.len()]).collect();
-        let row_of = |byte_index: usize, affinity| {
-            layout
-                .caret_bounds(ParagraphPosition { byte_index, affinity })
-                .map_or(px(f32::MAX), |caret| caret.center().y)
-        };
-        // Rows hold increasing logical ranges, so a caret's row rises with its index.
-        let first = boundaries.partition_point(|index| row_of(*index, TextAffinity::Downstream) < row - px(0.5));
-        let after = boundaries.partition_point(|index| row_of(*index, TextAffinity::Upstream) <= row + px(0.5));
-        let last = boundaries.len() - 1;
-        let start = first.min(last);
-        Some(boundaries[start]..boundaries[after.saturating_sub(1).clamp(start, last)])
+        self.geometry.as_ref()?.line_bounds(self.caret)
     }
 
-    /// Move one visual line up or down, keeping the horizontal position.
     pub(super) fn move_vertical(&mut self, down: bool, extend: bool, cx: &mut Context<Self>) {
-        let Some(layout) = self.geometry.as_ref().map(|geometry| geometry.layout.clone()) else {
-            return;
-        };
-        let Ok(caret) = layout.caret_bounds(self.caret) else {
-            return;
-        };
-        let x = self.preferred_x.unwrap_or(caret.left());
-        let y = if down {
-            caret.bottom() + px(1.0)
-        } else {
-            caret.top() - px(1.0)
-        };
-        let next = if y < px(0.0) {
-            at(0)
-        } else if y >= layout.size().height {
-            at(self.value.len())
-        } else {
-            match layout.hit_test(point(x, y)) {
-                Ok(next) => next,
-                Err(_) => return,
-            }
-        };
-        self.set_caret(next, extend, cx);
-        self.preferred_x = Some(x);
+        if let Some((next, x)) = self
+            .geometry
+            .as_ref()
+            .and_then(|geometry| geometry.vertical_target(self.caret, self.preferred_x, down))
+        {
+            self.set_caret(next, extend, cx);
+            self.preferred_x = Some(x);
+        }
     }
 
     /// The wheel scrolls a text area the way the SDK's does: only when the wheel policy accepts it (a focus-required

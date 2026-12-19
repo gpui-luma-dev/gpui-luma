@@ -850,7 +850,7 @@ fn content_width_matches_every_caret() {
     let font_id = window_system.resolve_font(&test_backend::font());
     for text in ["office café", "שלום עולם", "abc אבג 123 مرحبا", "👍🏽 emoji 🇮🇹 flags", "שלום office עולם"]
     {
-        let runs = [FontRun { len: text.len(), font_id }];
+        let runs = [gpui::FontRun { len: text.len(), font_id }];
         let (_, max) = window_system.paragraph_content_widths(text.into(), px(14.0), &runs).unwrap();
         // Laid out at its max-content width, the text stays on one row.
         let layout = window_system.layout_paragraph(text.into(), px(14.0), &runs, max).unwrap();
@@ -1196,6 +1196,23 @@ fn home_and_end_reach_the_logical_ends_of_mixed_direction_rows() {
         let delete_line = format!("{}-backspace", f.secondary);
         f.keys(&delete_line);
         assert_eq!(f.value(), "\nnext", "{line}: deleting to the row start removes the whole row");
+    }
+}
+
+#[test]
+fn only_empty_paragraphs_follow_a_change_in_ui_direction() {
+    let mut f = Fixture::area("abc\n\nabc", 3);
+    let before = f.geometry();
+    f.visual.update(|_, cx| {
+        cx.set_global(crate::infra::popup_placement::LayoutDirection::RightToLeft);
+        cx.refresh_windows();
+    });
+    f.draw();
+    let after = f.geometry();
+    for byte in [0, 4, 5] {
+        let start = before.layout.caret_bounds(at(byte)).unwrap();
+        let moved = after.layout.caret_bounds(at(byte)).unwrap();
+        assert_eq!(moved.left() > start.left(), byte == 4);
     }
 }
 

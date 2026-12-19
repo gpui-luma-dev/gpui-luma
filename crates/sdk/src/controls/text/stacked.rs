@@ -14,6 +14,11 @@ use gpui::{
     point, px, size,
 };
 
+/// A text area normalizes CRLF, CR, U+2028 and U+2029 to LF.
+pub(super) fn normalize(text: &str) -> String {
+    text.replace("\r\n", "\n").replace(['\r', '\u{2028}', '\u{2029}'], "\n")
+}
+
 struct Line {
     /// Byte range in the whole text, without its separator.
     range: Range<usize>,
@@ -29,13 +34,40 @@ pub(super) struct StackedLayout {
     lines: Vec<Line>,
 }
 
-fn at(byte_index: usize) -> ParagraphPosition {
-    ParagraphPosition { byte_index, affinity: TextAffinity::Downstream }
-}
+use super::paragraph::at;
 
 impl StackedLayout {
+    /// Shape hard lines independently. A soft wrap keeps the paragraph's direction.
+    pub(super) fn shape(
+        text: &str,
+        font_id: gpui::FontId,
+        font_size: Pixels,
+        width: Pixels,
+        direction: gpui::TextDirection,
+        window: &gpui::Window,
+        cx: &gpui::App,
+    ) -> Result<Arc<dyn PlatformParagraphLayout>> {
+        let layouts = text
+            .split('\n')
+            .map(|line| {
+                let direction = super::field::field_direction(direction, line.is_empty(), cx);
+                let options = gpui::ParagraphShapeOptions::default().with_direction(direction);
+                let run = [gpui::FontRun { len: line.len(), font_id }];
+                let runs = if line.is_empty() { &[][..] } else { &run[..] };
+                window.text_system().layout_paragraph_with_options(
+                    line.to_owned().into(),
+                    font_size,
+                    runs,
+                    &options,
+                    width.max(px(1.)),
+                )
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Arc::new(Self::new(text.to_owned(), '\n', font_size, layouts)?))
+    }
+
     /// `layouts` holds one paragraph per `separator`-separated line of `source`, in order.
-    pub(super) fn new(
+    fn new(
         source: String,
         separator: char,
         font_size: Pixels,

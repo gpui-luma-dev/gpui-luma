@@ -63,7 +63,7 @@ impl Render for ParleyTextField {
         }
 
         // A text area: the template draws the box, focus ring and resize handle around the text.
-        let state = self.state();
+        let state = TextFieldState { reading_direction: crate::infra::label::ReadingDirection::of(cx), ..self.state() };
         let style = self.style_in(state);
         let placeholder = self.placeholder.resolve(cx);
         let chrome_model = AreaChrome {

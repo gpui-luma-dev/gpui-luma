@@ -425,6 +425,12 @@ impl StyleBinding {
         self.direction
     }
 
+    /// Keep look attributes and overrides when a multiline field uses the textarea rules.
+    pub(crate) fn for_control(mut self, control: &'static str) -> Self {
+        self.control = control;
+        self
+    }
+
     /// Resolve directional properties using the reading direction for this render.
     pub fn reading_direction(mut self, direction: crate::infra::popup_placement::LayoutDirection) -> Self {
         self.direction = direction;

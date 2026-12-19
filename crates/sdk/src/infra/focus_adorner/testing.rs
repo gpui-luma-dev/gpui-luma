@@ -150,6 +150,7 @@ pub fn assert_textarea_layout(theme: std::sync::Arc<dyn crate::controls::textare
                     line_metrics: Vec::new(),
                 };
                 let handlers = TextAreaTemplateHandlers {
+                    content: None,
                     hover: Box::new(|_, _, _| {}),
                     mouse_down: Box::new(|_, _, _| {}),
                     mouse_move: Box::new(|_, _, _| {}),
