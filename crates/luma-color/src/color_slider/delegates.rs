@@ -104,10 +104,6 @@ fn effective_channel_range(ctx: &ColorSliderTrackContext, channel: ColorChannel)
     }
 }
 
-fn spectrum_position(context: &ColorSliderTrackContext, position: f32) -> f32 {
-    if context.reversed { 1.0 - position } else { position }
-}
-
 /// How many samples of a channel its track paints between (and its thumb preview reads): enough that a channel
 /// curved in RGB (Lab a*, OKLCH chroma) stays close to its exact colors between samples.
 const CHANNEL_SPECTRUM_SEGMENT_COUNT: usize = 32;
@@ -121,7 +117,7 @@ fn channel_color_at_position<S: ColorSpecification>(
 ) -> Hsla {
     let (range_min, range_max) = effective_channel_range(context, channel);
     let span = range_max - range_min;
-    let t = spectrum_position(context, position).clamp(0.0, 1.0);
+    let t = position.clamp(0.0, 1.0);
 
     let color_at_channel_t = |channel_t: f32| {
         let mut sample = spec;
@@ -194,14 +190,14 @@ impl ColorSliderDelegate for HueDelegate {
         paint_hue_spectrum(context, bounds, window);
     }
 
-    fn get_color_for_context(&self, context: &ColorSliderTrackContext, position: f32) -> Hsla {
-        hue_spectrum_color_at_position(context, position)
+    fn get_color_for_context(&self, _context: &ColorSliderTrackContext, position: f32) -> Hsla {
+        hue_spectrum_color_at_position(position)
     }
 }
 
-fn hue_spectrum_color_at_position(context: &ColorSliderTrackContext, position: f32) -> Hsla {
+fn hue_spectrum_color_at_position(position: f32) -> Hsla {
     const BAND_COUNT: f32 = 6.0;
-    let mut bands = [
+    let bands = [
         (hsla(0.0, 1.0, 0.5, 1.0), hsla(60.0 / 360.0, 1.0, 0.5, 1.0)),
         (hsla(60.0 / 360.0, 1.0, 0.5, 1.0), hsla(120.0 / 360.0, 1.0, 0.5, 1.0)),
         (hsla(120.0 / 360.0, 1.0, 0.5, 1.0), hsla(180.0 / 360.0, 1.0, 0.5, 1.0)),
@@ -210,15 +206,7 @@ fn hue_spectrum_color_at_position(context: &ColorSliderTrackContext, position: f
         (hsla(300.0 / 360.0, 1.0, 0.5, 1.0), hsla(1.0, 1.0, 0.5, 1.0)),
     ];
 
-    if context.reversed {
-        bands.reverse();
-        for band in bands.iter_mut() {
-            let (start, end) = *band;
-            *band = (end, start);
-        }
-    }
-
-    let t = spectrum_position(context, position).clamp(0.0, 1.0);
+    let t = position.clamp(0.0, 1.0);
     let scaled = t * BAND_COUNT;
     let band_index = scaled.floor().min(BAND_COUNT - 1.0) as usize;
     let local_t = scaled - band_index as f32;
@@ -468,8 +456,7 @@ impl ColorSliderDelegate for GradientDelegate {
     }
 
     fn get_color_for_context(&self, context: &ColorSliderTrackContext, position: f32) -> Hsla {
-        let pct = if context.reversed { 1.0 - position } else { position };
-        let stops = gradient_stops(self, context.reversed);
+        let stops = gradient_stops(self, false);
 
         if stops.is_empty() {
             return hsla(0.0, 0.0, 0.0, 1.0);
@@ -478,7 +465,7 @@ impl ColorSliderDelegate for GradientDelegate {
             return stops[0].color;
         }
 
-        let pct = pct.clamp(0.0, 1.0);
+        let pct = position.clamp(0.0, 1.0);
         if pct <= stops[0].position {
             return stops[0].color;
         }
@@ -569,8 +556,8 @@ impl<S: ColorSpecification> ColorSliderDelegate for AlphaDelegate<S> {
         paint_alpha_spectrum(self, context, bounds, window);
     }
 
-    fn get_color_for_context(&self, context: &ColorSliderTrackContext, position: f32) -> Hsla {
-        let t = spectrum_position(context, position).clamp(0.0, 1.0);
+    fn get_color_for_context(&self, _context: &ColorSliderTrackContext, position: f32) -> Hsla {
+        let t = position.clamp(0.0, 1.0);
         let mut opaque_color = self.spec.to_hsla();
         opaque_color.a = 1.0;
         let mut transparent_color = opaque_color;
@@ -779,6 +766,19 @@ mod tests {
             interpolation: ColorInterpolation::Rgb,
             corner_radii: Default::default(),
             theme_is_dark: false,
+        }
+    }
+
+    #[::core::prelude::v1::test]
+    fn color_samples_follow_the_value_in_both_directions() {
+        let spec = Hsl::from_hsla(hsla(0.1, 0.8, 0.4, 1.));
+        let alpha = AlphaDelegate { spec };
+        let channel = ChannelDelegate::new(spec, Hsl::LIGHTNESS.into()).unwrap();
+        let mut context = test_track_context(0.0..1.0);
+        for reversed in [false, true] {
+            context.reversed = reversed;
+            approx_eq(alpha.get_color_for_context(&context, 0.25).a, 0.25);
+            approx_eq(channel.get_color_for_context(&context, 0.25).l, 0.25);
         }
     }
 

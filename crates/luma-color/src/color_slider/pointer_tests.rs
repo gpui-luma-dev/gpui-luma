@@ -73,6 +73,21 @@ fn drag(cx: &mut VisualTestContext, position: Point<Pixels>) {
 }
 
 #[test]
+fn explicit_stops_survive_spawn_and_a_later_value_changes_only_the_first() {
+    for (override_value, expected) in [(false, 90.), (true, 45.)] {
+        let mut app = TestAppContext::single();
+        let builder = ColorSliderBuilder::hue("stops", 180.).multi_stop().thumb_values([(90., None), (270., None)]);
+        let builder = if override_value { builder.value(45.) } else { builder };
+        let (slider, _, cx) = setup(&mut app, builder);
+        cx.update(|_, app| {
+            let slider = slider.read(app);
+            let values: Vec<_> = slider.thumbs().iter().map(|t| slider.thumb_value(t.id).unwrap()).collect();
+            assert_eq!(values, [expected, 270.]);
+        });
+    }
+}
+
+#[test]
 fn track_press_drags_immediately_and_releases_outside() {
     for reversed in [false, true] {
         let mut app = TestAppContext::single();

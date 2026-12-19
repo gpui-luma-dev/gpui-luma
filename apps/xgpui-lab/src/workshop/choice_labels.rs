@@ -33,7 +33,7 @@ fn language_index(cx: &App) -> usize {
         .unwrap_or(0)
 }
 
-fn install_messages(cx: &mut App) -> Result<(), l10n::Error> {
+pub(super) fn install_messages(cx: &mut App) -> Result<(), l10n::Error> {
     if cx.try_global::<Localizer>().is_none() {
         let mut localizer = Localizer::new("en".parse()?);
         for (tag, resource) in LANGUAGES {

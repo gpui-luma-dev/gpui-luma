@@ -17,8 +17,8 @@ use xgpui_luma::controls::slider::{SliderControl, SliderEvent};
 use xgpui_luma::{wrappanel};
 
 use super::super::color_exposition_common::{
-    detail_row, format_compact_hsla, format_hex_color, composition_inset_radius, render_field_card,
-    slider_labeled_row_wide,
+    detail_row, format_compact_hsla, format_hex_color, composition_inset_radius, render_field_card, channel_label,
+    channel_value, slider_labeled_row_wide,
 };
 
 pub struct MultiMixerDemo {
@@ -35,6 +35,7 @@ pub struct MultiMixerDemo {
 
 impl MultiMixerDemo {
     pub fn new(look: Arc<Look>, cx: &mut Context<Self>) -> Self {
+        super::super::choice_labels::install_messages(cx).expect("validated workshop messages");
         let initial = gpui::hsla(0.55, 1.0, 0.5, 1.0);
         let hue_alpha = cx.new(|cx| {
             ColorSpaceMixerState::new("hue-alpha", None, true, look.clone(), HueAlpha::from_hsla(initial), cx)
@@ -191,6 +192,8 @@ impl<S: ColorSpecification> ColorSpaceMixerState<S> {
             };
             let domain_renderer = builder.domain_renderer();
             let slider = builder
+                .aria_label(channel_label(channel_meta.name))
+                .value_text(move |value| channel_value(channel_meta.name, channel_meta.max, value))
                 .track_thickness(14.0)
                 .thumb_small()
                 .thumb_medium()
@@ -281,7 +284,7 @@ fn mixer_delegate<S: ColorSpecification>(spec: S, channel_name: &'static str) ->
 }
 
 impl<S: ColorSpecification> Render for ColorSpaceMixerState<S> {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl gpui::IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
         let color = self.spec.to_hsla();
         let look = &self.look;
 
@@ -310,8 +313,8 @@ impl<S: ColorSpecification> Render for ColorSpaceMixerState<S> {
             .when(self.show_gamut_warning && self.spec.is_out_of_gamut(), |div| {
                 div.child(detail_row(look, "Gamut", "Out of gamut".to_string()))
             })
-            .children(
-                self.sliders.iter().map(|row| slider_labeled_row_wide(look, row.channel.label, row.slider.clone())),
-            )
+            .children(self.sliders.iter().map(|row| {
+                slider_labeled_row_wide(look, channel_label(row.channel.name).resolve(cx), row.slider.clone())
+            }))
     }
 }

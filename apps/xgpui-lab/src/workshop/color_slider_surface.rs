@@ -18,7 +18,8 @@ use xgpui_luma::controls::slider::{
     DomainTrackRenderer, Slider, SliderEvent, SliderInputStrategy, SliderRenderModel, SliderTemplate,
     SliderThumbPolicy, SliderThumbRole, SliderThumbValue, ThumbId, TrackPresentation, build_track_segments,
 };
-use xgpui_luma::style::lss::Theme;
+use xgpui_luma::style::lss::{InlinePosition, Theme};
+use xgpui_luma_l10n::L10nExt;
 use xgpui_luma::style::{PartRead, StyleBinding, ThemeSource};
 use xgpui_luma_color::color_slider::color_spec::{Hsl, Hsv, Lab, RgbaSpec};
 use xgpui_luma_color::color_slider::types::{ThumbConfig, ThumbPosition};
@@ -27,7 +28,9 @@ use xgpui_luma_color::color_slider::{
     ColorSpecification, Oklch, ThumbShape, color_slider_template,
 };
 
-use super::color_exposition_common::{color_readout, picked_id, refresh_color_slider};
+use crate::lab_controls::{Choice, labels};
+use super::choice_labels::{language_picker, messages::*, POSITIONS as MINIMUM_POSITIONS};
+use super::color_exposition_common::{channel_label, channel_value, color_readout, picked_id, refresh_color_slider};
 use super::length_overrides::{Bound, LengthOption, LengthOverrides, LengthValues};
 use super::slider_surface::{PinnedSliderTemplate, inert_handlers, pinned_state};
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
@@ -83,9 +86,9 @@ const BACKGROUNDS: [(Space, Option<ColorInterpolation>, &str, &str); 8] = [
     (Space::Rgb, None, "rgb", "RGB"),
     (Space::Lab, None, "lab", "Lab"),
     (Space::Oklch, None, "oklch", "OKLCH"),
-    (Space::Gradient, Some(ColorInterpolation::Rgb), "gradient-rgb", "Gradient · RGB"),
-    (Space::Gradient, Some(ColorInterpolation::Hsl), "gradient-hsl", "Gradient · HSL"),
-    (Space::Gradient, Some(ColorInterpolation::Lab), "gradient-lab", "Gradient · Lab"),
+    (Space::Gradient, Some(ColorInterpolation::Rgb), "gradient-rgb", "RGB"),
+    (Space::Gradient, Some(ColorInterpolation::Hsl), "gradient-hsl", "HSL"),
+    (Space::Gradient, Some(ColorInterpolation::Lab), "gradient-lab", "Lab"),
 ];
 const ORIENTATIONS: [(SliderInputStrategy, &str, &str); 2] = [
     (SliderInputStrategy::Horizontal, "horizontal", "Horizontal"),
@@ -128,7 +131,11 @@ fn spec_sources<S: ColorSpecification>(space: Space, spec: S, cx: &mut Context<C
                 ColorSliderBuilder::channel(id, value, spec, name).expect("a channel of its own space")
             };
             let renderer = builder.domain_renderer();
-            let slider = builder.spawn(cx);
+            let max = channel.max;
+            let slider = builder
+                .aria_label(channel_label(name))
+                .value_text(move |value| channel_value(name, max, value))
+                .spawn(cx);
             let intervals = spec.channel_allowed_intervals(name);
             if !intervals.is_empty() {
                 slider.update(cx, |slider, cx| slider.set_allowed_intervals(intervals, cx));
@@ -144,18 +151,35 @@ fn spec_sources<S: ColorSpecification>(space: Space, spec: S, cx: &mut Context<C
 }
 
 /// The two-color gradient slider.
-fn gradient_source(cx: &mut Context<ControlSide>) -> Source {
+fn gradient_source(multi: bool, cx: &mut Context<ControlSide>) -> Source {
     let builder = ColorSliderBuilder::gradient(
-        "workshop-color-slider-gradient",
+        if multi {
+            "workshop-color-slider-stops"
+        } else {
+            "workshop-color-slider-gradient"
+        },
         0.5,
         GRADIENT.into_iter().map(from_hsla).collect(),
     )
-    .expect("two valid gradient colors");
+    .expect("two valid gradient colors")
+    .value_text(|value| msg_slider_percent((value * 100.).round()));
+    let (channel, builder) = if multi {
+        (
+            "stops",
+            builder
+                .multi_stop()
+                .aria_label(msg_color_stops())
+                .thumb_label(|index| msg_color_stop(index + 1))
+                .thumb_values([(0.2, None), (0.8, None)]),
+        )
+    } else {
+        ("gradient", builder.aria_label(msg_color_gradient()))
+    };
     let renderer = builder.domain_renderer();
     let slider = builder.spawn(cx);
     let at = renderer.clone();
     let color_at = Rc::new(move |value| at.get_color_at_position(value).unwrap_or(GRADIENT[0]));
-    Source { space: Space::Gradient, channel: "gradient", slider, renderer, range: 0.0..1.0, color_at }
+    Source { space: Space::Gradient, channel, slider, renderer, range: 0.0..1.0, color_at }
 }
 
 /// The options picked, shared with the pickers' handlers.
@@ -164,6 +188,7 @@ struct Picked {
     /// The channel picked in each space, in [`Space::ALL`] order.
     channels: Vec<Cell<&'static str>>,
     strategy: Cell<SliderInputStrategy>,
+    reversed: Cell<bool>,
     thumb: Cell<ThumbConfig>,
 }
 
@@ -233,9 +258,12 @@ pub(super) struct ColorSliderSurface {
     design: Rc<Design>,
     /// The background selector: a color space, or the gradient blended in one of the interpolation spaces.
     background: Entity<Selector>,
-    /// Radix toggle groups: each space's channels (none for the gradient), and the layout: orientation, thumb shape
+    language: Choice,
+    reversal: Choice,
+    minimum: Choice,
+    /// Each space's channels or gradient modes, followed by orientation, thumb shape
     /// and thumb position.
-    channel_pickers: Vec<Option<ControlGroup<ControlGroupItem>>>,
+    channel_pickers: Vec<ControlGroup<ControlGroupItem>>,
     layout_pickers: Vec<ControlGroup<ControlGroupItem>>,
     /// The length override sliders (Design mode).
     lengths: LengthOverrides,
@@ -243,12 +271,13 @@ pub(super) struct ColorSliderSurface {
 
 impl ColorSliderSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let language = language_picker("color-slider", look, cx);
         let mut sources = spec_sources(Space::Hsl, Hsl::from_hsla(BASE), cx);
         sources.extend(spec_sources(Space::Hsv, Hsv::from_hsla(BASE), cx));
         sources.extend(spec_sources(Space::Rgb, RgbaSpec::from_hsla(BASE), cx));
         sources.extend(spec_sources(Space::Lab, Lab::from_hsla(BASE), cx));
         sources.extend(spec_sources(Space::Oklch, Oklch::from_hsla(BASE), cx));
-        sources.push(gradient_source(cx));
+        sources.extend([gradient_source(false, cx), gradient_source(true, cx)]);
         let sources = Rc::new(sources);
         let channels_of = |space: Space| sources.iter().filter(move |s| s.space == space);
         let picked = Rc::new(Picked {
@@ -258,8 +287,36 @@ impl ColorSliderSurface {
                 .map(|&space| Cell::new(channels_of(space).next().map_or("", |s| s.channel)))
                 .collect(),
             strategy: Cell::new(SliderInputStrategy::Horizontal),
+            reversed: Cell::new(false),
             thumb: Cell::new(ThumbConfig::default()),
         });
+        let (shared, shared_sources) = (picked.clone(), sources.clone());
+        let reversal = Choice::new(
+            "color-slider-reversal",
+            "Reversed",
+            look,
+            labels(&["No", "Yes"]),
+            0,
+            cx,
+            move |_, index, cx| {
+                shared.reversed.set(index == 1);
+                for source in shared_sources.iter() {
+                    source.slider.update(cx, |slider, cx| slider.set_reversed(index == 1, cx));
+                }
+                cx.notify();
+            },
+        );
+        let minimum = Choice::new(
+            "color-slider-minimum",
+            "Minimum position",
+            look,
+            labels(&MINIMUM_POSITIONS),
+            1,
+            cx,
+            |side, index, cx| {
+                side.set_root_property("minimum_position", MINIMUM_POSITIONS[index], cx);
+            },
+        );
         let options = length_options();
         let values = LengthValues::new(&options);
         let design = Rc::new(Design { lengths: values.clone(), last: RefCell::default() });
@@ -278,7 +335,14 @@ impl ColorSliderSurface {
         let background = xgpui_luma_look_radix::Selector::new("workshop-surface-color-slider-background")
             .look(look.as_ref())
             .label("Background")
-            .items(BACKGROUNDS.iter().map(|&(_, _, id, label)| SelectorItem::new(id).label(label)))
+            .items(BACKGROUNDS.iter().map(|&(space, _, id, label)| {
+                let item = SelectorItem::new(id);
+                if space == Space::Gradient {
+                    item.label(msg_color_blend(label))
+                } else {
+                    item.label(label)
+                }
+            }))
             .selected_id(BACKGROUNDS[0].2)
             .spawn(cx);
         let (shared, shared_sources) = (picked.clone(), sources.clone());
@@ -309,26 +373,22 @@ impl ColorSliderSurface {
             .iter()
             .enumerate()
             .map(|(index, &space)| {
-                let channels: Vec<(&'static str, &'static str)> =
-                    channels_of(space).map(|s| (s.channel, channel_label(s.channel))).collect();
-                if space == Space::Gradient {
-                    return None;
-                }
+                let channels: Vec<_> = channels_of(space).map(|s| s.channel).collect();
                 let picker = toggle_group(
                     format!("workshop-surface-color-slider-{}-channel", space.id()),
-                    items(&channels),
-                    channels[0].0,
+                    channels.iter().map(|&name| ControlGroupItem::new(name).label(channel_label(name))).collect(),
+                    channels[0],
                     cx,
                 );
                 let shared = picked.clone();
                 cx.subscribe(&picker, move |_: &mut ControlSide, _, event: &ControlGroupEvent, cx| {
-                    if let Some(channel) = picked_id(event).and_then(|id| channels.iter().find(|(c, _)| *c == id)) {
-                        shared.channels[index].set(channel.0);
+                    if let Some(channel) = picked_id(event).and_then(|id| channels.iter().copied().find(|c| *c == id)) {
+                        shared.channels[index].set(channel);
                         cx.notify();
                     }
                 })
                 .detach();
-                Some(picker)
+                picker
             })
             .collect();
 
@@ -401,7 +461,18 @@ impl ColorSliderSurface {
             Rc::new(move |cx: &mut App| bind_all(&shared_sources, &shared, &shared_design, cx)),
             cx,
         );
-        Box::new(Self { sources, picked, design, background, channel_pickers, layout_pickers, lengths })
+        Box::new(Self {
+            sources,
+            picked,
+            design,
+            background,
+            language,
+            reversal,
+            minimum,
+            channel_pickers,
+            layout_pickers,
+            lengths,
+        })
     }
 
     /// The slider the stage shows: the picked space's picked channel.
@@ -424,7 +495,7 @@ impl ColorSliderSurface {
     #[cfg(all(test, feature = "test-support"))]
     pub(super) fn pickers(&self) -> Vec<ControlGroup<ControlGroupItem>> {
         let channel = self.channel_pickers[self.picked.space_index()].clone();
-        channel.into_iter().chain(self.layout_pickers.iter().cloned()).collect()
+        std::iter::once(channel).chain(self.layout_pickers.iter().cloned()).collect()
     }
 
     /// The background selector, for tests.
@@ -437,24 +508,6 @@ impl ColorSliderSurface {
     #[cfg(all(test, feature = "test-support"))]
     pub(super) fn length_sliders(&self) -> Vec<Slider> {
         self.lengths.sliders()
-    }
-}
-
-/// A channel's label: its name, capitalized (`chroma` → `Chroma`, `a` → `A`).
-fn channel_label(name: &'static str) -> &'static str {
-    match name {
-        "hue" => "Hue",
-        "saturation" => "Saturation",
-        "lightness" => "Lightness",
-        "value" => "Value",
-        "red" => "Red",
-        "green" => "Green",
-        "blue" => "Blue",
-        "chroma" => "Chroma",
-        "alpha" => "Alpha",
-        "a" => "a*",
-        "b" => "b*",
-        other => other,
     }
 }
 
@@ -517,11 +570,22 @@ impl SurfaceControl for ColorSliderSurface {
         cx: &mut App,
     ) -> AnyElement {
         let source = self.shown();
-        let thumb = ThumbId::next();
-        let preview = source.renderer.get_color_at_position(CELL_POSITION);
-        let thumbs = [SliderThumbValue { id: thumb, position: CELL_POSITION, preview, role: SliderThumbRole::Value }];
+        let multi = source.channel == "stops";
+        let positions: &[f32] = if multi { &[0.2, 0.8] } else { &[CELL_POSITION] };
+        let thumbs: Vec<_> = positions
+            .iter()
+            .map(|&position| SliderThumbValue {
+                id: ThumbId::next(),
+                position,
+                preview: source.renderer.get_color_at_position(position),
+                role: SliderThumbRole::Value,
+            })
+            .collect();
         let range = source.range.clone().into();
         let strategy = self.picked.strategy.get();
+        let template = template(theme.clone(), source, &self.picked, &self.design);
+        let minimum_on_right =
+            self.horizontal() && template.minimum_position(pinned_state(states), cx) == InlinePosition::Right;
         let model = SliderRenderModel {
             id: &id,
             strategy,
@@ -531,12 +595,16 @@ impl SurfaceControl for ColorSliderSurface {
             step: 0.01,
             thumbs: &thumbs,
             track_segments: build_track_segments(TrackPresentation::Fill, CELL_POSITION, &[], range),
-            reversed: false,
+            reversed: minimum_on_right ^ self.picked.reversed.get(),
             wrapping: false,
             enabled: !states.has("disabled"),
             corner_radius: None,
             thumb_radius: None,
-            thumb_policy: SliderThumbPolicy::default(),
+            thumb_policy: if multi {
+                SliderThumbPolicy::multi_stop()
+            } else {
+                SliderThumbPolicy::default()
+            },
             active_thumb_id: None,
             state: pinned_state(states),
             domain_track: Some(source.renderer.clone()),
@@ -545,20 +613,33 @@ impl SurfaceControl for ColorSliderSurface {
         div()
             .when(horizontal, |cell| cell.w(px(CELL_LENGTH)))
             .when(!horizontal, |cell| cell.h(px(CELL_LENGTH)))
-            .child(template(theme.clone(), source, &self.picked, &self.design).render(
-                &model,
-                inert_handlers(),
-                thumb,
-                window,
-                cx,
-            ))
+            .child(template.render(&model, inert_handlers(), thumbs[0].id, window, cx))
             .into_any_element()
     }
 
     /// The slider's color: a swatch and its HSL (with alpha when translucent).
     fn readout(&self, cx: &App) -> Option<AnyElement> {
         let source = self.shown();
-        Some(color_readout((source.color_at)(source.slider.read(cx).value())))
+        let slider = source.slider.read(cx);
+        let id = slider.active_thumb_id().unwrap_or_else(|| slider.primary_thumb_id());
+        let value = slider.thumb_value(id)?;
+        let name = if source.channel == "stops" {
+            cx.tr_message(msg_color_stop(slider.thumbs().iter().position(|thumb| thumb.id == id)? + 1))
+        } else {
+            channel_label(source.channel).resolve(cx)
+        };
+        let text = cx.tr_message(channel_value(source.channel, source.range.end, value));
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(name)
+                .child(text)
+                .child(color_readout((source.color_at)(value)))
+                .into_any_element(),
+        )
     }
 
     /// The color source (the background selector, then its channel, with a `*` to their right; see
@@ -571,15 +652,17 @@ impl SurfaceControl for ColorSliderSurface {
                 .flex_wrap()
                 .items_center()
                 .gap(px(10.))
+                .child(self.language.clone())
                 .child(
                     div()
                         .flex()
                         .items_start()
                         .gap(px(6.))
                         .child(div().w(px(150.)).child(self.background.clone()))
-                        .children(channel)
+                        .child(channel)
                         .child("*"),
                 )
+                .child(self.reversal.clone())
                 .children(self.layout_pickers.iter().cloned())
                 .into_any_element(),
         )
@@ -587,7 +670,15 @@ impl SurfaceControl for ColorSliderSurface {
 
     /// The track's thickness and end radius, and the thumb's size, over the `.lss` values.
     fn design_options(&self) -> Option<AnyElement> {
-        Some(self.lengths.view())
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .when(self.horizontal(), |row| row.child(self.minimum.clone()))
+                .child(self.lengths.view())
+                .into_any_element(),
+        )
     }
 
     fn footnote(&self) -> Option<SharedString> {
@@ -602,11 +693,147 @@ impl SurfaceControl for ColorSliderSurface {
 
 #[cfg(all(test, feature = "test-support"))]
 mod tests {
-    use gpui::{TestAppContext, hsla};
+    use gpui::{Focusable, TestAppContext, hsla};
 
     use super::*;
     use crate::workshop::surface_page::WorkMode;
     use crate::workshop::tests_support::open_surface;
+
+    fn choose(picker: &ControlGroup<ControlGroupItem>, id: &'static str, cx: &mut gpui::VisualTestContext) {
+        picker.update(cx, |picker, cx| {
+            picker.set_selected_ids([id], cx);
+            cx.emit(ControlGroupEvent::SelectionChanged {
+                item_id: id.into(),
+                selected: true,
+                selected_ids: vec![id.into()],
+            })
+        });
+        cx.run_until_parked();
+    }
+
+    #[test]
+    fn language_and_reversal_move_the_thumb_without_changing_alpha() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "color-slider");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (pickers, language, reversal, minimum) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<ColorSliderSurface>().unwrap();
+            (surface.pickers(), surface.language.clone(), surface.reversal.clone(), surface.minimum.clone())
+        });
+        choose(&pickers[0], "alpha", cx);
+        let slider = cx.update(|_, cx| side.read(cx).control_as::<ColorSliderSurface>().unwrap().slider());
+        slider.update(cx, |slider, cx| slider.set_motion_enabled(false, cx));
+        for (locale, reverse, from_right) in [(0, 0, false), (1, 0, true), (1, 1, false), (0, 1, true)] {
+            cx.update(|_, cx| {
+                slider.update(cx, |slider, cx| slider.set_value(0.25, cx));
+                language.select(locale, cx);
+                reversal.select(reverse, cx);
+            });
+            cx.run_until_parked();
+            let track = cx.debug_bounds("workshop-color-slider-hsl-alpha-track").unwrap();
+            let thumb = cx.debug_bounds("workshop-color-slider-hsl-alpha-thumb").unwrap();
+            assert_eq!(
+                thumb.center().x > track.center().x,
+                from_right,
+                "locale {locale}, reverse {reverse}, thumb {thumb:?}, track {track:?}"
+            );
+            cx.update(|_, cx| {
+                let slider = slider.read(cx);
+                assert_eq!(slider.value(), 0.25);
+                assert_eq!(slider.thumbs()[0].preview.unwrap().a, 0.25);
+                assert_eq!(channel_label("alpha").resolve(cx).as_ref(), if locale == 0 { "Alpha" } else { "العتامة" });
+                assert!(cx.tr_message(channel_value("alpha", 1., 0.25)).contains(if locale == 0 { '%' } else { '٪' }));
+            });
+            let at = gpui::point(track.left() + track.size.width * 0.25, track.center().y);
+            cx.simulate_click(at, Default::default());
+            cx.run_until_parked();
+            cx.update(|_, cx| {
+                let slider = slider.read(cx);
+                assert!((slider.value() - if from_right { 0.75 } else { 0.25 }).abs() < 0.02);
+                assert!((slider.thumbs()[0].preview.unwrap().a - slider.value()).abs() < 0.001);
+            });
+            cx.simulate_keystrokes("home right");
+            cx.run_until_parked();
+            cx.update(|_, cx| assert_eq!(slider.read(cx).value(), if from_right { 0. } else { 0.01 }));
+        }
+        cx.update(|_, cx| {
+            language.select(1, cx);
+            reversal.select(0, cx);
+        });
+        choose(&pickers[1], "vertical", cx);
+        for (reverse, key) in [(0, "up"), (1, "down")] {
+            cx.update(|window, cx| {
+                reversal.select(reverse, cx);
+                slider.read(cx).focus_handle(cx).focus(window, cx);
+            });
+            cx.run_until_parked();
+            cx.simulate_keystrokes("home");
+            cx.simulate_keystrokes(key);
+            cx.run_until_parked();
+            cx.update(|_, cx| assert_eq!(slider.read(cx).value(), 0.01));
+        }
+        choose(&pickers[1], "horizontal", cx);
+        side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+        cx.update(|_, cx| {
+            reversal.select(0, cx);
+            minimum.select(2, cx);
+        });
+        cx.run_until_parked();
+        side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Test, cx));
+        cx.run_until_parked();
+        cx.update(|window, cx| slider.read(cx).focus_handle(cx).focus(window, cx));
+        cx.simulate_keystrokes("home right");
+        cx.run_until_parked();
+        cx.update(|_, cx| assert_eq!(slider.read(cx).value(), 0.01, "fixed left in Arabic"));
+    }
+
+    #[test]
+    fn gradient_stops_keep_their_identity_and_focus_across_languages() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "color-slider");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (background, language) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<ColorSliderSurface>().unwrap();
+            (surface.background(), surface.language.clone())
+        });
+        background.update(cx, |picker, cx| {
+            picker.set_selected_id("gradient-rgb", cx);
+            cx.emit(SelectorEvent::SelectionChanged { item_id: "gradient-rgb".into(), label: "Gradient".into() });
+        });
+        cx.run_until_parked();
+        let modes = cx.update(|_, cx| side.read(cx).control_as::<ColorSliderSurface>().unwrap().pickers());
+        choose(&modes[0], "stops", cx);
+        let slider = cx.update(|_, cx| side.read(cx).control_as::<ColorSliderSurface>().unwrap().slider());
+        let (first, second) = cx.update(|window, cx| {
+            slider.read(cx).focus_handle(cx).focus(window, cx);
+            let thumbs = slider.read(cx).thumbs();
+            (thumbs[0].id, thumbs[1].id)
+        });
+        cx.dispatch_action(xgpui_luma::focus::NextFocus);
+        cx.update(|_, cx| language.select(1, cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("right");
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let slider = slider.read(cx);
+            assert_eq!(slider.active_thumb_id(), Some(second));
+            assert!((slider.thumb_value(first).unwrap() - 0.2).abs() < 0.001);
+            assert!((slider.thumb_value(second).unwrap() - 0.79).abs() < 0.001);
+        });
+        let track = cx.debug_bounds("workshop-color-slider-stops-track").unwrap();
+        cx.simulate_click(track.center(), Default::default());
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(slider.read(cx).thumbs().len(), 3);
+            language.select(0, cx);
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes("delete");
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(slider.read(cx).thumbs().iter().map(|t| t.id).collect::<Vec<_>>(), [first, second])
+        });
+    }
 
     /// The page draws a slider per space and channel (alpha included) and the gradient, with a readout; the options
     /// switch the source, interpolation, orientation and thumb layout; Design's overrides size the track and thumb,
@@ -621,16 +848,6 @@ mod tests {
                 let surface = side.read(cx).control_as::<ColorSliderSurface>().expect("a color slider");
                 (surface.slider(), surface.pickers())
             })
-        };
-        let choose = |picker: &ControlGroup<ControlGroupItem>, id: &'static str, cx: &mut gpui::VisualTestContext| {
-            picker.update(cx, |_, cx| {
-                cx.emit(ControlGroupEvent::SelectionChanged {
-                    item_id: id.into(),
-                    selected: true,
-                    selected_ids: vec![id.into()],
-                })
-            });
-            cx.run_until_parked();
         };
         let pick_background = |id: &'static str, cx: &mut gpui::VisualTestContext| {
             let background = cx
@@ -658,7 +875,7 @@ mod tests {
             ["red", "green", "blue", "alpha"],
             "the RGB background has the red, green and blue sliders"
         );
-        assert_eq!(names(Space::Gradient), ["gradient"]);
+        assert_eq!(names(Space::Gradient), ["gradient", "stops"]);
         let (hue, _) = surface(cx);
         pick_background("oklch", cx);
         let (_, pickers) = surface(cx);

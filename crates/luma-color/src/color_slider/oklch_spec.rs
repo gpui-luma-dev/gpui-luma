@@ -27,10 +27,10 @@ impl Oklch {
     pub const ALPHA: &'static str = "alpha";
 
     const CHANNELS: [ColorChannel; 4] = [
-        ColorChannel { name: Self::LIGHTNESS, label: "Lightness", min: 0.0, max: 1.0, step: None, unit: "" },
-        ColorChannel { name: Self::CHROMA, label: "Chroma", min: 0.0, max: CHROMA_MAX, step: Some(0.01), unit: "" },
-        ColorChannel { name: Self::HUE, label: "Hue", min: 0.0, max: 360.0, step: Some(1.0), unit: "°" },
-        ColorChannel { name: Self::ALPHA, label: "Alpha", min: 0.0, max: 1.0, step: None, unit: "" },
+        ColorChannel { name: Self::LIGHTNESS, min: 0.0, max: 1.0, step: None, unit: "" },
+        ColorChannel { name: Self::CHROMA, min: 0.0, max: CHROMA_MAX, step: Some(0.01), unit: "" },
+        ColorChannel { name: Self::HUE, min: 0.0, max: 360.0, step: Some(1.0), unit: "°" },
+        ColorChannel { name: Self::ALPHA, min: 0.0, max: 1.0, step: None, unit: "" },
     ];
 
     pub fn is_in_srgb_gamut(l: f32, c: f32, h: f32) -> bool {

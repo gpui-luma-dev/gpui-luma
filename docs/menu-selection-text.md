@@ -286,6 +286,41 @@ Wrappers should delegate it. Draw using `SliderRenderModel::reversed`,
 which already includes placement. The SDK owns input and accessibility
 across looks. No serialized values change.
 
+## Color Slider
+
+```rust
+ColorSliderBuilder::hue("hue", 210.)
+    .aria_label(msg_color_hue())
+    .value_text(msg_color_degrees)
+    .spawn(cx);
+
+ColorSliderBuilder::gradient("stops", 0.5, colors)?
+    .multi_stop()
+    .thumb_values([(0.2, None), (0.8, None)])
+    .aria_label(msg_color_stops())
+    .thumb_label(|index| msg_color_stop(index + 1))
+    .value_text(|value| msg_slider_percent((value * 100.).round()))
+    .spawn(cx);
+```
+
+The app supplies channel names, stop labels and formatted values. The builder
+forwards them to Slider, which resolves them in the current language. Stop
+indices follow insertion order. Explicit thumb values replace the constructor's
+initial value. A later `.value(...)` updates the first stop.
+
+The `color_slider` template uses Slider's `minimum_position` rules. Custom
+color delegates sample the normalized value from zero to one regardless of
+direction. Use `context.paint_reversed()` when painting the track.
+
+Removing `ColorChannel.label` is a source change in `xgpui-luma-color`.
+Remove that field from custom channel definitions and use `channel.name`
+to choose an app message. Channel identifiers, numeric ranges and serialized
+colors are unchanged. The accessibility methods are additive across looks.
+
+In app-lab, choose a gradient in Color Slider, then Multiple stops. Click
+the track to add a stop, use Tab to move between stops and Delete to remove
+the active stop. At least two stops remain.
+
 ## Tooltip
 
 ```rust

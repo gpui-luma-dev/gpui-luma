@@ -142,11 +142,43 @@ pub(super) fn detail_row_sized(
         .into_any_element()
 }
 
-pub(super) fn control_label(look: &Look, label: &'static str) -> gpui::AnyElement {
+pub(super) fn channel_label(name: &'static str) -> xgpui_luma::infra::label::UiText {
+    use super::choice_labels::messages::*;
+    match name {
+        "hue" => msg_color_hue(),
+        "saturation" => msg_color_saturation(),
+        "lightness" => msg_color_lightness(),
+        "value" => msg_color_value(),
+        "red" => msg_color_red(),
+        "green" => msg_color_green(),
+        "blue" => msg_color_blue(),
+        "chroma" => msg_color_chroma(),
+        "alpha" => msg_color_alpha(),
+        "gradient" => msg_color_gradient(),
+        "stops" => msg_color_stops(),
+        "a" => return "a*".into(),
+        "b" => return "b*".into(),
+        other => return other.into(),
+    }
+    .into()
+}
+
+pub(super) fn channel_value(name: &str, max: f32, value: f32) -> xgpui_luma_l10n::Message<'static> {
+    use super::choice_labels::messages::*;
+    match name {
+        "hue" => msg_color_degrees(value.round()),
+        "saturation" | "lightness" | "value" | "alpha" | "gradient" | "stops" if max == 1. => {
+            msg_slider_percent((value * 100.).round())
+        }
+        _ => msg_color_number((value * 100.).round() / 100.),
+    }
+}
+
+pub(super) fn control_label(look: &Look, label: impl gpui::IntoElement) -> gpui::AnyElement {
     control_label_sized(look, label, TextSize::Xs)
 }
 
-pub(super) fn control_label_sized(look: &Look, label: &'static str, text_size: TextSize) -> gpui::AnyElement {
+pub(super) fn control_label_sized(look: &Look, label: impl gpui::IntoElement, text_size: TextSize) -> gpui::AnyElement {
     div()
         .flex_shrink_0()
         .typography_style(look.typography_scale(text_size))
@@ -159,7 +191,7 @@ pub(super) fn control_label_sized(look: &Look, label: &'static str, text_size: T
 
 pub(super) fn slider_labeled_row_wide(
     look: &Look,
-    label: &'static str,
+    label: impl gpui::IntoElement,
     slider: gpui::Entity<xgpui_luma::controls::slider::SliderControl>,
 ) -> gpui::AnyElement {
     slider_labeled_row_with_width(look, label, slider, SLIDER_LABEL_WIDTH_WIDE)
@@ -167,7 +199,7 @@ pub(super) fn slider_labeled_row_wide(
 
 fn slider_labeled_row_with_width(
     look: &Look,
-    label: &'static str,
+    label: impl gpui::IntoElement,
     slider: gpui::Entity<xgpui_luma::controls::slider::SliderControl>,
     label_width: f32,
 ) -> gpui::AnyElement {
