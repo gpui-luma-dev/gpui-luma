@@ -931,7 +931,10 @@ fn selection_panel_items(descriptions: bool) -> [selection_panel::SelectionPanel
     ]
 }
 
-fn selection_panel_builder(id: impl Into<SharedString>, descriptions: bool) -> selection_panel::SelectionPanelBuilder {
+pub(super) fn selection_panel_builder(
+    id: impl Into<SharedString>,
+    descriptions: bool,
+) -> selection_panel::SelectionPanelBuilder {
     selection_panel::SelectionPanelBuilder::new(id)
         .items(selection_panel_items(descriptions))
         .selected_source_index(Some(0))

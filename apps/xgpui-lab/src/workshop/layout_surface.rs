@@ -47,7 +47,7 @@ fn pane(label: impl Into<SharedString>) -> gpui::Div {
         .child(label.into())
 }
 
-fn localized_pane(text: SharedString, cx: &App) -> gpui::Div {
+pub(super) fn localized_pane(text: SharedString, cx: &App) -> gpui::Div {
     let right = ReadingDirection::of(cx) == LayoutDirection::RightToLeft
         && !cx.text_system().paragraph_support().supports_bidi();
     pane(text).text_left().when(right, |pane| pane.text_right())

@@ -236,3 +236,8 @@ dock-playground = ساحة التجربة
 resizable-typography = الطباعة
 resizable-display = العرض
 resizable-spacing = التباعد
+
+scrollbar-vertical = الموضع الرأسي
+scrollbar-horizontal = الموضع الأفقي
+scrollbar-files = ملفات المشروع
+scrollbar-quality = خيارات جودة الصورة

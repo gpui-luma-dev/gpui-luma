@@ -1,6 +1,29 @@
 crate::motion_profile!(ScrollContainerMotion => scroll_container {
     scroll: crate::motion::Transition,
 });
+/// Edge of a vertical scrollbar, independent of whether it reserves space.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ScrollbarSide {
+    Start,
+    /// Right in LTR and left in RTL.
+    #[default]
+    End,
+    Left,
+    Right,
+}
+
+impl ScrollbarSide {
+    pub(super) fn on_left(self, cx: &gpui::App) -> bool {
+        use crate::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
+        match self {
+            Self::Left => true,
+            Self::Right => false,
+            Self::Start => ReadingDirection::of(cx) == LayoutDirection::LeftToRight,
+            Self::End => ReadingDirection::of(cx) == LayoutDirection::RightToLeft,
+        }
+    }
+}
+
 /// Whether the scrollbar reserves layout space or floats over content.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ScrollbarPlacement {

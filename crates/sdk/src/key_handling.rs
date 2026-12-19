@@ -137,16 +137,23 @@ impl ControlKeyProfile {
                 KeyBinding::new("delete", RemoveValue, Some(context)),
                 KeyBinding::new("backspace", RemoveValue, Some(context)),
             ],
-            Self::ScrollOffset => vec![
-                KeyBinding::new("left", DecreaseValue, Some(context)),
-                KeyBinding::new("up", DecreaseValue, Some(context)),
-                KeyBinding::new("right", IncreaseValue, Some(context)),
-                KeyBinding::new("down", IncreaseValue, Some(context)),
-                KeyBinding::new("pagedown", IncreaseValueLarge, Some(context)),
-                KeyBinding::new("pageup", DecreaseValueLarge, Some(context)),
-                KeyBinding::new("home", MoveToStart, Some(context)),
-                KeyBinding::new("end", MoveToEnd, Some(context)),
-            ],
+            Self::ScrollOffset => {
+                let vertical = format!("{context} && !LumaScrollHorizontal");
+                let ltr = format!("{context} && LumaScrollHorizontal && !LumaScrollRtl");
+                let rtl = format!("{context} && LumaScrollHorizontal && LumaScrollRtl");
+                vec![
+                    KeyBinding::new("up", DecreaseValue, Some(&vertical)),
+                    KeyBinding::new("down", IncreaseValue, Some(&vertical)),
+                    KeyBinding::new("left", DecreaseValue, Some(&ltr)),
+                    KeyBinding::new("right", IncreaseValue, Some(&ltr)),
+                    KeyBinding::new("right", DecreaseValue, Some(&rtl)),
+                    KeyBinding::new("left", IncreaseValue, Some(&rtl)),
+                    KeyBinding::new("pagedown", IncreaseValueLarge, Some(context)),
+                    KeyBinding::new("pageup", DecreaseValueLarge, Some(context)),
+                    KeyBinding::new("home", MoveToStart, Some(context)),
+                    KeyBinding::new("end", MoveToEnd, Some(context)),
+                ]
+            }
             Self::Menu | Self::ContextMenu | Self::Navigation => {
                 let ltr = format!("{context} && !LumaMenuRtl");
                 let rtl = format!("{context} && LumaMenuRtl");
@@ -268,7 +275,7 @@ mod tests {
 
     #[test]
     fn default_control_key_bindings_are_parseable() {
-        assert_eq!(default_control_key_bindings().len(), 112);
+        assert_eq!(default_control_key_bindings().len(), 114);
     }
 
     #[test]
@@ -276,7 +283,7 @@ mod tests {
         assert_eq!(ControlKeyProfile::Command.default_bindings().len(), 2);
         assert_eq!(ControlKeyProfile::Choice.default_bindings().len(), 1);
         assert_eq!(ControlKeyProfile::RangeValue.default_bindings().len(), 10);
-        assert_eq!(ControlKeyProfile::ScrollOffset.default_bindings().len(), 8);
+        assert_eq!(ControlKeyProfile::ScrollOffset.default_bindings().len(), 10);
         assert_eq!(ControlKeyProfile::Menu.default_bindings().len(), 14);
         assert_eq!(ControlKeyProfile::Selector.default_bindings().len(), 13);
         assert_eq!(ControlKeyProfile::TreeView.default_bindings().len(), 15);

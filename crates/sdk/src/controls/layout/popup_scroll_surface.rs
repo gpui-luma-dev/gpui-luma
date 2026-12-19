@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use gpui::{AnyElement, AppContext, Context, Entity, Pixels, ScrollEvent, SharedString, div, prelude::*, px};
 
-use crate::controls::scroll_container::{ScrollContainer, ScrollbarAutoHideActivate, ScrollbarVisibility};
+use crate::controls::scroll_container::{ScrollContainer, ScrollbarAutoHideActivate, ScrollbarSide, ScrollbarVisibility};
 use crate::controls::scrollbar::{Scrollbar, ScrollbarTemplate};
 
 #[derive(Clone)]
@@ -43,6 +43,12 @@ impl PopupScrollSurface {
         }
     }
 
+    /// Follow reading end by default, or choose an explicit scrollbar edge.
+    pub fn scrollbar_side(mut self, side: ScrollbarSide) -> Self {
+        self.container = self.container.scrollbar_side(side);
+        self
+    }
+
     /// Choose when scrollbar chrome is visible; scrolling remains enabled independently.
     pub fn scrollbar_visibility(mut self, visibility: ScrollbarVisibility) -> Self {
         self.container = self.container.visibility(visibility);
@@ -55,6 +61,7 @@ impl PopupScrollSurface {
         self
     }
 
+    /// Step by whole rows for line-wheel input. Pixel offsets remain precise.
     pub fn set_snap_to_rows(&mut self, enabled: bool) {
         self.snap_to_rows = enabled;
     }
@@ -68,11 +75,12 @@ impl PopupScrollSurface {
         self.container.scrollbar()
     }
 
+    /// Apply an exact offset, including fractional scrollbar and trackpad positions.
     pub fn set_vertical_offset<T: 'static>(&self, value: f32, cx: &mut Context<T>) {
         if !self.scrolling_enabled {
             return;
         }
-        self.container.set_vertical_offset(self.quantize_offset(value), cx);
+        self.container.set_vertical_offset(value, cx);
     }
 
     pub fn configure(
@@ -102,11 +110,18 @@ impl PopupScrollSurface {
     // Check before layout clamps the old offset against the resized content.
     pub(crate) fn panel_anchor(&self, active: Option<usize>) -> Option<usize> {
         let top = self.vertical_offset();
-        active.filter(|&i| {
-            self.row_offsets
-                .get(i..=i + 1)
-                .is_none_or(|row| row[0] < top + self.viewport_height && row[1] > top)
-        })
+        active
+            .filter(|&i| {
+                self.row_offsets
+                    .get(i..=i + 1)
+                    .is_none_or(|row| row[0] < top + self.viewport_height && row[1] > top)
+            })
+            .or_else(|| {
+                // A user can scroll to the end without changing the active row.
+                // Keep that end visible when translated rows grow.
+                let bottom = *self.row_offsets.last()?;
+                (top > px(0.) && top + self.viewport_height >= bottom - px(0.5)).then_some(self.item_count - 1)
+            })
     }
 
     /// Measure in content coordinates so moving the viewport does not change the layout.

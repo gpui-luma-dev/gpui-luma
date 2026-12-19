@@ -825,6 +825,13 @@ mod interaction_tests {
         panel.update(cx, |panel, cx| panel.set_active_visible_index(Some(0), cx));
         settle(cx);
         assert_eq!(offset(cx), px(0.));
+
+        // With the active row offscreen, reflow must still keep the last row in view.
+        panel.update(cx, |panel, cx| panel.popup_surface.set_vertical_offset(100_000., cx));
+        settle(cx);
+        panel.update(cx, |panel, cx| panel.set_items(items(true), cx));
+        settle(cx);
+        assert_eq!(cx.debug_bounds("mixed-row-5").unwrap().bottom(), second.bottom());
     }
 
     #[test]

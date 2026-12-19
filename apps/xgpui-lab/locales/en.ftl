@@ -236,3 +236,8 @@ dock-playground = Playground
 resizable-typography = Typography
 resizable-display = Display
 resizable-spacing = Spacing
+
+scrollbar-vertical = Vertical position
+scrollbar-horizontal = Horizontal position
+scrollbar-files = Project files
+scrollbar-quality = Image quality options

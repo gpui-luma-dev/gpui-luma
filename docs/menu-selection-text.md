@@ -636,6 +636,41 @@ Modal dialogs keep Tab and Shift-Tab inside. Modeless dialogs let focus move
 back to the page. Closing returns focus to the opener unless focus has already
 moved outside the dialog.
 
+## Scrollbar, ScrollContainer and PopupScrollSurface
+
+```rust
+let timeline = Scrollbar::new("timeline")
+    .horizontal()
+    .aria_label(msg_timeline())
+    .viewport(0., 1000., 200., 400.)
+    .spawn(cx);
+
+let files = ScrollContainer::new("files", look.scrollbar_template(), cx)
+    .scrollbar_side(ScrollbarSide::End)
+    .placement(ScrollbarPlacement::Inset);
+files.scrollbar().update(cx, |bar, cx| bar.set_aria_label(msg_files(), cx));
+```
+
+Offsets measure distance from reading start. A horizontal bar starts on the
+right in RTL. Left and Right move its thumb physically. Vertical bars always
+start at the top and use Up and Down. Home and End select the exact limits.
+Changing direction keeps the value and ends a horizontal drag.
+
+Both scroll surfaces default to `ScrollbarSide::End`. Use `Start` for the
+other reading edge or `Left` and `Right` for a fixed edge. An inset gutter
+moves with the bar. Overlay bars reserve no space. Both surfaces expose
+`scrollbar()` to name the bar. The SDK supplies its role, orientation,
+numeric range and actions. The name is optional and resolves on each render.
+
+Continue forwarding `ValueChanged` to the host's `set_vertical_offset`, and
+call `sync_scrollbar` or the popup's `sync` during render. Viewport offsets
+retain fractional pixels. The step sets the keyboard and accessibility
+increment. Explicit ranges still snap to steps and allow the exact endpoint.
+
+Existing builder signatures and serialization are unchanged. Custom templates
+receive the physical thumb position in `ScrollbarRenderModel::percentage`.
+The SDK handles mirroring and input across looks. No LSS changes are needed.
+
 ## Resizable Panels
 
 ```rust

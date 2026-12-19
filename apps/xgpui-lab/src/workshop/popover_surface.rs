@@ -26,21 +26,23 @@ use crate::theme::Look;
 
 // Draw the SDK trigger face without nesting a second focusable button.
 #[derive(IntoElement)]
-struct DeliveryTrigger {
-    open: bool,
+pub(super) struct PopoverTrigger {
+    pub id: &'static str,
+    pub label: Label,
+    pub open: bool,
 }
 
-impl RenderOnce for DeliveryTrigger {
+impl RenderOnce for PopoverTrigger {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let mut model = ButtonRenderModel {
-            id: "workshop-sdk-popover-trigger".into(),
+            id: self.id.into(),
             data: TriggerData::default().open(self.open),
             ..Default::default()
         };
-        let label = Label::new(msg_popover_trigger()).resolve(cx);
+        let label = self.label.resolve(cx);
         trigger_button::default_template()
             .render_labeled(&mut model, &label, window, cx)
-            .debug_selector(|| "workshop-sdk-popover-trigger".into())
+            .debug_selector(move || self.id.into())
     }
 }
 
@@ -121,7 +123,14 @@ impl PopoverSurface {
         let attached = PopoverButton::<()>::new("workshop-sdk-popover")
             .aria_label(msg_popover_trigger())
             .panel_aria_label(msg_popover_heading())
-            .trigger(|model, _| DeliveryTrigger { open: model.open }.into_any_element())
+            .trigger(|model, _| {
+                PopoverTrigger {
+                    id: "workshop-sdk-popover-trigger",
+                    label: Label::new(msg_popover_trigger()),
+                    open: model.open,
+                }
+                .into_any_element()
+            })
             .content(|_, _, cx| content(cx))
             // Leave the panel open while the external language picker is in use.
             .dismiss(PopupDismiss::ESCAPE)
