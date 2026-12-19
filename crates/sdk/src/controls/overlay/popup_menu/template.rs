@@ -60,6 +60,8 @@ pub struct SplitFaceHandlers {
 }
 
 pub struct PopupMenuTemplateHandlers {
+    /// Live pane navigation and accessibility. Static previews use `None`.
+    pub menu_interaction: Option<crate::controls::floating_menu::MenuInteraction>,
     pub split_faces: Option<SplitFaceHandlers>,
     pub trigger_bounds: PopupMenuBoundsHandler,
     pub action_click: PopupMenuClickHandler,
@@ -148,6 +150,7 @@ impl PopupMenuTemplate for ThemedPopupMenuTemplate {
         cx: &mut App,
     ) -> Stateful<Div> {
         let PopupMenuTemplateHandlers {
+            menu_interaction,
             split_faces,
             trigger_bounds,
             action_click,
@@ -370,7 +373,7 @@ impl PopupMenuTemplate for ThemedPopupMenuTemplate {
             let offset = model.presence.adjust_offset(placement.offset, content_size);
             let menu = div().opacity(model.presence.opacity()).child(
                 ThemedFloatingMenuTemplate::shared()
-                    .render_panes(
+                    .render_interactive_panes(
                         &FloatingMenuRenderModel {
                             id: model.id,
                             items: model.items,
@@ -389,7 +392,12 @@ impl PopupMenuTemplate for ThemedPopupMenuTemplate {
                             item_clicks,
                         },
                         Some(root_mouse_down_out),
+                        menu_interaction.as_ref(),
+                        window.viewport_size().height,
                     )
+                    .when(!model.open, |pane| {
+                        pane.role(gpui::Role::Menu).a11y_synthetic_children(|tree| tree.parent_node().set_hidden())
+                    })
                     // Taller than the space on its side, the menu scrolls (#433).
                     .when(placement.scrolling, |menu| menu.max_h(placement.max_size.height).overflow_y_scroll()),
             );

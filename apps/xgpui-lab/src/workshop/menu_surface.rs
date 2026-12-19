@@ -791,6 +791,13 @@ mod tests {
             let legacy = cx.debug_bounds("menu-row-legacy").unwrap();
             assert!(legacy.size.height < export.size.height);
         }
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("menu-row-pdf").is_none());
+        assert!(cx.debug_bounds("menu-row-export").is_some());
+        cx.simulate_keystrokes("left");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("menu-row-pdf").is_some());
         cx.simulate_keystrokes("right");
         cx.run_until_parked();
         assert!(cx.debug_bounds("menu-row-pdf").is_none());

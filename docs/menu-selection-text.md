@@ -979,6 +979,19 @@ The trigger takes a title. Menu rows can also show a description. Changing
 language updates the open menu and submenu in place. Selecting a leaf emits
 its stable ID and the displayed title. The description stays in the menu.
 
+The trigger and menu use the visible title as their accessible name. Supply
+`.aria_label(msg_display_options())` for an icon-only trigger or a custom
+face. Each submenu takes its name from the parent row. Use stable, unique
+IDs within each pane so delayed actions still identify the intended command.
+
+Keyboard navigation scrolls the active row into view in each pane. With
+Escape dismissal enabled, Escape closes the submenu first and returns to
+its parent. A second Escape dismisses the menu.
+
+Custom templates wrapping the default template should forward
+`PopupMenuTemplateHandlers::menu_interaction`. Static previews constructing
+the handlers directly can set `menu_interaction: None`. No LSS changes are needed.
+
 | Reading direction | Preferred submenu side | Open | Close |
 | --- | --- | --- | --- |
 | LTR | Right | Right arrow | Left arrow |

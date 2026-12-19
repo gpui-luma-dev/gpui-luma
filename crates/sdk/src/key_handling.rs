@@ -173,7 +173,7 @@ impl ControlKeyProfile {
                     KeyBinding::new("enter", ActivateControl::key("enter"), Some(context)),
                     KeyBinding::new("space", ActivateControl::key("space"), Some(context)),
                 ];
-                if self == Self::Navigation {
+                if matches!(self, Self::Menu | Self::Navigation) {
                     bindings.push(KeyBinding::new("escape", crate::focus::EscapeFocus, Some(context)));
                 }
                 if self == Self::ContextMenu {
@@ -275,7 +275,7 @@ mod tests {
 
     #[test]
     fn default_control_key_bindings_are_parseable() {
-        assert_eq!(default_control_key_bindings().len(), 114);
+        assert_eq!(default_control_key_bindings().len(), 115);
     }
 
     #[test]
@@ -284,7 +284,7 @@ mod tests {
         assert_eq!(ControlKeyProfile::Choice.default_bindings().len(), 1);
         assert_eq!(ControlKeyProfile::RangeValue.default_bindings().len(), 10);
         assert_eq!(ControlKeyProfile::ScrollOffset.default_bindings().len(), 10);
-        assert_eq!(ControlKeyProfile::Menu.default_bindings().len(), 14);
+        assert_eq!(ControlKeyProfile::Menu.default_bindings().len(), 15);
         assert_eq!(ControlKeyProfile::Selector.default_bindings().len(), 13);
         assert_eq!(ControlKeyProfile::TreeView.default_bindings().len(), 15);
         assert_eq!(ControlKeyProfile::TreeViewExtended.default_bindings().len(), 5);

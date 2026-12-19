@@ -56,6 +56,7 @@ pub struct PopupMenuModel {
     pub(crate) motion: crate::motion::MotionConfig<PopupMenuMotion>,
     pub(crate) id: SharedString,
     pub(crate) label: crate::infra::label::UiText,
+    pub(crate) aria_label: Option<crate::infra::label::UiText>,
     pub(crate) content: ControlPresenter<PopupMenuTriggerModel>,
     pub(crate) items: Vec<MenuItem>,
     pub(crate) enabled: bool,
@@ -222,6 +223,7 @@ impl PopupMenuBuilder {
             model: PopupMenuModel {
                 motion: Default::default(),
                 label: "".into(),
+                aria_label: None,
                 id,
                 content: default_trigger_content(),
                 items: Vec::new(),
@@ -257,6 +259,13 @@ impl PopupMenuBuilder {
         self.model.content = default_trigger_content();
         self.model.icon_only = false;
         self.model.icon = None;
+        self
+    }
+
+    /// Override the trigger name, for example when using an icon or a custom presenter.
+    /// By default the accessible name follows the localized trigger title.
+    pub fn aria_label(mut self, label: impl Into<crate::infra::label::UiText>) -> Self {
+        self.model.aria_label = Some(label.into());
         self
     }
 

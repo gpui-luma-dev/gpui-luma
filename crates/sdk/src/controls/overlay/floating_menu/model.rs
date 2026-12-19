@@ -202,8 +202,7 @@ impl FloatingMenuState {
     }
 
     pub fn close_active_submenu(&mut self) -> bool {
-        if let Some(MenuPath::Submenu { parent, .. }) = self.active_path {
-            self.open_submenu = None;
+        if let Some(parent) = self.open_submenu.take() {
             self.active_path = Some(MenuPath::Root(parent));
             return true;
         }

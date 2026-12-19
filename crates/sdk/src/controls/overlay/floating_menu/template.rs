@@ -1,3 +1,4 @@
+use super::{accessibility, MenuInteraction};
 use crate::infra::template::RootModifiers;
 use crate::infra::ElementExt;
 use crate::infra::template::{ModifiedTemplate, RenderModel};
@@ -354,6 +355,17 @@ impl ThemedFloatingMenuTemplate {
         handlers: FloatingMenuTemplateHandlers,
         outside: Option<OutsideClick>,
     ) -> Stateful<Div> {
+        self.render_interactive_panes(model, handlers, outside, None, px(0.))
+    }
+
+    pub(crate) fn render_interactive_panes(
+        &self,
+        model: &FloatingMenuRenderModel<'_>,
+        handlers: FloatingMenuTemplateHandlers,
+        outside: Option<OutsideClick>,
+        interaction: Option<&MenuInteraction>,
+        viewport_height: gpui::Pixels,
+    ) -> Stateful<Div> {
         let FloatingMenuTemplateHandlers { item_hovers, mut submenu_hovers, controlled_hover, item_clicks } = handlers;
         // Drawn straight from the resolved style (#433).
         let style = MenuStyle::resolve(&model.style);
@@ -366,12 +378,27 @@ impl ThemedFloatingMenuTemplate {
             menu = menu.child(render_highlight(rect, style.item_radius(), colors.hover_background));
         }
 
+        if let Some(interaction) = interaction {
+            let active = model.active_path.map(|path| match path {
+                MenuPath::Root(index) => index,
+                MenuPath::Submenu { parent, .. } => parent,
+            });
+            menu = accessibility::pane(
+                menu,
+                &interaction.root_scroll,
+                active,
+                interaction.reveal_active,
+                highlight_rect.is_some(),
+            )
+            .when(!interaction.name.is_empty(), |pane| pane.aria_label(interaction.name.clone()));
+        }
         let mut item_clicks = item_clicks.into_iter();
         let mut submenu = None;
 
         for ((index, item), item_hover) in model.items.iter().enumerate().zip(item_hovers) {
             if item.is_separator() {
-                menu = menu.child(self.separator_template.render(item, style.separator()));
+                let separator = self.separator_template.render(item, style.separator());
+                menu = menu.child(separator.when(interaction.is_some(), accessibility::separator));
                 continue;
             }
             let enabled = item.is_enabled();
@@ -384,11 +411,18 @@ impl ThemedFloatingMenuTemplate {
                 submenu_transition_progress(index, model.open_submenu, model.submenu_transition),
             );
 
+            if let Some(interaction) = interaction {
+                row = accessibility::item(row, item, is_active, model.open_submenu == Some(index), interaction);
+            }
             if enabled {
                 row = row.cursor_pointer().on_hover(item_hover);
                 if item.submenu_items().is_empty() {
                     if let Some(item_click) = item_clicks.next() {
-                        row = row.on_click(item_click);
+                        row = if interaction.is_some() {
+                            accessibility::leaf(row, item_click)
+                        } else {
+                            row.on_click(item_click)
+                        };
                     }
                 } else if model.open_submenu == Some(index) {
                     submenu = Some(render_floating_submenu(
@@ -404,6 +438,7 @@ impl ThemedFloatingMenuTemplate {
                         model.highlight,
                         model.submenu_presence.opacity(),
                         model.disclosure_icons,
+                        interaction,
                     ));
                 }
             } else {
@@ -414,6 +449,10 @@ impl ThemedFloatingMenuTemplate {
         }
 
         if let Some(mut submenu) = submenu {
+            if interaction.is_some() {
+                let available = (viewport_height - px(2. * style.window_margin())).max(px(1.));
+                submenu = submenu.max_h(available).overflow_y_scroll();
+            }
             if let Some(outside) = outside {
                 // The two deferred panes have separate hitboxes. Share this frame's measured submenu
                 // bounds between its prepaint and the parent pane's capture handler.
@@ -701,6 +740,7 @@ fn render_floating_submenu(
     highlight: Option<FloatingMenuHighlight>,
     submenu_opacity: f32,
     disclosure_icons: &DisclosureIcons,
+    interaction: Option<&MenuInteraction>,
 ) -> Stateful<Div> {
     let (geometry, colors) = (style.geometry(), style.row_colors());
     let mut submenu = style.pane(div().id((item.id().clone(), 1usize)));
@@ -710,11 +750,26 @@ fn render_floating_submenu(
         submenu = submenu.child(render_highlight(rect, style.item_radius(), colors.hover_background));
     }
 
+    if let Some(interaction) = interaction {
+        let active = match active_path {
+            Some(MenuPath::Submenu { parent, child }) if parent == index => Some(child),
+            _ => None,
+        };
+        submenu = accessibility::pane(
+            submenu,
+            &interaction.submenu_scroll,
+            active,
+            interaction.reveal_active,
+            highlight_rect.is_some(),
+        )
+        .when(!item.label_text().is_empty(), |pane| pane.aria_label(item.label_text().clone()));
+    }
     let mut submenu_hovers = submenu_hovers.map(Vec::into_iter);
     for (submenu_index, submenu_item) in item.submenu_items().iter().enumerate() {
         let hover = submenu_hovers.as_mut().and_then(Iterator::next);
         if submenu_item.is_separator() {
-            submenu = submenu.child(separator_template.render(submenu_item, style.separator()));
+            let separator = separator_template.render(submenu_item, style.separator());
+            submenu = submenu.child(separator.when(interaction.is_some(), accessibility::separator));
             continue;
         }
         let enabled = submenu_item.is_enabled();
@@ -722,12 +777,20 @@ fn render_floating_submenu(
         let paint = row_paint(enabled, is_active, controlled_hover, highlight_rect.is_some(), colors);
         let mut row = style.menu_row(submenu_item, paint.foreground, disclosure_icons, 0.);
 
+        if let Some(interaction) = interaction {
+            row = accessibility::item(row, submenu_item, is_active, false, interaction);
+        }
         if enabled && submenu_item.submenu_items().is_empty() {
             if let Some(hover) = hover {
                 row = row.on_hover(hover);
             }
             if let Some(item_click) = item_clicks.next() {
-                row = row.cursor_pointer().on_click(item_click);
+                row = row.cursor_pointer();
+                row = if interaction.is_some() {
+                    accessibility::leaf(row, item_click)
+                } else {
+                    row.on_click(item_click)
+                };
             }
         } else if !enabled {
             row = crate::style::fade(row, style.disabled_opacity());

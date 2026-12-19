@@ -40,6 +40,7 @@ pub struct PopupMenu {
     end_icon: Option<ControlIcon>,
     disclosure_icons: Option<DisclosureIcons>,
     face: TriggerFace,
+    aria_label: Option<xgpui_luma::prelude::UiText>,
     modifiers: Vec<PopupMenuTemplateModifier>,
 }
 
@@ -154,6 +155,7 @@ impl PopupMenu {
             end_icon: None,
             disclosure_icons: None,
             face: TriggerFace::Default,
+            aria_label: None,
             modifiers: Vec::new(),
         }
     }
@@ -182,6 +184,12 @@ impl PopupMenu {
 
     pub fn label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
         self.face = TriggerFace::Label(label.into());
+        self
+    }
+
+    /// Name an icon-only or custom menu trigger.
+    pub fn aria_label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.aria_label = Some(label.into());
         self
     }
 
@@ -311,6 +319,9 @@ impl PopupMenu {
         builder = builder.disclosure_icons(DisclosureIcons::menu_from_stylesheet(&look.stylesheet().common));
         if let Some(icons) = self.disclosure_icons {
             builder = builder.disclosure_icons(icons);
+        }
+        if let Some(name) = self.aria_label {
+            builder = builder.aria_label(name);
         }
         match self.face {
             TriggerFace::Default => {}

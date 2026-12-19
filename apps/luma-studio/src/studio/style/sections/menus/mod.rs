@@ -472,6 +472,7 @@ fn popup_menu_preview_handlers(root_count: usize, submenu_click_count: usize) ->
     let click_count = root_count + submenu_click_count;
 
     PopupMenuTemplateHandlers {
+        menu_interaction: None,
         split_faces: None,
         trigger_bounds: Box::new(input_noop_bounds),
         action_click: Box::new(input_noop_click),

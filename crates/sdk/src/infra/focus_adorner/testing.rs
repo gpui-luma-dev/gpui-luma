@@ -246,6 +246,7 @@ pub fn assert_popup_layout(theme: std::sync::Arc<dyn crate::controls::popup_menu
                     state,
                 };
                 let handlers = PopupMenuTemplateHandlers {
+                    menu_interaction: None,
                     split_faces: None,
                     trigger_bounds: Box::new(|_, _, _| {}),
                     action_click: Box::new(|_, _, _| {}),
