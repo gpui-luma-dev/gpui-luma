@@ -1174,6 +1174,7 @@ UI-thread data.
 
 ```rust
 selection_panel::new("image-quality")
+    .aria_label(msg_image_quality())
     .items([
         SelectionPanelItem::new("high")
             .label(Label::new(msg_quality()).description(msg_quality_description())),
@@ -1182,6 +1183,15 @@ selection_panel::new("image-quality")
     .selected_source_index(Some(0))
     .spawn(cx)
 ```
+
+The listbox takes its accessible name from `.aria_label()`. Each option uses
+the resolved title and description. The active option follows keyboard
+navigation. Enter or Space commits the selection.
+
+Give each item a unique, stable ID. Replacing the items preserves selection
+and highlight by ID. Filtering out the selected item keeps the selection.
+Filtering out the active item clears the highlight. Closing the panel
+removes it from the tab order and accessibility tree until it reopens.
 
 The panel inherits `item_icon_position` and `checkmark_position` from
 `floating_menu`. Each accepts a direction map or a fixed side. When both

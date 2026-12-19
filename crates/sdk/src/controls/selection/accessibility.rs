@@ -84,11 +84,12 @@ pub(super) fn status(root: Stateful<Div>, message: SharedString) -> Stateful<Div
         .a11y_synthetic_children(|tree| tree.parent_node().set_live(Live::Polite))
 }
 
+pub(super) fn vertical_listbox(root: Stateful<Div>, count: usize) -> Stateful<Div> {
+    root.role(Role::ListBox).aria_orientation(gpui::Orientation::Vertical).aria_size_of_set(count)
+}
+
 pub(super) fn listbox(root: Stateful<Div>, count: usize, open: bool, active: Option<usize>) -> Stateful<Div> {
-    root.role(Role::ListBox)
-        .aria_orientation(gpui::Orientation::Vertical)
-        .aria_size_of_set(count)
-        .a11y_synthetic_children(move |tree| popup_state(tree.parent_node(), open, active))
+    vertical_listbox(root, count).a11y_synthetic_children(move |tree| popup_state(tree.parent_node(), open, active))
 }
 
 fn popup_state(node: &mut Node, open: bool, active: Option<usize>) {

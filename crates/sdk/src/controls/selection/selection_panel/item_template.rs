@@ -9,6 +9,7 @@ use crate::controls::selector_list::render_selection_checkmark;
 use crate::style::lss::{InlinePosition, Prop};
 use crate::infra::icon::{SelectionStatusIcons, render_icon_source};
 use super::model::SelectionPanelItemLike;
+use super::super::accessibility;
 
 #[derive(Clone, Debug)]
 pub struct SelectionPanelItemRenderModel<'a, T>
@@ -121,6 +122,7 @@ where
         colors.disabled_foreground
     };
 
+    let label = model.item.resolve_label(cx);
     let content = if let Some(item_template) = model.item_template {
         item_template(
             &SelectionPanelItemRenderModel {
@@ -141,10 +143,7 @@ where
             cx,
         )
     } else {
-        model
-            .style
-            .selector_label(&model.item.resolve_label(cx), model.control_id, model.visible_index)
-            .into_any_element()
+        model.style.selector_label(&label, model.control_id, model.visible_index).into_any_element()
     };
 
     let id = model.control_id;
@@ -166,9 +165,10 @@ where
     let content = div().flex_1().min_w(px(0.)).child(content);
     let row = model
         .style
-        .row(div().id((model.panel_id.clone(), index)), color)
+        .row(div().id((model.item.id().clone(), 0usize)), color)
         .flex_shrink_0()
         .debug_selector(|| format!("{id}-row-{index}"));
+    let row = accessibility::option(row, label, index, model.selected, model.enabled, model.active && model.focused);
     let panel = model.style.panel();
     let icon_right = panel.get(Prop::new("item_icon_position")) == Some(InlinePosition::Right);
     let check_left = panel.get(Prop::new("checkmark_position")) == Some(InlinePosition::Left);
@@ -200,7 +200,7 @@ where
             row = row.on_mouse_up_out(MouseButton::Left, mouse_up_out);
         }
         if let Some(click) = click {
-            row = row.on_click(click);
+            row = accessibility::option_click(row, click);
         }
     } else {
         row = crate::style::fade(row, model.style.disabled_opacity());

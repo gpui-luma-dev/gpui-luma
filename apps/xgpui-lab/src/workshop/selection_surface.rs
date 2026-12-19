@@ -943,6 +943,7 @@ pub(super) fn selection_panel_builder(
     descriptions: bool,
 ) -> selection_panel::SelectionPanelBuilder {
     selection_panel::SelectionPanelBuilder::new(id)
+        .aria_label(messages::msg_image_quality())
         .items(selection_panel_items(descriptions))
         .selected_source_index(Some(0))
         .visible_row_limits(1, 3)
@@ -1846,7 +1847,8 @@ mod tests {
         let bottom = cx.debug_bounds("workshop-sdk-selection-panel-row-2").unwrap().bottom();
         cx.update(|window, cx| panel.read(cx).focus_handle(cx).focus(window, cx));
         cx.run_until_parked();
-        cx.simulate_keystrokes("home end enter");
+        // Skip disabled Original and reveal Data Saver in the measured viewport.
+        cx.simulate_keystrokes("home down down down enter");
         cx.run_until_parked();
         assert_eq!(cx.debug_bounds("workshop-sdk-selection-panel-row-4").unwrap().bottom(), bottom);
         let events = cx.update(|_, cx| side.read(cx).events_text(cx));

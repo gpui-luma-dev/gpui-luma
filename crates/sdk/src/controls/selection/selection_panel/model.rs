@@ -10,7 +10,7 @@ use super::item_template::{
 };
 use super::template::{SelectionPanelRenderModel, template_with_modifier};
 use crate::infra::icon::IconSource;
-use crate::infra::label::{Label, ResolvedLabel};
+use crate::infra::label::{Label, ResolvedLabel, UiText};
 use crate::infra::icon::SelectionStatusIcons;
 use crate::controls::scrollbar::{ScrollbarTemplate, default_scrollbar_template};
 use crate::controls::scroll_container::{ScrollbarAutoHideActivate, ScrollbarVisibility};
@@ -18,6 +18,7 @@ use crate::controls::scroll_container::{ScrollbarAutoHideActivate, ScrollbarVisi
 use super::template::{SelectionPanelTemplate, default_selection_panel_template};
 
 pub trait SelectionPanelItemLike {
+    /// Stable key unique within this panel, independent of the displayed label.
     fn id(&self) -> &SharedString;
 
     /// Plain display text. Custom items without a label default to empty text.
@@ -149,6 +150,7 @@ where
 {
     pub(crate) id: SharedString,
     pub(crate) panel_id: SharedString,
+    pub(crate) aria_label: Option<UiText>,
     pub(crate) items: Vec<T>,
     pub(crate) visible_indices: Vec<usize>,
     pub(crate) selected_source_index: Option<usize>,
@@ -272,6 +274,12 @@ where
     /// Override hover-to-active independently of role and scrolling.
     pub fn hover_activation_policy(mut self, policy: HoverActivationPolicy) -> Self {
         self.model.hover_activation = Some(policy);
+        self
+    }
+
+    /// Give the listbox a literal or localized accessible name independent of its selection.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(label.into());
         self
     }
 
@@ -482,6 +490,7 @@ where
 
     SelectionPanelModel {
         panel_id: format!("{}-panel", id).into(),
+        aria_label: None,
         id,
         items: Vec::new(),
         visible_indices: Vec::new(),
