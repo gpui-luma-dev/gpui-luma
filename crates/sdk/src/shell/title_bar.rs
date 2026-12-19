@@ -79,7 +79,8 @@ impl TitleBar {
         }
     }
 
-    /// Accessible names for Linux window buttons. Defaults to their standard action names.
+    /// Supply localized accessible names for the Linux window buttons.
+    /// Omitted or blank names leave the corresponding buttons unlabeled.
     pub fn window_control_labels(
         mut self,
         minimize: impl Into<UiText>,
@@ -176,8 +177,7 @@ impl ControlIcon {
         Self::Close { on_close_window }
     }
 
-    // The standard single-word action doubles as the stable element key.
-    fn action_name(&self) -> &'static str {
+    fn element_id(&self) -> &'static str {
         match self {
             Self::Minimize => "minimize",
             Self::Restore => "restore",
@@ -198,11 +198,8 @@ impl ControlIcon {
             Self::Restore => 2,
             Self::Close { .. } => 3,
         };
-        let name = labels
-            .map(|labels| labels[index].resolve(cx))
-            .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| self.action_name().into());
-        button.role(gpui::Role::Button).aria_label(name)
+        let name = labels.map(|labels| labels[index].resolve(cx)).filter(|name| !name.trim().is_empty());
+        button.role(gpui::Role::Button).when_some(name, |button, name| button.aria_label(name))
     }
 
     fn icon(&self, stylesheet: &CommonStylesheet) -> IconSource {
@@ -264,7 +261,7 @@ fn render_control_icon(
     };
 
     div()
-        .id(icon.action_name())
+        .id(icon.element_id())
         .flex()
         .w(px(ShellGeometry::sdk().height))
         .h_full()
@@ -503,6 +500,7 @@ mod tests {
                 UiText::localized(|_| "استعادة".into()),
                 "إغلاق",
             );
+            let blank = TitleBar::new().window_control_labels("", " ", "", "");
             for (icon, expected) in [
                 (ControlIcon::minimize(), "تصغير"),
                 (ControlIcon::maximize(), "تكبير"),
@@ -514,6 +512,12 @@ mod tests {
                 let mut node = Node::new(Role::Button);
                 button.write_a11y_info(&mut node);
                 assert_eq!(node.label(), Some(expected));
+                for labels in [None, blank.control_labels.as_ref()] {
+                    let button = icon.linux_button(div().id("test"), labels, cx);
+                    let mut node = Node::new(Role::Button);
+                    button.write_a11y_info(&mut node);
+                    assert_eq!(node.label(), None, "element IDs must never be spoken as labels");
+                }
             }
         });
     }

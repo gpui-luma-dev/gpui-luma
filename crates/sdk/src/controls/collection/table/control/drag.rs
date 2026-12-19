@@ -4,6 +4,7 @@ use gpui::{
     Window, div, prelude::*, px,
 };
 use crate::infra::drag_drop::{DropEdge, DropZone, KeyedDropTarget, bind_drag_source};
+use crate::infra::label::IntegerFormatter;
 use super::{TableControl, reorder::RowDrag};
 use super::super::theme::TableGeometry;
 use crate::style::PartRead;
@@ -90,7 +91,9 @@ impl<T: 'static> TableControl<T> {
                     let label = if count == 1 {
                         label.clone().unwrap_or_default()
                     } else {
-                        group_label.as_ref().map_or_else(|| count.to_string().into(), |label| label(count).resolve(app))
+                        group_label
+                            .as_ref()
+                            .map_or_else(|| IntegerFormatter::format(count, app), |label| label(count).resolve(app))
                     };
                     app.new(|_| RowPreview { label, offset, style: style.clone(), geometry })
                 },

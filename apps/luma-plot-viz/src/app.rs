@@ -182,6 +182,7 @@ impl Render for PlotVizApp {
             .bg(chrome.app_background)
             .child(
                 TitleBar::new()
+                    .window_control_labels("Minimize", "Maximize", "Restore", "Close")
                     .height(crate::app_shell::SHELL_TITLEBAR_HEIGHT)
                     // Keep the title bar dark regardless of the content theme.
                     .background_color(gpui::hsla(0.0, 0.0, 0.22, 1.0))

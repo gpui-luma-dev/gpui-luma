@@ -246,18 +246,22 @@ fn extended_drag_does_not_replace_existing_selection() {
 
 #[test]
 fn grouped_drag_is_opt_in_captures_ordered_keys_and_deduplicates_completion() {
-    for grouped in [false, true] {
+    for (grouped, custom) in [(false, true), (true, true), (true, false)] {
         let mut app = TestAppContext::single();
+        let formatted_count = crate::controls::collection::tests::record_preview_count(&mut app);
         let (pair, cx, captured, _) = setup(&mut app, false);
         let source = cx.update(|_, app| pair.read(app).trees[0].clone());
         let preview_count = Rc::new(Cell::new(None));
         let captured_count = preview_count.clone();
         source.update(cx, |tree, cx| {
-            let config = tree.model.drag_drop.take().unwrap();
-            tree.model.drag_drop = Some(config.drag_selected(grouped).group_label(move |count| {
-                captured_count.set(Some(count));
-                format!("عناصر: {count}")
-            }));
+            let mut config = tree.model.drag_drop.take().unwrap().drag_selected(grouped);
+            if custom {
+                config = config.group_label(move |count| {
+                    captured_count.set(Some(count));
+                    format!("عناصر: {count}")
+                });
+            }
+            tree.model.drag_drop = Some(config);
             tree.set_items([TreeNode::new("source", "Source", ()), TreeNode::new("second", "Second", ())], cx);
             tree.set_selection_policy(super::super::TreeViewSelectionPolicy::new(TreeViewSelectionMode::Extended), cx);
             tree.selected_ids = HashSet::from(["second".into(), "source".into()]);
@@ -266,7 +270,8 @@ fn grouped_drag_is_opt_in_captures_ordered_keys_and_deduplicates_completion() {
         cx.run_until_parked();
         assert_eq!(preview_count.get(), None);
         begin(cx);
-        assert_eq!(preview_count.get(), grouped.then_some(2));
+        assert_eq!(preview_count.get(), (grouped && custom).then_some(2));
+        assert_eq!(formatted_count.get(), (grouped && !custom).then_some(2));
         let proposal = captured.borrow().clone().unwrap();
         let expected: Vec<SharedString> = if grouped {
             vec!["source".into(), "second".into()]

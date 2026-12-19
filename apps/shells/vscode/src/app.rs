@@ -336,6 +336,7 @@ impl Render for VscodeShellApp {
         });
 
         let title_bar = TitleBar::new()
+            .window_control_labels("Minimize", "Maximize", "Restore", "Close")
             .background_color(chrome.panel_background)
             .border_color(chrome.border)
             .text_color(chrome.title_text)

@@ -1,4 +1,5 @@
 use crate::infra::drag_drop::Move;
+use crate::infra::label::IntegerFormatter;
 use gpui::{App, Context, Div, Render, SharedString, Stateful, WeakEntity, Window, div, px, relative};
 use crate::infra::drag_drop::{DragDropElementExt, DragDropEvent, bind_drag_source};
 use super::super::drag::TreeDrag;
@@ -252,9 +253,10 @@ impl<T: Clone + Send + Sync + 'static> TreeViewControl<T> {
                                 tree.flat_index_for_id(root).map(|i| tree.display_label(&tree.flat_cache[i], cx).title)
                             })
                             .unwrap_or_else(|| label.clone()),
-                        keys => group_label
-                            .as_ref()
-                            .map_or_else(|| keys.len().to_string().into(), |label| label(keys.len()).resolve(cx)),
+                        keys => group_label.as_ref().map_or_else(
+                            || IntegerFormatter::format(keys.len(), cx),
+                            |label| label(keys.len()).resolve(cx),
+                        ),
                     };
                     cx.new(|_| DragPreview { label, template: template.clone() })
                 },

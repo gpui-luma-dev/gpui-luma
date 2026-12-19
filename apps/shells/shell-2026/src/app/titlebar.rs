@@ -54,6 +54,7 @@ impl TitlebarControls {
         let compartment_width = titlebar_compartment_width(sidebar_width, content_origin);
 
         TitleBar::new()
+            .window_control_labels("Minimize", "Maximize", "Restore", "Close")
             .height(SHELL_TITLEBAR_HEIGHT)
             .background_color(shell_background(look))
             .border_color(shell_background(look))

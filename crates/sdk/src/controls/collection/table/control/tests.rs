@@ -287,6 +287,7 @@ fn drop_at(cx: &mut VisualTestContext, y: f32) {
 fn native_group_drag_preserves_identity_focus_anchor_and_emits_once() {
     use crate::infra::drag_drop::{DragDropEvent, DragEndReason};
     let mut app = TestAppContext::single();
+    let preview_count = crate::controls::collection::tests::record_preview_count(&mut app);
     let (table, cx) = setup(&mut app, 8, TableSelectionMode::Extended);
     table.update(cx, |table, cx| {
         table.set_row_reordering(true, cx).unwrap();
@@ -300,7 +301,9 @@ fn native_group_drag_preserves_identity_focus_anchor_and_emits_once() {
         app.subscribe(&table, move |_, event: &TableEvent, _| events.borrow_mut().push(event.clone()))
             .detach();
     });
+    assert_eq!(preview_count.get(), None);
     start_drag(cx, 45.0);
+    assert_eq!(preview_count.get(), Some(2));
     cx.update(|_, app| {
         assert_eq!(table.read(app).items().iter().map(|row| row.id).collect::<Vec<_>>(), (0..8).collect::<Vec<_>>())
     });

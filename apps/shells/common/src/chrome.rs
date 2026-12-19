@@ -75,6 +75,7 @@ pub fn render_title_bar<T: Render + HasShellTheme>(title: &str, app: &T, _cx: &m
     let sans_family = look.mode_tokens().typography.font.sans.family.clone();
 
     TitleBar::new()
+        .window_control_labels("Minimize", "Maximize", "Restore", "Close")
         .background_color(chrome.panel_background)
         .border_color(chrome.border)
         .text_color(chrome.title_text)
