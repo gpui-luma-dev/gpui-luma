@@ -216,3 +216,10 @@ dialog-heading = Shipping preferences
 dialog-body = Pick a delivery day, and we'll keep you posted by email.
 dialog-language = Switch to Arabic
 dialog-close = Close
+
+slide-panel-open = Open drawer
+slide-panel-heading = Filters and display options
+slide-panel-body = Drag the divider or focus it and use the arrow keys to resize the drawer.
+slide-panel-language = Switch to Arabic
+slide-panel-close = Close
+slide-panel-resize = Resize drawer

@@ -636,6 +636,38 @@ Modal dialogs keep Tab and Shift-Tab inside. Modeless dialogs let focus move
 back to the page. Closing returns focus to the opener unless focus has already
 moved outside the dialog.
 
+## Slide Panel
+
+```rust
+let mut state = SlidePanelState::new(
+    SlidePanelTopAnchor::WindowEdge,
+    SlidePanelSizeConfig::new(0., 280., 720.),
+)
+.aria_label(msg_slide_panel_heading())
+.aria_description(msg_slide_panel_body())
+.resize_handle(msg_slide_panel_resize(), cx, |host: &mut Host| &mut host.state);
+
+state.open(SlidePanelEdge::End, opener);
+```
+
+Keep the state on the owning view. Resolve the visible content each render.
+The SDK resolves the accessible names, description and logical edge each
+render too. `Start` and `End` mirror with the language. The four physical
+edges stay fixed. Insets support either side. Use `set_geometry` to rebind
+the look while preserving a user resize.
+
+The optional `resize_handle` registers a named splitter with the owner's
+focus cycle. Arrows move the divider physically. Home and End choose the
+minimum and maximum size. A zero initial size uses the stylesheet. Pass the
+same viewport to layout and to `begin_resize(pointer, viewport, cx)` and
+`update_resize(pointer, viewport, cx)`. A drag ends if the drawer swaps sides.
+
+Update exhaustive edge matches and replace `SlidePanelEdge::label` and
+`description` with app messages. Pass `cx` last to the SDK and Radix overlay,
+surface and inset renderers and to the SDK inner handle renderer. The inset
+also takes its viewport after the state. No serialization or LSS changes
+are required.
+
 ## Popover
 
 ```rust
