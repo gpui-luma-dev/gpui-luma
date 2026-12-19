@@ -206,3 +206,7 @@ sidebar-patterns = Patterns
 sidebar-legacy = Legacy
 sidebar-spacing = Spacing
 sidebar-settings = Settings
+
+popover-trigger = Delivery
+popover-heading = Delivery options
+popover-body = Pick a day, and we'll keep you posted by email.

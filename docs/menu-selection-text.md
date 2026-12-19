@@ -608,6 +608,27 @@ use `resolve_label(cx)` for localized content. `label_text()` only returns
 literal titles. Items with message resolvers live on the UI thread.
 No serialization or LSS changes are required.
 
+## Popover
+
+```rust
+PopoverButton::<()>::new("delivery")
+    .aria_label(msg_popover_trigger())
+    .panel_aria_label(msg_popover_heading())
+    .trigger(|model, cx| delivery_trigger(model.open, cx))
+    .content(|_, _, cx| delivery_options(cx))
+    .spawn(cx);
+```
+
+The app draws the trigger and content. Resolve their messages inside the
+callbacks so an open panel can resize as the language changes. Both accessible
+names accept messages or literals. The panel uses the explicit trigger name
+when its own name is omitted. Neither name falls back to the control ID.
+
+`Smart`, `BelowStart` and `AboveStart` align left in LTR and right in RTL.
+`BelowCenter` stays centered. Enter and Space activate a managed trigger.
+Escape dismisses by default and returns focus to the opener. With
+`TriggerOpenOn::Never`, the app owns trigger accessibility and activation.
+
 ## Popup Menu
 
 ```rust

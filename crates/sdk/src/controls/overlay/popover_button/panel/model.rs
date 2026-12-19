@@ -25,6 +25,8 @@ pub struct PopoverPanelModel {
     pub(crate) motion: crate::motion::MotionConfig<PopoverMotion>,
     pub(crate) id: SharedString,
     pub(crate) content: PopoverPanelContent,
+    pub(crate) role: gpui::Role,
+    pub(crate) aria_label: Option<crate::infra::label::UiText>,
     pub(crate) open: bool,
     pub(crate) motion_enabled: bool,
     pub(crate) anchor_bounds: Option<Bounds<Pixels>>,
@@ -70,6 +72,8 @@ impl PopoverPanelBuilder {
             model: PopoverPanelModel {
                 motion: Default::default(),
                 id: id.into(),
+                role: gpui::Role::Dialog,
+                aria_label: None,
                 content: Arc::new(|_, _, _| gpui::div().into_any_element()),
                 open: false,
                 motion_enabled: true,

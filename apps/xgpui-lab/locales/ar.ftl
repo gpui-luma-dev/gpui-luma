@@ -206,3 +206,7 @@ sidebar-patterns = الأنماط
 sidebar-legacy = الإصدار القديم
 sidebar-spacing = التباعد
 sidebar-settings = الإعدادات
+
+popover-trigger = التوصيل
+popover-heading = خيارات التوصيل
+popover-body = اختر اليوم المناسب لاستلام طلبك، وسنرسل إليك تحديثات عن موعد التوصيل عبر البريد الإلكتروني.

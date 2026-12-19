@@ -7,6 +7,7 @@ use gpui::{
 use super::model::{PopoverPanelBuilder, PopoverPanelPlacement, PopoverPanelRenderModel};
 use crate::infra::popup_dismiss::DismissReason;
 use crate::infra::ElementExt;
+use crate::infra::label::ReadingDirection;
 use crate::infra::popup_placement::{PopupAlign, PopupPlacementRequest, PopupSide, PopupSpace, ResolvedPopupPlacement};
 use crate::motion::overlay_presence::OverlayPresence;
 use crate::focus::EscapeFocus;
@@ -74,8 +75,8 @@ impl PopoverPanel {
     }
 
     pub fn open_from(&mut self, opener: Option<FocusHandle>, cx: &mut Context<Self>) {
-        if let Some(opener) = opener {
-            self.restore_focus = Some(opener);
+        if !self.model.open || opener.is_some() {
+            self.restore_focus = opener;
         }
         self.change_open(true, cx);
     }
@@ -85,11 +86,8 @@ impl PopoverPanel {
     }
 
     pub fn open_guarded_from(&mut self, opener: Option<FocusHandle>, cx: &mut Context<Self>) {
-        if let Some(opener) = opener {
-            self.restore_focus = Some(opener);
-        }
         self.dismiss_guard = true;
-        self.change_open(true, cx);
+        self.open_from(opener, cx);
     }
 
     pub fn close(&mut self, cx: &mut Context<Self>) {
@@ -257,7 +255,9 @@ impl PopoverPanel {
     }
 
     fn handle_shell_mouse_down(&mut self, _event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        self.focus_handle.focus(window, cx);
+        if !self.focus_handle.contains_focused(window, cx) {
+            self.focus_handle.focus(window, cx);
+        }
         self.emit_focus_changed(true, cx);
         cx.stop_propagation();
     }
@@ -305,7 +305,7 @@ impl PopoverPanel {
         cx.notify();
     }
 
-    fn handle_escape_focus(&mut self, _: &EscapeFocus, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn handle_escape_focus(&mut self, _: &EscapeFocus, _window: &mut Window, cx: &mut Context<Self>) {
         if self.model.open && self.model.dismiss.allows(DismissReason::Escape) {
             self.dismiss(cx);
         } else {
@@ -313,26 +313,41 @@ impl PopoverPanel {
         }
     }
 
+    pub(crate) fn render_shell(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        div()
+            .id(self.model.id.clone())
+            .track_focus(&self.focus_handle)
+            .key_context("LumaFocus")
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::handle_shell_mouse_down))
+            .on_mouse_move(cx.listener(Self::handle_mouse_move))
+            .on_mouse_down_out(cx.listener(Self::handle_mouse_down_out))
+            .on_action(cx.listener(Self::handle_escape_focus))
+            .role(self.model.role)
+            .when_some(self.model.aria_label.as_ref(), |el, name| el.aria_label(name.resolve(cx)))
+            .when(!self.model.open, |el| el.a11y_synthetic_children(|tree| tree.parent_node().set_hidden()))
+    }
+
     fn sync_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Only guard the opening event, even when the panel leaves focus on its trigger.
+        self.dismiss_guard = false;
         if self.pending_focus && self.model.open && self.model.anchor_bounds.is_some() {
             self.pending_focus = false;
-            let focus = self.focus_handle.clone();
             cx.on_next_frame(window, move |this, window, cx| {
-                if this.model.open {
-                    focus.focus(window, cx);
+                if this.model.open && !this.focus_handle.contains_focused(window, cx) {
+                    this.focus_handle.focus(window, cx);
                     this.emit_focus_changed(true, cx);
                 }
             });
-            self.dismiss_guard = false;
         }
 
-        // Restore opener focus only after the close presence has finished painting.
+        // Check ownership before the panel leaves the focus tree. An outside click
+        // may already have transferred focus to another control.
         if self.pending_focus_restore && !self.presence.should_paint() {
             self.pending_focus_restore = false;
-            if let Some(focus) = self.restore_focus.clone() {
-                cx.on_next_frame(window, move |_this, window, cx| {
-                    focus.focus(window, cx);
-                });
+            if let Some(opener) = self.restore_focus.take()
+                && (window.focused(cx).is_none() || self.focus_handle.contains_focused(window, cx))
+            {
+                opener.focus(window, cx);
             }
         }
     }
@@ -379,14 +394,15 @@ impl Render for PopoverPanel {
             content_size,
             self.model.placement,
             self.model.offset_y,
-            PopupSpace::of(window, cx),
+            PopupSpace { viewport: window.viewport_size(), direction: ReadingDirection::of(cx) },
             self.model.window_margin,
         );
         let scale_size = content_size.unwrap_or(Size { width: px(0.0), height: px(0.0) });
         let offset = self.presence.adjust_offset(placement.offset, scale_size);
         let opacity = self.presence.opacity();
 
-        let content = div()
+        let content = self
+            .render_shell(cx)
             // The overlay owns pointer hit-testing while open. Without this,
             // deferred anchored content can still leave underlying controls
             // hovered as the pointer moves across the popup.
@@ -421,17 +437,7 @@ impl Render for PopoverPanel {
             .offset(offset)
             .child(content);
 
-        div()
-            .id(self.model.id.clone())
-            .track_focus(&self.focus_handle)
-            .key_context("LumaFocus")
-            .occlude()
-            .on_mouse_down(MouseButton::Left, cx.listener(Self::handle_shell_mouse_down))
-            .on_mouse_move(cx.listener(Self::handle_mouse_move))
-            .on_mouse_down_out(cx.listener(Self::handle_mouse_down_out))
-            .on_action(cx.listener(Self::handle_escape_focus))
-            .child(deferred(overlay).with_priority(1))
-            .into_any_element()
+        div().child(deferred(overlay).with_priority(1)).into_any_element()
     }
 }
 
@@ -465,35 +471,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn below_center_uses_content_width_for_horizontal_offset() {
-        let placement = resolve_popover_panel_placement(
-            Bounds::new(point(px(20.0), px(10.0)), size(px(40.0), px(20.0))),
-            Some(size(px(100.0), px(50.0))),
-            PopoverPanelPlacement::BelowCenter,
-            px(4.0),
-            size(px(500.0), px(500.0)),
-            px(8.0),
-        );
-
-        assert_eq!(placement.anchor, Anchor::TopLeft);
-        assert_eq!(placement.position, point(px(40.0), px(30.0)));
-        assert_eq!(placement.offset, point(px(-50.0), px(4.0)));
-    }
-
-    #[test]
-    fn smart_start_flips_above_when_below_does_not_fit() {
-        let placement = resolve_popover_panel_placement(
-            Bounds::new(point(px(20.0), px(450.0)), size(px(40.0), px(20.0))),
-            Some(size(px(100.0), px(80.0))),
-            PopoverPanelPlacement::SmartStart,
-            px(4.0),
-            size(px(500.0), px(500.0)),
-            px(8.0),
-        );
-
-        assert_eq!(placement.anchor, Anchor::BottomLeft);
-        assert_eq!(placement.position, point(px(20.0), px(450.0)));
-        assert_eq!(placement.offset, point(px(0.0), px(-4.0)));
+    fn start_mirrors_including_after_a_flip_and_center_stays_centered() {
+        use super::PopoverPanelPlacement::*;
+        use crate::infra::popup_placement::LayoutDirection::{LeftToRight, RightToLeft};
+        for (placement, direction, corner, x, y, dx, dy) in [
+            (BelowStart, LeftToRight, Anchor::TopLeft, 200., 470., 0., 4.),
+            (BelowStart, RightToLeft, Anchor::TopRight, 240., 470., 0., 4.),
+            (AboveStart, LeftToRight, Anchor::BottomLeft, 200., 450., 0., -4.),
+            (AboveStart, RightToLeft, Anchor::BottomRight, 240., 450., 0., -4.),
+            (SmartStart, LeftToRight, Anchor::BottomLeft, 200., 450., 0., -4.),
+            (SmartStart, RightToLeft, Anchor::BottomRight, 240., 450., 0., -4.),
+            (BelowCenter, LeftToRight, Anchor::TopLeft, 220., 470., -50., 4.),
+            (BelowCenter, RightToLeft, Anchor::TopLeft, 220., 470., -50., 4.),
+        ] {
+            let resolved = resolve_popover_panel_placement(
+                Bounds::new(point(px(200.), px(450.)), size(px(40.), px(20.))),
+                Some(size(px(100.), px(80.))),
+                placement,
+                px(4.),
+                PopupSpace { viewport: size(px(500.), px(500.)), direction },
+                px(8.),
+            );
+            assert_eq!(
+                (resolved.anchor, resolved.position, resolved.offset),
+                (corner, point(px(x), px(y)), point(px(dx), px(dy))),
+                "{placement:?} {direction:?}"
+            );
+        }
     }
 }
 
