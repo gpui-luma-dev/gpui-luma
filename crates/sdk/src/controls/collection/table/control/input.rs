@@ -21,6 +21,13 @@ where
         if !self.model.enabled || !self.focus_handle.is_focused(window) {
             return;
         }
+        if crate::key_handling::context_key(event)
+            && let Some(index) = self.model.active_index
+        {
+            self.request_row_context(index, cx);
+            cx.stop_propagation();
+            return;
+        }
         if self.row_reordering
             && let Some(direction) = crate::infra::drag_drop::Move::key(event, gpui::Axis::Vertical, cx)
             && let Some(index) = self.model.active_index
@@ -124,6 +131,17 @@ where
         }
         let changes = self.rows_pointer.hover(index, hovered);
         self.emit_row_changes(changes, cx);
+    }
+
+    pub(super) fn request_row_context(&self, index: usize, cx: &mut Context<Self>) {
+        if self.can_use_item(index)
+            && let Some(local) = index.checked_sub(self.local_to_global_index(0))
+            && local < self.list_state.item_count()
+            && let Some(bounds) = self.list_state.bounds_for_item(local)
+        {
+            let item_key = self.row_keys.get(index).cloned();
+            cx.emit(TableEvent::ItemContextRequested { index, item_key, position: bounds.center() });
+        }
     }
 
     pub(super) fn handle_item_mouse_down(

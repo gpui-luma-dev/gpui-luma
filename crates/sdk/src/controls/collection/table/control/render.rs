@@ -181,7 +181,16 @@ where
             .on_mouse_up(MouseButton::Left, cx.listener(Self::handle_item_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::handle_item_mouse_up))
             .when(enabled, |row| {
-                row.on_click(cx.listener(move |this, event, _window, cx| {
+                let owner = cx.weak_entity();
+                let key = self.row_keys.get(index).cloned();
+                row.on_a11y_action(gpui::AccessibleAction::ShowContextMenu, move |_, _, cx| {
+                    let _ = owner.update(cx, |table, cx| {
+                        if table.row_keys.get(index) == key.as_ref() {
+                            table.request_row_context(index, cx);
+                        }
+                    });
+                })
+                .on_click(cx.listener(move |this, event, _window, cx| {
                     this.handle_item_click(index, event, cx);
                 }))
             });

@@ -31,6 +31,7 @@ struct Harness {
     rendered: Rc<RefCell<Vec<(u32, ListBoxItemState)>>>,
     /// Build with the SDK's own chrome (`build_default`) instead of [`Template`].
     sdk_chrome: bool,
+    context_key: Option<u32>,
 }
 impl Harness {
     fn new(cx: &mut Context<Self>) -> Self {
@@ -48,9 +49,13 @@ impl Harness {
             .virtualization(ListBoxVirtualization::Uniform { overscan: 1 }),
             rendered: Rc::default(),
             sdk_chrome: false,
+            context_key: None,
         }
     }
     fn input(&mut self, input: ListBoxInput<u32>, _: &mut Window, cx: &mut Context<Self>) {
+        if let ListBoxInput::RequestContext { key, .. } = &input {
+            self.context_key = Some(*key);
+        }
         self.list.apply(input, cx);
     }
 }
@@ -89,6 +94,10 @@ fn shared_builder_preserves_custom_surface_row_content_and_empty_hooks() {
     let surface = cx.debug_bounds("custom-surface").unwrap();
     let viewport = cx.debug_bounds("custom-list-viewport").unwrap();
     let row = cx.debug_bounds("custom-list-item-0").unwrap();
+    cx.simulate_click(row.center(), Default::default());
+    settle(cx);
+    cx.simulate_keystrokes("shift-f10");
+    cx.update(|_, app| assert_eq!(view.read(app).context_key, Some(1)));
     let content = cx.debug_bounds("custom-content-1").unwrap();
     assert_eq!(viewport.left() - surface.left(), px(7.0));
     assert_eq!(content.left() - row.left(), px(13.0));

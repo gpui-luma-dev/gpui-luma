@@ -27,7 +27,12 @@ type DragRow<'a, M, T, K> =
 type DropTarget<'a, M, K> = Box<dyn Fn(Surface, Option<K>, &mut Context<M>) -> Surface + 'a>;
 
 type MoveItems<M, K> = std::rc::Rc<dyn Fn(&mut M, Vec<K>, Option<K>, &mut Window, &mut Context<M>)>;
-type MoveCommand = Box<dyn Fn(crate::infra::drag_drop::Move, &mut Window, &mut App)>;
+type MoveHandler = Box<dyn Fn(crate::infra::drag_drop::Move, &mut Window, &mut App)>;
+struct MoveCommand {
+    earlier: bool,
+    later: bool,
+    run: MoveHandler,
+}
 
 struct DragDropBindings<'a, M: 'static, T, K> {
     move_items: MoveItems<M, K>,
@@ -345,15 +350,19 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
         let earlier = gap(Move::Earlier);
         let later = gap(Move::Later);
         let owner = cx.weak_entity();
-        Some(Box::new(move |direction, window, cx| {
-            let Some(before) = (match direction {
-                Move::Earlier => &earlier,
-                Move::Later => &later,
-            }) else {
-                return;
-            };
-            let _ = owner.update(cx, |owner, cx| handler(owner, keys.clone(), before.clone(), window, cx));
-        }))
+        Some(MoveCommand {
+            earlier: earlier.is_some(),
+            later: later.is_some(),
+            run: Box::new(move |direction, window, cx| {
+                let Some(before) = (match direction {
+                    Move::Earlier => &earlier,
+                    Move::Later => &later,
+                }) else {
+                    return;
+                };
+                let _ = owner.update(cx, |owner, cx| handler(owner, keys.clone(), before.clone(), window, cx));
+            }),
+        })
     }
 
     /// Override focus behavior independently of wheel routing.
@@ -502,11 +511,16 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
             }
             if let Some(drag_drop) = &self.drag_drop {
                 if let Some(command) = Self::move_command(self.state, &self.drag_drop, &key, cx) {
-                    surface = crate::infra::drag_drop::Move::actions(
+                    use crate::infra::drag_drop::Move;
+                    surface = Move::available_actions(
                         surface,
                         visible_index,
                         self.state.visible_items().len(),
-                        command,
+                        |direction| match direction {
+                            Move::Earlier => command.earlier,
+                            Move::Later => command.later,
+                        },
+                        command.run,
                     );
                 }
                 surface = (drag_drop.row)(surface, &item, &preview_style, cx);
@@ -597,7 +611,7 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
                 if focus.is_focused(window)
                     && let Some(direction) = crate::infra::drag_drop::Move::key(event, axis, cx)
                 {
-                    command(direction, window, cx);
+                    (command.run)(direction, window, cx);
                     cx.stop_propagation();
                 }
             })

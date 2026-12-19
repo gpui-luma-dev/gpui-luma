@@ -591,7 +591,7 @@ impl Render for AccordionControl {
                 .when_some(self.model.aria_label.as_ref(), |root, name| root.aria_label(name.resolve(cx)))
                 .when(!model.enabled, |root| root.a11y_synthetic_children(|tree| tree.parent_node().set_disabled()))
                 .key_context(crate::key_handling::ControlKeyProfile::Navigation.context())
-                .track_focus(&self.focus_handle)
+                .when(self.model.enabled, |root| root.track_focus(&self.focus_handle))
                 .on_key_down(cx.listener(Self::handle_key_down))
                 .on_key_up(cx.listener(Self::handle_key_up)),
         )

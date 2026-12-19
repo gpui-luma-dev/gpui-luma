@@ -95,14 +95,17 @@ impl TextArea {
             ((event.event.position.y.as_f32() - self.resize_start_y) / self.resize_line_height()).round() as isize;
         let next_rows = (self.resize_start_rows as isize + delta_rows).clamp(1, 40) as usize;
 
-        if next_rows != self.model.rows {
+        self.resize_rows(next_rows, cx);
+        cx.stop_propagation();
+    }
+
+    pub(super) fn resize_rows(&mut self, next_rows: usize, cx: &mut Context<Self>) {
+        if self.model.enabled && next_rows != self.model.rows {
             self.model.rows = next_rows;
             self.layout_cache = None;
             self.ensure_cursor_visible();
             cx.notify();
         }
-
-        cx.stop_propagation();
     }
 
     pub(super) fn handle_resize_mouse_up(
@@ -169,6 +172,15 @@ impl Render for TextArea {
                     )),
             );
 
+        let resize_handle = resize_handle.when(
+            self.model.enabled,
+            crate::controls::text::accessibility::resize_handle(
+                self.model.rows,
+                self.model.aria_label.as_ref().map(|label| label.resolve(cx)),
+                cx,
+                Self::resize_rows,
+            ),
+        );
         let placeholder = self.model.placeholder.resolve(cx);
         let content = TextAreaContent {
             style,

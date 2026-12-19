@@ -62,10 +62,12 @@ impl<T: 'static> TableControl<T> {
             let owner = cx.entity().downgrade();
             let target = cx.weak_entity();
             let key = self.row_keys[index].clone();
-            row = crate::infra::drag_drop::Move::actions(
+            let (first, last) = self.move_span(index);
+            row = crate::infra::drag_drop::Move::available_actions(
                 row,
                 index,
                 self.row_keys.len(),
+                |direction| direction.gap(first, last, self.row_keys.len()).is_some(),
                 move |direction, window, cx| {
                     let _ = target.update(cx, |table, cx| {
                         if let Some(index) = table.row_keys.iter().position(|k| k == &key) {

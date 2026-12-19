@@ -15,6 +15,12 @@ impl ParleyTextField {
         if self.marked.is_some() {
             return; // The platform IME owns keys during composition.
         }
+        if let Some(rows) = self.rows.and_then(|rows| crate::controls::text::accessibility::resize_key(event, rows)) {
+            self.resize_rows(rows, cx);
+            window.prevent_default();
+            cx.stop_propagation();
+            return;
+        }
         let modifiers = event.keystroke.modifiers;
         let secondary = modifiers.secondary(cx);
         let key = event.keystroke.key.as_str();
@@ -222,7 +228,11 @@ impl ParleyTextField {
     ) {
         let delta = ((y - start_y) / line_height.max(1.0)).round() as isize;
         let rows = (start_rows as isize + delta).clamp(1, 40) as usize;
-        if self.rows.is_some() && self.rows != Some(rows) {
+        self.resize_rows(rows, cx);
+    }
+
+    pub(super) fn resize_rows(&mut self, rows: usize, cx: &mut Context<Self>) {
+        if self.enabled && self.rows.is_some() && self.rows != Some(rows) {
             self.rows = Some(rows);
             self.reveal_caret = true;
             cx.notify();

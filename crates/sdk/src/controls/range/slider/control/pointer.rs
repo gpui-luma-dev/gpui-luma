@@ -115,6 +115,32 @@ impl SliderControl {
         }
     }
 
+    pub(super) fn request_thumb_context(&self, id: ThumbId, cx: &mut Context<Self>) {
+        if !self.model.enabled {
+            return;
+        }
+        let Some(bounds) = self.track_bounds else { return };
+        let Some(thumb) = self.model.thumbs.iter().find(|thumb| thumb.id == id) else {
+            return;
+        };
+        let Some(value) = self.thumb_value(id) else { return };
+        let fraction = super::super::display_position(thumb.position, self.reversed());
+        let center = bounds.center();
+        let position = match self.model.strategy {
+            SliderInputStrategy::Horizontal => gpui::point(bounds.left() + bounds.size.width * fraction, center.y),
+            SliderInputStrategy::Vertical => gpui::point(center.x, bounds.bottom() - bounds.size.height * fraction),
+            SliderInputStrategy::Angular { min_angle, max_angle } => {
+                let radius = bounds.size.width.min(bounds.size.height).as_f32() * 0.5;
+                super::super::template::polar_point(
+                    center,
+                    radius,
+                    angle_for_percentage(min_angle, max_angle, fraction),
+                )
+            }
+        };
+        cx.emit(SliderEvent::ContextRequested { thumb_id: Some(id), value, position });
+    }
+
     pub(super) fn handle_thumb_mouse_down(
         &mut self,
         thumb_id: &ThumbId,

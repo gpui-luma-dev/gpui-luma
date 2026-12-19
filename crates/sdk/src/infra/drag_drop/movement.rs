@@ -39,6 +39,17 @@ impl Move {
         count: usize,
         change: impl Fn(Self, &mut Window, &mut App) + 'static,
     ) -> Stateful<Div> {
+        Self::available_actions(row, index, count, |direction| direction.gap(index, index, count).is_some(), change)
+    }
+
+    /// Report the item's position, but expose only moves available to the entire selection.
+    pub(crate) fn available_actions(
+        row: Stateful<Div>,
+        index: usize,
+        count: usize,
+        available: impl Fn(Self) -> bool,
+        change: impl Fn(Self, &mut Window, &mut App) + 'static,
+    ) -> Stateful<Div> {
         if count < 2 || index >= count {
             return row;
         }
@@ -51,7 +62,7 @@ impl Move {
         for (direction, action) in
             [(Self::Earlier, AccessibleAction::Decrement), (Self::Later, AccessibleAction::Increment)]
         {
-            if direction.gap(index, index, count).is_some() {
+            if available(direction) {
                 let change = change.clone();
                 row = row.on_a11y_action(action, move |_, window, cx| change(direction, window, cx));
             }
@@ -69,6 +80,21 @@ mod tests {
     fn positions_and_actions_stop_at_collection_edges() {
         assert_eq!(Move::Earlier.gap(1, 2, 4), Some(0));
         assert_eq!(Move::Later.gap(1, 2, 4), Some(4));
+        // The middle row can belong to a selection touching either edge, or both.
+        for (first, last) in [(0, 1), (1, 2), (0, 2)] {
+            let row = Move::available_actions(
+                gpui::div().id("middle"),
+                1,
+                3,
+                |direction| direction.gap(first, last, 3).is_some(),
+                |_, _, _| {},
+            );
+            let mut node = gpui::accesskit::Node::new(gpui::Role::Row);
+            row.write_a11y_info(&mut node);
+            assert_eq!(node.numeric_value(), Some(2.));
+            assert_eq!(node.supports_action(AccessibleAction::Decrement), first > 0);
+            assert_eq!(node.supports_action(AccessibleAction::Increment), last < 2);
+        }
         for index in 0..3 {
             let row = Move::actions(gpui::div().id("item"), index, 3, |_, _, _| {});
             let mut node = gpui::accesskit::Node::new(gpui::Role::ListBoxOption);

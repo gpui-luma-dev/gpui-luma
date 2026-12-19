@@ -1,5 +1,11 @@
 use gpui::{Action, App, KeyBinding, SharedString, actions};
 
+pub(crate) fn context_key(event: &gpui::KeyDownEvent) -> bool {
+    let key = &event.keystroke;
+    matches!(key.key.as_str(), "menu" | "contextmenu") && key.modifiers == gpui::Modifiers::default()
+        || key.key == "f10" && key.modifiers == gpui::Modifiers::shift()
+}
+
 /// Activate the focused control. `key` is the key the binding is for; it travels to the control's press events, so
 /// a binding of your own should name it.
 #[derive(Clone, Debug, Default, PartialEq, Action)]

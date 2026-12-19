@@ -93,6 +93,12 @@ impl Render for ParleyTextField {
             resize_down: Box::new(cx.listener(Self::resize_down)),
             resize_up: Box::new(cx.listener(Self::resize_up)),
             resize_drag: Box::new(cx.listener(Self::resize_drag)),
+            resize_accessibility: Box::new(crate::controls::text::accessibility::resize_handle(
+                chrome_model.rows,
+                self.aria_label.as_ref().map(|label| label.resolve(cx)),
+                cx,
+                Self::resize_rows,
+            )),
         };
         let chrome = self.attached(
             self.accessible(

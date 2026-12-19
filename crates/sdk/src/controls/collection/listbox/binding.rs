@@ -29,6 +29,8 @@ pub struct ListBoxBinding {
     focus: FocusHandle,
     pointer_focus: crate::interaction::PointerFocusPolicy,
     subscriptions: Vec<Subscription>,
+    // The active row and its viewport can be rendered by different elements.
+    active_context: std::cell::RefCell<Option<crate::infra::item_context::Request>>,
 }
 
 impl ListBoxBinding {
@@ -38,6 +40,7 @@ impl ListBoxBinding {
             focus: cx.focus_handle().tab_stop(true),
             pointer_focus: Default::default(),
             subscriptions: Vec::new(),
+            active_context: Default::default(),
         }
     }
 
@@ -85,6 +88,7 @@ impl ListBoxBinding {
         }
         let focus = self.focus.clone();
         let rtl = axis.is_rtl(cx);
+        let active_context = self.active_context.take();
         root.track_focus(&self.focus)
             .role(Role::ListBox)
             .a11y_synthetic_children(move |tree| {
@@ -99,6 +103,15 @@ impl ListBoxBinding {
             .aria_orientation(match axis {
                 ListBoxAxis::Vertical => gpui::Orientation::Vertical,
                 ListBoxAxis::Horizontal => gpui::Orientation::Horizontal,
+            })
+            .when_some(active_context, |root, request| {
+                let focus = focus.clone();
+                root.on_key_down(move |event, window, cx| {
+                    if focus.is_focused(window) && crate::key_handling::context_key(event) {
+                        request(window, cx);
+                        cx.stop_propagation();
+                    }
+                })
             })
             .on_key_down(cx.listener(move |owner, event: &KeyDownEvent, window, cx| {
                 if !focus.is_focused(window) {
@@ -139,17 +152,20 @@ impl ListBoxBinding {
         let pointer_focus = self.pointer_focus;
         let context_key = key.clone();
         let hover_key = key.clone();
+        let request: crate::infra::item_context::Press =
+            std::rc::Rc::new(cx.listener(move |owner, event: &MouseDownEvent, window, cx| {
+                let input = ListBoxInput::RequestContext { key: context_key.clone(), position: event.position };
+                on_input(owner, input, window, cx);
+            }));
+        let (row, context) = crate::infra::item_context::bind_request(row, request.clone());
+        if state.active {
+            self.active_context.replace(Some(context));
+        }
         row.on_hover(cx.listener(move |owner, hovered: &bool, window, cx| {
             let input = ListBoxInput::Hover { key: hover_key.clone(), hovered: *hovered };
             on_input(owner, input, window, cx);
         }))
-        .on_mouse_down(
-            MouseButton::Right,
-            cx.listener(move |owner, event: &MouseDownEvent, window, cx| {
-                let input = ListBoxInput::RequestContext { key: context_key.clone(), position: event.position };
-                on_input(owner, input, window, cx);
-            }),
-        )
+        .on_mouse_down(MouseButton::Right, move |event, window, cx| request(event, window, cx))
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
             pointer_focus.apply(&focus, window, cx);
             cx.stop_propagation();

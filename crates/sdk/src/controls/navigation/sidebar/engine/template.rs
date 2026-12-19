@@ -760,7 +760,8 @@ fn render_item_row(
             row = row.on_hover(move |event, window, cx| hover(event, window, cx));
         }
         if let Some(mouse_down) = mouse_down {
-            row = row.on_any_mouse_down(move |event, window, cx| mouse_down(event, window, cx));
+            row = crate::infra::item_context::bind(row, mouse_down.clone(), true)
+                .on_any_mouse_down(move |event, window, cx| mouse_down(event, window, cx));
         }
         if let Some(mouse_up) = mouse_up {
             row = row.on_mouse_up(MouseButton::Left, move |event, window, cx| mouse_up(event, window, cx));
@@ -882,7 +883,8 @@ fn render_collapsed_rail_node(
             row = row.on_hover(move |event, window, cx| hover(event, window, cx));
         }
         if let Some(mouse_down) = mouse_down {
-            row = row.on_any_mouse_down(move |event, window, cx| mouse_down(event, window, cx));
+            row = crate::infra::item_context::bind(row, mouse_down.clone(), true)
+                .on_any_mouse_down(move |event, window, cx| mouse_down(event, window, cx));
         }
         if let Some(mouse_up) = mouse_up {
             row = row.on_mouse_up(MouseButton::Left, move |event, window, cx| mouse_up(event, window, cx));

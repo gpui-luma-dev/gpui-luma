@@ -5,11 +5,13 @@ use crate::infra::menu_item::MenuItem;
 use super::FloatingMenuClickHandler;
 use std::rc::Rc;
 
+type ItemContext = dyn Fn(&SharedString, gpui::Point<gpui::Pixels>, &mut App);
 type SubmenuAction = dyn Fn(&SharedString, bool, &mut Window, &mut App);
 
 /// Scroll handles and submenu activation supplied by the live menu owner.
 /// Forward this with the other popup template handlers when wrapping the default template.
 pub struct MenuInteraction {
+    pub(crate) context: Option<Rc<ItemContext>>,
     pub(crate) current_page: Option<SharedString>,
     pub(crate) name: SharedString,
     pub(crate) root_scroll: ScrollHandle,
@@ -30,6 +32,7 @@ impl MenuInteraction {
         cx: &App,
     ) -> Self {
         Self {
+            context: None,
             current_page: None,
             name: name.into().resolve(cx),
             root_scroll: root_scroll.clone(),
@@ -91,6 +94,12 @@ pub(super) fn item(
         .when(active, |row| row.aria_active_descendant())
         .when(branch, |row| row.aria_expanded(expanded))
         .a11y_synthetic_children(move |tree| item_state(tree.parent_node(), enabled, branch, active, current));
+    if enabled && let Some(context) = &interaction.context {
+        let id = item.id().clone();
+        let context = context.clone();
+        row =
+            crate::infra::item_context::bind(row, Rc::new(move |event, _, cx| context(&id, event.position, cx)), false);
+    }
     if enabled && branch {
         for action in [Action::Click, if expanded { Action::Collapse } else { Action::Expand }] {
             let id = item.id().clone();
@@ -138,6 +147,7 @@ mod tests {
     #[test]
     fn menu_rows_distinguish_commands_branches_and_separators() {
         let interaction = MenuInteraction {
+            context: None,
             current_page: Some("pdf".into()),
             name: "Actions".into(),
             root_scroll: ScrollHandle::new(),

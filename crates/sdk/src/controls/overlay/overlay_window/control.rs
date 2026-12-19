@@ -201,11 +201,18 @@ impl OverlayWindowControl {
         if event.drag(cx).id != self.model.id {
             return;
         }
-        let (Some(dragging), Some(bounds)) = (self.dragging, self.shell_bounds) else {
+        let Some(dragging) = self.dragging else {
             return;
         };
         let delta = event.event.position - dragging.pointer_origin;
-        let origin = dragging.overlay_origin + delta;
+        self.move_to(dragging.overlay_origin + delta, window, cx);
+    }
+
+    fn move_to(&mut self, origin: Point<Pixels>, window: &Window, cx: &mut Context<Self>) {
+        if !self.model.open || !self.model.draggable {
+            return;
+        }
+        let Some(bounds) = self.shell_bounds else { return };
         let resolved = self.model.template.resolve_style(self.model.mode);
         self.model.position = OverlayWindowPosition::Absolute(clamp_overlay_window_origin(
             origin,
@@ -223,6 +230,24 @@ impl OverlayWindowControl {
     }
 
     fn handle_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let key = &event.keystroke;
+        if self.model.draggable
+            && self.dragging.is_none()
+            && key.modifiers == (gpui::Modifiers { alt: true, shift: true, ..Default::default() })
+            && let Some(bounds) = self.shell_bounds
+        {
+            let (x, y) = match key.key.as_str() {
+                "left" => (-10., 0.),
+                "right" => (10., 0.),
+                "up" => (0., -10.),
+                "down" => (0., 10.),
+                _ => return,
+            };
+            self.move_to(bounds.origin + point(px(x), px(y)), window, cx);
+            window.prevent_default();
+            cx.stop_propagation();
+            return;
+        }
         if event.keystroke.key.as_str() == "escape" && self.model.dismiss().escape {
             window.prevent_default();
             cx.stop_propagation();
@@ -280,6 +305,22 @@ impl OverlayWindowControl {
         shell
             .track_focus(&self.focus_handle)
             .role(gpui::Role::Dialog)
+            .when(self.model.draggable, |shell| {
+                let owner = cx.weak_entity();
+                shell
+                    .aria_keyshortcuts("Alt+Shift+ArrowLeft Alt+Shift+ArrowRight Alt+Shift+ArrowUp Alt+Shift+ArrowDown")
+                    .on_a11y_action(gpui::AccessibleAction::ScrollToPoint, move |data, window, cx| {
+                        let Some(gpui::accesskit::ActionData::ScrollToPoint(target)) = data else {
+                            return;
+                        };
+                        // AccessKit reports physical window coordinates. Layout uses logical pixels.
+                        let scale = window.scale_factor();
+                        let (x, y) = (target.x as f32 / scale, target.y as f32 / scale);
+                        if x.is_finite() && y.is_finite() {
+                            let _ = owner.update(cx, |dialog, cx| dialog.move_to(point(px(x), px(y)), window, cx));
+                        }
+                    })
+            })
             .when_some(self.model.aria_label.as_ref(), |shell, text| shell.aria_label(text.resolve(cx)))
             .when_some(self.model.aria_description.as_ref(), |shell, text| shell.aria_description(text.resolve(cx)))
             .tab_group()
@@ -553,11 +594,26 @@ mod dialog_tests {
                     let mut node = Node::new(shell.a11y_role().unwrap());
                     shell.write_a11y_info(&mut node);
                     assert_eq!(node.role(), gpui::Role::Dialog);
+                    assert!(!node.supports_action(gpui::AccessibleAction::ScrollToPoint));
                     assert_eq!(node.label(), Some(title));
                     assert_eq!(node.description(), Some(body));
                 });
             });
         }
+        let origin = cx.update(|_, app| {
+            dialog.update(app, |dialog, cx| {
+                dialog.set_draggable(true, cx);
+                let shell = dialog.dialog_shell(div().id("dialog"), cx);
+                let mut node = Node::new(gpui::Role::Dialog);
+                shell.write_a11y_info(&mut node);
+                assert!(node.supports_action(gpui::AccessibleAction::ScrollToPoint));
+                dialog.shell_bounds.unwrap().origin
+            })
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes("alt-shift-right");
+        cx.run_until_parked();
+        cx.update(|_, app| assert_eq!(dialog.read(app).shell_bounds.unwrap().origin.x, origin.x + px(10.)));
         cx.simulate_keystrokes("tab shift-tab");
         cx.run_until_parked();
         assert!(cx.update(|window, cx| dialog.focus_handle(cx).is_focused(window)));

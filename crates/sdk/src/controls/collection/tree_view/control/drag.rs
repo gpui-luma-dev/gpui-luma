@@ -134,6 +134,22 @@ impl<T: Clone + Send + Sync + 'static> TreeViewControl<T> {
             .collect()
     }
 
+    fn can_move_roots(&self, roots: &[SharedString], direction: Move) -> bool {
+        let nodes = &self.model.index.nodes;
+        let Some(first) = roots.first().and_then(|id| nodes.get(id)) else {
+            return false;
+        };
+        if first.parent.as_ref().is_some_and(|id| !nodes[id].enabled)
+            || roots.iter().any(|id| nodes[id].parent != first.parent)
+        {
+            return false;
+        }
+        match direction {
+            Move::Earlier => first.previous_enabled,
+            Move::Later => roots.last().is_some_and(|id| nodes[id].next_enabled),
+        }
+    }
+
     // Release the tree borrow before running the host's validation and commit callbacks.
     pub(super) fn move_sibling(
         target: &WeakEntity<Self>,
@@ -156,7 +172,7 @@ impl<T: Clone + Send + Sync + 'static> TreeViewControl<T> {
             }
             let roots = tree.drag_roots(key);
             let parent_id = tree.model.index.nodes.get(roots.first()?)?.parent.clone();
-            if roots.iter().any(|id| tree.model.index.nodes[id].parent != parent_id) {
+            if !tree.can_move_roots(&roots, direction) {
                 return None;
             }
             let edge = match direction {
@@ -224,16 +240,23 @@ impl<T: Clone + Send + Sync + 'static> TreeViewControl<T> {
         if !self.model.enabled || !node.enabled {
             return row;
         }
+        let roots = self.drag_roots(&id);
         if !self.has_projection()
+            && roots.contains(&id)
             && let Some(info) = self.model.index.nodes.get(&id)
         {
             let owner = cx.weak_entity();
             let key = id.clone();
-            row = Move::actions(row, info.sibling_index, info.sibling_count, move |direction, window, cx| {
-                Self::move_sibling(&owner, &key, direction, window, cx);
-            });
+            row = Move::available_actions(
+                row,
+                info.sibling_index,
+                info.sibling_count,
+                |direction| self.can_move_roots(&roots, direction),
+                move |direction, window, cx| {
+                    Self::move_sibling(&owner, &key, direction, window, cx);
+                },
+            );
         }
-        let roots = self.drag_roots(&id);
         if let Some(drag) = TreeDrag::new(config.scope, cx.entity().downgrade(), roots) {
             let template = self.model.template.clone();
             let group_label = config.group_label.clone();

@@ -199,7 +199,8 @@ impl AccordionTemplate for ThemedAccordionTemplate {
 
             let locked_open =
                 item.expanded && model.selection_mode == super::AccordionSelectionMode::Single && !model.collapsible;
-            trigger = trigger_accessibility(trigger, item, &name, label.description.as_ref(), locked_open);
+            trigger =
+                trigger_accessibility(trigger, item, &name, label.description.as_ref(), locked_open, click_handler);
             if let Some(background) = trigger_palette.background {
                 trigger = trigger.bg(background);
             }
@@ -208,8 +209,7 @@ impl AccordionTemplate for ThemedAccordionTemplate {
                 trigger = trigger
                     .on_hover(hover_handler)
                     .on_mouse_down(gpui::MouseButton::Left, down_handler)
-                    .on_mouse_up(gpui::MouseButton::Left, up_handler)
-                    .on_click(click_handler);
+                    .on_mouse_up(gpui::MouseButton::Left, up_handler);
             }
             // The fade follows the drawn state, which a state override can change; input follows `enabled`.
             trigger = crate::style::fade(trigger, trigger_palette.opacity);
@@ -360,8 +360,10 @@ fn trigger_accessibility(
     name: &gpui::SharedString,
     description: Option<&gpui::SharedString>,
     locked_open: bool,
+    click: AccordionClickHandler,
 ) -> Stateful<Div> {
     trigger
+        .when(item.enabled && !locked_open, |button| button.on_click(click))
         .role(gpui::Role::Button)
         .aria_expanded(item.expanded)
         .when(item.state.active, |button| button.aria_active_descendant())
@@ -423,14 +425,21 @@ fn localized_trigger_panel_and_preview_use_display_text_without_exposing_ids() {
                     enabled: true,
                     state: Default::default(),
                 };
-                let button =
-                    trigger_accessibility(div().id("trigger"), &item, &name, label.description.as_ref(), false);
+                let button = trigger_accessibility(
+                    div().id("trigger"),
+                    &item,
+                    &name,
+                    label.description.as_ref(),
+                    expanded,
+                    Box::new(|_, _, _| {}),
+                );
                 assert_eq!(button.a11y_role(), Some(Role::Button));
                 let mut node = Node::new(Role::Button);
                 button.write_a11y_info(&mut node);
                 assert_eq!(node.label(), expected);
                 assert_eq!(node.description(), description);
                 assert_eq!(node.is_expanded(), Some(expanded));
+                assert_eq!(node.supports_action(gpui::AccessibleAction::Click), !expanded);
             }
         }
     });

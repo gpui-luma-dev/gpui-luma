@@ -169,6 +169,7 @@ impl ContextMenu {
         ContextMenuTemplateHandlers {
             menu_interaction: Some(crate::controls::floating_menu::MenuInteraction {
                 current_page: None,
+                context: None,
                 name,
                 root_scroll: self.root_scroll.clone(),
                 submenu_scroll: self.submenu_scroll.clone(),
@@ -651,7 +652,7 @@ impl Render for ContextMenu {
 
         root.child(
             self.target_root(window, cx)
-                .track_focus(self.interaction.focus_handle())
+                .when(self.model.enabled, |root| root.track_focus(self.interaction.focus_handle()))
                 .key_context(ControlKeyProfile::ContextMenu.menu_context(cx))
                 .on_action(cx.listener(Self::handle_escape_focus))
                 .on_action(cx.listener(Self::handle_open_context_menu))

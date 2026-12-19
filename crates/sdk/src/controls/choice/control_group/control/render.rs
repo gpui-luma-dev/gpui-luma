@@ -207,6 +207,21 @@ where
             self.group_accessibility(group, cx)
                 .when(self.model.enabled, |root| root.track_focus(&self.focus_handle))
                 .key_context(ControlKeyProfile::TabList.context())
+                .on_key_down(cx.listener(|this, event, window, cx| {
+                    if this.model.enabled
+                        && crate::key_handling::context_key(event)
+                        && let Some(index) = this.active_index()
+                        && (this.focus_handle.is_focused(window)
+                            || this
+                                .focus_target_for_index(index, window, cx)
+                                .is_some_and(|target| target.focus_handle.is_focused(window)))
+                        && let Some(Some(bounds)) = this.item_bounds.get(index)
+                    {
+                        let item_id = this.model.items[index].id().clone();
+                        cx.emit(super::ControlGroupEvent::ItemContextRequested { item_id, position: bounds.center() });
+                        cx.stop_propagation();
+                    }
+                }))
                 .on_action(cx.listener(|this, arrow: &crate::key_handling::GroupArrow, window, cx| {
                     this.move_horizontal(arrow.right, window, cx);
                 }))
@@ -461,6 +476,7 @@ mod disabled_group_tests {
                     let mut node = gpui::accesskit::Node::new(gpui::Role::Button);
                     row.write_a11y_info(&mut node);
                     assert_eq!(node.supports_action(gpui::AccessibleAction::Click), !disabled);
+                    assert_eq!(node.supports_action(gpui::AccessibleAction::ShowContextMenu), !disabled);
                 }
             });
             assert_eq!(*drawn.lock().unwrap(), expected, "group enabled: {enabled}");

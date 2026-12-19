@@ -13,6 +13,7 @@ pub mod label;
 pub mod lock;
 pub(crate) mod focus_report;
 pub(crate) mod item_tracker;
+pub(crate) mod item_context;
 #[cfg(test)]
 mod item_event_tests;
 #[cfg(test)]

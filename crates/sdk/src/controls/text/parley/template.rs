@@ -94,6 +94,8 @@ pub struct AreaHandlers {
     pub resize_down: MouseDownHandler,
     pub resize_up: MouseUpHandler,
     pub resize_drag: ResizeDragHandler,
+    /// Apply to the enabled resize grip to expose the row count and resize actions.
+    pub resize_accessibility: Box<dyn FnOnce(Stateful<Div>) -> Stateful<Div>>,
 }
 
 /// What the chrome's root forwards to the control. Pointer input is the control's own (it handles it on a wrapper and
@@ -291,6 +293,7 @@ impl ParleyFieldTemplate for ThemedParleyFieldTemplate {
                 cx.new(|_| drag.clone())
             })
             .on_drag_move(handlers.resize_drag)
+            .when(chrome.enabled, handlers.resize_accessibility)
             .child(
                 div()
                     .size(px(geometry.textarea_resize_icon_size))

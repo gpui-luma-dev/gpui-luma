@@ -78,14 +78,16 @@ where
     E: ParentElement + StatefulInteractiveElement + Sized,
 {
     fn control_group_item_handlers(self, handlers: ControlGroupItemHandlers) -> Self {
-        self.on_prepaint(move |bounds, window, cx| {
-            (handlers.bounds)(&bounds, window, cx);
-        })
-        .on_hover(handlers.hover)
-        .on_any_mouse_down(handlers.mouse_down)
-        .on_mouse_up(MouseButton::Left, handlers.mouse_up)
-        .on_mouse_up_out(MouseButton::Left, handlers.mouse_up_out)
-        .on_click(handlers.click)
+        let press: crate::infra::item_context::Press = handlers.mouse_down.into();
+        crate::infra::item_context::bind(self, press.clone(), false)
+            .on_prepaint(move |bounds, window, cx| {
+                (handlers.bounds)(&bounds, window, cx);
+            })
+            .on_hover(handlers.hover)
+            .on_any_mouse_down(move |event, window, cx| press(event, window, cx))
+            .on_mouse_up(MouseButton::Left, handlers.mouse_up)
+            .on_mouse_up_out(MouseButton::Left, handlers.mouse_up_out)
+            .on_click(handlers.click)
     }
 }
 

@@ -196,6 +196,15 @@ impl<T: 'static> TableControl<T> {
         }
     }
 
+    pub(super) fn move_span(&self, index: usize) -> (usize, usize) {
+        if self.model.selected_indices.contains(&index) {
+            let selected = &self.model.selected_indices;
+            (*selected.iter().min().unwrap_or(&index), *selected.iter().max().unwrap_or(&index))
+        } else {
+            (index, index)
+        }
+    }
+
     pub(super) fn move_row(
         &mut self,
         index: usize,
@@ -210,12 +219,7 @@ impl<T: 'static> TableControl<T> {
         let Some(drag) = self.row_drag(index, scope) else {
             return;
         };
-        let (first, last) = if self.model.selected_indices.contains(&index) {
-            let selected = &self.model.selected_indices;
-            (*selected.iter().min().unwrap_or(&index), *selected.iter().max().unwrap_or(&index))
-        } else {
-            (index, index)
-        };
+        let (first, last) = self.move_span(index);
         let Some(gap) = direction.gap(first, last, self.row_keys.len()) else {
             return;
         };

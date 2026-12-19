@@ -78,7 +78,7 @@ impl SliderControl {
         if !self.model.enabled {
             return node.a11y_synthetic_children(|tree| tree.parent_node().set_disabled());
         }
-        for action in [Action::Focus, Action::Increment, Action::Decrement, Action::SetValue] {
+        for action in [Action::Focus, Action::Increment, Action::Decrement, Action::SetValue, Action::ShowContextMenu] {
             let slider = cx.weak_entity();
             node = node.on_a11y_action(action, move |data, window, cx| {
                 let _ = slider.update(cx, |slider, cx| slider.accessible_action(id, action, data, window, cx));
@@ -96,6 +96,10 @@ impl SliderControl {
         cx: &mut Context<Self>,
     ) {
         if !self.model.enabled || !self.model.thumbs.iter().any(|thumb| thumb.id == id) {
+            return;
+        }
+        if action == Action::ShowContextMenu {
+            self.request_thumb_context(id, cx);
             return;
         }
         self.select_thumb_id(id, cx);
@@ -174,6 +178,7 @@ mod tests {
                     assert_eq!(thumb.numeric_value(), Some(65.));
                     assert_eq!(thumb.value(), Some(text));
                     assert!(thumb.supports_action(Action::Increment));
+                    assert!(thumb.supports_action(Action::ShowContextMenu));
                 });
             });
         }

@@ -143,6 +143,28 @@ impl SidebarPanelEngine {
                     )
                     .reveal_active(std::mem::take(&mut self.reveal_rail_item)),
                 );
+                let owner = cx.weak_entity();
+                let parent = parent_node_id.clone();
+                if let Some(interaction) = &mut handlers.rail_interaction {
+                    interaction.context = Some(Rc::new(move |id, position, cx| {
+                        let _ = owner.update(cx, |this, cx| {
+                            if this.model.enabled
+                                && this.open_rail_submenu.as_ref() == Some(&parent)
+                                && let Some(menu) = this.rendered_rail_submenu(cx)
+                                && menu
+                                    .items
+                                    .iter()
+                                    .flat_map(|item| std::iter::once(item).chain(item.submenu_items()))
+                                    .any(|item| item.id() == id && item.is_enabled())
+                            {
+                                cx.emit(SidebarPanelEngineEvent::ItemContextRequested {
+                                    node_id: id.clone(),
+                                    position,
+                                });
+                            }
+                        });
+                    }));
+                }
             }
             handlers.rail_submenu_mouse_down_out = Some(Rc::new(cx.listener(Self::handle_rail_submenu_mouse_down_out)));
             let context_parent = parent_node_id.clone();
@@ -417,6 +439,25 @@ impl SidebarPanelEngine {
     }
 
     /// Route the request to the active item in the open menu.
+    pub(super) fn rail_context_key(&mut self, event: &gpui::KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        use crate::infra::state::MenuPath;
+        if !self.model.enabled || !crate::key_handling::context_key(event) {
+            return;
+        }
+        let Some(parent) = self.open_rail_submenu.clone() else {
+            return;
+        };
+        let (scroll, index) = match self.rail_menu.active_path() {
+            Some(MenuPath::Root(index)) => (&self.rail_scroll, index),
+            Some(MenuPath::Submenu { child, .. }) => (&self.child_scroll, child),
+            None => return,
+        };
+        if let Some(bounds) = scroll.bounds_for_item(index) {
+            self.request_rail_submenu_context(&parent, bounds.center(), cx);
+            cx.stop_propagation();
+        }
+    }
+
     fn request_rail_submenu_context(
         &mut self,
         parent_node_id: &SharedString,

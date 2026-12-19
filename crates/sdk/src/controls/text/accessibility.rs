@@ -5,6 +5,56 @@ use gpui::accesskit::{Action, ActionData, Node, NodeId, TextPosition, TextSelect
 use std::{cell::OnceCell, rc::Rc};
 use unicode_segmentation::UnicodeSegmentation;
 
+pub(super) fn resize_key(event: &gpui::KeyDownEvent, rows: usize) -> Option<usize> {
+    let key = &event.keystroke;
+    if key.modifiers != (gpui::Modifiers { alt: true, shift: true, ..Default::default() }) {
+        return None;
+    }
+    match key.key.as_str() {
+        "up" => Some(rows.saturating_sub(1).max(1)),
+        "down" => Some(rows.saturating_add(1).min(40)),
+        _ => None,
+    }
+}
+
+pub(super) fn resize_handle<T: 'static>(
+    rows: usize,
+    label: Option<SharedString>,
+    cx: &Context<T>,
+    resize: fn(&mut T, usize, &mut Context<T>),
+) -> impl FnOnce(Stateful<Div>) -> Stateful<Div> + use<T> {
+    let owner = cx.weak_entity();
+    move |handle| {
+        let mut handle = handle
+            .role(gpui::Role::Splitter)
+            .aria_orientation(gpui::Orientation::Horizontal)
+            .aria_keyshortcuts("Alt+Shift+ArrowUp Alt+Shift+ArrowDown")
+            .when_some(label, |handle, name| handle.aria_label(name))
+            .aria_numeric_value(rows as f64)
+            .aria_numeric_value_step(1.)
+            .aria_min_numeric_value(1.)
+            .aria_max_numeric_value(rows.max(40) as f64);
+        for action in [Action::Increment, Action::Decrement, Action::SetValue] {
+            if (action == Action::Increment && rows >= 40) || (action == Action::Decrement && rows <= 1) {
+                continue;
+            }
+            let owner = owner.clone();
+            handle = handle.on_a11y_action(action, move |data, _, cx| {
+                let next = match (action, data) {
+                    (Action::Increment, _) => rows + 1,
+                    (Action::Decrement, _) => rows - 1,
+                    (Action::SetValue, Some(ActionData::NumericValue(value))) if value.is_finite() => {
+                        value.round().clamp(1., 40.) as usize
+                    }
+                    _ => return,
+                };
+                let _ = owner.update(cx, |area, cx| resize(area, next, cx));
+            });
+        }
+        handle
+    }
+}
+
 pub(super) trait Editor: EntityInputHandler {
     fn editable_value(&self) -> Option<&str>;
 }
@@ -189,6 +239,26 @@ mod tests {
             check(TextAreaBuilder::new("area").value("a🙂b").spawn(app), window, app);
             check(ParleyTextField::new("input-p").value("a🙂b").spawn(app), window, app);
             check(ParleyTextField::new("area-p").rows(3).value("a🙂b").spawn(app), window, app);
+        });
+    }
+
+    #[test]
+    fn grip_reports_the_row_count_and_available_actions() {
+        use gpui::{Element, AppContext};
+        gpui::TestAppContext::single().update(|app| {
+            app.new(|cx: &mut Context<()>| {
+                for rows in [1, 3, 40] {
+                    let handle = resize_handle(rows, Some("Notes".into()), cx, |_, _, _| {})(gpui::div().id("grip"));
+                    assert_eq!(handle.a11y_role(), Some(gpui::Role::Splitter));
+                    let mut node = Node::new(gpui::Role::Splitter);
+                    handle.write_a11y_info(&mut node);
+                    assert_eq!(node.label(), Some("Notes"));
+                    assert_eq!(node.numeric_value(), Some(rows as f64));
+                    assert_eq!(node.supports_action(Action::Increment), rows < 40);
+                    assert_eq!(node.supports_action(Action::Decrement), rows > 1);
+                    assert!(node.supports_action(Action::SetValue));
+                }
+            });
         });
     }
 

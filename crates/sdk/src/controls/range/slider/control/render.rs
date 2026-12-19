@@ -115,8 +115,18 @@ impl Render for SliderControl {
             })
             .child(
                 self.accessible_root(root, cx)
-                    .track_focus(self.interaction.focus_handle())
+                    .when(self.model.enabled, |root| root.track_focus(self.interaction.focus_handle()))
                     .key_context(ControlKeyProfile::RangeValue.context())
+                    .on_key_down(cx.listener(|this, event, window, cx| {
+                        if this.model.enabled
+                            && this.interaction.focus_handle().is_focused(window)
+                            && crate::key_handling::context_key(event)
+                            && let Some(id) = this.active_or_primary_thumb_id()
+                        {
+                            this.request_thumb_context(id, cx);
+                            cx.stop_propagation();
+                        }
+                    }))
                     .when(self.model.keyboard_position_step.is_some(), |root| {
                         root.on_key_down(cx.listener(Self::handle_position_step_key_down))
                     })

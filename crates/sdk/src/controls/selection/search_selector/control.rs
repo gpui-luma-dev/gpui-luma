@@ -992,13 +992,14 @@ impl Render for SearchSelectorControl {
         let root = self.trigger_root(window, cx);
         div()
             .when(self.model.full_width, |root| root.w_full().h_full())
-            .child(root.track_focus(self.interaction.focus_handle()).capture_key_down(cx.listener(
-                |this, event: &KeyDownEvent, window, cx| {
-                    if this.behavior.state.open && event.keystroke.key == "escape" {
-                        this.handle_key_down(event, window, cx);
-                    }
-                },
-            )))
+            .child(
+                root.when(self.model.enabled, |root| root.track_focus(self.interaction.focus_handle()))
+                    .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                        if this.behavior.state.open && event.keystroke.key == "escape" {
+                            this.handle_key_down(event, window, cx);
+                        }
+                    })),
+            )
             .into_any_element()
     }
 }

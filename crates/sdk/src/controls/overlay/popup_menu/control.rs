@@ -351,6 +351,7 @@ impl PopupMenu {
         PopupMenuTemplateHandlers {
             menu_interaction: Some(crate::controls::floating_menu::MenuInteraction {
                 current_page: None,
+                context: None,
                 name,
                 root_scroll: self.root_scroll.clone(),
                 submenu_scroll: self.submenu_scroll.clone(),
@@ -899,7 +900,7 @@ impl Render for PopupMenu {
         let root = self.trigger_root(window, cx);
         div()
             .child(
-                root.track_focus(self.interaction.focus_handle())
+                root.when(self.model.enabled, |root| root.track_focus(self.interaction.focus_handle()))
                     .key_context(ControlKeyProfile::Menu.menu_context(cx))
                     .on_action(cx.listener(Self::handle_escape_focus))
                     .on_action(cx.listener(Self::handle_select_previous_item))

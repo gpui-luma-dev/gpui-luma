@@ -233,6 +233,7 @@ impl Render for SidebarPanelEngine {
             .when_some(name, |root, name| root.aria_label(name))
             .when(!self.model.enabled, |root| root.a11y_synthetic_children(|tree| tree.parent_node().set_disabled()))
             .key_context(ControlKeyProfile::Navigation.menu_context(cx))
+            .capture_key_down(cx.listener(Self::rail_context_key))
             .on_action(cx.listener(Self::handle_escape_focus))
             .on_action(cx.listener(Self::handle_select_previous_item))
             .on_action(cx.listener(Self::handle_select_next_item))

@@ -902,6 +902,23 @@ where
             .when_some(label.description.clone(), |row, text| row.aria_description(text))
             .when(!item_enabled, |row| row.a11y_synthetic_children(|tree| tree.parent_node().set_disabled()))
             .aria_selected(selected)
+            .when(item_enabled, |row| {
+                let context_id = id.clone();
+                let owner = cx.weak_entity();
+                let row = row.on_a11y_action(gpui::AccessibleAction::ShowContextMenu, move |_, _, cx| {
+                    let _ = owner.update(cx, |tree, cx| tree.request_node_context(&context_id, cx));
+                });
+                if self.model.selection_policy.mode == TreeViewSelectionMode::None
+                    && !(node.has_children && self.model.expand_on_row_click)
+                {
+                    return row;
+                }
+                let key = id.clone();
+                let owner = cx.weak_entity();
+                row.on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
+                    let _ = owner.update(cx, |tree, cx| tree.select_accessible_row(&key, window, cx));
+                })
+            })
             .when(node.has_children, |row| row.aria_expanded(render_node.expanded))
             .when(item_enabled && node.has_children && !self.projection.forced_expanded.contains(&id), |row| {
                 let expand = !render_node.expanded;
@@ -960,6 +977,41 @@ where
     pub(super) fn clear_row_pointer(&mut self, cx: &mut Context<Self>) {
         let changes = self.rows_pointer.clear();
         self.emit_row_changes(changes, cx);
+    }
+
+    fn request_node_context(&self, id: &SharedString, cx: &mut Context<Self>) {
+        if self.model.enabled
+            && let Some(index) = self.flat_index_for_id(id)
+            && self.flat_cache[index].enabled
+            && let Some(bounds) = self.list_state.bounds_for_item(index)
+        {
+            cx.emit(TreeViewEvent::ItemContextRequested {
+                item_id: id.clone(),
+                data: self.flat_cache[index].data.clone(),
+                position: bounds.center(),
+            });
+        }
+    }
+
+    fn select_accessible_row(&mut self, id: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = self.flat_index_for_id(id) else {
+            return;
+        };
+        if !self.model.enabled || !self.flat_cache[index].enabled {
+            return;
+        }
+        self.cancel_position();
+        self.focus_handle.focus(window, cx);
+        self.prepare_selection_anchor();
+        self.set_active_index(Some(index), true, cx);
+        self.click_row(index, Default::default(), cx);
+    }
+
+    fn click_row(&mut self, index: usize, modifiers: gpui::Modifiers, cx: &mut Context<Self>) {
+        if self.flat_cache[index].has_children && self.model.expand_on_row_click {
+            self.toggle_node_at_index(index, cx);
+        }
+        self.select_with_modifiers(index, modifiers, cx);
     }
 
     fn template_row_handlers(&self, node_id: SharedString, cx: &mut Context<Self>) -> TreeViewTemplateHandlers {
@@ -1035,11 +1087,7 @@ where
                     return;
                 }
 
-                let is_branch = this.flat_cache.get(idx).is_some_and(|node| node.has_children);
-                if is_branch && this.model.expand_on_row_click {
-                    this.toggle_node_at_index(idx, cx);
-                }
-                this.select_with_modifiers(idx, event.modifiers(), cx);
+                this.click_row(idx, event.modifiers(), cx);
             })),
         };
         let mut cache = self.row_handlers.borrow_mut();
