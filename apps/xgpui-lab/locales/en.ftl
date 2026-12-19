@@ -210,3 +210,9 @@ sidebar-settings = Settings
 popover-trigger = Delivery
 popover-heading = Delivery options
 popover-body = Pick a day, and we'll keep you posted by email.
+
+dialog-open = Open dialog
+dialog-heading = Shipping preferences
+dialog-body = Pick a delivery day, and we'll keep you posted by email.
+dialog-language = Switch to Arabic
+dialog-close = Close

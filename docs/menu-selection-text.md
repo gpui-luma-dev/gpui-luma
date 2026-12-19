@@ -608,6 +608,34 @@ use `resolve_label(cx)` for localized content. `label_text()` only returns
 literal titles. Items with message resolvers live on the UI thread.
 No serialization or LSS changes are required.
 
+## Dialog
+
+```rust
+OverlayWindowBuilder::new("shipping")
+    .aria_label(msg_dialog_heading())
+    .aria_description(msg_dialog_body())
+    .position(OverlayWindowPosition::Start)
+    .content(|_, _, cx| shipping_preferences(cx))
+    .spawn(cx);
+```
+
+The app renders the heading, body and actions. Resolve their messages in the
+content callback. The SDK resolves both optional accessibility messages on
+each render and never uses the window ID as a name. Call `set_template` to
+rebind the shell without replacing the dialog or its controls.
+
+`Start` and `End` follow the active reading direction. `Left`, `Right`, the
+corners and dragged coordinates stay physical. An open dialog repositions
+using its measured size when translated text wraps. Existing exhaustive
+matches on `OverlayWindowPosition` need arms for the two new variants.
+`OverlayWindowModel` now retains UI-thread-only `UiText` resolvers. Keep the
+model on the UI thread and resolve messages inside the content callback.
+No serialization or LSS changes are required.
+
+Modal dialogs keep Tab and Shift-Tab inside. Modeless dialogs let focus move
+back to the page. Closing returns focus to the opener unless focus has already
+moved outside the dialog.
+
 ## Popover
 
 ```rust
