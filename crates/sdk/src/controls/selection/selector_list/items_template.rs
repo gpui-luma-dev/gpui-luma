@@ -7,6 +7,8 @@ use gpui::{
     prelude::*, px,
 };
 use crate::infra::icon::{IconSource, render_icon_source};
+use crate::infra::label::ResolvedLabel;
+use gpui::accesskit::{Action, Live, Node};
 use super::item_template::{SelectorItemRenderModel, SelectorItemTemplate};
 use super::model::{SelectorItemLike, SelectorPath};
 use crate::infra::state::ControlFocusState;
@@ -213,7 +215,16 @@ where
             });
         }
 
-        let mut rows = rows.id("rows");
+        let active_index = model.active_path.and_then(|SelectorPath::Item(index)| {
+            (model.enabled && model.items.get(index)?.is_enabled()).then_some(index)
+        });
+        let open = model.open;
+        let mut rows = rows
+            .id("rows")
+            .role(gpui::Role::ListBox)
+            .aria_orientation(gpui::Orientation::Vertical)
+            .aria_size_of_set(model.items.len())
+            .a11y_synthetic_children(move |tree| popup_state(tree.parent_node(), open, active_index));
 
         if model.scrolling {
             rows = rows.max_h(content_max_height).overflow_y_scroll();
@@ -236,7 +247,8 @@ where
                 colors.disabled_foreground
             };
             let selected = model.selected_index == Some(index);
-            let active = model.active_path.is_some_and(|path| path.is_item(index));
+            let active = active_index == Some(index);
+            let label = item.resolve_label(cx);
             let content = if let Some(item_template) = model.item_template {
                 let item_model = SelectorItemRenderModel {
                     selector_id: model.selector_id,
@@ -249,7 +261,7 @@ where
                 };
                 item_template(&item_model, cx)
             } else {
-                style.selector_label(&item.resolve_label(cx), model.selector_id, index).into_any_element()
+                style.selector_label(&label, model.selector_id, index).into_any_element()
             };
 
             let mut row = style
@@ -263,6 +275,17 @@ where
                         .debug_selector(|| format!("{}-check-{index}", model.selector_id))
                         .child(render_selection_checkmark(selected, color, style.icon_size(), model.selection_icon)),
                 );
+
+            if open {
+                row = accessible_option(
+                    row,
+                    label,
+                    index,
+                    selected,
+                    model.enabled && enabled_item,
+                    active && model.focus.focused,
+                );
+            }
 
             if enabled_item {
                 row = row.cursor_pointer().on_hover(hover).hover({
@@ -281,8 +304,18 @@ where
                     });
                 }
 
-                if let Some(click) = click {
-                    row = row.on_click(click);
+                if let Some(click) = click.filter(|_| model.enabled && open) {
+                    // A screen reader can activate a scrolled-out option. Route the click
+                    // by item instead of asking GPUI to synthesize a pointer at its center.
+                    // Both independent listeners share the same panel callback.
+                    let click = std::rc::Rc::new(click);
+                    let activate = click.clone();
+                    row = row.on_click(move |event, window, cx| click(event, window, cx)).on_a11y_action(
+                        Action::Click,
+                        move |_, window, cx| {
+                            activate(&ClickEvent::Keyboard(Default::default()), window, cx);
+                        },
+                    );
                 }
             } else {
                 row = crate::style::fade(row, style.disabled_opacity());
@@ -312,6 +345,46 @@ where
             .child(rows);
 
         self.modifiers.apply(root, model)
+    }
+}
+
+fn popup_state(node: &mut Node, open: bool, active: Option<usize>) {
+    if !open {
+        // The closing animation can outlive the logical popup.
+        node.set_hidden();
+    } else if let Some(id) = active.and_then(|index| node.children().get(index)).copied() {
+        // Deferred popup rows are children of the list, outside the focused trigger.
+        node.set_active_descendant(id);
+    }
+}
+
+fn accessible_option(
+    row: Stateful<Div>,
+    label: ResolvedLabel,
+    index: usize,
+    selected: bool,
+    enabled: bool,
+    highlighted: bool,
+) -> Stateful<Div> {
+    row.role(gpui::Role::ListBoxOption)
+        .aria_position_in_set(index)
+        .aria_selected(selected)
+        .when(!label.title.is_empty(), |row| row.aria_label(label.title))
+        .when_some(label.description, |row, description| row.aria_description(description))
+        .when(enabled && highlighted, |row| row.aria_active_descendant())
+        .when(!enabled || highlighted, |row| {
+            row.a11y_synthetic_children(move |tree| option_state(tree.parent_node(), enabled))
+        })
+}
+
+fn option_state(node: &mut Node, enabled: bool) {
+    if !enabled {
+        node.set_disabled();
+    } else if let Some(title) = node.label().map(str::to_owned) {
+        // AccessKit on macOS announces the live node's value. Keep that
+        // announcement on the highlighted row so the trigger retains its selection.
+        node.set_value(title);
+        node.set_live(Live::Polite);
     }
 }
 
@@ -358,6 +431,46 @@ pub(crate) fn render_selection_checkmark(
         render_icon_source(icon, color, size)
     } else {
         div().size(px(size)).into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod accessibility_tests {
+    use super::*;
+    use gpui::{Element, Role, accesskit::NodeId};
+
+    #[test]
+    fn popup_exposes_the_highlight_separately_from_selection_and_hides_during_close() {
+        let mut list = Node::new(Role::ListBox);
+        list.set_children(vec![NodeId(9), NodeId(17), NodeId(6)]);
+        popup_state(&mut list, true, Some(1));
+        assert_eq!(list.active_descendant(), Some(NodeId(17)));
+        let mut closing = Node::new(Role::ListBox);
+        popup_state(&mut closing, false, Some(1));
+        assert!(closing.is_hidden());
+        assert_eq!(closing.active_descendant(), None);
+
+        for index in 0..3 {
+            let label = ResolvedLabel {
+                title: "جودة عالية".into(),
+                description: Some("تفاصيل".into()),
+                direction: crate::infra::popup_placement::LayoutDirection::RightToLeft,
+            };
+            let row = accessible_option(div().id("private"), label, index, index == 0, index != 2, index == 1);
+            assert_eq!(row.a11y_role(), Some(Role::ListBoxOption));
+            let mut node = Node::new(Role::ListBoxOption);
+            row.write_a11y_info(&mut node);
+            if index != 0 {
+                option_state(&mut node, index != 2);
+            }
+            assert_eq!(node.label(), Some("جودة عالية"));
+            assert_eq!(node.description(), Some("تفاصيل"));
+            assert_eq!(node.is_selected(), Some(index == 0));
+            assert_eq!(node.position_in_set(), Some(index));
+            assert_eq!(node.is_disabled(), index == 2);
+            assert_eq!(node.live(), (index == 1).then_some(Live::Polite));
+            assert_eq!(node.value(), (index == 1).then_some("جودة عالية"));
+        }
     }
 }
 

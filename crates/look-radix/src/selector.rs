@@ -147,6 +147,18 @@ impl<T: SelectorItemLike + 'static> Selector<T> {
         self
     }
 
+    /// Name the selector independently of its selected value.
+    pub fn aria_label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.builder = self.builder.aria_label(label);
+        self
+    }
+
+    /// Show a localized hint while the selector has no selection.
+    pub fn placeholder(mut self, text: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.builder = self.builder.placeholder(text);
+        self
+    }
+
     pub fn items(mut self, items: impl IntoIterator<Item = T>) -> Self {
         self.builder = self.builder.items(items);
         self

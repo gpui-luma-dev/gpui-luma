@@ -52,6 +52,7 @@ where
     pub(crate) motion: crate::motion::MotionConfig<SelectorMotion>,
     pub(crate) id: SharedString,
     pub(crate) placeholder: UiText,
+    pub(crate) aria_label: Option<UiText>,
     pub(crate) items: Vec<T>,
     pub(crate) enabled: bool,
     pub(crate) scroll_interaction: crate::interaction::ScrollInteraction,
@@ -226,6 +227,7 @@ where
             model: SelectorModel {
                 motion: Default::default(),
                 placeholder: "".into(),
+                aria_label: None,
                 id,
                 items: Vec::new(),
                 enabled: true,
@@ -256,6 +258,12 @@ where
     /// Text to show only while no item is selected. Defaults to empty.
     pub fn placeholder(mut self, placeholder: impl Into<UiText>) -> Self {
         self.model.placeholder = placeholder.into();
+        self
+    }
+
+    /// Name the selector independently of its placeholder and the selected title.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(label.into());
         self
     }
 

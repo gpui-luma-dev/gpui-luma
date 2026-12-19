@@ -118,6 +118,7 @@ fn selector_items(descriptions: bool) -> [SelectorItem; 4] {
 
 fn selector(id: impl Into<SharedString>, descriptions: bool) -> SelectorBuilder<SelectorItem> {
     SelectorBuilder::new(id)
+        .aria_label(messages::msg_image_quality())
         .placeholder(messages::msg_select_quality())
         .items(selector_items(descriptions))
         .selected_id("high")
@@ -1114,9 +1115,10 @@ mod tests {
         let details = "workshop-sdk-selector-description-0";
         assert!(cx.debug_bounds(details).is_none());
         let height = cx.debug_bounds(value).unwrap().size.height;
-        cx.simulate_keystrokes("space");
+        // Highlight Standard while High quality remains the committed selection.
+        cx.simulate_keystrokes("space down");
         cx.run_until_parked();
-        for (locale, left) in [(0, false), (1, true)] {
+        for (locale, left, name) in [(0, false, "Image quality"), (1, true, "جودة الصورة")] {
             cx.update(|_, cx| language.select(locale, cx));
             cx.run_until_parked();
             let title = cx.debug_bounds(value).unwrap();
@@ -1130,6 +1132,8 @@ mod tests {
             assert!(description.top() > row.top() && description.bottom() <= row.bottom());
             assert!(row.size.height > height);
             cx.update(|window, cx| {
+                use xgpui_luma_l10n::L10nExt;
+                assert_eq!(cx.tr_message(messages::msg_image_quality()).as_ref(), name);
                 assert!(selector.read(cx).focus_handle(cx).is_focused(window));
                 assert_eq!(selector.read(cx).selected_id().unwrap().as_ref(), "high");
                 assert!(!side.read(cx).events_text(cx).contains("SelectionChanged"));

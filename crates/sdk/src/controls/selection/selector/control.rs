@@ -3,10 +3,11 @@ use crate::infra::focus_report::ReportsFocus as _;
 use crate::infra::attachments::{AttachmentHost, AttachmentTarget};
 use std::sync::Arc;
 use crate::infra::label::UiText;
+use gpui::accesskit::{Action, HasPopup, Invalid};
 
 use gpui::{
-    App, Bounds, ClickEvent, Context, EventEmitter, FocusOutEvent, Focusable, IntoElement, MouseDownEvent,
-    MouseUpEvent, Pixels, Render, SharedString, Window, div, prelude::*,
+    App, Bounds, ClickEvent, Context, Div, Element, EventEmitter, FocusOutEvent, Focusable, IntoElement,
+    MouseDownEvent, MouseUpEvent, Pixels, Render, Role, SharedString, Stateful, Window, div, prelude::*,
 };
 
 use super::{SelectorBuilder, SelectorPlacement, SelectorRenderModel, SelectorTemplateHandlers};
@@ -181,6 +182,12 @@ where
         cx.notify();
     }
 
+    /// Replace or clear the accessible name without changing the selection.
+    pub fn set_aria_label(&mut self, label: Option<UiText>, cx: &mut Context<Self>) {
+        self.model.aria_label = label;
+        cx.notify();
+    }
+
     pub fn set_items(&mut self, items: impl IntoIterator<Item = T>, cx: &mut Context<Self>) {
         let previous_selection = self.selected_id().cloned();
         self.model.items = normalize_selector_items(items);
@@ -319,6 +326,7 @@ where
         let hover_entity = entity.clone();
         let mouse_down_entity = entity.clone();
         let click_entity = entity.clone();
+        let popup_open = self.open;
 
         SelectorTemplateHandlers {
             popup_scroll_wheel: Some(Box::new(cx.listener(Self::handle_popup_scroll_wheel))),
@@ -337,12 +345,16 @@ where
             }),
             on_item_mouse_down: Arc::new(move |model_index, _event, _window, app| {
                 mouse_down_entity.update(app, |this, cx| {
-                    this.handle_item_mouse_down(model_index, cx);
+                    // Outside-press capture can dismiss the deferred popup before
+                    // the row receives that same press. Use its drawn state here.
+                    if popup_open && this.model.enabled && this.select_index(model_index, true, cx) {
+                        cx.notify();
+                    }
                 });
             }),
-            on_item_click: Arc::new(move |model_index, event, _window, app| {
+            on_item_click: Arc::new(move |model_index, _event, _window, app| {
                 click_entity.update(app, |this, cx| {
-                    this.handle_item_click(model_index, event, cx);
+                    this.activate_option(model_index, cx);
                 });
             }),
         }
@@ -350,6 +362,67 @@ where
 
     fn trigger_label(&self, cx: &App) -> SharedString {
         selected_trigger_label(&self.model.placeholder, &self.model.items, self.selected_index, cx)
+    }
+
+    fn trigger_root(&self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let mut tip_state = self.interaction.attachment_state(self.model.enabled, window);
+        tip_state.disabled |= self.open;
+        let label = self.trigger_label(cx);
+        let model = self.render_model(window, &label);
+        let handlers = self.template_handlers(cx);
+        let root = self.model.template.render(&model, handlers, window, cx);
+        let root = self.attachments.render(root, tip_state, cx);
+        self.accessible_trigger(root, label, cx)
+    }
+
+    fn accessible_trigger(&self, root: Stateful<Div>, label: SharedString, cx: &Context<Self>) -> Stateful<Div> {
+        // Respect a custom template that supplies its own accessible tree.
+        if root.a11y_role() != Some(Role::ComboBox) {
+            return root;
+        }
+        let enabled = self.model.enabled;
+        let invalid = self.model.invalid;
+        let name = self.model.aria_label.as_ref().map(|text| text.resolve(cx)).filter(|name| !name.is_empty());
+        let mut root = root
+            .when_some(name, |root, name| root.aria_label(name))
+            .aria_expanded(self.open)
+            .a11y_synthetic_children(move |tree| {
+                let node = tree.parent_node();
+                node.set_has_popup(HasPopup::Listbox);
+                if !enabled {
+                    node.set_disabled();
+                }
+                if invalid {
+                    node.set_invalid(Invalid::True);
+                }
+            });
+        if self.selected_index.is_some() {
+            root = root.aria_value(label);
+        } else if !label.is_empty() {
+            root = root.aria_placeholder(label);
+        }
+        if enabled {
+            for action in [Action::Click, if self.open { Action::Collapse } else { Action::Expand }] {
+                let owner = cx.weak_entity();
+                root = root.on_a11y_action(action, move |_, window, cx| {
+                    let _ = owner.update(cx, |selector, cx| selector.accessible_action(action, window, cx));
+                });
+            }
+        }
+        root
+    }
+
+    fn accessible_action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.model.enabled {
+            return;
+        }
+        let toggle = match (action, self.open) {
+            (Action::Click | Action::Expand, false) => TriggerToggle::Open,
+            (Action::Click | Action::Collapse, true) => TriggerToggle::Close,
+            _ => return,
+        };
+        self.interaction.focus_handle().focus(window, cx);
+        self.apply_trigger_toggle(Some(toggle), cx);
     }
 
     fn index_by_id(&self, item_id: &SharedString) -> Option<usize> {
@@ -542,18 +615,8 @@ where
         cx.notify();
     }
 
-    fn handle_item_click(&mut self, index: usize, event: &ClickEvent, cx: &mut Context<Self>) {
-        if event.is_keyboard() {
-            return;
-        }
-
-        if self.select_index(index, true, cx) {
-            cx.notify();
-        }
-    }
-
-    fn handle_item_mouse_down(&mut self, index: usize, cx: &mut Context<Self>) {
-        if self.select_index(index, true, cx) {
+    fn activate_option(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.model.enabled && self.open && self.select_index(index, true, cx) {
             cx.notify();
         }
     }
@@ -719,14 +782,7 @@ where
         self.focus_subscriptions
             .ensure(&focus_handle, window, cx, Self::handle_focus_in, Self::handle_focus_out);
 
-        let mut tip_state = self.interaction.attachment_state(self.model.enabled, window);
-        tip_state.disabled |= self.open;
-        let label = self.trigger_label(cx);
-        let model = self.render_model(window, &label);
-        let handlers = self.template_handlers(cx);
-        let root = self.model.template.render(&model, handlers, window, cx);
-        let root = self.attachments.render(root, tip_state, cx);
-
+        let root = self.trigger_root(window, cx);
         div()
             .child(
                 root.track_focus(self.interaction.focus_handle())
@@ -831,6 +887,83 @@ mod tests {
                 assert_eq!(selected_trigger_label(&builder.model.placeholder, &items, index, cx).as_ref(), expected);
             }
             assert_eq!(builder.label("Legacy").model.placeholder.resolve(cx).as_ref(), "Legacy");
+        });
+    }
+
+    #[cfg(feature = "test-support")]
+    #[test]
+    fn accessible_trigger_keeps_name_hint_and_selection_separate() {
+        use crate::infra::popup_placement::{LayoutDirection, layout_direction, set_layout_direction};
+        use gpui::accesskit::Node;
+        use crate::infra::label::Label;
+
+        let message = |en: &'static str, ar: &'static str| {
+            UiText::localized(move |cx| {
+                match layout_direction(cx) {
+                    LayoutDirection::LeftToRight => en,
+                    LayoutDirection::RightToLeft => ar,
+                }
+                .into()
+            })
+        };
+        let mut app = gpui::TestAppContext::single();
+        let (selector, cx) = app.add_window_view(|_, cx| {
+            let builder = Selector::new("private")
+                .aria_label(message("Quality", "الجودة"))
+                .placeholder(message("Choose", "اختر"))
+                .items([
+                    SelectorItem::new("a").label(Label::new(message("High", "عالية")).description("Details")),
+                    SelectorItem::new("b").label("Disabled").enabled(false),
+                    SelectorItem::new("c").label("Low"),
+                ])
+                .motion_enabled(false);
+            Selector::from_builder(builder, cx)
+        });
+        cx.update(|window, app| {
+            selector.update(app, |selector, cx| {
+                let trigger = |selector: &Selector, window: &mut Window, cx: &mut Context<Selector>| {
+                    let root = selector.trigger_root(window, cx);
+                    assert_eq!(root.a11y_role(), Some(Role::ComboBox));
+                    let mut node = Node::new(Role::ComboBox);
+                    root.write_a11y_info(&mut node);
+                    node
+                };
+                let empty = trigger(selector, window, cx);
+                assert_eq!(empty.label(), Some("Quality"));
+                assert_eq!(empty.placeholder(), Some("Choose"));
+                assert_eq!(empty.value(), None);
+                assert_eq!(empty.is_expanded(), Some(false));
+                assert!(empty.supports_action(Action::Expand));
+                selector.accessible_action(Action::Expand, window, cx);
+                assert!(selector.focus_handle(cx).is_focused(window));
+                selector.activate_option(1, cx);
+                assert!(selector.is_open());
+                selector.activate_option(0, cx);
+                let selected = trigger(selector, window, cx);
+                assert_eq!(selected.value(), Some("High"));
+                assert_eq!(selected.placeholder(), None);
+                assert_eq!(selected.description(), None);
+                selector.accessible_action(Action::Click, window, cx);
+                selector.handle_select_next_item(&SelectNextItem, window, cx);
+                assert_eq!(selector.active_index, Some(2));
+                set_layout_direction(LayoutDirection::RightToLeft, cx);
+                let open = trigger(selector, window, cx);
+                assert_eq!(open.label(), Some("الجودة"));
+                assert_eq!(open.value(), Some("عالية"));
+                assert_eq!(open.is_expanded(), Some(true));
+                assert!(open.supports_action(Action::Collapse));
+                assert!(!open.supports_action(Action::Expand));
+                selector.accessible_action(Action::Collapse, window, cx);
+                selector.activate_option(2, cx);
+                assert_eq!(selector.selected_id().unwrap().as_ref(), "a");
+                selector.set_aria_label(None, cx);
+                selector.set_enabled(false, cx);
+                let disabled = trigger(selector, window, cx);
+                assert_eq!(disabled.label(), None);
+                assert!(!disabled.supports_action(Action::Click));
+                selector.accessible_action(Action::Expand, window, cx);
+                assert!(!selector.is_open());
+            })
         });
     }
 

@@ -13,14 +13,12 @@ use xgpui_luma_color::color_ring::{
 };
 use xgpui_luma_color::color_slider::color_spec::Hsv;
 use xgpui_luma_color::composition::ColorCompositionSync;
-use xgpui_luma::controls::selector::{
-    Selector, SelectorEvent, SelectorItem, SelectorRenderModel, SelectorTemplate, SelectorTemplateHandlers,
-};
+use xgpui_luma::controls::selector::{Selector, SelectorEvent, SelectorItem};
 use xgpui_luma::controls::slider::SliderControl;
 use xgpui_luma::controls::textfield::{TextField, TextFieldEvent};
 use xgpui_luma::{form_field, vstack};
 use xgpui_luma::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
-use xgpui_luma_l10n::{L10nExt, Message};
+use xgpui_luma_l10n::Message;
 use xgpui_luma_look_radix as radix;
 use crate::language::messages::*;
 use crate::theme::{Look, ColorVizLookExt};
@@ -150,9 +148,10 @@ impl ColorHarmoniesDemo {
         let lightness_renderer = lightness_builder.domain_renderer();
         let lightness_context = lightness_builder.track_context();
         let lightness_ring = lightness_builder.spawn(cx);
-        let harmony_menu = Selector::new("controls-doc-color-harmonies-harmony")
-            .stylesheet(&look.common_stylesheet())
-            .template(Arc::new(HarmonySelector(radix::selector_template(&look.with_size(radix::RadixSize::Two)))))
+        let harmony_menu = radix::Selector::new("controls-doc-color-harmonies-harmony")
+            .look(look.as_ref())
+            .size(radix::ButtonSize::Two)
+            .aria_label(msg_harmony_combination())
             .items(color_combination_items())
             .selected_id(ColorCombination::Tetradic.id())
             .spawn(cx);
@@ -384,25 +383,6 @@ impl ColorCombination {
 struct CombinationSwatch {
     role: &'static str,
     color: Hsla,
-}
-
-// Keep the form caption as the selector's accessible name even as its value changes.
-struct HarmonySelector(Arc<dyn SelectorTemplate>);
-
-impl SelectorTemplate for HarmonySelector {
-    fn render(
-        &self,
-        model: &SelectorRenderModel<'_, SelectorItem>,
-        handlers: SelectorTemplateHandlers,
-        window: &mut Window,
-        cx: &mut gpui::App,
-    ) -> gpui::Stateful<gpui::Div> {
-        self.0
-            .render(model, handlers, window, cx)
-            .aria_label(cx.tr_message(msg_harmony_combination()))
-            .aria_value(model.label.clone())
-            .aria_expanded(model.open)
-    }
 }
 
 fn color_combination_items() -> Vec<SelectorItem> {

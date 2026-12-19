@@ -25,6 +25,7 @@ where
     id: SharedString,
     look: Option<ShadcnLook>,
     label: Option<xgpui_luma::prelude::UiText>,
+    aria_label: Option<xgpui_luma::prelude::UiText>,
     items: Vec<T>,
     selected_id: Option<SharedString>,
     size: ShadcnSize,
@@ -136,6 +137,7 @@ where
             motion: Default::default(),
             motion_enabled: true,
             label: None,
+            aria_label: None,
             items: Vec::new(),
             selected_id: None,
             size: ShadcnSize::Md,
@@ -165,7 +167,19 @@ where
         self
     }
 
-    pub fn label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+    /// Name the selector independently of its selected value.
+    pub fn aria_label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.aria_label = Some(label.into());
+        self
+    }
+
+    /// Compatibility alias for [`Self::placeholder`].
+    pub fn label(self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.placeholder(label)
+    }
+
+    /// Show a localized hint while the selector has no selection.
+    pub fn placeholder(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
         self.label = Some(label.into());
         self
     }
@@ -308,6 +322,9 @@ where
             .placement(self.placement)
             .opening_mode(self.opening_mode)
             .trigger_style(self.trigger_style);
+        if let Some(label) = self.aria_label {
+            builder = builder.aria_label(label);
+        }
         if let Some(label) = self.label {
             builder = builder.placeholder(label);
         }

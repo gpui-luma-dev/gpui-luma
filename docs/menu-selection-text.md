@@ -1065,6 +1065,7 @@ follows the target’s new start edge. The menu can move to fit the window.
 
 ```rust
 Selector::new("image-quality")
+    .aria_label(msg_image_quality())
     .placeholder(msg_select_quality())
     .items([
         SelectorItem::new("high")
@@ -1074,6 +1075,17 @@ Selector::new("image-quality")
     .selected_id("high")
     .spawn(cx)
 ```
+
+The SDK, Radix and Shadcn builders accept `.aria_label()` and `.placeholder()`.
+The accessible name stays with the control. The placeholder is a hint until
+selection, and the committed title becomes the value. Existing `.label()`
+calls still set the placeholder. Use `set_aria_label(None, cx)` to clear the
+name. These additions require no migration or serialization changes.
+
+The default popup exposes a listbox with named options, their descriptions,
+positions, selection and disabled state. Moving the highlight leaves the
+trigger value unchanged. Custom row content uses the item's resolved label
+for accessibility. A fully custom panel supplies its own option semantics.
 
 The default trigger shows the selected title. Popup rows also show the
 optional description. Changing locale refreshes both while preserving the
