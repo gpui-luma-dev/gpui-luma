@@ -22,6 +22,7 @@ pub struct Radio {
     paint: Paint,
     size: RadioSize,
     selected: bool,
+    aria_label: Option<xgpui_luma::prelude::UiText>,
     enabled: bool,
     tab_stop: bool,
     compact: bool,
@@ -106,6 +107,7 @@ impl Radio {
             paint: Paint::accent(),
             size: RadioSize::default(),
             selected: false,
+            aria_label: None,
             enabled: true,
             tab_stop: true,
             compact: false,
@@ -176,6 +178,12 @@ impl Radio {
         self.with_data(selected)
     }
 
+    /// Name the choice independently of its visible content.
+    pub fn aria_label(mut self, name: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.aria_label = Some(name.into());
+        self
+    }
+
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self
@@ -232,6 +240,9 @@ impl Radio {
             .motion_enabled(self.motion_enabled);
         if let Some(role) = self.role {
             builder = builder.role(role);
+        }
+        if let Some(name) = self.aria_label {
+            builder = builder.aria_label(name);
         }
         if let Some(transition) = self.transition {
             builder = builder.transition(transition);

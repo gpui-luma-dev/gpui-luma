@@ -1,4 +1,5 @@
 //! Same-strip keyed transactions. Content and focus stay owned by Tabs.
+use crate::infra::drag_drop::Move;
 use std::rc::Rc;
 use gpui::{Context, Div, EntityId, SharedString, Stateful, Window, div, prelude::*, px};
 use crate::infra::drag_drop::{
@@ -113,6 +114,37 @@ impl Tabs {
         self.group.update(cx, |_, cx| cx.notify());
         cx.notify();
     }
+    pub(super) fn move_item(
+        &mut self,
+        id: &SharedString,
+        direction: Move,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.reordering || !self.enabled || self.active_drag.is_some() {
+            return;
+        }
+        let Some(index) =
+            self.items.iter().position(|item| item.id() == id && item.enabled && !item.is_dropdown_trigger())
+        else {
+            return;
+        };
+        let Some(gap) = direction.gap(index, index, self.items.len()) else {
+            return;
+        };
+        let before = self.items.get(gap).map(|item| item.id().clone());
+        let scope = cx.entity_id();
+        let Some(drag) = TabDrag::new(scope, scope, vec![id.clone()]) else {
+            return;
+        };
+        let Some(event) = drag.start() else { return };
+        self.active_drag = Some(drag.clone());
+        self.drag_event(event, cx);
+        if let Some(proposal) = drag.propose(scope, scope, before) {
+            self.drop_tab(proposal, window, cx);
+        }
+    }
+
     fn drop_tab(&mut self, proposal: TabsDropProposal, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(handler) = self.drop_handler.clone() {
             handler(self, &proposal, window, cx);
@@ -129,6 +161,14 @@ impl Tabs {
         if !self.reordering || !self.enabled {
             return surface;
         }
+        let surface = surface.on_key_down(cx.listener(|tabs, event: &gpui::KeyDownEvent, window, cx| {
+            if let Some(direction) = Move::key(event, gpui::Axis::Horizontal, cx)
+                && let Some(id) = tabs.group.read(cx).active_id().cloned()
+            {
+                tabs.move_item(&id, direction, window, cx);
+                cx.stop_propagation();
+            }
+        }));
         crate::infra::drag_drop::bind_edge_scroll::<EntityId, SharedString>(
             surface,
             self.drag_scroll.clone(),
@@ -165,6 +205,11 @@ impl Tabs {
             && !item.is_dropdown_trigger()
             && let Some(drag) = TabDrag::new(scope, scope, vec![id.clone()])
         {
+            let key = id.clone();
+            let owner = cx.weak_entity();
+            surface = Move::actions(surface, index, self.items.len(), move |direction, window, cx| {
+                let _ = owner.update(cx, |tabs, cx| tabs.move_item(&key, direction, window, cx));
+            });
             let preview_style = style.clone();
             let owner = cx.weak_entity();
             surface = bind_drag_source(

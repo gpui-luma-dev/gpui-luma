@@ -15,32 +15,7 @@ pub(super) fn field_direction(direction: TextDirection, empty: bool, cx: &App) -
     }
 }
 
-pub(super) fn accessible(
-    root: Stateful<Div>,
-    value: SharedString,
-    placeholder: &SharedString,
-    label: Option<SharedString>,
-    enabled: bool,
-    invalid: bool,
-) -> Stateful<Div> {
-    let listbox = gpui::Element::a11y_role(&root) == Some(gpui::Role::EditableComboBox);
-    root.aria_value(value)
-        .when(!placeholder.is_empty(), |root| root.aria_placeholder(placeholder.clone()))
-        .when_some(label.filter(|name| !name.is_empty()), |root, name| root.aria_label(name))
-        .when(listbox || !enabled || invalid, |root| {
-            root.a11y_synthetic_children(move |tree| {
-                if listbox {
-                    tree.parent_node().set_has_popup(gpui::accesskit::HasPopup::Listbox);
-                }
-                if !enabled {
-                    tree.parent_node().set_disabled();
-                }
-                if invalid {
-                    tree.parent_node().set_invalid(gpui::accesskit::Invalid::True);
-                }
-            })
-        })
-}
+pub(super) use super::accessibility::accessible;
 
 pub(super) fn content(
     style: &Resolved,

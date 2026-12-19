@@ -515,3 +515,26 @@ fn same_tree_commit_animates_visible_keyed_rows_after_ended_event() {
     cx.run_until_parked();
     assert!(cx.debug_bounds("motion-tree/node/a").unwrap().top() > old.top());
 }
+
+#[test]
+fn keyboard_reorder_uses_the_tree_drop_policy_and_sibling_anchor() {
+    let mut app = TestAppContext::single();
+    let (view, cx, captured, drops) = setup(&mut app, false);
+    cx.update(|window, app| {
+        let target = view.read(app).trees[1].clone();
+        target.update(app, |tree, cx| {
+            tree.focus_handle.focus(window, cx);
+            tree.set_active_index(Some(0), false, cx);
+        });
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("alt-shift-down");
+    cx.run_until_parked();
+    assert_eq!(drops.get(), 1);
+    let proposal = captured.borrow();
+    let proposal = proposal.as_ref().unwrap();
+    assert_eq!(proposal.node_ids()[0].as_ref(), "target-0");
+    assert_eq!(proposal.location().anchor_id.as_deref(), Some("target-1"));
+    assert_eq!(proposal.location().position, super::super::TreeDropPosition::After);
+    assert!(!proposal.is_active());
+}

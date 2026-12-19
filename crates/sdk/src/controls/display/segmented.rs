@@ -86,7 +86,7 @@ pub fn segmented_template<T: ControlGroupItemLike + 'static>(styled: StyledSegme
             .map(|(item, handlers)| {
                 render_segment(model, item, &styled, window, cx)
                     .when(item.enabled, |segment| segment.cursor_pointer())
-                    .control_group_item_handlers(handlers)
+                    .control_group_item_bindings(handlers, item.enabled)
             })
             .collect::<Vec<_>>();
         let track_style = styled.resolve_track();

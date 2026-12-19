@@ -25,7 +25,7 @@ impl CheckboxSurface {
             let builder = checkbox::new("workshop-sdk-checkbox");
             match label {
                 Some(label) => builder.label(label).spawn(cx),
-                None => builder.spawn(cx),
+                None => builder.aria_label(messages::msg_notifications()).spawn(cx),
             }
         });
         Box::new(Self { examples })

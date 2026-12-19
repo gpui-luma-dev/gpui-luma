@@ -26,7 +26,11 @@ type DragRow<'a, M, T, K> =
     Box<dyn Fn(Surface, &ListBoxVisibleItem<'_, T, K>, &Arc<Resolved>, &mut Context<M>) -> Surface + 'a>;
 type DropTarget<'a, M, K> = Box<dyn Fn(Surface, Option<K>, &mut Context<M>) -> Surface + 'a>;
 
+type MoveItems<M, K> = std::rc::Rc<dyn Fn(&mut M, Vec<K>, Option<K>, &mut Window, &mut Context<M>)>;
+type MoveCommand = Box<dyn Fn(crate::infra::drag_drop::Move, &mut Window, &mut App)>;
+
 struct DragDropBindings<'a, M: 'static, T, K> {
+    move_items: MoveItems<M, K>,
     row: DragRow<'a, M, T, K>,
     target: DropTarget<'a, M, K>,
     viewport: Box<dyn Fn(Surface, EntityId, ListBoxAxis) -> Surface + 'a>,
@@ -156,7 +160,11 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
             let scroll_binding = binding.clone();
             let state = self.state;
             let scroll = self.scroll;
+            let move_binding = binding.clone();
             self.drag_drop = Some(DragDropBindings {
+                move_items: std::rc::Rc::new(move |owner, keys, before, window, cx| {
+                    move_binding.move_items(owner, keys, before, window, cx);
+                }),
                 row: Box::new(move |surface, item, preview, cx| {
                     let Some(label) = &item.label else { return surface };
                     row_binding.clone().preview_style(preview.clone()).bind_row(
@@ -251,9 +259,26 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
         let source = list.clone();
         let preview = std::rc::Rc::new(preview);
         let scroll = self.scroll;
+        let move_list = list.clone();
         let target_events = on_event;
         // Read scope and theme at build time so fluent option order is immaterial.
         self.drag_drop = Some(DragDropBindings {
+            move_items: std::rc::Rc::new(move |owner, keys, before, window, cx| {
+                let scope = cx.entity_id();
+                let Some(drag) = KeyedDrag::new(scope, move_list.clone(), keys) else {
+                    return;
+                };
+                let Some(event) = drag.start() else { return };
+                on_event(owner, event, cx);
+                if let Some(proposal) = drag.propose(scope, move_list.clone(), before) {
+                    on_drop(owner, proposal.clone(), window, cx);
+                    if proposal.is_active() {
+                        for event in proposal.rejected("owner did not accept the drop") {
+                            on_event(owner, event, cx);
+                        }
+                    }
+                }
+            }),
             // Host-supplied previews keep their own styling.
             row: Box::new(move |surface, item, _preview, cx| {
                 let Some(drag) =
@@ -298,6 +323,37 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
             }),
         });
         self
+    }
+
+    fn move_command(
+        state: &ListBoxState<T, K>,
+        drag: &Option<DragDropBindings<'_, M, T, K>>,
+        key: &K,
+        cx: &Context<M>,
+    ) -> Option<MoveCommand> {
+        use crate::infra::drag_drop::Move;
+        let handler = drag.as_ref()?.move_items.clone();
+        let keys = state.drag_keys(key)?;
+        let mut positions = keys.iter().filter_map(|key| state.visible_index(key));
+        let first = positions.next()?;
+        let (first, last) = positions.fold((first, first), |(lo, hi), i| (lo.min(i), hi.max(i)));
+        let gap = |direction: Move| {
+            direction
+                .gap(first, last, state.visible_items().len())
+                .map(|gap| state.visible_items().nth(gap).map(|i| i.key))
+        };
+        let earlier = gap(Move::Earlier);
+        let later = gap(Move::Later);
+        let owner = cx.weak_entity();
+        Some(Box::new(move |direction, window, cx| {
+            let Some(before) = (match direction {
+                Move::Earlier => &earlier,
+                Move::Later => &later,
+            }) else {
+                return;
+            };
+            let _ = owner.update(cx, |owner, cx| handler(owner, keys.clone(), before.clone(), window, cx));
+        }))
     }
 
     /// Override focus behavior independently of wheel routing.
@@ -445,6 +501,14 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
                     .when_some(label.description.clone(), |row, text| row.aria_description(text));
             }
             if let Some(drag_drop) = &self.drag_drop {
+                if let Some(command) = Self::move_command(self.state, &self.drag_drop, &key, cx) {
+                    surface = crate::infra::drag_drop::Move::actions(
+                        surface,
+                        visible_index,
+                        self.state.visible_items().len(),
+                        command,
+                    );
+                }
                 surface = (drag_drop.row)(surface, &item, &preview_style, cx);
             }
             // Stable keyed wrappers survive window movement; spacers have no bindings.
@@ -520,6 +584,25 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
         let surface = match virtual_window {
             Some(rendered) => self.scroll.bind_virtualized(surface, viewport, self.state, rendered),
             None => self.scroll.bind(surface, viewport, self.state),
+        };
+        let surface = if let Some(command) =
+            self.state.active_key().and_then(|key| Self::move_command(self.state, &self.drag_drop, key, cx))
+        {
+            let axis = match self.axis {
+                ListBoxAxis::Horizontal => Axis::Horizontal,
+                ListBoxAxis::Vertical => Axis::Vertical,
+            };
+            let focus = self.binding.focus_handle().clone();
+            surface.on_key_down(move |event, window, cx| {
+                if focus.is_focused(window)
+                    && let Some(direction) = crate::infra::drag_drop::Move::key(event, axis, cx)
+                {
+                    command(direction, window, cx);
+                    cx.stop_propagation();
+                }
+            })
+        } else {
+            surface
         };
         let surface =
             self.binding.bind_root(surface, self.axis, self.state.selection_mode(), window, cx, self.on_input);

@@ -371,7 +371,7 @@ impl TabsTemplate for ThemedTabsTemplate {
             )
             .flex_none()
             .aria_position_in_set(index)
-            .control_group_item_handlers(item_handlers);
+            .control_group_item_bindings(item_handlers, item.enabled);
 
             if let Some(width) = uniform_width {
                 tab = tab.w(px(width));

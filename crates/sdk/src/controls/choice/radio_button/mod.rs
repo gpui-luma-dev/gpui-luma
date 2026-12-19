@@ -13,7 +13,7 @@ use crate::motion::{Transition, VisualTransition};
 use crate::controls::button_family::ButtonFamilyRole;
 use crate::controls::button::{Button, ButtonBuilder, ButtonContentContext, ButtonEvent, ButtonTemplate};
 use crate::infra::presenter::{ControlPresenter, HasPresenter};
-use crate::infra::label::Label;
+use crate::infra::label::{Label, UiText};
 use super::ChoiceContent;
 
 pub type RadioButton = Entity<RadioButtonControl>;
@@ -318,6 +318,11 @@ impl RadioButtonBuilder {
 
     pub fn with_data(self, selected: bool) -> Self {
         Self { button: self.button.with_data(RadioButtonData::new(selected)), ..self }
+    }
+
+    /// Name an indicator-only or custom choice, or override its visible title.
+    pub fn aria_label(self, name: impl Into<UiText>) -> Self {
+        Self { button: self.button.aria_label(name), ..self }
     }
 
     pub fn enabled(self, enabled: bool) -> Self {

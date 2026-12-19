@@ -62,6 +62,15 @@ impl ControlGroupTemplateHandlers {
 
 pub trait ControlGroupItemHandlerExt: ParentElement + StatefulInteractiveElement + Sized {
     fn control_group_item_handlers(self, handlers: ControlGroupItemHandlers) -> Self;
+
+    /// Keep measuring disabled items without registering an activation target.
+    fn control_group_item_bindings(self, handlers: ControlGroupItemHandlers, enabled: bool) -> Self {
+        if enabled {
+            self.control_group_item_handlers(handlers)
+        } else {
+            self.on_prepaint(move |bounds, window, cx| (handlers.bounds)(&bounds, window, cx))
+        }
+    }
 }
 
 impl<E> ControlGroupItemHandlerExt for E
@@ -386,7 +395,7 @@ where
         } else {
             default_item_element(item, model.item_template, window, cx)
         }
-        .control_group_item_handlers(item_handlers);
+        .control_group_item_bindings(item_handlers, item.enabled);
         element = item_accessibility(element, item, gpui::Role::Button, cx);
 
         if item.enabled {

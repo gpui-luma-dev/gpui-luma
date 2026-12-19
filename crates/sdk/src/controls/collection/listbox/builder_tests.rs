@@ -229,3 +229,29 @@ fn a_row_press_takes_keyboard_focus_unless_the_policy_preserves_it() {
     assert!(!focused, "a preserving list does not take keyboard focus");
     assert!(selected, "but the press still selected the row");
 }
+
+#[test]
+fn keyboard_reorder_of_virtual_rows_uses_keyed_gaps_and_host_policy() {
+    let mut app = TestAppContext::single();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let log = seen.clone();
+    let (_, cx) = app.add_window_view(|window, cx| {
+        window.activate_window();
+        let mut host = Harness::new(cx);
+        host.list = host.list.drag_drop(crate::controls::listbox::ListBoxDragDrop::new(
+            cx.entity_id(),
+            move |_: &mut Harness, proposal, _, cx| {
+                log.borrow_mut().push((proposal.keys().to_vec(), proposal.before().copied()));
+                proposal.rejected("policy", cx);
+            },
+        ));
+        host
+    });
+    settle(cx);
+    let point = cx.debug_bounds("custom-list-item-1").unwrap().center();
+    cx.simulate_click(point, Default::default());
+    settle(cx);
+    cx.simulate_keystrokes("alt-shift-down alt-shift-up");
+    settle(cx);
+    assert_eq!(*seen.borrow(), [(vec![2], Some(4)), (vec![2], Some(1))]);
+}

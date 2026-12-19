@@ -1,3 +1,4 @@
+use crate::infra::drag_drop::Move;
 use gpui::{App, Context, Div, Render, SharedString, Stateful, WeakEntity, Window, div, px, relative};
 use crate::infra::drag_drop::{DragDropElementExt, DragDropEvent, bind_drag_source};
 use super::super::drag::TreeDrag;
@@ -98,17 +99,7 @@ impl<T: Clone + Send + Sync + 'static> TreeViewControl<T> {
             })
             .on_drop(move |drag: &TreeDrag<T>, window, cx| {
                 cx.stop_propagation();
-                if let Some(proposal) = Self::proposal(&target, drag, location.clone(), cx) {
-                    match proposal.validate(cx) {
-                        Ok(()) => {
-                            (config.on_drop)(proposal.clone(), window, cx);
-                            if proposal.is_active() {
-                                proposal.rejected("owner did not accept the drop", cx);
-                            }
-                        }
-                        Err(error) => proposal.rejected(error, cx),
-                    }
-                }
+                Self::deliver_drop(&target, drag, location.clone(), &config, window, cx);
             })
     }
 
@@ -142,6 +133,79 @@ impl<T: Clone + Send + Sync + 'static> TreeViewControl<T> {
             .collect()
     }
 
+    // Release the tree borrow before running the host's validation and commit callbacks.
+    pub(super) fn move_sibling(
+        target: &WeakEntity<Self>,
+        key: &SharedString,
+        direction: Move,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if cx.has_active_drag() {
+            return;
+        }
+        let Ok(Some((drag, location, config))) = target.update(cx, |tree, cx| {
+            let config = tree.model.drag_drop.clone()?;
+            if tree.has_projection()
+                || !tree.model.enabled
+                || !tree.visible_ids().contains(key)
+                || !tree.model.index.nodes.get(key)?.enabled
+            {
+                return None;
+            }
+            let roots = tree.drag_roots(key);
+            let parent_id = tree.model.index.nodes.get(roots.first()?)?.parent.clone();
+            if roots.iter().any(|id| tree.model.index.nodes[id].parent != parent_id) {
+                return None;
+            }
+            let edge = match direction {
+                Move::Earlier => roots.first()?,
+                Move::Later => roots.last()?,
+            };
+            let index = tree.model.index.nodes[edge].sibling_index;
+            let (to, position) = match direction {
+                Move::Earlier => (index.checked_sub(1)?, TreeDropPosition::Before),
+                Move::Later => (index + 1, TreeDropPosition::After),
+            };
+            let anchor_id = tree
+                .model
+                .index
+                .nodes
+                .iter()
+                .find(|(_, info)| info.parent == parent_id && info.sibling_index == to)?
+                .0
+                .clone();
+            let location = TreeDropLocation { parent_id, anchor_id: Some(anchor_id), position };
+            let drag = TreeDrag::new(config.scope, target.clone(), roots)?;
+            tree.native_drag_event(drag.start()?, cx);
+            Some((drag, location, config))
+        }) else {
+            return;
+        };
+        Self::deliver_drop(target, &drag, location, &config, window, cx);
+    }
+
+    fn deliver_drop(
+        target: &WeakEntity<Self>,
+        drag: &TreeDrag<T>,
+        location: TreeDropLocation,
+        config: &super::super::TreeViewDragDrop<T>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if let Some(proposal) = Self::proposal(target, drag, location, cx) {
+            match proposal.validate(cx) {
+                Ok(()) => {
+                    (config.on_drop)(proposal.clone(), window, cx);
+                    if proposal.is_active() {
+                        proposal.rejected("owner did not accept the drop", cx);
+                    }
+                }
+                Err(error) => proposal.rejected(error, cx),
+            }
+        }
+    }
+
     pub(super) fn bind_row_drag(
         &self,
         mut row: Stateful<Div>,
@@ -158,6 +222,15 @@ impl<T: Clone + Send + Sync + 'static> TreeViewControl<T> {
         };
         if !self.model.enabled || !node.enabled {
             return row;
+        }
+        if !self.has_projection()
+            && let Some(info) = self.model.index.nodes.get(&id)
+        {
+            let owner = cx.weak_entity();
+            let key = id.clone();
+            row = Move::actions(row, info.sibling_index, info.sibling_count, move |direction, window, cx| {
+                Self::move_sibling(&owner, &key, direction, window, cx);
+            });
         }
         let roots = self.drag_roots(&id);
         if let Some(drag) = TreeDrag::new(config.scope, cx.entity().downgrade(), roots) {

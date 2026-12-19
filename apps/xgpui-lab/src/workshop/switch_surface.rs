@@ -24,7 +24,7 @@ impl SwitchSurface {
             let builder = switch::new("workshop-sdk-switch");
             match label {
                 Some(label) => builder.label(label).spawn(cx),
-                None => builder.spawn(cx),
+                None => builder.aria_label(messages::msg_display()).spawn(cx),
             }
         });
         Box::new(Self { examples })

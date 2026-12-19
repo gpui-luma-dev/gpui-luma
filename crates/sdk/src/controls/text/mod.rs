@@ -1,5 +1,6 @@
 //! Text family: fields plus the shared editing engine.
 
+mod accessibility;
 mod editing;
 mod field;
 mod paragraph;

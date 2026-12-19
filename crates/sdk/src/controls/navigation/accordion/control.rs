@@ -417,6 +417,14 @@ impl AccordionControl {
         if !self.model.enabled || !self.focus_handle.is_focused(window) {
             return;
         }
+        if self.model.reordering
+            && let Some(direction) = crate::infra::drag_drop::Move::key(event, gpui::Axis::Vertical, cx)
+            && let Some(id) = self.focused_item_index.and_then(|i| self.model.items.get(i)).map(|item| item.id.clone())
+        {
+            self.move_item(&id, direction, window, cx);
+            cx.stop_propagation();
+            return;
+        }
         let key = match (event.keystroke.key.as_str(), ReadingDirection::of(cx)) {
             ("left", LayoutDirection::RightToLeft) => "right",
             ("right", LayoutDirection::RightToLeft) => "left",

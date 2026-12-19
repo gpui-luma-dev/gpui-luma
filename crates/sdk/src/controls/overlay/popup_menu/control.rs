@@ -350,6 +350,7 @@ impl PopupMenu {
         let owner = cx.weak_entity();
         PopupMenuTemplateHandlers {
             menu_interaction: Some(crate::controls::floating_menu::MenuInteraction {
+                current_page: None,
                 name,
                 root_scroll: self.root_scroll.clone(),
                 submenu_scroll: self.submenu_scroll.clone(),

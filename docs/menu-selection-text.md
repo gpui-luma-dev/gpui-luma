@@ -43,6 +43,37 @@ trigger_button { chevron_position = { ltr: right, rtl: left } }
 In app-lab, choose Trigger Button on the Button page. Use Design mode to
 switch between a title and a title with a description or to change placement.
 
+## Checkbox, Radio Button and Switch
+
+Use `.aria_label()` to name a choice that has no visible label or has
+custom content. A visible label still supplies the default name and description.
+The SDK, Shadcn and Radix builders all accept localized messages.
+
+```rust
+checkbox::new("notifications")
+    .aria_label(msg_notifications())
+    .spawn(cx);
+```
+
+## Keyboard and accessibility actions
+
+With reordering enabled, Alt+Shift+Up or Down moves the active item one
+position in a vertical list, table, tree, accordion or expanded sidebar.
+Use Alt+Shift+Left or Right for tabs and horizontal lists. Horizontal keys
+follow the physical direction on screen. Assistive technology can decrement
+or increment the item's one-based position in logical order. Accordion exposes
+the position on its drag handle. These actions use the existing keyed drop
+handlers and acceptance policy. Tree and Sidebar moves stay among siblings.
+A sorted or filtered tree disables sibling reordering.
+
+In a table with resizable columns, Tab to a divider and press Left or Right
+to move it by eight pixels. Each divider exposes the preceding column's
+logical width, limits and increment, decrement and set-value actions.
+
+The SDK-rendered Linux title bar uses each window action's name by default.
+Supply localized names with
+`.window_control_labels(minimize, maximize, restore, close)`.
+
 ## Badge
 
 ```rust
@@ -180,6 +211,8 @@ template still leaves badge and action presentation to the application.
 For custom templates, add `description: None`, `badge: None` and
 `action_label: None` to existing `SidebarRenderedNode` literals and use
 `SidebarPanelTemplateHandlers::default()` for unused handlers.
+Forward `rail_interaction` to the interactive Floating Menu template for
+accessible leaf activation and branch expansion. Use `None` for passive previews.
 The new `rail_submenu_child_hovers` field carries nested menu hover callbacks.
 
 ## Stepper
@@ -471,6 +504,10 @@ textfield::new("reply")
     .prefix_icon(Icon::MessageSquare)
     .spawn(cx);
 ```
+
+Both engines expose the caret and selection through AccessKit text runs in
+Text Field and Text Area. Enabled editors accept selection changes, selection
+replacement and whole-value replacement through their normal editing path.
 
 Both Text Field and Parley Text Field resolve the hint and accessible name
 at render time. The hint, name and user-entered value are separate. The

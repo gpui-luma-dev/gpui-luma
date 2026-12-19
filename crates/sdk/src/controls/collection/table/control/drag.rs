@@ -59,6 +59,20 @@ impl<T: 'static> TableControl<T> {
         let scope = cx.entity_id();
         if let Some(drag) = self.row_drag(index, scope) {
             let owner = cx.entity().downgrade();
+            let target = cx.weak_entity();
+            let key = self.row_keys[index].clone();
+            row = crate::infra::drag_drop::Move::actions(
+                row,
+                index,
+                self.row_keys.len(),
+                move |direction, window, cx| {
+                    let _ = target.update(cx, |table, cx| {
+                        if let Some(index) = table.row_keys.iter().position(|k| k == &key) {
+                            table.move_row(index, direction, window, cx);
+                        }
+                    });
+                },
+            );
             let group_label = self.model.group_label.clone();
             let style = self.model.theme.drag_style();
             let geometry = self.model.theme.drag_geometry();

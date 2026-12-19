@@ -244,3 +244,21 @@ fn reparenting_animates_row_positions_without_changing_selection() {
     let end = cx.debug_bounds("sidebar-drag-a").unwrap().top();
     assert!(mid > old.top() && mid < end);
 }
+
+#[test]
+fn keyboard_reorder_moves_the_focused_sibling() {
+    let mut app = TestAppContext::single();
+    let (page, cx) = setup(&mut app);
+    let point = cx.debug_bounds("sidebar-drag-a").unwrap().center();
+    cx.simulate_click(point, Default::default());
+    cx.run_until_parked();
+    cx.simulate_keystrokes("alt-shift-down");
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let nav = page.read(cx).sidebar.read(cx);
+        let b = nav.item_location("b").unwrap();
+        assert_eq!(b.before.as_deref(), Some("a"));
+        assert_eq!(b.parent_id.as_deref(), Some("branch"));
+        assert_eq!(nav.selected_id().map(|id| id.as_ref()), Some("a"));
+    });
+}

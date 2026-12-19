@@ -10,6 +10,7 @@ type SubmenuAction = dyn Fn(&SharedString, bool, &mut Window, &mut App);
 /// Scroll handles and submenu activation supplied by the live menu owner.
 /// Forward this with the other popup template handlers when wrapping the default template.
 pub struct MenuInteraction {
+    pub(crate) current_page: Option<SharedString>,
     pub(crate) name: SharedString,
     pub(crate) root_scroll: ScrollHandle,
     pub(crate) submenu_scroll: ScrollHandle,
@@ -29,6 +30,7 @@ impl MenuInteraction {
         cx: &App,
     ) -> Self {
         Self {
+            current_page: None,
             name: name.into().resolve(cx),
             root_scroll: root_scroll.clone(),
             submenu_scroll: submenu_scroll.clone(),
@@ -81,13 +83,14 @@ pub(super) fn item(
 ) -> Stateful<Div> {
     let enabled = item.is_enabled();
     let branch = !item.submenu_items().is_empty();
+    let current = !branch && interaction.current_page.as_ref() == Some(item.id());
     let mut row = row
         .role(Role::MenuItem)
         .when(!item.label_text().is_empty(), |row| row.aria_label(item.label_text().clone()))
         .when_some(item.description_text().cloned(), |row, description| row.aria_description(description))
         .when(active, |row| row.aria_active_descendant())
         .when(branch, |row| row.aria_expanded(expanded))
-        .a11y_synthetic_children(move |tree| item_state(tree.parent_node(), enabled, branch, active));
+        .a11y_synthetic_children(move |tree| item_state(tree.parent_node(), enabled, branch, active, current));
     if enabled && branch {
         for action in [Action::Click, if expanded { Action::Collapse } else { Action::Expand }] {
             let id = item.id().clone();
@@ -100,7 +103,10 @@ pub(super) fn item(
     row
 }
 
-fn item_state(node: &mut Node, enabled: bool, branch: bool, active: bool) {
+fn item_state(node: &mut Node, enabled: bool, branch: bool, active: bool, current: bool) {
+    if current {
+        node.set_aria_current(gpui::accesskit::AriaCurrent::Page);
+    }
     if branch {
         node.set_has_popup(HasPopup::Menu);
     }
@@ -132,6 +138,7 @@ mod tests {
     #[test]
     fn menu_rows_distinguish_commands_branches_and_separators() {
         let interaction = MenuInteraction {
+            current_page: Some("pdf".into()),
             name: "Actions".into(),
             root_scroll: ScrollHandle::new(),
             submenu_scroll: ScrollHandle::new(),
@@ -149,7 +156,7 @@ mod tests {
             assert_eq!(element.a11y_role(), Some(Role::MenuItem));
             let mut node = Node::new(Role::MenuItem);
             element.write_a11y_info(&mut node);
-            item_state(&mut node, enabled, true, enabled);
+            item_state(&mut node, enabled, true, enabled, false);
             assert_eq!(node.label(), Some("تصدير"));
             assert_eq!(node.description(), Some("اختر التنسيق"));
             assert_eq!(node.has_popup(), Some(HasPopup::Menu));
@@ -160,6 +167,9 @@ mod tests {
             assert_eq!(node.supports_action(Action::Collapse), enabled && expanded);
             assert_eq!(node.live(), enabled.then_some(Live::Polite));
         }
+        let mut current = Node::new(Role::MenuItem);
+        item_state(&mut current, true, false, false, true);
+        assert_eq!(current.aria_current(), Some(gpui::accesskit::AriaCurrent::Page));
         let command = MenuItem::new("pdf").label("PDF");
         let element = leaf(item(row(), &command, false, false, &interaction), Box::new(|_, _, _| {}));
         let mut node = Node::new(Role::MenuItem);

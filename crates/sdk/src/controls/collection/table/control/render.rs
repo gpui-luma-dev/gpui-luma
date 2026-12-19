@@ -180,9 +180,11 @@ where
             }))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::handle_item_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::handle_item_mouse_up))
-            .on_click(cx.listener(move |this, event, _window, cx| {
-                this.handle_item_click(index, event, cx);
-            }));
+            .when(enabled, |row| {
+                row.on_click(cx.listener(move |this, event, _window, cx| {
+                    this.handle_item_click(index, event, cx);
+                }))
+            });
 
         let row = self.bind_row_drag(row, index, label.map(|label| label.title), cx);
         if let Some(key) = self.row_keys.get(index) {
@@ -258,7 +260,7 @@ where
 
         let shell = self.model.template.render(&render_model, header, body, window, cx);
         let shell = accessibility::table(shell, &self.model, cx)
-            .track_focus(&self.focus_handle)
+            .when(self.model.enabled, |root| root.track_focus(&self.focus_handle))
             // A preserving table claims the press before GPUI focuses it; see `PointerFocusPolicy::claim_press`.
             .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, window, _| {
                 this.model.pointer_focus.claim_press(window);

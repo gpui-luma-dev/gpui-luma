@@ -279,7 +279,7 @@ where
             Some(element_template) => element_template(item, model.item_template, window, cx),
             None => render_choice_option(item, model.item_template, button_template, data, geometry, window, cx),
         };
-        let mut row = row.control_group_item_handlers(item_handlers);
+        let mut row = row.control_group_item_bindings(item_handlers, item.enabled);
 
         if item.enabled {
             row = row.cursor_pointer();

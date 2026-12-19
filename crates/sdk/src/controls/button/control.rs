@@ -154,7 +154,18 @@ impl<D: Clone + 'static> Button<D> {
             root = root.aria_label(label.title.clone());
         }
 
-        root
+        if !self.model.enabled {
+            return root.a11y_synthetic_children(|tree| tree.parent_node().set_disabled());
+        }
+        root.track_focus(self.command.focus_handle())
+            .key_context(ControlKeyProfile::Command.context())
+            .on_action(cx.listener(Self::handle_activate_control))
+            .on_key_up(cx.listener(Self::handle_key_up))
+            .on_hover(cx.listener(Self::handle_hover))
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::handle_mouse_down))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::handle_mouse_up))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::handle_mouse_up))
+            .on_click(cx.listener(Self::handle_click))
     }
 
     fn handle_click(&mut self, event: &ClickEvent, _window: &mut Window, cx: &mut Context<Self>) {
@@ -247,20 +258,7 @@ impl<D: Clone + 'static> Render for Button<D> {
         self.focus_subscriptions
             .ensure(&focus_handle, window, cx, Self::handle_focus_in, Self::handle_focus_out);
 
-        let root = self.render_root(window, cx);
-        div()
-            .child(
-                root.track_focus(self.command.focus_handle())
-                    .key_context(ControlKeyProfile::Command.context())
-                    .on_action(cx.listener(Self::handle_activate_control))
-                    .on_key_up(cx.listener(Self::handle_key_up))
-                    .on_hover(cx.listener(Self::handle_hover))
-                    .on_mouse_down(MouseButton::Left, cx.listener(Self::handle_mouse_down))
-                    .on_mouse_up(MouseButton::Left, cx.listener(Self::handle_mouse_up))
-                    .on_mouse_up_out(MouseButton::Left, cx.listener(Self::handle_mouse_up))
-                    .on_click(cx.listener(Self::handle_click)),
-            )
-            .into_any_element()
+        div().child(self.render_root(window, cx)).into_any_element()
     }
 }
 
@@ -333,6 +331,12 @@ mod render_tests {
             })
         };
         assert_eq!(inspect(&icon, cx).label(), Some("Settings"));
+        for enabled in [false, true] {
+            icon.update(cx, |button, cx| button.set_enabled(enabled, cx));
+            let node = inspect(&icon, cx);
+            assert_eq!(node.supports_action(gpui::AccessibleAction::Click), enabled);
+            assert_eq!(node.supports_action(gpui::AccessibleAction::Focus), enabled);
+        }
         rtl.set(true);
         assert_eq!(inspect(&icon, cx).label(), Some("الإعدادات"));
         let plain = cx.update(|_, cx| cx.new(|cx| Button::from_builder(Button::new("private-id"), cx)));

@@ -98,7 +98,7 @@ impl Render for ParleyTextField {
             self.accessible(
                 self.template
                     .render_area(&chrome_model, text.into_any_element(), scrollbar, handlers, window, cx)
-                    .track_focus(&self.focus),
+                    .when(self.enabled, |root| root.track_focus(&self.focus)),
                 &placeholder,
                 cx,
             ),
@@ -108,11 +108,22 @@ impl Render for ParleyTextField {
     }
 }
 
+impl crate::controls::text::accessibility::Editor for ParleyTextField {
+    fn editable_value(&self) -> Option<&str> {
+        self.enabled.then_some(&self.value)
+    }
+}
+
 impl ParleyTextField {
     /// Accessibility of the focused element: the SDK text field's `TextInput`
     /// role (`MultilineTextInput` for a text area), plus the label, the current
     /// text as the value, and the placeholder.
-    pub(super) fn accessible(&self, root: Stateful<Div>, placeholder: &SharedString, cx: &App) -> Stateful<Div> {
+    pub(super) fn accessible(
+        &self,
+        root: Stateful<Div>,
+        placeholder: &SharedString,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
         let role = if self.is_multiline() {
             Role::MultilineTextInput
         } else {
@@ -125,6 +136,8 @@ impl ParleyTextField {
             self.aria_label.as_ref().map(|name| name.resolve(cx)),
             self.enabled,
             self.invalid,
+            crate::controls::text::accessibility::Selection::Bytes(self.anchor.byte_index, self.caret.byte_index),
+            cx,
         )
     }
 
@@ -174,7 +187,7 @@ impl ParleyTextField {
             self.accessible(
                 self.template
                     .render(&chrome_model, text.into_any_element(), handlers, window, cx)
-                    .track_focus(&self.focus),
+                    .when(self.enabled, |root| root.track_focus(&self.focus)),
                 &placeholder,
                 cx,
             ),

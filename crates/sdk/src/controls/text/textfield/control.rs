@@ -95,6 +95,12 @@ pub struct TextFieldControl {
 
 impl EventEmitter<TextFieldEvent> for TextFieldControl {}
 
+impl crate::controls::text::accessibility::Editor for TextFieldControl {
+    fn editable_value(&self) -> Option<&str> {
+        self.model.enabled.then_some(&self.model.value)
+    }
+}
+
 impl TextFieldControl {
     #[allow(clippy::new_ret_no_self)]
     pub fn new(id: impl Into<SharedString>) -> TextFieldBuilder {
@@ -386,7 +392,7 @@ impl TextFieldControl {
                 },
                 cx,
             )
-            .track_focus(&self.focus_handle)
+            .when(self.model.enabled, |root| root.track_focus(&self.focus_handle))
             .tab_stop(self.model.enabled && self.model.tab_stop);
         let input_root = if let Some(listbox) = &self.listbox
             && gpui::Element::a11y_role(&input_root) == Some(gpui::Role::EditableComboBox)
@@ -408,6 +414,11 @@ impl TextFieldControl {
             self.model.aria_label.as_ref().map(|name| name.resolve(cx)),
             self.model.enabled,
             self.state.invalid,
+            crate::controls::text::accessibility::Selection::Chars(
+                self.state.selection_anchor.unwrap_or(self.state.cursor),
+                self.state.cursor,
+            ),
+            cx,
         )
     }
 

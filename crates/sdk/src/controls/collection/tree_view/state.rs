@@ -27,6 +27,8 @@ impl std::error::Error for TreeViewError {}
 #[derive(Clone)]
 pub(super) struct NodeInfo {
     pub parent: Option<SharedString>,
+    pub sibling_index: usize,
+    pub sibling_count: usize,
     pub branch: bool,
     pub enabled: bool,
     initially_expanded: bool,
@@ -40,10 +42,13 @@ pub(super) struct TreeIndex {
 impl TreeIndex {
     pub fn new<T>(items: &[TreeNode<T>]) -> Result<Self, TreeViewError> {
         let mut index = Self::default();
-        let mut pending: Vec<_> = items.iter().rev().map(|node| (node, None)).collect();
-        while let Some((node, parent)) = pending.pop() {
+        let mut pending: Vec<_> =
+            items.iter().enumerate().rev().map(|(i, node)| (node, None, i, items.len())).collect();
+        while let Some((node, parent, sibling_index, sibling_count)) = pending.pop() {
             let info = NodeInfo {
                 parent,
+                sibling_index,
+                sibling_count,
                 branch: node.is_branch || !node.children.is_empty(),
                 enabled: node.enabled,
                 initially_expanded: node.initially_expanded,
@@ -51,7 +56,13 @@ impl TreeIndex {
             if index.nodes.insert(node.id.clone(), info).is_some() {
                 return Err(TreeViewError::DuplicateId(node.id.clone()));
             }
-            pending.extend(node.children.iter().rev().map(|child| (child, Some(node.id.clone()))));
+            pending.extend(
+                node.children
+                    .iter()
+                    .enumerate()
+                    .rev()
+                    .map(|(i, child)| (child, Some(node.id.clone()), i, node.children.len())),
+            );
         }
         Ok(index)
     }

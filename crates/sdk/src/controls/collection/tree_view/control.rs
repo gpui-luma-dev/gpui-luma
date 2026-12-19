@@ -765,6 +765,18 @@ where
         true
     }
 
+    fn request_disclosure(&mut self, id: &SharedString, expand: bool, cx: &mut Context<Self>) {
+        if self.model.enabled
+            && self.is_expanded(id) != expand
+            && !self.projection.forced_expanded.contains(id)
+            && let Some(index) = self.flat_index_for_id(id)
+            && self.flat_cache[index].enabled
+            && self.flat_cache[index].has_children
+        {
+            self.toggle_node_at_index(index, cx);
+        }
+    }
+
     pub fn toggle_node_at_index(&mut self, index: usize, cx: &mut Context<Self>) {
         if index >= self.flat_cache.len() {
             return;
@@ -891,6 +903,19 @@ where
             .when(!item_enabled, |row| row.a11y_synthetic_children(|tree| tree.parent_node().set_disabled()))
             .aria_selected(selected)
             .when(node.has_children, |row| row.aria_expanded(render_node.expanded))
+            .when(item_enabled && node.has_children && !self.projection.forced_expanded.contains(&id), |row| {
+                let expand = !render_node.expanded;
+                let action = if expand {
+                    gpui::AccessibleAction::Expand
+                } else {
+                    gpui::AccessibleAction::Collapse
+                };
+                let key = id.clone();
+                let owner = cx.weak_entity();
+                row.on_a11y_action(action, move |_, _, cx| {
+                    let _ = owner.update(cx, |tree, cx| tree.request_disclosure(&key, expand, cx));
+                })
+            })
             .when(active, |row| row.aria_active_descendant())
             .child(content);
         #[cfg(any(test, feature = "test-support"))]
@@ -1260,15 +1285,23 @@ where
             .render(&render_model, body, window, cx)
             .role(gpui::Role::Tree)
             .when_some(self.model.aria_label.as_ref(), |root, label| root.aria_label(label.resolve(cx)))
-            .when(
-                matches!(
+            .a11y_synthetic_children({
+                let disabled = !self.model.enabled;
+                let multiple = matches!(
                     self.model.selection_policy.mode,
                     TreeViewSelectionMode::Multiple | TreeViewSelectionMode::Extended
-                ),
-                |root| root.a11y_synthetic_children(|tree| tree.parent_node().set_multiselectable()),
-            )
+                );
+                move |tree| {
+                    if multiple {
+                        tree.parent_node().set_multiselectable();
+                    }
+                    if disabled {
+                        tree.parent_node().set_disabled();
+                    }
+                }
+            })
             .cancel_drag_on_escape()
-            .track_focus(&self.focus_handle)
+            .when(self.model.enabled, |tree| tree.track_focus(&self.focus_handle))
             // A preserving tree claims the press before GPUI focuses it; see `PointerFocusPolicy::claim_press`.
             .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, window, _| {
                 this.model.pointer_focus.claim_press(window);
@@ -1277,6 +1310,19 @@ where
                 ControlKeyProfile::TreeViewExtended.context()
             } else {
                 ControlKeyProfile::TreeView.context()
+            })
+            .when(self.model.enabled && self.model.drag_drop.is_some() && !self.has_projection(), |root| {
+                let owner = cx.weak_entity();
+                root.on_key_down(move |event, window, cx| {
+                    if let Some(direction) = crate::infra::drag_drop::Move::key(event, gpui::Axis::Vertical, cx)
+                        && let Some(tree) = owner.upgrade()
+                        && tree.read(cx).focus_handle.is_focused(window)
+                        && let Some(key) = tree.read(cx).active_node_id.clone()
+                    {
+                        Self::move_sibling(&owner, &key, direction, window, cx);
+                        cx.stop_propagation();
+                    }
+                })
             })
             .on_key_down(cx.listener(Self::handle_selection_key))
             .on_action(cx.listener(|this, event, window, cx| {

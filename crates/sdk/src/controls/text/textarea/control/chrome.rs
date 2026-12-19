@@ -11,6 +11,12 @@ use super::super::{
 use crate::controls::text::field;
 use super::{TextArea, TextAreaResizeDrag};
 
+impl crate::controls::text::accessibility::Editor for TextArea {
+    fn editable_value(&self) -> Option<&str> {
+        self.model.enabled.then_some(&self.model.value)
+    }
+}
+
 impl TextArea {
     pub(super) fn resize_drag_id(&self) -> SharedString {
         self.resize_drag_id.clone()
@@ -184,7 +190,7 @@ impl Render for TextArea {
         };
         let root = self.model.template.render(&model, self.template_handlers(content, cx), window, cx);
         self.accessible(root, &placeholder, cx)
-            .track_focus(&self.focus_handle)
+            .when(self.model.enabled, |root| root.track_focus(&self.focus_handle))
             .tab_stop(self.model.enabled)
             .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, window, _| {
                 this.model.pointer_focus.claim_press(window);
@@ -198,7 +204,7 @@ impl TextArea {
         &self,
         root: gpui::Stateful<gpui::Div>,
         placeholder: &SharedString,
-        cx: &gpui::App,
+        cx: &Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         field::accessible(
             root.role(gpui::Role::MultilineTextInput),
@@ -207,6 +213,11 @@ impl TextArea {
             self.model.aria_label.as_ref().map(|name| name.resolve(cx)),
             self.model.enabled,
             self.state.invalid,
+            crate::controls::text::accessibility::Selection::Chars(
+                self.state.selection_anchor.unwrap_or(self.state.cursor),
+                self.state.cursor,
+            ),
+            cx,
         )
     }
 }

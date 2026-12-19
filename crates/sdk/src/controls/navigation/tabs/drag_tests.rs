@@ -485,3 +485,28 @@ fn native_drop_animates_positions_after_lifecycle_completion() {
     assert!(mid > old.left() && mid < end);
     cx.update(|_, cx| assert_eq!(tabs.read(cx).active_id().map(|id| id.as_ref()), Some("b")));
 }
+
+#[test]
+fn keyboard_reorder_tracks_direction_and_respects_rejection() {
+    use gpui::Focusable;
+    for (rtl, mode) in [(false, 0), (true, 0), (false, 1)] {
+        let mut app = TestAppContext::single();
+        let (page, cx) = setup(&mut app, mode);
+        cx.update(|window, app| {
+            if rtl {
+                app.set_global(crate::infra::popup_placement::LayoutDirection::RightToLeft);
+            }
+            page.read(app).tabs.read(app).focus_handle(app).focus(window, app);
+            app.refresh_windows();
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes(if rtl { "alt-shift-left" } else { "alt-shift-right" });
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let tabs = page.read(cx).tabs.read(cx);
+            assert_eq!(tabs.active_id().map(|key| key.as_ref()), Some("b"));
+            assert_eq!(tabs.items()[if mode == 0 { 2 } else { 1 }].id().as_ref(), "b");
+            assert!(page.read(cx).named.contains(&if mode == 0 { "reorder" } else { "reject" }));
+        });
+    }
+}

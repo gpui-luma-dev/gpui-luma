@@ -26,7 +26,7 @@ impl RadioButtonSurface {
             let builder = radio_button::new("workshop-sdk-radio-button");
             match label {
                 Some(label) => builder.label(label).spawn(cx),
-                None => builder.spawn(cx),
+                None => builder.aria_label(messages::msg_quality()).spawn(cx),
             }
         });
         Box::new(Self { examples })

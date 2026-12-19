@@ -4,6 +4,7 @@ use gpui::{Context, Div, EntityId, SharedString, Stateful, Window, div, prelude:
 use crate::infra::drag_drop::{
     bind_drag_source, DragDropElementExt, DragDropEvent, DropEdge, DropProposal, DropZone, KeyedDrag, KeyedDropTarget,
 };
+use crate::infra::drag_drop::Move;
 use super::{SidebarControl, SidebarEvent, SidebarPresentation};
 use super::model::{SidebarMenuItemModel as Item, SidebarPanelModel, panel_to_nav_nodes};
 
@@ -445,6 +446,52 @@ impl SidebarControl {
             let _ = self.commit_drop(&proposal, cx);
         }
     }
+    fn reorder_siblings(&self, id: &SharedString) -> Option<(SidebarDropLocation, Vec<SharedString>)> {
+        if !self.model.enabled || self.model.presentation != SidebarPresentation::Expanded {
+            return None;
+        }
+        let panel = self.model.sidebar.as_ref()?;
+        let location = location(panel, id)?;
+        if !self.model.drag_drop.as_ref()?.allows(&location.group_id) {
+            return None;
+        }
+        let group = panel.content.as_ref()?.groups.iter().find(|g| group_id(g) == Some(&location.group_id))?;
+        let siblings = match &location.parent_id {
+            Some(parent) => &item(panel, parent)?.children,
+            None => &group.menu.as_ref()?.items,
+        };
+        if !siblings.iter().any(|i| &i.id == id && !i.disabled && i.draggable) {
+            return None;
+        }
+        Some((location, siblings.iter().map(|i| i.id.clone()).collect()))
+    }
+
+    fn move_item(&mut self, id: &SharedString, direction: Move, window: &mut Window, cx: &mut Context<Self>) {
+        if self.active_drag.is_some() {
+            return;
+        }
+        let Some((mut location, keys)) = self.reorder_siblings(id) else {
+            return;
+        };
+        let Some(index) = keys.iter().position(|k| k == id) else {
+            return;
+        };
+        let Some(gap) = direction.gap(index, index, keys.len()) else {
+            return;
+        };
+        location.before = keys.get(gap).cloned();
+        let scope = cx.entity_id();
+        let Some(drag) = SidebarDrag::new(scope, scope, vec![id.clone()]) else {
+            return;
+        };
+        let Some(event) = drag.start() else { return };
+        self.active_drag = Some(drag.clone());
+        self.drag_event(event, cx);
+        if let Some(proposal) = drag.propose(scope, scope, location.before.clone()) {
+            self.drop_item(proposal, location, window, cx);
+        }
+    }
+
     fn bind_item(
         &self,
         mut surface: Stateful<Div>,
@@ -595,6 +642,27 @@ pub struct SidebarItemDragBinding {
     pub(crate) id: SharedString,
 }
 impl SidebarItemDragBinding {
+    pub(super) fn reorder_actions(&self, row: Stateful<Div>, cx: &gpui::App) -> Stateful<Div> {
+        let Some(owner) = self.owner.upgrade() else { return row };
+        let Some((_, keys)) = owner.read(cx).reorder_siblings(&self.id) else {
+            return row;
+        };
+        let Some(index) = keys.iter().position(|key| key == &self.id) else {
+            return row;
+        };
+        let binding = self.clone();
+        let row = Move::actions(row, index, keys.len(), move |direction, window, cx| {
+            let _ = binding.owner.update(cx, |sidebar, cx| sidebar.move_item(&binding.id, direction, window, cx));
+        });
+        let binding = self.clone();
+        row.on_key_down(move |event, window, cx| {
+            if let Some(direction) = Move::key(event, gpui::Axis::Vertical, cx) {
+                let _ = binding.owner.update(cx, |sidebar, cx| sidebar.move_item(&binding.id, direction, window, cx));
+                cx.stop_propagation();
+            }
+        })
+    }
+
     pub fn bind(
         &self,
         surface: Stateful<Div>,

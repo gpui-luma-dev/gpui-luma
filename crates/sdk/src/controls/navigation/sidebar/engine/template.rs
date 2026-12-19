@@ -13,8 +13,6 @@ use lucide_svg_static::Icon as LucideIcon;
 
 use super::{NavNodeKind, SidebarPanelEngineRenderModel, RenderedNavNode, RenderedRailSubmenu};
 use crate::infra::label::{ReadingDirection, ResolvedLabel};
-use crate::infra::state::MenuPath;
-use crate::infra::menu_item::MenuItem;
 use gpui::accesskit::{AriaCurrent, HasPopup, Node};
 use crate::infra::popup_placement::{LayoutDirection, PopupPlacementRequest, PopupSide, PopupSpace};
 use crate::controls::floating_menu::{
@@ -65,6 +63,8 @@ pub struct SidebarPanelTemplateHandlers {
     pub rail_submenu_item_hovers: Vec<FloatingMenuHoverHandler>,
     /// Hover callbacks for each child of an open rail menu branch.
     pub rail_submenu_child_hovers: Vec<Vec<FloatingMenuHoverHandler>>,
+    /// Interaction for the live rail menu. Absent on passive previews and closing panes.
+    pub rail_interaction: Option<crate::controls::floating_menu::MenuInteraction>,
     pub rail_submenu_item_clicks: Vec<FloatingMenuClickHandler>,
     pub rail_submenu_bounds: Option<SidebarPanelBoundsHandler>,
 }
@@ -173,6 +173,7 @@ impl SidebarPanelTemplate for ThemedSidebarPanelTemplate {
             rail_submenu_context,
             rail_submenu_item_hovers,
             rail_submenu_child_hovers,
+            rail_interaction,
             rail_submenu_item_clicks,
             rail_submenu_bounds,
         } = handlers;
@@ -237,8 +238,11 @@ impl SidebarPanelTemplate for ThemedSidebarPanelTemplate {
                 root = root.child(
                     deferred(render_rail_submenu_overlay(
                         rail_submenu,
-                        menu_name,
-                        model.selected_id,
+                        rail_interaction.map(|mut interaction| {
+                            interaction.name = menu_name.unwrap_or_default();
+                            interaction.current_page = model.selected_id;
+                            interaction
+                        }),
                         self.floating_menu_theme.style().reading_direction(direction),
                         self.theme.geometry(),
                         rail_submenu_item_hovers,
@@ -479,6 +483,7 @@ fn render_node(
     } = node;
     let row = render_row(
         RowRenderInput {
+            drag: drag_drop.clone(),
             id: id.clone(),
             tooltip,
             kind,
@@ -570,6 +575,7 @@ fn render_node(
 }
 
 struct RowRenderInput {
+    drag: Option<crate::controls::sidebar::SidebarItemDragBinding>,
     tooltip: Option<crate::infra::attachments::TooltipHandle>,
     id: SharedString,
     kind: NavNodeKind,
@@ -767,6 +773,11 @@ fn render_item_row(
         }
     }
 
+    if state.enabled
+        && let Some(binding) = input.drag
+    {
+        row = binding.reorder_actions(row, cx);
+    }
     if let Some(tip) = tooltip {
         row = tip.render(row, interaction, cx);
     }
@@ -901,25 +912,10 @@ fn render_collapsed_rail_node(
     }
 }
 
-fn menu_item_node(item: &MenuItem, expanded: bool, current: bool) -> Node {
-    let mut node = Node::new(gpui::Role::MenuItem);
-    node.set_label(item.label_text().to_string());
-    if let Some(description) = item.description_text() {
-        node.set_description(description.to_string());
-    }
-    let branch = !item.submenu_items().is_empty();
-    navigation_state(&mut node, current && !branch, !item.is_enabled(), branch);
-    if branch {
-        node.set_expanded(expanded);
-    }
-    node
-}
-
 #[allow(clippy::too_many_arguments)]
 fn render_rail_submenu_overlay(
     submenu: RenderedRailSubmenu,
-    name: Option<SharedString>,
-    current: Option<SharedString>,
+    interaction: Option<crate::controls::floating_menu::MenuInteraction>,
     menu_style: crate::style::StyleBinding,
     geometry: crate::theme::stylesheet::SidebarGeometry,
     item_hovers: Vec<FloatingMenuHoverHandler>,
@@ -931,7 +927,7 @@ fn render_rail_submenu_overlay(
     viewport: PopupSpace,
 ) -> impl IntoElement {
     let menu = ThemedFloatingMenuTemplate::shared()
-        .render_panes(
+        .render_interactive_panes(
             &FloatingMenuRenderModel {
                 id: &submenu.id,
                 items: &submenu.items,
@@ -945,6 +941,8 @@ fn render_rail_submenu_overlay(
             },
             FloatingMenuTemplateHandlers { item_hovers, submenu_hovers, controlled_hover: false, item_clicks },
             Some(Box::new(move |event, window, cx| mouse_down_out(event, window, cx))),
+            interaction.as_ref(),
+            viewport.viewport.height,
         )
         .debug_selector(|| "sidebar-rail-menu".into());
 
@@ -958,32 +956,9 @@ fn render_rail_submenu_overlay(
     let content_size = submenu.content_size.unwrap_or_default();
     let offset = submenu.presence.adjust_offset(placement.offset, content_size);
     let open = submenu.presence.is_logical_open();
-    let menu = menu
-        .role(gpui::Role::Menu)
-        .when_some(name, |menu, name| menu.aria_label(name))
-        .a11y_synthetic_children(move |tree| {
-            if !open {
-                tree.parent_node().set_hidden();
-                return;
-            }
-            // Both panes are deferred. Publish only the displayed items, with stable keys.
-            let mut push = |item: &MenuItem, path: MenuPath, expanded: bool| {
-                let id = tree.synthetic_node_id(item.id());
-                let node = menu_item_node(item, expanded, current.as_ref() == Some(item.id()));
-                if tree.push_child(id, node) && submenu.active_path == Some(path) {
-                    tree.parent_node().set_active_descendant(id);
-                }
-            };
-            for (index, item) in submenu.items.iter().enumerate() {
-                let open = submenu.open_submenu == Some(index);
-                push(item, MenuPath::Root(index), open);
-                if open {
-                    for (child, item) in item.submenu_items().iter().enumerate() {
-                        push(item, MenuPath::Submenu { parent: index, child }, false);
-                    }
-                }
-            }
-        });
+    let menu = menu.when(!open, |menu| {
+        menu.role(gpui::Role::Menu).a11y_synthetic_children(|tree| tree.parent_node().set_hidden())
+    });
     let content = if let Some(bounds_handler) = bounds_handler {
         div()
             .on_prepaint(move |bounds, window, cx| {
@@ -1087,16 +1062,6 @@ mod focus_tests {
                 });
             });
         }
-        let item = MenuItem::new("private").label(Label::new("الصفحات").description("الأخيرة"));
-        let current = menu_item_node(&item, false, true);
-        assert_eq!(current.aria_current(), Some(AriaCurrent::Page));
-        assert_eq!(current.label(), Some("الصفحات"));
-        assert_eq!(current.description(), Some("الأخيرة"));
-        let branch = menu_item_node(&item.enabled(false).submenu([MenuItem::new("child")]), true, true);
-        assert!(branch.is_disabled());
-        assert_eq!(branch.is_expanded(), Some(true));
-        assert_eq!(branch.has_popup(), Some(HasPopup::Menu));
-        assert_eq!(branch.aria_current(), None);
     }
 
     #[test]
@@ -1157,6 +1122,7 @@ mod focus_tests {
                     } else {
                         render_item_row(
                             RowRenderInput {
+                                drag: None,
                                 tooltip: None,
                                 id,
                                 kind: NavNodeKind::Item,

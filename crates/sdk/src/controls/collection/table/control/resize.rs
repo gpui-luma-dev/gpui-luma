@@ -81,10 +81,10 @@ impl<T: 'static> TableControl<T> {
         let mut divider_x = 0.0;
         for (index, width) in self.measured_column_widths.iter().enumerate() {
             divider_x += width;
-            if self.can_resize_column(index) {
+            if self.can_resize_column(index) && self.measured_column_widths.len() == self.model.columns.len() {
                 let drag = ColumnResizeDrag(cx.entity_id());
                 let active = self.column_resize.as_ref().is_some_and(|resize| resize.index == index);
-                let handle = div().id(("table-column-resize", index));
+                let handle = self.resize_handle(index, rtl, cx);
                 #[cfg(any(test, feature = "test-support"))]
                 let handle = handle.debug_selector(move || format!("table-column-resize-{index}"));
                 header = header.child(
@@ -150,6 +150,69 @@ impl<T: 'static> TableControl<T> {
             .into_any_element()
     }
 
+    pub(super) fn resize_handle(&self, index: usize, rtl: bool, cx: &Context<Self>) -> gpui::Stateful<gpui::Div> {
+        use gpui::accesskit::{Action, ActionData};
+        let width = self.measured_column_widths[index];
+        let next = self.measured_column_widths[index + 1];
+        let min = MIN_COLUMN_WIDTH.min(width);
+        let max = width + next - MIN_COLUMN_WIDTH.min(next);
+        let mut handle = div()
+            .id(("table-column-resize", index))
+            .focusable()
+            .tab_stop(true)
+            .role(gpui::Role::Splitter)
+            .aria_orientation(gpui::Orientation::Vertical)
+            .aria_label(self.model.columns[index].resolve_header(cx))
+            .aria_numeric_value(width.into())
+            .aria_min_numeric_value(min.into())
+            .aria_max_numeric_value(max.into())
+            .aria_numeric_value_step(8.)
+            .on_key_down(cx.listener(move |table, event: &gpui::KeyDownEvent, _, cx| {
+                if event.keystroke.modifiers.modified() {
+                    return;
+                }
+                let delta = match event.keystroke.key.as_str() {
+                    "left" => -8.,
+                    "right" => 8.,
+                    _ => return,
+                };
+                table.adjust_column(index, if rtl { -delta } else { delta }, cx);
+                cx.stop_propagation();
+            }));
+        for action in [Action::Increment, Action::Decrement, Action::SetValue] {
+            let owner = cx.weak_entity();
+            handle = handle.on_a11y_action(action, move |data, _, cx| {
+                let _ = owner.update(cx, |table, cx| {
+                    let delta = match (action, data) {
+                        (Action::Increment, _) => 8.,
+                        (Action::Decrement, _) => -8.,
+                        (Action::SetValue, Some(ActionData::NumericValue(target))) if target.is_finite() => {
+                            let Some(current) = table.measured_column_widths.get(index) else {
+                                return;
+                            };
+                            *target as f32 - current
+                        }
+                        _ => return,
+                    };
+                    table.adjust_column(index, delta, cx);
+                });
+            });
+        }
+        handle
+    }
+
+    pub(super) fn adjust_column(&mut self, index: usize, delta: f32, cx: &mut Context<Self>) {
+        if !self.can_resize_column(index)
+            || self.column_resize.is_some()
+            || !delta.is_finite()
+            || self.measured_column_widths.len() != self.model.columns.len()
+        {
+            return;
+        }
+        Self::resize_columns(&mut self.model.columns, &self.measured_column_widths, index, delta);
+        self.invalidate_measurements(cx);
+    }
+
     fn can_resize_column(&self, index: usize) -> bool {
         self.model.enabled
             && self.model.column_resizing
@@ -198,14 +261,23 @@ impl<T: 'static> TableControl<T> {
             return;
         };
         let index = resize.index;
-        let first = resize.widths[index];
-        let next = resize.widths[index + 1];
         let movement = event.event.position.x.as_f32() - resize.start_x;
-        // Dragging towards the next column grows the first one in either direction.
-        let delta = (if resize.rtl { -movement } else { movement })
-            .clamp(MIN_COLUMN_WIDTH.min(first) - first, next - MIN_COLUMN_WIDTH.min(next));
-        for (i, column) in self.model.columns.iter_mut().enumerate() {
-            let width = resize.widths[i]
+        Self::resize_columns(
+            &mut self.model.columns,
+            &resize.widths,
+            index,
+            if resize.rtl { -movement } else { movement },
+        );
+        self.invalidate_measurements(cx);
+        cx.stop_propagation();
+    }
+
+    fn resize_columns(columns: &mut [super::super::TableColumn<T>], widths: &[f32], index: usize, movement: f32) {
+        let first = widths[index];
+        let next = widths[index + 1];
+        let delta = movement.clamp(MIN_COLUMN_WIDTH.min(first) - first, next - MIN_COLUMN_WIDTH.min(next));
+        for (i, column) in columns.iter_mut().enumerate() {
+            let width = widths[i]
                 + if i == index {
                     delta
                 } else if i == index + 1 {
@@ -225,8 +297,6 @@ impl<T: 'static> TableControl<T> {
                 _ => {}
             }
         }
-        self.invalidate_measurements(cx);
-        cx.stop_propagation();
     }
 
     pub(super) fn finish_column_resize(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {

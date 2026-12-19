@@ -21,6 +21,14 @@ where
         if !self.model.enabled || !self.focus_handle.is_focused(window) {
             return;
         }
+        if self.row_reordering
+            && let Some(direction) = crate::infra::drag_drop::Move::key(event, gpui::Axis::Vertical, cx)
+            && let Some(index) = self.model.active_index
+        {
+            self.move_row(index, direction, window, cx);
+            cx.stop_propagation();
+            return;
+        }
         if event.keystroke.key == "escape" && self.column_resize.is_some() {
             self.cancel_column_resize(cx);
             cx.stop_active_drag(window);

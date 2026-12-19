@@ -27,9 +27,9 @@ impl EntityInputHandler for ParleyTextField {
     }
 
     fn set_selected_text_range(&mut self, range: Range<usize>, _: &mut Window, cx: &mut Context<Self>) {
-        let range = self.byte_range(range);
-        self.anchor = at(range.start);
-        self.set_caret(at(range.end), true, cx);
+        // Preserve the direction of an accessibility selection.
+        self.anchor = at(self.byte_range(range.start..range.start).start);
+        self.set_caret(at(self.byte_range(range.end..range.end).start), true, cx);
     }
 
     fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {

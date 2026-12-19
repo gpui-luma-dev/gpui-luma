@@ -205,7 +205,7 @@ where
         let group = (self.model.template)(&model, handlers, window, cx);
         let root = div().child(
             self.group_accessibility(group, cx)
-                .track_focus(&self.focus_handle)
+                .when(self.model.enabled, |root| root.track_focus(&self.focus_handle))
                 .key_context(ControlKeyProfile::TabList.context())
                 .on_action(cx.listener(|this, arrow: &crate::key_handling::GroupArrow, window, cx| {
                     this.move_horizontal(arrow.right, window, cx);
@@ -453,6 +453,16 @@ mod disabled_group_tests {
         for (enabled, expected) in [(false, [true, true]), (true, [false, true])] {
             group.update(cx, |group, cx| group.set_enabled(enabled, cx));
             cx.run_until_parked();
+            group.update(cx, |group, cx| {
+                use crate::controls::control_group::ControlGroupItemHandlerExt;
+                use gpui::Element;
+                for (handlers, disabled) in group.template_handlers(cx).into_item_handlers().zip(expected) {
+                    let row = div().id("item").control_group_item_bindings(handlers, !disabled);
+                    let mut node = gpui::accesskit::Node::new(gpui::Role::Button);
+                    row.write_a11y_info(&mut node);
+                    assert_eq!(node.supports_action(gpui::AccessibleAction::Click), !disabled);
+                }
+            });
             assert_eq!(*drawn.lock().unwrap(), expected, "group enabled: {enabled}");
         }
     }

@@ -5,6 +5,7 @@ use gpui::{
     MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, Point, Render, RenderOnce, StatefulInteractiveElement as _,
     StyleRefinement, Styled, TitlebarOptions, Window, WindowControlArea, div, point, prelude::*, px,
 };
+use crate::infra::label::UiText;
 use crate::infra::icon::{IconSource, render_icon_source};
 use crate::theme::stylesheet::{CommonStylesheet, IconRole, ShellGeometry};
 
@@ -51,6 +52,7 @@ type CloseWindowHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 /// You can put arbitrary elements inside the title bar.
 #[derive(IntoElement)]
 pub struct TitleBar {
+    control_labels: Option<[UiText; 4]>,
     style: StyleRefinement,
     height: Option<Pixels>,
     children: Vec<AnyElement>,
@@ -65,6 +67,7 @@ impl TitleBar {
     /// Create a new TitleBar.
     pub fn new() -> Self {
         Self {
+            control_labels: None,
             style: StyleRefinement::default(),
             height: None,
             children: Vec::new(),
@@ -74,6 +77,18 @@ impl TitleBar {
             text_color: None,
             stylesheet: CommonStylesheet::sdk_default().clone(),
         }
+    }
+
+    /// Accessible names for Linux window buttons. Defaults to their standard action names.
+    pub fn window_control_labels(
+        mut self,
+        minimize: impl Into<UiText>,
+        maximize: impl Into<UiText>,
+        restore: impl Into<UiText>,
+        close: impl Into<UiText>,
+    ) -> Self {
+        self.control_labels = Some([minimize.into(), maximize.into(), restore.into(), close.into()]);
+        self
     }
 
     /// Capture shared shell chrome; explicit color and height setters remain final.
@@ -161,13 +176,33 @@ impl ControlIcon {
         Self::Close { on_close_window }
     }
 
-    fn id(&self) -> &'static str {
+    // The standard single-word action doubles as the stable element key.
+    fn action_name(&self) -> &'static str {
         match self {
             Self::Minimize => "minimize",
             Self::Restore => "restore",
             Self::Maximize => "maximize",
             Self::Close { .. } => "close",
         }
+    }
+
+    fn linux_button(
+        &self,
+        button: gpui::Stateful<gpui::Div>,
+        labels: Option<&[UiText; 4]>,
+        cx: &App,
+    ) -> gpui::Stateful<gpui::Div> {
+        let index = match self {
+            Self::Minimize => 0,
+            Self::Maximize => 1,
+            Self::Restore => 2,
+            Self::Close { .. } => 3,
+        };
+        let name = labels
+            .map(|labels| labels[index].resolve(cx))
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| self.action_name().into());
+        button.role(gpui::Role::Button).aria_label(name)
     }
 
     fn icon(&self, stylesheet: &CommonStylesheet) -> IconSource {
@@ -192,7 +227,13 @@ impl ControlIcon {
     }
 }
 
-fn render_control_icon(icon: ControlIcon, text_color: Hsla, stylesheet: &CommonStylesheet) -> AnyElement {
+fn render_control_icon(
+    icon: ControlIcon,
+    text_color: Hsla,
+    stylesheet: &CommonStylesheet,
+    labels: Option<&[UiText; 4]>,
+    cx: &App,
+) -> AnyElement {
     let is_linux = cfg!(target_os = "linux");
     let is_windows = cfg!(target_os = "windows");
 
@@ -223,7 +264,7 @@ fn render_control_icon(icon: ControlIcon, text_color: Hsla, stylesheet: &CommonS
     };
 
     div()
-        .id(icon.id())
+        .id(icon.action_name())
         .flex()
         .w(px(ShellGeometry::sdk().height))
         .h_full()
@@ -235,24 +276,25 @@ fn render_control_icon(icon: ControlIcon, text_color: Hsla, stylesheet: &CommonS
         .active(|style| style.bg(active_bg).text_color(hover_fg))
         .when(is_windows, |this| this.window_control_area(icon.window_control_area()))
         .when(is_linux, |this| {
-            this.on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                window.prevent_default();
-                cx.stop_propagation();
-            })
-            .on_click(move |_, window, cx| {
-                cx.stop_propagation();
-                match &icon_for_click {
-                    ControlIcon::Minimize => window.minimize_window(),
-                    ControlIcon::Restore | ControlIcon::Maximize => window.zoom_window(),
-                    ControlIcon::Close { .. } => {
-                        if let Some(f) = on_close_window.as_ref() {
-                            f(&ClickEvent::default(), window, cx);
-                        } else {
-                            window.remove_window();
+            icon.linux_button(this, labels, cx)
+                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                })
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    match &icon_for_click {
+                        ControlIcon::Minimize => window.minimize_window(),
+                        ControlIcon::Restore | ControlIcon::Maximize => window.zoom_window(),
+                        ControlIcon::Close { .. } => {
+                            if let Some(f) = on_close_window.as_ref() {
+                                f(&ClickEvent::default(), window, cx);
+                            } else {
+                                window.remove_window();
+                            }
                         }
                     }
-                }
-            })
+                })
         })
         .child(render_icon_source(&icon.icon(stylesheet), text_color, ShellGeometry::sdk().icon_size))
         .into_any_element()
@@ -262,6 +304,8 @@ fn render_window_controls(
     window: &mut Window,
     on_close_window: Option<CloseWindowHandler>,
     text_color: Hsla,
+    labels: Option<&[UiText; 4]>,
+    cx: &App,
     stylesheet: &CommonStylesheet,
 ) -> AnyElement {
     if cfg!(target_os = "macos") {
@@ -275,17 +319,19 @@ fn render_window_controls(
         .items_center()
         .flex_shrink_0()
         .h_full()
-        .child(render_control_icon(ControlIcon::minimize(), text_color, stylesheet))
-        .child(render_control_icon(
-            if window.is_maximized() {
-                ControlIcon::restore()
-            } else {
-                ControlIcon::maximize()
-            },
-            text_color,
-            stylesheet,
-        ))
-        .child(render_control_icon(ControlIcon::close(on_close_window), text_color, stylesheet))
+        .children(
+            [
+                ControlIcon::minimize(),
+                if window.is_maximized() {
+                    ControlIcon::restore()
+                } else {
+                    ControlIcon::maximize()
+                },
+                ControlIcon::close(on_close_window),
+            ]
+            .into_iter()
+            .map(|icon| render_control_icon(icon, text_color, stylesheet, labels, cx)),
+        )
         .into_any_element()
 }
 
@@ -430,7 +476,14 @@ impl RenderOnce for TitleBar {
                         })
                         .children(self.children),
                 )
-                .child(render_window_controls(window, self.on_close_window, text_color, &self.stylesheet)),
+                .child(render_window_controls(
+                    window,
+                    self.on_close_window,
+                    text_color,
+                    self.control_labels.as_ref(),
+                    cx,
+                    &self.stylesheet,
+                )),
         )
     }
 }
@@ -438,6 +491,32 @@ impl RenderOnce for TitleBar {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "test-support")]
+    #[test]
+    fn linux_controls_use_the_active_window_action_and_translated_name() {
+        use gpui::{Element, Role, accesskit::Node};
+        gpui::TestAppContext::single().update(|cx| {
+            let bar = TitleBar::new().window_control_labels(
+                "تصغير",
+                "تكبير",
+                UiText::localized(|_| "استعادة".into()),
+                "إغلاق",
+            );
+            for (icon, expected) in [
+                (ControlIcon::minimize(), "تصغير"),
+                (ControlIcon::maximize(), "تكبير"),
+                (ControlIcon::restore(), "استعادة"),
+                (ControlIcon::close(None), "إغلاق"),
+            ] {
+                let button = icon.linux_button(div().id("test"), bar.control_labels.as_ref(), cx);
+                assert_eq!(button.a11y_role(), Some(Role::Button));
+                let mut node = Node::new(Role::Button);
+                button.write_a11y_info(&mut node);
+                assert_eq!(node.label(), Some(expected));
+            }
+        });
+    }
 
     #[test]
     fn title_bar_constants_match_the_lss_geometry() {

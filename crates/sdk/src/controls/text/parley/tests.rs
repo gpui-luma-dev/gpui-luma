@@ -1021,8 +1021,7 @@ fn autoscroll_speed_grows_with_distance_and_is_capped() {
 /// accessibility tree, since no assistive technology is connected).
 fn accessibility(fixture: &mut Fixture) -> (Option<Role>, Option<String>, Option<String>, Option<String>) {
     use gpui::Element as _;
-    fixture.visual.update(|_, cx| {
-        let field = fixture.field.read(cx);
+    fixture.field.update(&mut fixture.visual, |field, cx| {
         let root = field.accessible(div().id("probe"), &field.placeholder.resolve(cx), cx);
         let role = root.a11y_role();
         let mut node = gpui::accesskit::Node::new(role.unwrap_or(Role::Unknown));

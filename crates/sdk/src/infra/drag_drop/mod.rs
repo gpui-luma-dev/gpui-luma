@@ -7,6 +7,8 @@ pub use appearance::{drag_preview_over, resolve_drag_preview, sdk_drag_preview};
 pub(crate) use appearance::{DragPreview, bind_feedback, drag_marker_color};
 mod binding;
 pub(crate) use binding::bind_edge_scroll;
+mod movement;
+pub(crate) use movement::Move;
 mod reorder;
 pub(crate) use reorder::reorder_indices;
 
@@ -95,7 +97,7 @@ impl<S: Clone, K: Clone> KeyedDrag<S, K> {
         self.scope == scope && self.phase.get() == Phase::Active
     }
 
-    fn start(&self) -> Option<DragDropEvent<S, K>> {
+    pub(crate) fn start(&self) -> Option<DragDropEvent<S, K>> {
         if self.phase.get() != Phase::Pending {
             return None;
         }

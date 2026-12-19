@@ -527,3 +527,19 @@ fn only_the_handle_starts_drag_and_its_tooltip_dismisses_on_drag() {
     finish(cx, "c", 0.8);
     assert!(events(&page, cx).iter().any(|e| matches!(e, E::Dropped { changed: true, .. })));
 }
+
+#[test]
+fn keyboard_reorder_keeps_the_focused_trigger() {
+    let mut app = TestAppContext::single();
+    let (page, cx) = setup(&mut app, 0);
+    let point = cx.debug_bounds("accordion-trigger-a").unwrap().center();
+    cx.simulate_click(point, Default::default());
+    cx.run_until_parked();
+    cx.simulate_keystrokes("alt-shift-down");
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let accordion = page.read(cx).accordion.read(cx);
+        assert_eq!(accordion.focused_item_index, Some(1));
+        assert_eq!(accordion.items()[1].id().as_ref(), "a");
+    });
+}

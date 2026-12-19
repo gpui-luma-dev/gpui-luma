@@ -1,4 +1,5 @@
 //! Keyed same-Accordion transactions and native header handles.
+use crate::infra::drag_drop::Move;
 use std::rc::Rc;
 use gpui::{Context, Div, EntityId, Focusable, SharedString, Stateful, Window, div, prelude::*, px};
 use crate::infra::drag_drop::{
@@ -157,6 +158,35 @@ impl AccordionControl {
         cx.emit(AccordionEvent::DragDrop(event));
         cx.notify();
     }
+    pub(super) fn move_item(
+        &mut self,
+        id: &SharedString,
+        direction: Move,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.model.reordering || !self.model.enabled || self.active_drag.is_some() {
+            return;
+        }
+        let Some(index) = self.model.items.iter().position(|item| &item.id == id && item.enabled) else {
+            return;
+        };
+        let Some(gap) = direction.gap(index, index, self.model.items.len()) else {
+            return;
+        };
+        let before = self.model.items.get(gap).map(|item| item.id.clone());
+        let scope = cx.entity_id();
+        let Some(drag) = AccordionDrag::new(scope, scope, vec![id.clone()]) else {
+            return;
+        };
+        let Some(event) = drag.start() else { return };
+        self.active_drag = Some(drag.clone());
+        self.drag_event(event, cx);
+        if let Some(proposal) = drag.propose(scope, scope, before) {
+            self.drop_item(proposal, window, cx);
+        }
+    }
+
     fn drop_item(&mut self, proposal: AccordionDropProposal, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(handler) = self.drop_handler.clone() {
             handler(self, &proposal, window, cx);
@@ -196,7 +226,8 @@ impl AccordionControl {
             .model
             .items
             .iter()
-            .map(|item| {
+            .enumerate()
+            .map(|(index, item)| {
                 if !item.enabled {
                     return None;
                 }
@@ -237,7 +268,7 @@ impl AccordionControl {
                         )
                     });
                     tooltip.render(
-                        handle.role(gpui::Role::Image).aria_label(help.clone()),
+                        handle.aria_description(help.clone()),
                         crate::theme::InteractionState {
                             hovered: self.hovered_drag_handle.as_ref() == Some(&item.id),
                             disabled: self.active_drag.is_some(),
@@ -248,6 +279,21 @@ impl AccordionControl {
                 } else {
                     handle
                 };
+                let target = cx.weak_entity();
+                let key = item.id.clone();
+                let handle = Move::actions(
+                    handle
+                        .role(gpui::Role::Slider)
+                        // The pointer click guard prevents toggling the trigger behind this handle.
+                        .a11y_synthetic_children(|tree| tree.parent_node().remove_action(gpui::AccessibleAction::Click))
+                        .aria_label(item.trigger.drag_label(cx))
+                        .aria_orientation(gpui::Orientation::Vertical),
+                    index,
+                    self.model.items.len(),
+                    move |direction, window, cx| {
+                        let _ = target.update(cx, |accordion, cx| accordion.move_item(&key, direction, window, cx));
+                    },
+                );
                 Some(
                     bind_drag_source(
                         handle,
