@@ -73,6 +73,56 @@ impl FloatingMenuState {
         paths
     }
 
+    // Resolve the displayed paths once. Deferred clicks must survive a reorder
+    // without activating a different command at the old index.
+    pub(crate) fn item_click_targets(
+        &self,
+        items: &[MenuItem],
+    ) -> impl Iterator<Item = (Option<SharedString>, SharedString)> {
+        self.item_click_paths(items).into_iter().map(|path| {
+            let root = &items[path[0]];
+            match path.get(1) {
+                Some(child) => (Some(root.id().clone()), root.submenu_items()[*child].id().clone()),
+                None => (None, root.id().clone()),
+            }
+        })
+    }
+
+    pub(crate) fn leaf_by_id<'a>(
+        &self,
+        items: &'a [MenuItem],
+        parent: Option<&SharedString>,
+        id: &SharedString,
+    ) -> Option<&'a MenuItem> {
+        let rows = match parent {
+            None => items,
+            Some(parent) => {
+                let branch = items.get(self.open_submenu?)?;
+                if branch.id() != parent || !branch.is_enabled() {
+                    return None;
+                }
+                branch.submenu_items()
+            }
+        };
+        rows.iter().find(|item| item.id() == id && item.is_enabled() && item.submenu_items().is_empty())
+    }
+
+    pub(crate) fn set_submenu_expanded(&mut self, items: &[MenuItem], id: &SharedString, expand: bool) -> bool {
+        let Some(index) = items
+            .iter()
+            .position(|item| item.id() == id && item.is_enabled() && !item.submenu_items().is_empty())
+        else {
+            return false;
+        };
+        if expand {
+            self.hover_root_item(items, index);
+            self.open_active_submenu(items);
+            true
+        } else {
+            self.open_submenu == Some(index) && self.close_active_submenu()
+        }
+    }
+
     pub fn hover_root_item(&mut self, items: &[MenuItem], index: usize) -> bool {
         if !items.get(index).is_some_and(MenuItem::is_enabled) {
             return false;

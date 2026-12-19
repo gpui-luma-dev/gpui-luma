@@ -52,6 +52,9 @@ pub struct ContextMenu {
     anchor: MenuAnchor,
     target_bounds: Option<Bounds<Pixels>>,
     menu_state: FloatingMenuState,
+    root_scroll: gpui::ScrollHandle,
+    submenu_scroll: gpui::ScrollHandle,
+    reveal_active: bool,
     presence: OverlayPresence,
     submenu_presence: OverlayPresence,
     submenu_parent: Option<usize>,
@@ -87,6 +90,9 @@ impl ContextMenu {
             anchor: MenuAnchor::Target,
             target_bounds: None,
             menu_state: FloatingMenuState::default(),
+            root_scroll: gpui::ScrollHandle::new(),
+            submenu_scroll: gpui::ScrollHandle::new(),
+            reveal_active: false,
             presence: OverlayPresence::with_motion(false, motion_enabled, motion.presence.clone()),
             submenu_presence: OverlayPresence::with_motion(false, motion_enabled, motion.submenu.clone()),
             submenu_parent: None,
@@ -102,6 +108,12 @@ impl ContextMenu {
     /// Replace the default target title with literal or localized text.
     pub fn set_label(&mut self, label: impl Into<crate::infra::label::UiText>, cx: &mut Context<Self>) {
         self.model.label = label.into();
+        cx.notify();
+    }
+
+    /// Override the accessible target name, or pass `None` to follow its visible title.
+    pub fn set_aria_label(&mut self, label: Option<crate::infra::label::UiText>, cx: &mut Context<Self>) {
+        self.model.aria_label = label;
         cx.notify();
     }
 
@@ -152,10 +164,18 @@ impl ContextMenu {
         }
     }
 
-    fn template_handlers(&self, cx: &mut Context<Self>) -> ContextMenuTemplateHandlers {
-        let item_paths = self.menu_state.item_click_paths(&self.model.items);
-
+    fn template_handlers(&self, name: SharedString, cx: &mut Context<Self>) -> ContextMenuTemplateHandlers {
+        let owner = cx.weak_entity();
         ContextMenuTemplateHandlers {
+            menu_interaction: Some(crate::controls::floating_menu::MenuInteraction {
+                name,
+                root_scroll: self.root_scroll.clone(),
+                submenu_scroll: self.submenu_scroll.clone(),
+                reveal_active: self.reveal_active,
+                submenu: std::rc::Rc::new(move |id, expand, _, cx| {
+                    let _ = owner.update(cx, |menu, cx| menu.set_submenu_expanded(id, expand, cx));
+                }),
+            }),
             target_bounds: Box::new(cx.listener(Self::handle_target_bounds)),
             target_aux_click: Box::new(cx.listener(Self::handle_target_aux_click)),
             target_hover: Box::new(cx.listener(Self::handle_hover)),
@@ -170,11 +190,35 @@ impl ContextMenu {
                     })) as _
                 })
                 .collect(),
-            item_clicks: item_paths
-                .into_iter()
-                .map(|path| {
-                    Box::new(cx.listener(move |this, event, window, cx| {
-                        this.handle_item_click(&path, event, window, cx);
+            submenu_hovers: self
+                .model
+                .items
+                .iter()
+                .enumerate()
+                .map(|(parent, item)| {
+                    item.submenu_items()
+                        .iter()
+                        .enumerate()
+                        .map(|(child, _)| {
+                            Box::new(cx.listener(move |this, hovered, _, cx| {
+                                if *hovered
+                                    && this.presence.is_logical_open()
+                                    && this.menu_state.open_submenu() == Some(parent)
+                                    && this.menu_state.hover_submenu_item(&this.model.items, parent, child)
+                                {
+                                    cx.notify();
+                                }
+                            })) as _
+                        })
+                        .collect()
+                })
+                .collect(),
+            item_clicks: self
+                .menu_state
+                .item_click_targets(&self.model.items)
+                .map(|(parent, id)| {
+                    Box::new(cx.listener(move |this, _, _, cx| {
+                        this.activate_leaf(parent.as_ref(), &id, cx);
                     })) as _
                 })
                 .collect(),
@@ -186,6 +230,11 @@ impl ContextMenu {
         let state_changed = self.menu_state.open_with(active_path);
         let changed = !was_open || self.anchor != anchor || state_changed;
 
+        if !was_open || self.anchor != anchor {
+            self.root_scroll.set_offset(Default::default());
+            self.submenu_scroll.set_offset(Default::default());
+        }
+        self.reveal_active = active_path.is_some();
         self.anchor = anchor;
         self.presence.set_open(true);
         self.sync_submenu_presence();
@@ -199,6 +248,7 @@ impl ContextMenu {
     fn close_menu(&mut self, cx: &mut Context<Self>) -> bool {
         let was_open = self.presence.is_logical_open();
         self.menu_state.clear();
+        self.reveal_active = false;
         self.presence.set_open(false);
         self.sync_submenu_presence();
         if was_open {
@@ -212,6 +262,9 @@ impl ContextMenu {
         if let Some(next) = next_parent {
             if self.submenu_parent.is_some_and(|old| old != next) {
                 self.submenu_presence.snap_open(false);
+            }
+            if self.submenu_parent != Some(next) || !self.submenu_presence.is_logical_open() {
+                self.submenu_scroll.set_offset(Default::default());
             }
             self.submenu_parent = Some(next);
         }
@@ -254,18 +307,16 @@ impl ContextMenu {
         }
     }
 
-    fn select_item_at_path(&mut self, path: &[usize], cx: &mut Context<Self>) -> bool {
-        if !self.model.enabled {
-            return false;
+    fn activate_leaf(&mut self, parent: Option<&SharedString>, id: &SharedString, cx: &mut Context<Self>) {
+        if !self.model.enabled || !self.presence.is_logical_open() {
+            return;
         }
-
-        if let Some((item_id, label)) = self.menu_state.select_at_path(&self.model.items, path) {
+        if let Some(item) = self.menu_state.leaf_by_id(&self.model.items, parent, id) {
+            let event = ContextMenuEvent::Select { item_id: item.id().clone(), label: item.label_text().clone() };
             self.close_menu(cx);
-            cx.emit(ContextMenuEvent::Select { item_id, label });
-            return true;
+            cx.emit(event);
+            cx.notify();
         }
-
-        false
     }
 
     fn handle_target_bounds(&mut self, bounds: &Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
@@ -285,19 +336,6 @@ impl ContextMenu {
         {
             self.open_menu_at(MenuAnchor::Pointer(position), None, cx);
             cx.stop_propagation();
-            cx.notify();
-        }
-    }
-
-    fn handle_item_click(&mut self, path: &[usize], event: &ClickEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        if !self.presence.is_logical_open() {
-            return;
-        }
-        if event.is_keyboard() {
-            return;
-        }
-
-        if self.select_item_at_path(path, cx) {
             cx.notify();
         }
     }
@@ -351,14 +389,28 @@ impl ContextMenu {
         }
     }
 
+    fn reveal_selection(&mut self, cx: &mut Context<Self>) {
+        self.reveal_active = true;
+        self.sync_submenu_presence();
+        cx.notify();
+    }
+
+    fn set_submenu_expanded(&mut self, id: &SharedString, expand: bool, cx: &mut Context<Self>) {
+        if self.model.enabled
+            && self.presence.is_logical_open()
+            && self.menu_state.set_submenu_expanded(&self.model.items, id, expand)
+        {
+            self.reveal_selection(cx);
+        }
+    }
+
     fn step_active_item(&mut self, direction: FloatingMenuStepDirection, cx: &mut Context<Self>) {
         if !self.model.enabled || !self.presence.is_logical_open() {
             return;
         }
 
         if self.menu_state.step(&self.model.items, direction) {
-            self.sync_submenu_presence();
-            cx.notify();
+            self.reveal_selection(cx);
         }
     }
 
@@ -367,9 +419,9 @@ impl ContextMenu {
             return;
         }
 
-        if self.menu_state.move_to_boundary(&self.model.items, first) {
-            self.sync_submenu_presence();
-            cx.notify();
+        self.menu_state.move_to_boundary(&self.model.items, first);
+        if self.menu_state.active_path().is_some() {
+            self.reveal_selection(cx);
         }
     }
 
@@ -379,8 +431,7 @@ impl ContextMenu {
         }
 
         if self.menu_state.open_active_submenu(&self.model.items) {
-            self.sync_submenu_presence();
-            cx.notify();
+            self.reveal_selection(cx);
         }
     }
 
@@ -390,8 +441,7 @@ impl ContextMenu {
         }
 
         if self.menu_state.close_active_submenu() {
-            self.sync_submenu_presence();
-            cx.notify();
+            self.reveal_selection(cx);
         }
     }
 
@@ -403,8 +453,7 @@ impl ContextMenu {
         match self.menu_state.activate(&self.model.items) {
             FloatingMenuActivateResult::None => {}
             FloatingMenuActivateResult::OpenedSubmenu => {
-                self.sync_submenu_presence();
-                cx.notify();
+                self.reveal_selection(cx);
             }
             FloatingMenuActivateResult::Select { item_id, label } => {
                 self.close_menu(cx);
@@ -476,8 +525,12 @@ impl ContextMenu {
 
     fn handle_escape_focus(&mut self, _: &EscapeFocus, _window: &mut Window, cx: &mut Context<Self>) {
         if self.presence.is_logical_open() && self.model.dismiss.escape {
-            self.dismiss_menu(cx);
-            cx.notify();
+            if self.menu_state.open_submenu().is_some() {
+                self.close_active_submenu(cx);
+            } else {
+                self.dismiss_menu(cx);
+                cx.notify();
+            }
         } else {
             cx.propagate();
         }
@@ -504,8 +557,32 @@ impl Focusable for ContextMenu {
     }
 }
 
-impl Render for ContextMenu {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl ContextMenu {
+    fn accessible_action(&mut self, action: gpui::accesskit::Action, window: &mut Window, cx: &mut Context<Self>) {
+        use gpui::accesskit::Action;
+        if !self.model.enabled {
+            return;
+        }
+        match action {
+            Action::ShowContextMenu | Action::Expand if !self.presence.is_logical_open() => {
+                self.focus_handle(cx).focus(window, cx);
+                self.open_keyboard_menu(cx);
+            }
+            Action::Collapse => {
+                if self.dismiss_menu(cx) {
+                    cx.notify();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn target_root(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        use gpui::{
+            Element, Role,
+            accesskit::{Action, HasPopup},
+        };
+
         self.sync_submenu_transition_target();
         let focus_handle = self.interaction.focus_handle().clone();
         self.focus_subscriptions
@@ -524,17 +601,55 @@ impl Render for ContextMenu {
         }
         let label = self.model.label.resolve(cx);
         let model = self.render_model(window, &label, cx);
-        let handlers = self.template_handlers(cx);
+        let name = self
+            .model
+            .aria_label
+            .as_ref()
+            .map(|text| text.resolve(cx))
+            .filter(|text| !text.is_empty())
+            .unwrap_or_else(|| label.clone());
+        let handlers = self.template_handlers(name.clone(), cx);
+        let mut target = self.model.template.render(&model, handlers, window, cx);
+        self.reveal_active = false;
 
+        // The target can host interactive content of its own. Opening the menu is a secondary action.
+        if target.a11y_role().is_none() {
+            target = target.role(Role::Group);
+        }
+        let enabled = self.model.enabled;
+        let open = self.presence.is_logical_open();
+        target = target
+            .when(!name.is_empty(), |root| root.aria_label(name))
+            .aria_keyshortcuts("Shift+F10 ContextMenu")
+            .aria_expanded(open)
+            .a11y_synthetic_children(move |tree| {
+                let node = tree.parent_node();
+                node.set_has_popup(HasPopup::Menu);
+                if !enabled {
+                    node.set_disabled();
+                }
+            });
+        if enabled {
+            for action in [Action::ShowContextMenu, if open { Action::Collapse } else { Action::Expand }] {
+                let owner = cx.weak_entity();
+                target = target.on_a11y_action(action, move |_, window, cx| {
+                    let _ = owner.update(cx, |menu, cx| menu.accessible_action(action, window, cx));
+                });
+            }
+        }
+        target
+    }
+}
+
+impl Render for ContextMenu {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut root = div();
         if self.model.target_content.is_some() {
             root = root.w_full().min_h(relative(1.0));
         }
 
         root.child(
-            self.model
-                .template
-                .render(&model, handlers, window, cx)
+            self.target_root(window, cx)
                 .track_focus(self.interaction.focus_handle())
                 .key_context(ControlKeyProfile::ContextMenu.menu_context(cx))
                 .on_action(cx.listener(Self::handle_escape_focus))
@@ -694,3 +809,7 @@ impl crate::infra::focus_report::ReportsFocus for ContextMenu {
         self.model.enabled
     }
 }
+
+#[cfg(all(test, feature = "test-support"))]
+#[path = "interaction_tests.rs"]
+mod interaction_tests;

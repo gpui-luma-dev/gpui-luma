@@ -21,6 +21,10 @@ pub type ContextMenuMouseDownHandler = Box<dyn Fn(&MouseDownEvent, &mut Window, 
 pub type ContextMenuMouseUpHandler = Box<dyn Fn(&MouseUpEvent, &mut Window, &mut App) + 'static>;
 
 pub struct ContextMenuTemplateHandlers {
+    /// Live pane navigation and accessibility. Static previews use `None`.
+    pub menu_interaction: Option<crate::controls::floating_menu::MenuInteraction>,
+    /// Child hover handlers grouped by parent row, including separators.
+    pub submenu_hovers: Vec<Vec<ContextMenuHoverHandler>>,
     pub target_bounds: ContextMenuBoundsHandler,
     pub target_aux_click: ContextMenuClickHandler,
     pub target_hover: ContextMenuHoverHandler,
@@ -108,6 +112,8 @@ impl ContextMenuTemplate for ThemedContextMenuTemplate {
         cx: &mut App,
     ) -> Stateful<Div> {
         let ContextMenuTemplateHandlers {
+            menu_interaction,
+            submenu_hovers,
             target_bounds,
             target_aux_click,
             target_hover,
@@ -175,7 +181,9 @@ impl ContextMenuTemplate for ThemedContextMenuTemplate {
         }
 
         if let Some(position) = model.menu_position {
-            let menu = ThemedFloatingMenuTemplate::shared().render_panes(
+            let open = model.presence.is_logical_open();
+            let item_clicks = if open { item_clicks } else { Vec::new() };
+            let menu = ThemedFloatingMenuTemplate::shared().render_interactive_panes(
                 &FloatingMenuRenderModel {
                     id: model.id,
                     items: model.items,
@@ -187,13 +195,10 @@ impl ContextMenuTemplate for ThemedContextMenuTemplate {
                     disclosure_icons: &crate::infra::icon::DisclosureIcons::default(),
                     submenu_transition: model.submenu_transition,
                 },
-                FloatingMenuTemplateHandlers {
-                    item_hovers,
-                    submenu_hovers: Vec::new(),
-                    controlled_hover: false,
-                    item_clicks,
-                },
+                FloatingMenuTemplateHandlers { item_hovers, submenu_hovers, controlled_hover: true, item_clicks },
                 Some(root_mouse_down_out),
+                menu_interaction.as_ref(),
+                window.viewport_size().height,
             );
             // Align the menu’s reading start to the pointer or keyboard anchor.
             let menu_size = crate::controls::floating_menu::floating_menu_size(&menu_style, model.items);
@@ -206,6 +211,11 @@ impl ContextMenuTemplate for ThemedContextMenuTemplate {
             .content_size(Some(menu_size))
             .window_margin(window_margin)
             .resolve();
+            let menu = menu
+                .when(!open, |pane| {
+                    pane.role(gpui::Role::Menu).a11y_synthetic_children(|tree| tree.parent_node().set_hidden())
+                })
+                .when(placement.scrolling, |pane| pane.max_h(placement.max_size.height).overflow_y_scroll());
             let overlay = anchored()
                 .snap_to_window_with_margin(window_margin)
                 .anchor(placement.anchor)

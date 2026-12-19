@@ -394,6 +394,8 @@ impl ThemedFloatingMenuTemplate {
         }
         let mut item_clicks = item_clicks.into_iter();
         let mut submenu = None;
+        // The exiting submenu can still paint after its handlers have been removed.
+        let submenu_open = model.submenu_presence.is_logical_open();
 
         for ((index, item), item_hover) in model.items.iter().enumerate().zip(item_hovers) {
             if item.is_separator() {
@@ -412,7 +414,13 @@ impl ThemedFloatingMenuTemplate {
             );
 
             if let Some(interaction) = interaction {
-                row = accessibility::item(row, item, is_active, model.open_submenu == Some(index), interaction);
+                row = accessibility::item(
+                    row,
+                    item,
+                    is_active,
+                    submenu_open && model.open_submenu == Some(index),
+                    interaction,
+                );
             }
             if enabled {
                 row = row.cursor_pointer().on_hover(item_hover);
@@ -436,7 +444,7 @@ impl ThemedFloatingMenuTemplate {
                         (index < submenu_hovers.len()).then(|| std::mem::take(&mut submenu_hovers[index])),
                         controlled_hover,
                         model.highlight,
-                        model.submenu_presence.opacity(),
+                        &model.submenu_presence,
                         model.disclosure_icons,
                         interaction,
                     ));
@@ -738,7 +746,7 @@ fn render_floating_submenu(
     submenu_hovers: Option<Vec<FloatingMenuHoverHandler>>,
     controlled_hover: bool,
     highlight: Option<FloatingMenuHighlight>,
-    submenu_opacity: f32,
+    presence: &OverlayPresence,
     disclosure_icons: &DisclosureIcons,
     interaction: Option<&MenuInteraction>,
 ) -> Stateful<Div> {
@@ -764,6 +772,10 @@ fn render_floating_submenu(
         )
         .when(!item.label_text().is_empty(), |pane| pane.aria_label(item.label_text().clone()));
     }
+    let open = interaction.is_none() || presence.is_logical_open();
+    if !open {
+        submenu = submenu.role(gpui::Role::Menu).a11y_synthetic_children(|tree| tree.parent_node().set_hidden());
+    }
     let mut submenu_hovers = submenu_hovers.map(Vec::into_iter);
     for (submenu_index, submenu_item) in item.submenu_items().iter().enumerate() {
         let hover = submenu_hovers.as_mut().and_then(Iterator::next);
@@ -780,7 +792,7 @@ fn render_floating_submenu(
         if let Some(interaction) = interaction {
             row = accessibility::item(row, submenu_item, is_active, false, interaction);
         }
-        if enabled && submenu_item.submenu_items().is_empty() {
+        if open && enabled && submenu_item.submenu_items().is_empty() {
             if let Some(hover) = hover {
                 row = row.on_hover(hover);
             }
@@ -799,7 +811,7 @@ fn render_floating_submenu(
         submenu = submenu.child(apply_row_paint(row, paint));
     }
 
-    submenu.opacity(submenu_opacity)
+    submenu.opacity(presence.opacity())
 }
 
 #[derive(Clone, Copy, Debug)]

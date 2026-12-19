@@ -747,12 +747,25 @@ mod tests {
                 assert!((panel.top() - anchor.y).abs() < px(2.), "key={key:?} rtl={rtl} {panel:?} {anchor:?}");
                 assert!(cx.debug_bounds("export-description-0").is_some());
             }
-            let (keys, title) = if start_rtl {
-                ("home down right enter", "PDF")
+            let (open, title) = if start_rtl {
+                ("right", "PDF")
             } else {
-                ("home down left enter", "مستند PDF")
+                ("left", "مستند PDF")
             };
-            cx.simulate_keystrokes(keys);
+            cx.simulate_keystrokes("home down");
+            cx.simulate_keystrokes(open);
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("menu-row-pdf").is_some());
+            cx.simulate_keystrokes("escape");
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("menu-row-pdf").is_none());
+            assert!(cx.debug_bounds("menu-row-export").is_some());
+            cx.simulate_keystrokes(open);
+            cx.run_until_parked();
+            let png = cx.debug_bounds("menu-row-png").unwrap();
+            cx.simulate_mouse_move(png.center(), None, Default::default());
+            cx.run_until_parked();
+            cx.simulate_keystrokes("up enter");
             cx.run_until_parked();
             assert!(cx.debug_bounds("workshop-sdk-context-menu-panel").is_none());
             let events = cx.update(|_, cx| side.read(cx).events_text(cx));

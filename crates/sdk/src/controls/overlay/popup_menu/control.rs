@@ -346,8 +346,6 @@ impl PopupMenu {
     }
 
     fn template_handlers(&self, name: SharedString, cx: &mut Context<Self>) -> PopupMenuTemplateHandlers {
-        let item_paths = self.menu_state.item_click_paths(&self.model.items);
-
         let owner = cx.weak_entity();
         PopupMenuTemplateHandlers {
             menu_interaction: Some(crate::controls::floating_menu::MenuInteraction {
@@ -417,15 +415,10 @@ impl PopupMenu {
                         .collect()
                 })
                 .collect(),
-            item_clicks: item_paths
-                .into_iter()
-                .map(|path| {
-                    // A deferred action may outlive this row order or the open submenu.
-                    let root = &self.model.items[path[0]];
-                    let (parent, id) = match path.get(1) {
-                        Some(child) => (Some(root.id().clone()), root.submenu_items()[*child].id().clone()),
-                        None => (None, root.id().clone()),
-                    };
+            item_clicks: self
+                .menu_state
+                .item_click_targets(&self.model.items)
+                .map(|(parent, id)| {
                     Box::new(cx.listener(move |this, _, _, cx| {
                         this.activate_leaf(parent.as_ref(), &id, cx);
                     })) as _
@@ -537,21 +530,7 @@ impl PopupMenu {
         if !self.model.enabled || !self.lifecycle.is_open() {
             return;
         }
-        let items = match parent {
-            None => self.model.items.as_slice(),
-            Some(parent) => {
-                let Some(branch) = self.menu_state.open_submenu().and_then(|i| self.model.items.get(i)) else {
-                    return;
-                };
-                if branch.id() != parent || !branch.is_enabled() {
-                    return;
-                }
-                branch.submenu_items()
-            }
-        };
-        if let Some(item) =
-            items.iter().find(|item| item.id() == id && item.is_enabled() && item.submenu_items().is_empty())
-        {
+        if let Some(item) = self.menu_state.leaf_by_id(&self.model.items, parent, id) {
             let event = PopupMenuEvent::Select { item_id: item.id().clone(), label: item.label_text().clone() };
             self.close_menu(cx);
             cx.emit(event);
@@ -701,23 +680,11 @@ impl PopupMenu {
         if !self.model.enabled || !self.lifecycle.is_open() {
             return;
         }
-        let Some(index) = self
-            .model
-            .items
-            .iter()
-            .position(|item| item.id() == id && item.is_enabled() && !item.submenu_items().is_empty())
-        else {
-            return;
-        };
-        if expand {
-            let previous = self.menu_state.active_path();
-            self.menu_state.hover_root_item(&self.model.items, index);
-            self.menu_state.open_active_submenu(&self.model.items);
+        let previous = self.menu_state.active_path();
+        if self.menu_state.set_submenu_expanded(&self.model.items, id, expand) {
             self.reveal_active = true;
             self.sync_highlight(previous);
             cx.notify();
-        } else if self.menu_state.open_submenu() == Some(index) {
-            self.close_active_submenu(cx);
         }
     }
 

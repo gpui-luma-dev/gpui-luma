@@ -1066,6 +1066,18 @@ localized target title. The default target aligns the title to the start of
 the line. A custom `target_content` controls its own layout. Menu items use
 the same labels, descriptions and LSS settings as Popup Menu.
 
+The target and menu use the localized title as their accessible name.
+Use `.aria_label(msg_page_actions())` for a custom target. Clear an override
+with `set_aria_label(None, cx)`. The accessibility action `ShowContextMenu`
+opens the menu at the keyboard anchor and highlights the first enabled row.
+Hovering a submenu row moves the keyboard cursor to it. Keyboard navigation
+keeps that row visible. With Escape dismissal enabled, Escape closes the
+submenu first, then the main menu. Use stable IDs within each pane.
+
+Custom templates should forward `menu_interaction` and `submenu_hovers` from
+`ContextMenuTemplateHandlers`. Static previews constructing handlers directly
+can use `None` and `Vec::new()`, respectively.
+
 | Open with | LTR | RTL |
 | --- | --- | --- |
 | Right-click | Extend right from the pointer | Extend left from the pointer |
