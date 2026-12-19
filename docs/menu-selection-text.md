@@ -141,6 +141,49 @@ and applies its overrides after the SDK chooses the font size. Its
 context-free `resolve_style()` previews localized text at the single-letter
 size. LSS and serialization are unchanged.
 
+## Stepper
+
+```rust
+StepperBuilder::new("checkout", 3)
+    .aria_label(msg_stepper_checkout())
+    .labels(vec![
+        Label::new(msg_stepper_account()),
+        Label::new(msg_stepper_shipping()).description(msg_stepper_shipping_description()),
+        Label::new(msg_stepper_payment()),
+    ])
+    .state_text(|state| match state {
+        StepState::Complete => msg_stepper_complete(),
+        StepState::InProgress => msg_stepper_current(),
+        StepState::Incomplete => msg_stepper_incomplete(),
+    })
+    .spawn(cx);
+```
+
+The SDK exposes a passive ordered list. Its items keep their workflow order
+and announce the committed step and status while the badges animate.
+Completing the workflow clears the current marker. The app owns navigation,
+status wording and any content supplied with `step_content`.
+
+```lss
+first_step_position: inline_position = { ltr: left, rtl: right }
+label_position: inline_position = { ltr: right, rtl: left }
+```
+
+Horizontal progression follows `first_step_position`. Use
+`.orientation(ProgressOrientation::Vertical)` for top-to-bottom steps or
+`.direction(...)` to force physical progression. Connectors and panel
+transitions follow that progression. Vertical `StepperLabelPlacement::Side`
+uses `label_position` independently. `Below` remains the default. `Start`
+and `End` follow reading order. For a fixed side use `Side` and a literal
+`left` or `right` in LSS.
+
+Literal strings still work with `labels` and `set_labels`. SDK and Shadcn
+builders retain localized text on the UI thread. Exhaustive placement matches
+need a `Side` arm. Existing templates receive resolved titles through
+`StepperRenderModel::labels`. Delegate `first_step_position` and
+`render_labeled` in wrappers to preserve placement and the extra `StepperText`
+fields. The render model and serialized values are unchanged.
+
 ## Progress
 
 ```rust

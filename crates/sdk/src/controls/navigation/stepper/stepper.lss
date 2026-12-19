@@ -3,6 +3,9 @@
 
 /// Numbered steps joined by a track.
 stepper {
+  /// Horizontal progression and vertical side labels are independent.
+  first_step_position: inline_position = { ltr: left, rtl: right }
+  label_position: inline_position = { ltr: right, rtl: left }
   /// Badge diameter and track thickness.
   step_badge_size: length = exact(32)
   track_thickness: length = exact(2)
@@ -26,7 +29,7 @@ stepper {
   incomplete_border: color = palette.border.default
   incomplete_foreground: color = palette.surface.subtle.foreground
   track_active: color = palette.state.selected.background
-  track_muted: color = palette.surface.subtle.background
+  track_muted: color = palette.border.default
 
   part root {
     border_width = exact(1)

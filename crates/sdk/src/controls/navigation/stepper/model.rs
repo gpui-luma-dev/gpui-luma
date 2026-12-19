@@ -9,7 +9,8 @@ use gpui::{AnyElement, App, AppContext, Entity, SharedString, Window};
 use super::control::StepperControl;
 use super::template::{default_stepper_template, template_with_modifier};
 use super::StepperTemplate;
-use crate::controls::progress::ProgressDirection;
+use crate::controls::progress::{ProgressDirection, ProgressOrientation};
+use crate::infra::label::{Label, UiText};
 use crate::infra::icon::SelectionStatusIcons;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -25,9 +26,11 @@ pub enum StepState {
 pub enum StepperLabelPlacement {
     #[default]
     Below,
-    /// Left of the badge in vertical layouts.
+    /// Beside the badge on the side chosen by the template's `label_position`.
+    Side,
+    /// At the start of the reading order in vertical layouts.
     Start,
-    /// Right of the badge in vertical layouts.
+    /// At the end of the reading order in vertical layouts.
     End,
 }
 
@@ -47,7 +50,9 @@ pub struct StepperModel {
     pub(crate) step_count: usize,
     pub(crate) current_step: usize,
     pub(crate) step_state_overrides: Vec<Option<StepState>>,
-    pub(crate) labels: Vec<SharedString>,
+    pub(crate) labels: Vec<Label>,
+    pub(crate) aria_label: Option<UiText>,
+    pub(crate) automatic_direction: bool,
     pub(crate) label_placement: StepperLabelPlacement,
     pub(crate) direction: ProgressDirection,
     pub(crate) enabled: bool,
@@ -58,6 +63,17 @@ pub struct StepperModel {
     pub(crate) step_contents: Vec<Option<StepperContentRenderer>>,
     pub(crate) content_height: Option<f32>,
     pub(crate) template: Arc<dyn StepperTemplate>,
+}
+
+/// Optional resolved text accompanying the titles in [`StepperRenderModel::labels`].
+/// Each vector uses logical step indices regardless of the order on screen.
+#[derive(Default)]
+pub struct StepperText {
+    pub aria_label: Option<SharedString>,
+    pub descriptions: Vec<Option<SharedString>>,
+    /// Accessible descriptions of the committed states, independent of badge animation.
+    pub state_text: Vec<SharedString>,
+    pub complete: bool,
 }
 
 pub struct StepperRenderModel<'a> {
@@ -87,6 +103,7 @@ impl StepperRenderModel<'_> {
 }
 
 pub struct StepperBuilder {
+    pub(super) state_text: Option<Box<dyn Fn(StepState) -> UiText>>,
     pub(crate) model: StepperModel,
 }
 
@@ -96,7 +113,10 @@ impl StepperBuilder {
     pub fn new(id: impl Into<SharedString>, step_count: usize) -> Self {
         let step_count = step_count.max(1);
         Self {
+            state_text: None,
             model: StepperModel {
+                aria_label: None,
+                automatic_direction: true,
                 motion: Default::default(),
                 id: id.into(),
                 step_count,
@@ -143,7 +163,20 @@ impl StepperBuilder {
         self
     }
 
-    pub fn labels(mut self, labels: Vec<impl Into<SharedString>>) -> Self {
+    /// Name the list of steps for assistive technology.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(label.into());
+        self
+    }
+
+    /// Provide localized status text for each step, including completed steps.
+    pub fn state_text<T: Into<UiText>>(mut self, text: impl Fn(StepState) -> T + 'static) -> Self {
+        self.state_text = Some(Box::new(move |state| text(state).into()));
+        self
+    }
+
+    /// Optional titles and descriptions in workflow order, resolved on each render.
+    pub fn labels(mut self, labels: Vec<impl Into<Label>>) -> Self {
         self.model.labels = labels.into_iter().map(Into::into).collect();
         self
     }
@@ -159,7 +192,16 @@ impl StepperBuilder {
         self
     }
 
+    /// Horizontal workflows follow LSS. Vertical workflows start at the top.
+    pub fn orientation(mut self, orientation: ProgressOrientation) -> Self {
+        self.model.automatic_direction = true;
+        self.model.direction = default_direction(orientation);
+        self
+    }
+
+    /// Force a physical progression independently of label placement and reading direction.
     pub fn direction(mut self, direction: ProgressDirection) -> Self {
+        self.model.automatic_direction = false;
         self.model.direction = direction;
         self
     }
@@ -207,6 +249,13 @@ impl StepperBuilder {
     }
 }
 
+pub(super) fn default_direction(orientation: ProgressOrientation) -> ProgressDirection {
+    match orientation {
+        ProgressOrientation::Horizontal => ProgressDirection::LeftToRight,
+        ProgressOrientation::Vertical => ProgressDirection::TopToBottom,
+    }
+}
+
 pub(crate) fn derive_step_states(model: &StepperModel) -> Vec<StepState> {
     if model.workflow_complete {
         return vec![StepState::Complete; model.step_count];
@@ -231,11 +280,11 @@ pub(crate) fn derive_step_states(model: &StepperModel) -> Vec<StepState> {
 
 /// Badge visual state from interpolated `display_step` (snaps at half-step thresholds).
 pub(crate) fn visual_step_state(model: &StepperModel, display_step: f32, index: usize) -> StepState {
-    if let Some(state) = model.step_state_overrides.get(index).copied().flatten() {
-        return state;
-    }
     if model.workflow_complete {
         return StepState::Complete;
+    }
+    if let Some(state) = model.step_state_overrides.get(index).copied().flatten() {
+        return state;
     }
 
     let index_f = index as f32;

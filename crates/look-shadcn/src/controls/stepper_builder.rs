@@ -1,7 +1,8 @@
 //! Look-owned stepper builder. Spawn synthesizes the SDK [`xgpui_luma::controls::stepper::Stepper`].
 
 use gpui::{AnyElement, App, Context, SharedString, Window};
-use xgpui_luma::controls::progress::ProgressDirection;
+use xgpui_luma::controls::progress::{ProgressDirection, ProgressOrientation};
+use xgpui_luma::prelude::{Label, UiText};
 use xgpui_luma::controls::stepper::{StepperBuilder, StepperLabelPlacement, StepState};
 use xgpui_luma::infra::icon::SelectionStatusIcons;
 use crate::look::{ShadcnLook, resolve_look_from};
@@ -48,7 +49,25 @@ impl Stepper {
         self
     }
 
-    pub fn labels(mut self, labels: Vec<impl Into<SharedString>>) -> Self {
+    /// Name the ordered list of steps.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.builder = self.builder.aria_label(label);
+        self
+    }
+
+    /// Describe each step's status to assistive technology.
+    pub fn state_text<T: Into<UiText>>(mut self, text: impl Fn(StepState) -> T + 'static) -> Self {
+        self.builder = self.builder.state_text(text);
+        self
+    }
+
+    /// Choose automatic progression on this axis.
+    pub fn orientation(mut self, orientation: ProgressOrientation) -> Self {
+        self.builder = self.builder.orientation(orientation);
+        self
+    }
+
+    pub fn labels(mut self, labels: Vec<impl Into<Label>>) -> Self {
         self.builder = self.builder.labels(labels);
         self
     }
