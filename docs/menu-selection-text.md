@@ -321,6 +321,32 @@ In app-lab, choose a gradient in Color Slider, then Multiple stops. Click
 the track to add a stop, use Tab to move between stops and Delete to remove
 the active stop. At least two stops remain.
 
+## Color Ring and Color Arc
+
+```rust
+ColorRingBuilder::hue("hue", 210., 1., 0.5)
+    .aria_label(msg_color_hue())
+    .value_text(msg_color_degrees)
+    .spawn(cx);
+
+ColorArcBuilder::lightness("lightness", 0.5, 210., 1.)
+    .aria_label(msg_color_lightness())
+    .value_text(|value| msg_slider_percent((value * 1000.).round() / 10.))
+    .spawn(cx);
+```
+
+Both controls expose one slider. The app supplies its name and value text.
+Switching language preserves the angles and arrow keys. Use `.reversed(true)`
+to flip the track. Custom delegates apply reversal when painting and sample
+the logical position directly for thumb previews.
+
+Ring arrows move by angle. Accessibility actions adjust the numeric channel
+by its step. On mirrored saturation and lightness rings, numeric edits stay
+on the current half. The SDK's optional `SliderValueMapping::value_to_position_near`
+defaults to `value_to_position` for existing mappings. The builder methods
+in `xgpui-luma-color` are optional across looks. Existing calls, serialized
+values and LSS need no migration.
+
 ## Color Field, Triangle and Wheel
 
 ```rust

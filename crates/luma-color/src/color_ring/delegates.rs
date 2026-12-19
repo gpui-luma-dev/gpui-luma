@@ -1,3 +1,4 @@
+use xgpui_luma::controls::slider::display_position;
 use super::common::{mirrored_lightness, mirrored_saturation};
 use super::track_context::ColorRingTrackContext;
 use super::types::ColorRingTrackDelegate;
@@ -135,7 +136,7 @@ impl ColorRingTrackDelegate for HueRingDelegate {
         paint_segmented_ring(bounds, window, ring_thickness, rotation_turns, segments, |t0| {
             let t1 = t0 + (1.0 / segments as f32);
             let t_mid = (t0 + t1) * 0.5;
-            hsla(t_mid, saturation, lightness, 1.0)
+            hsla(display_position(t_mid, context.reversed), saturation, lightness, 1.0)
         });
     }
 

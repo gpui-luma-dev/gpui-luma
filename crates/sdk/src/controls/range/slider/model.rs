@@ -98,6 +98,12 @@ pub struct SliderThumbValue {
 pub trait SliderValueMapping: Send + Sync + 'static {
     fn value_to_position(&self, value: f32, range: ControlRange) -> f32;
 
+    /// Map a numeric edit to a position on an existing thumb's part of the track.
+    /// Override when several positions represent the same value, as on a mirrored ring.
+    fn value_to_position_near(&self, value: f32, range: ControlRange, _current_position: f32) -> f32 {
+        self.value_to_position(value, range)
+    }
+
     fn position_to_value(&self, position: f32, range: ControlRange) -> f32;
 
     /// Whether scalar values wrap when the track wraps (default: true).

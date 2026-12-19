@@ -101,8 +101,8 @@ impl SliderControl {
         self.select_thumb_id(id, cx);
         match (action, data) {
             (Action::Focus, _) => self.interaction.focus_handle().focus(window, cx),
-            (Action::Increment, _) => self.adjust_value(self.model.step, cx),
-            (Action::Decrement, _) => self.adjust_value(-self.model.step, cx),
+            (Action::Increment, _) => self.adjust_numeric_value(id, self.model.step, cx),
+            (Action::Decrement, _) => self.adjust_numeric_value(id, -self.model.step, cx),
             (Action::SetValue, Some(ActionData::NumericValue(value))) if value.is_finite() => {
                 self.move_to_value(*value as f32, cx);
             }
@@ -191,6 +191,35 @@ mod tests {
                 assert_eq!(slider.thumb_value(second), Some(90.));
                 assert!(!info(slider.accessible_thumb(div().id("thumb"), 1, cx)).supports_action(Action::Increment));
             })
+        });
+    }
+
+    #[test]
+    fn accessible_steps_use_the_numeric_step_even_with_angular_keyboard_steps() {
+        let mut app = TestAppContext::single();
+        let (slider, cx) = app.add_window_view(|_, cx| {
+            SliderControl::from_builder(
+                SliderBuilder::new("dial")
+                    .angular(0., std::f32::consts::TAU)
+                    .wrapping(true)
+                    .keyboard_position_step(1. / 360.)
+                    .range(0.0..1.0)
+                    .step(0.001)
+                    .value(0.5),
+                cx,
+            )
+        });
+        cx.update(|window, app| {
+            slider.update(app, |slider, cx| {
+                let id = slider.thumbs()[0].id;
+                for reversed in [false, true] {
+                    slider.set_reversed(reversed, cx);
+                    slider.accessible_action(id, Action::Increment, None, window, cx);
+                    assert!((slider.value() - 0.501).abs() < 1e-6);
+                    slider.accessible_action(id, Action::Decrement, None, window, cx);
+                    assert!((slider.value() - 0.5).abs() < 1e-6);
+                }
+            });
         });
     }
 

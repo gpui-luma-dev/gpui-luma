@@ -86,7 +86,14 @@ impl SliderControl {
         cx: &mut Context<Self>,
     ) -> bool {
         let value = constrain_primary_value(value, &self.model);
-        let position = position_for_value(&self.model, value);
+        let position = if let Some(map) = &self.model.value_map {
+            let Some(thumb) = self.model.thumbs.iter().find(|thumb| thumb.id == thumb_id) else {
+                return false;
+            };
+            map.value_to_position_near(value, self.model.range, thumb.position).clamp(0., 1.)
+        } else {
+            self.model.range.percentage(value)
+        };
         self.set_thumb_position_internal(thumb_id, position, emit, animate, cx)
     }
 
@@ -181,6 +188,10 @@ impl SliderControl {
             return;
         }
 
+        self.adjust_numeric_value(thumb_id, delta, cx);
+    }
+
+    pub(super) fn adjust_numeric_value(&mut self, thumb_id: ThumbId, delta: f32, cx: &mut Context<Self>) {
         let current = self.thumb_value(thumb_id).unwrap_or(self.model.range.start);
         let next = if self.model.wrapping
             && self.model.allowed_intervals.is_empty()
@@ -191,7 +202,9 @@ impl SliderControl {
             step_allowed_value(current, delta, &self.model.allowed_intervals, self.model.range, self.model.step)
         };
 
-        if self.set_thumb_value_internal(thumb_id, next, true, true, cx) {
+        // Match angular keyboard steps at the wrap seam.
+        let animate = !(self.model.wrapping && self.model.keyboard_position_step.is_some());
+        if self.set_thumb_value_internal(thumb_id, next, true, animate, cx) {
             cx.emit(SliderEvent::Commit { thumb_id, value: self.thumb_value(thumb_id).unwrap_or(next) });
         }
     }

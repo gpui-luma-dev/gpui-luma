@@ -300,8 +300,8 @@ impl RasterArcDelegate {
 impl ColorArcDelegate for RasterArcDelegate {
     fn paint_domain_track(&self, _context: &ColorArcTrackContext, _bounds: Bounds<Pixels>, _window: &mut Window) {}
 
-    fn get_color_for_context(&self, context: &ColorArcTrackContext, position: f32) -> Hsla {
-        self.color_at_logical_position(logical_position(context.reversed, position))
+    fn get_color_for_context(&self, _context: &ColorArcTrackContext, position: f32) -> Hsla {
+        self.color_at_logical_position(position)
     }
 
     fn raster_cached_image(&self, context: &ColorArcTrackContext, image_size: Size<Pixels>) -> Option<Arc<Image>> {
