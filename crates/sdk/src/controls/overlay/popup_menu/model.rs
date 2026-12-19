@@ -115,6 +115,16 @@ pub struct PopupMenuRenderModel<'a> {
     pub state: InteractionState,
 }
 
+impl PopupMenuRenderModel<'_> {
+    pub(super) fn primary_name(&self) -> &SharedString {
+        self.split_accessibility.primary_label.as_ref().unwrap_or(self.label)
+    }
+
+    pub(super) fn menu_name(&self) -> &SharedString {
+        self.split_accessibility.menu_label.as_ref().unwrap_or_else(|| self.primary_name())
+    }
+}
+
 pub struct PopupMenuBuilder {
     pub(crate) callbacks: crate::infra::callbacks::EventCallbacks<crate::controls::popup_menu::PopupMenuEvent>,
 

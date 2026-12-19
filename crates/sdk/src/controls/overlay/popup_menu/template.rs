@@ -51,8 +51,15 @@ pub type PopupMenuHoverHandler = Box<dyn Fn(&bool, &mut Window, &mut App) + 'sta
 pub type PopupMenuMouseDownHandler = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>;
 pub type PopupMenuMouseUpHandler = Box<dyn Fn(&MouseUpEvent, &mut Window, &mut App) + 'static>;
 
+type PrimaryAction = std::rc::Rc<dyn Fn(&mut Window, &mut App)>;
+type MenuExpansion = std::rc::Rc<dyn Fn(bool, &mut Window, &mut App)>;
+
 /// Optional per-face input handlers; omitted by static template previews.
 pub struct SplitFaceHandlers {
+    /// Perform the primary command directly, independently of pointer handling.
+    pub activate_primary: PrimaryAction,
+    /// Open or close the menu without toggling a newer state.
+    pub set_menu_expanded: MenuExpansion,
     pub primary_hover: PopupMenuHoverHandler,
     pub disclosure_hover: PopupMenuHoverHandler,
     pub primary_down: PopupMenuMouseDownHandler,
@@ -247,7 +254,8 @@ impl PopupMenuTemplate for ThemedPopupMenuTemplate {
             );
             let disclosure = disclosure.root();
             let primary_foreground = primary.color("foreground");
-            let mut action_face = split_primary_face(model)
+            let activate = split_faces.as_ref().map(|faces| faces.activate_primary.clone());
+            let mut action_face = split_primary_face(model, action_click, activate)
                 .bg(primary.color("background"))
                 .h_full()
                 .flex()
@@ -258,7 +266,6 @@ impl PopupMenuTemplate for ThemedPopupMenuTemplate {
                 .py(px(face_look.padding_y))
                 .text_color(primary_foreground)
                 .when(direction == LayoutDirection::RightToLeft, |face| face.flex_row_reverse().text_right())
-                .on_click(action_click)
                 .child(face_content)
                 .when_some(model.end_icon, |face, icon| {
                     face.gap(px(face_look.gap)).child(
@@ -268,7 +275,8 @@ impl PopupMenuTemplate for ThemedPopupMenuTemplate {
                             .child(render_lucide_icon(icon, primary_foreground, icon_size)),
                     )
                 });
-            let mut secondary = split_menu_face(model)
+            let set_expanded = split_faces.as_ref().map(|faces| faces.set_menu_expanded.clone());
+            let mut secondary = split_menu_face(model, trigger_click, set_expanded)
                 .bg(disclosure.color("background"))
                 .flex()
                 .items_center()
@@ -283,8 +291,7 @@ impl PopupMenuTemplate for ThemedPopupMenuTemplate {
                     model.disclosure_progress,
                     disclosure.color_opt("icon").unwrap_or(disclosure.color("foreground")),
                     icon_size,
-                ))
-                .on_click(trigger_click);
+                ));
             if let Some(faces) = split_faces {
                 action_face =
                     action_face.on_hover(faces.primary_hover).on_mouse_down(MouseButton::Left, faces.primary_down);
@@ -346,14 +353,18 @@ impl PopupMenuTemplate for ThemedPopupMenuTemplate {
             .items_stretch()
             .relative()
             .when(model.split, |root| {
-                root.role(gpui::Role::Group).aria_label(model.label.clone()).when(
-                    !model.split_state.primary.disabled,
-                    |root| {
+                let enabled = model.enabled;
+                let invalid = model.split_state.primary.invalid;
+                root.role(gpui::Role::Group)
+                    .when(!model.primary_name().is_empty(), |root| root.aria_label(model.primary_name().clone()))
+                    .a11y_synthetic_children(move |tree| {
+                        split_face_accessibility(tree.parent_node(), enabled, invalid, false)
+                    })
+                    .when(!model.split_state.primary.disabled, |root| {
                         root.when_some(model.split_accessibility.description.clone(), |root, help| {
                             root.aria_description(help)
                         })
-                    },
-                )
+                    })
             })
             .child(trigger);
 
@@ -415,43 +426,73 @@ impl PopupMenuTemplate for ThemedPopupMenuTemplate {
     }
 }
 
-fn split_primary_face(model: &PopupMenuRenderModel<'_>) -> Stateful<Div> {
-    div()
+fn split_primary_face(
+    model: &PopupMenuRenderModel<'_>,
+    click: PopupMenuClickHandler,
+    activate: Option<PrimaryAction>,
+) -> Stateful<Div> {
+    let state = model.split_state.primary;
+    let mut face = div()
         .id("action-face")
         .role(gpui::Role::Button)
-        .aria_label(model.label.clone())
-        .aria_keyshortcuts("Enter Space")
-        .a11y_synthetic_children({
-            let enabled = !model.split_state.primary.disabled;
-            move |builder| split_face_accessibility(builder.parent_node(), enabled, false)
-        })
-        .when(model.enabled && model.split_state.primary.disabled, |face| {
+        .when(!model.primary_name().is_empty(), |face| face.aria_label(model.primary_name().clone()))
+        .a11y_synthetic_children(move |tree| {
+            split_face_accessibility(tree.parent_node(), !state.disabled, state.invalid, false)
+        });
+    if state.disabled {
+        return face.when(model.enabled, |face| {
             face.when_some(model.split_accessibility.primary_disabled_description.clone(), |face, help| {
                 face.aria_description(help)
             })
-        })
+        });
+    }
+    face = face.aria_keyshortcuts("Enter Space").on_click(click);
+    if let Some(activate) = activate {
+        face = face.on_a11y_action(gpui::accesskit::Action::Click, move |_, window, cx| activate(window, cx));
+    }
+    face
 }
 
-fn split_menu_face(model: &PopupMenuRenderModel<'_>) -> Stateful<Div> {
-    div()
+fn split_menu_face(
+    model: &PopupMenuRenderModel<'_>,
+    click: PopupMenuClickHandler,
+    set_expanded: Option<MenuExpansion>,
+) -> Stateful<Div> {
+    use gpui::accesskit::Action;
+    let state = model.split_state.disclosure;
+    let mut face = div()
         .id("secondary-face")
         .role(gpui::Role::Button)
-        .aria_label(model.split_accessibility.menu_label.as_ref().unwrap_or(model.label).clone())
-        .aria_keyshortcuts("ArrowDown ArrowUp")
+        .when(!model.menu_name().is_empty(), |face| face.aria_label(model.menu_name().clone()))
         .aria_expanded(model.open)
-        .a11y_synthetic_children({
-            let enabled = model.enabled;
-            move |builder| split_face_accessibility(builder.parent_node(), enabled, true)
-        })
+        .a11y_synthetic_children(move |tree| {
+            split_face_accessibility(tree.parent_node(), !state.disabled, state.invalid, true)
+        });
+    if state.disabled {
+        return face;
+    }
+    face = face.aria_keyshortcuts("ArrowDown ArrowUp").on_click(click);
+    if let Some(set_expanded) = set_expanded {
+        let expand = !model.open;
+        for action in [Action::Click, if expand { Action::Expand } else { Action::Collapse }] {
+            let set_expanded = set_expanded.clone();
+            face = face.on_a11y_action(action, move |_, window, cx| set_expanded(expand, window, cx));
+        }
+    }
+    face
 }
 
-// GPUI exposes disabled/has-popup through AccessKit's node API.
-fn split_face_accessibility(node: &mut gpui::accesskit::Node, enabled: bool, disclosure: bool) {
+fn split_face_accessibility(node: &mut gpui::accesskit::Node, enabled: bool, invalid: bool, disclosure: bool) {
+    use gpui::accesskit::{Action, HasPopup, Invalid};
     if !enabled {
         node.set_disabled();
+        node.remove_action(Action::Click);
+    }
+    if invalid {
+        node.set_invalid(Invalid::True);
     }
     if disclosure {
-        node.set_has_popup(gpui::accesskit::HasPopup::Menu);
+        node.set_has_popup(HasPopup::Menu);
     }
 }
 
@@ -546,7 +587,10 @@ mod tests {
     fn split_accessibility_uses_app_text_and_only_advertises_available_actions() {
         use crate::controls::split_button::SplitButton;
         use crate::infra::label::UiText;
-        use gpui::{Element, Role, TestAppContext, accesskit::Node};
+        use gpui::{
+            Element, Role, Focusable, TestAppContext,
+            accesskit::{Action, Node},
+        };
         use std::sync::Mutex;
 
         for (enabled, primary, custom) in
@@ -555,10 +599,16 @@ mod tests {
             let mut app = TestAppContext::single();
             let nodes = Arc::new(Mutex::new(None));
             let capture = nodes.clone();
-            let button = app.update(|cx| {
-                let mut builder = SplitButton::new("internal").label("Save").enabled(enabled).primary_enabled(primary);
+            let window = app.update(|cx| {
+                crate::key_handling::bind_default_control_keys(cx);
+                let mut builder = SplitButton::new("internal")
+                    .label("Save")
+                    .enabled(enabled)
+                    .primary_enabled(primary)
+                    .item(crate::infra::menu_item::MenuItem::new("save-as").label("Save as"));
                 if custom {
                     builder = builder
+                        .aria_label(UiText::localized(|_| "حفظ الصفحة".into()))
                         .menu_aria_label(UiText::localized(|_| "خيارات".into()))
                         .aria_description(UiText::localized(|_| "تعليمات".into()))
                         .primary_disabled_description(UiText::localized(|_| "غير متاح".into()));
@@ -568,35 +618,76 @@ mod tests {
                     let mut action = Node::new(Role::Button);
                     let mut menu = Node::new(Role::Button);
                     root.write_a11y_info(&mut group);
-                    split_primary_face(model).write_a11y_info(&mut action);
-                    split_menu_face(model).write_a11y_info(&mut menu);
+                    split_primary_face(model, Box::new(|_, _, _| {}), Some(std::rc::Rc::new(|_, _| {})))
+                        .write_a11y_info(&mut action);
+                    split_menu_face(model, Box::new(|_, _, _| {}), Some(std::rc::Rc::new(|_, _, _| {})))
+                        .write_a11y_info(&mut menu);
                     *capture.lock().unwrap() = Some((group, action, menu));
                     root
                 });
-                cx.open_window(Default::default(), |_, cx| builder.spawn(cx)).unwrap().root(cx).unwrap()
+                cx.open_window(Default::default(), |window, cx| {
+                    let button = builder.spawn(cx);
+                    button.read(cx).focus_handle(cx).focus(window, cx);
+                    button
+                })
+                .unwrap()
             });
+            let button = window.root(&mut app).unwrap();
             button.update(&mut app, |button, cx| button.set_label(UiText::localized(|_| "حفظ".into()), cx));
             app.run_until_parked();
             let (group, action, menu) = nodes.lock().unwrap().take().unwrap();
-            assert_eq!(group.label(), Some("حفظ"));
-            assert_eq!(action.label(), Some("حفظ"));
+            let expected = if custom { "حفظ الصفحة" } else { "حفظ" };
+            assert_eq!(group.label(), Some(expected));
+            assert_eq!(action.label(), Some(expected));
+            assert_eq!(menu.supports_action(Action::Expand), enabled);
+            assert!(!menu.supports_action(Action::Collapse));
+            assert!(!action.supports_action(Action::Expand));
+            assert_eq!(action.supports_action(Action::Click), enabled && primary);
+            assert_eq!(menu.supports_action(Action::Click), enabled);
             assert_eq!(menu.label(), Some(if custom { "خيارات" } else { "حفظ" }));
             assert_eq!(group.description(), (custom && enabled && primary).then_some("تعليمات"));
             assert_eq!(action.description(), (custom && enabled && !primary).then_some("غير متاح"));
+            if enabled {
+                button.update(&mut app, |button, cx| {
+                    button.set_aria_label(None, cx);
+                });
+                app.run_until_parked();
+                let (_, cleared, _) = nodes.lock().unwrap().take().unwrap();
+                assert_eq!(cleared.label(), Some("حفظ"));
+                button.update(&mut app, |button, cx| {
+                    button.set_label("", cx);
+                    button.set_icon(LucideIcon::Save, cx);
+                    button.set_aria_label(Some("Save page".into()), cx);
+                });
+                app.run_until_parked();
+                app.simulate_keystrokes(window.into(), "down");
+                app.run_until_parked();
+                let (group, action, menu) = nodes.lock().unwrap().take().unwrap();
+                assert_eq!(group.label(), Some("Save page"));
+                assert_eq!(action.label(), Some("Save page"));
+                assert_eq!(menu.label(), Some(if custom { "خيارات" } else { "Save page" }));
+                assert_eq!(menu.is_expanded(), Some(true));
+                assert!(menu.supports_action(Action::Collapse));
+                assert!(!menu.supports_action(Action::Expand));
+            }
         }
     }
 
     #[test]
     fn split_faces_expose_independent_disabled_and_menu_semantics() {
         let mut primary = gpui::accesskit::Node::new(gpui::Role::Button);
-        split_face_accessibility(&mut primary, false, false);
+        primary.add_action(gpui::accesskit::Action::Click);
+        split_face_accessibility(&mut primary, false, true, false);
+        assert!(!primary.supports_action(gpui::accesskit::Action::Click));
+        assert_eq!(primary.invalid(), Some(gpui::accesskit::Invalid::True));
         assert!(primary.is_disabled());
         assert_eq!(primary.has_popup(), None);
         let mut disclosure = gpui::accesskit::Node::new(gpui::Role::Button);
-        split_face_accessibility(&mut disclosure, true, true);
+        split_face_accessibility(&mut disclosure, true, true, true);
+        assert_eq!(disclosure.invalid(), Some(gpui::accesskit::Invalid::True));
         assert!(!disclosure.is_disabled());
         assert_eq!(disclosure.has_popup(), Some(gpui::accesskit::HasPopup::Menu));
-        split_face_accessibility(&mut disclosure, false, true);
+        split_face_accessibility(&mut disclosure, false, false, true);
         assert!(disclosure.is_disabled());
     }
 

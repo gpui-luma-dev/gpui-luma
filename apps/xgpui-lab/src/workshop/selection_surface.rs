@@ -1265,6 +1265,20 @@ mod tests {
             assert!(events.contains("Activate") && events.contains("pdf"), "{events}");
             assert!(cx.debug_bounds("menu-row-export").is_none());
         }
+
+        // Switch language with the second submenu command active.
+        cx.simulate_keystrokes("down home down right down");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("menu-row-png").is_some());
+        cx.update(|_, cx| language.select(1, cx));
+        cx.run_until_parked();
+        let parent = cx.debug_bounds("menu-row-export").unwrap();
+        let png = cx.debug_bounds("menu-row-png").unwrap();
+        assert!(png.center().x < parent.center().x);
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        let events = cx.update(|_, cx| side.read(cx).events_text(cx));
+        assert!(events.contains("png") && events.contains("صورة PNG"), "{events}");
     }
 
     #[test]
@@ -1280,6 +1294,25 @@ mod tests {
         cx.run_until_parked();
         let text = cx.update(|_, cx| side.read(cx).events_text(cx));
         assert!(text.contains("Activate") && text.contains("copy"), "acting and choosing are logged: {text}");
+
+        button.update(cx, |button, cx| button.set_primary_enabled(false, cx));
+        cx.run_until_parked();
+        let primary = cx.debug_bounds("workshop-sdk-split-button/primary").unwrap();
+        let disclosure = cx.debug_bounds("workshop-sdk-split-button/disclosure").unwrap();
+        let before = cx.update(|_, cx| side.read(cx).events_text(cx).matches("Activate").count());
+        cx.simulate_click(primary.center(), Default::default());
+        cx.simulate_keystrokes("space");
+        cx.run_until_parked();
+        let after = cx.update(|_, cx| side.read(cx).events_text(cx).matches("Activate").count());
+        assert_eq!(before, after);
+        cx.simulate_click(disclosure.center(), Default::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("menu-row-export").is_some());
+        cx.simulate_keystrokes("home enter");
+        cx.run_until_parked();
+        let events = cx.update(|_, cx| side.read(cx).events_text(cx));
+        assert!(events.contains("duplicate"), "{events}");
+        button.update(cx, |button, cx| button.set_primary_enabled(true, cx));
         pin_and_show_matrix(&side, "pressed", cx);
     }
 

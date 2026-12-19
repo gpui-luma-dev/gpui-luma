@@ -7,6 +7,7 @@ use xgpui_luma::controls::popup_menu::{
     PopupMenuTriggerStyle,
 };
 use xgpui_luma::infra::icon::DisclosureIcons;
+use xgpui_luma::prelude::UiText;
 use xgpui_luma::infra::menu_item::MenuItem;
 use xgpui_luma::infra::presenter::{ControlPresenter, HasPresenter};
 use crate::look::{ShadcnLook, resolve_look_from};
@@ -14,7 +15,7 @@ use crate::size::ShadcnSize;
 
 enum TriggerFace {
     Default,
-    Label(xgpui_luma::prelude::UiText),
+    Label(UiText),
     Icon(ControlIcon),
     Content(ControlPresenter<PopupMenuTriggerModel>),
 }
@@ -40,7 +41,7 @@ pub struct PopupMenu {
     end_icon: Option<ControlIcon>,
     disclosure_icons: Option<DisclosureIcons>,
     face: TriggerFace,
-    aria_label: Option<xgpui_luma::prelude::UiText>,
+    aria_label: Option<UiText>,
     modifiers: Vec<PopupMenuTemplateModifier>,
 }
 
@@ -182,13 +183,13 @@ impl PopupMenu {
         self
     }
 
-    pub fn label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+    pub fn label(mut self, label: impl Into<UiText>) -> Self {
         self.face = TriggerFace::Label(label.into());
         self
     }
 
     /// Name an icon-only or custom menu trigger.
-    pub fn aria_label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
         self.aria_label = Some(label.into());
         self
     }
@@ -348,6 +349,10 @@ pub struct SplitButton {
 
     inner: PopupMenu,
     primary_enabled: bool,
+    invalid: bool,
+    menu_label: Option<UiText>,
+    description: Option<UiText>,
+    primary_disabled_description: Option<UiText>,
     modifiers: Vec<PopupMenuTemplateModifier>,
 }
 
@@ -446,6 +451,10 @@ impl SplitButton {
             callbacks: Default::default(),
             inner: PopupMenu::new(id),
             primary_enabled: true,
+            invalid: false,
+            menu_label: None,
+            description: None,
+            primary_disabled_description: None,
             modifiers: Vec::new(),
         }
     }
@@ -465,8 +474,38 @@ impl SplitButton {
         self
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn label(mut self, label: impl Into<UiText>) -> Self {
         self.inner = self.inner.label(label);
+        self
+    }
+
+    /// Accessible name for the primary button and its group.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.inner = self.inner.aria_label(label);
+        self
+    }
+
+    /// Distinct accessible name for the menu button.
+    pub fn menu_aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.menu_label = Some(label.into());
+        self
+    }
+
+    /// Help for the group when both actions are available.
+    pub fn aria_description(mut self, description: impl Into<UiText>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// Help for the disabled primary action when the menu remains available.
+    pub fn primary_disabled_description(mut self, description: impl Into<UiText>) -> Self {
+        self.primary_disabled_description = Some(description.into());
+        self
+    }
+
+    /// Mark both faces as invalid.
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
         self
     }
 
@@ -568,7 +607,17 @@ impl SplitButton {
             self.inner.into_sdk_builder(look),
         )
         .primary_enabled(self.primary_enabled)
+        .invalid(self.invalid)
         .template(template);
+        if let Some(label) = self.menu_label {
+            builder = builder.menu_aria_label(label);
+        }
+        if let Some(description) = self.description {
+            builder = builder.aria_description(description);
+        }
+        if let Some(description) = self.primary_disabled_description {
+            builder = builder.primary_disabled_description(description);
+        }
         for modifier in self.modifiers {
             builder = builder.with_template_modifier(move |root, model| modifier(root, model));
         }
@@ -640,11 +689,23 @@ mod split_integration_tests {
                 .ghost()
                 .size(ShadcnSize::Sm)
                 .menu_size(ShadcnSize::Lg)
-                .label("Save")
+                .label(UiText::localized(|_| "Save".into()))
+                .aria_label(UiText::localized(|_| "حفظ".into()))
+                .menu_aria_label("Options")
+                .aria_description("Help")
+                .primary_disabled_description("Unavailable")
+                .invalid(true)
                 .primary_enabled(false)
                 .full_width(true)
                 .items([MenuItem::new("alternate")])
                 .with_template_modifier(move |root, model| {
+                    assert_eq!(model.label.as_ref(), "Save");
+                    let names = &model.split_accessibility;
+                    assert_eq!(names.primary_label.as_deref(), Some("حفظ"));
+                    assert_eq!(names.menu_label.as_deref(), Some("Options"));
+                    assert_eq!(names.description.as_deref(), Some("Help"));
+                    assert_eq!(names.primary_disabled_description.as_deref(), Some("Unavailable"));
+                    assert!(model.split_state.primary.invalid && model.split_state.disclosure.invalid);
                     capture.lock().unwrap().push((
                         model.split,
                         model.split_state.primary.disabled,

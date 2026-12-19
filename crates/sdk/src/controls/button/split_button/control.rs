@@ -65,6 +65,11 @@ impl SplitButton {
         self.popup.update(cx, |popup, cx| popup.set_label(label, cx));
         cx.notify();
     }
+    /// Override the primary and group name, or clear it to follow the visible title.
+    pub fn set_aria_label(&mut self, label: Option<crate::infra::label::UiText>, cx: &mut Context<Self>) {
+        self.popup.update(cx, |popup, cx| popup.set_aria_label(label, cx));
+        cx.notify();
+    }
     pub fn set_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
         self.popup.update(cx, |popup, cx| popup.set_enabled(enabled, cx));
         cx.notify();

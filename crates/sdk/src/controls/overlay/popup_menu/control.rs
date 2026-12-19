@@ -273,7 +273,8 @@ impl PopupMenu {
             without_elevation: self.model.without_elevation,
             split: self.model.split,
             split_accessibility: crate::controls::split_button::SplitButtonAccessibility {
-                menu_label: self.model.menu_aria_label.as_ref().map(|text| text.resolve(cx)),
+                primary_label: self.model.aria_label.as_ref().map(|text| text.resolve(cx)).filter(|s| !s.is_empty()),
+                menu_label: self.model.menu_aria_label.as_ref().map(|text| text.resolve(cx)).filter(|s| !s.is_empty()),
                 description: self.model.split_description.as_ref().map(|text| text.resolve(cx)),
                 primary_disabled_description: self
                     .model
@@ -357,7 +358,24 @@ impl PopupMenu {
                     let _ = owner.update(cx, |menu, cx| menu.set_submenu_expanded(id, expand, cx));
                 }),
             }),
-            split_faces: Some(super::template::SplitFaceHandlers {
+            split_faces: self.model.split.then(|| super::template::SplitFaceHandlers {
+                activate_primary: {
+                    let owner = cx.weak_entity();
+                    std::rc::Rc::new(move |window, cx| {
+                        let _ = owner.update(cx, |menu, cx| {
+                            if menu.model.enabled && menu.model.primary_enabled {
+                                menu.focus_handle(cx).focus(window, cx);
+                                menu.activate_primary(cx);
+                            }
+                        });
+                    })
+                },
+                set_menu_expanded: {
+                    let owner = cx.weak_entity();
+                    std::rc::Rc::new(move |expanded, window, cx| {
+                        let _ = owner.update(cx, |menu, cx| menu.set_expanded(expanded, window, cx));
+                    })
+                },
                 primary_hover: Box::new(cx.listener(|this, hovered, _, cx| {
                     this.split_state.primary.hovered = *hovered;
                     cx.notify();
@@ -866,13 +884,7 @@ impl PopupMenu {
             crate::infra::menu_item::MenuItem::resolve_labels(&mut self.model.items, cx);
         }
         let model = self.render_model(window, &label, cx);
-        let name = model
-            .split_accessibility
-            .menu_label
-            .clone()
-            .or_else(|| self.model.aria_label.as_ref().map(|name| name.resolve(cx)))
-            .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| label.clone());
+        let name = model.menu_name().clone();
         let handlers = self.template_handlers(name.clone(), cx);
         let root = self.model.template.render(&model, handlers, window, cx);
         let root = self.attachments.render(root, tip_state, cx);

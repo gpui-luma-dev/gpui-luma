@@ -163,3 +163,58 @@ fn trigger_and_submenu_follow_localized_names_and_enabled_state(cx: &mut TestApp
         assert!(!disabled.supports_action(Action::Expand) && !disabled.supports_action(Action::Click));
     });
 }
+
+#[gpui::test]
+fn split_actions_keep_focus_and_recheck_each_face_before_dispatch(cx: &mut TestAppContext) {
+    use crate::infra::trigger::TriggerOpenOn;
+    use std::{cell::Cell, rc::Rc};
+    let (popup, cx) = cx.add_window_view(|window, cx| {
+        window.activate_window();
+        PopupMenu::from_builder(
+            PopupMenu::new("split")
+                .split()
+                .open_on(TriggerOpenOn::Press)
+                .motion_enabled(false)
+                .items([MenuItem::new("disabled").enabled(false), MenuItem::new("save")]),
+            cx,
+        )
+    });
+    let activated = Rc::new(Cell::new(0));
+    let _subscription = cx.update(|_, cx| {
+        let activated = activated.clone();
+        cx.subscribe(&popup, move |_, event: &PopupMenuEvent, _| {
+            if matches!(event, PopupMenuEvent::Activate) {
+                activated.set(activated.get() + 1);
+            }
+        })
+    });
+    let faces = popup.update(cx, |popup, cx| popup.template_handlers("Save".into(), cx).split_faces.unwrap());
+    cx.update(|window, cx| (faces.activate_primary)(window, cx));
+    assert_eq!(activated.get(), 1);
+    popup.update(cx, |popup, cx| popup.set_primary_enabled(false, cx));
+    cx.update(|window, cx| {
+        (faces.activate_primary)(window, cx);
+        (faces.set_menu_expanded)(true, window, cx);
+        (faces.set_menu_expanded)(true, window, cx);
+        let popup = popup.read(cx);
+        assert!(popup.focus_handle(cx).is_focused(window));
+        assert!(popup.lifecycle.is_open());
+        assert_eq!(popup.menu_state.active_path(), Some(MenuPath::Root(1)));
+    });
+    assert_eq!(activated.get(), 1);
+    cx.update(|window, cx| {
+        (faces.set_menu_expanded)(false, window, cx);
+        assert!(!popup.read(cx).lifecycle.is_open());
+        assert!(popup.read(cx).focus_handle(cx).is_focused(window));
+    });
+    popup.update(cx, |popup, cx| {
+        popup.set_primary_enabled(true, cx);
+        popup.set_enabled(false, cx);
+    });
+    cx.update(|window, cx| {
+        (faces.activate_primary)(window, cx);
+        (faces.set_menu_expanded)(true, window, cx);
+        assert!(!popup.read(cx).lifecycle.is_open());
+    });
+    assert_eq!(activated.get(), 1);
+}

@@ -12,7 +12,9 @@ use super::{SplitButton, SplitButtonEvent, SplitButtonTriggerModel, SplitButtonT
 /// Localized accessibility text for the current render of a split trigger.
 #[derive(Clone, Debug, Default)]
 pub struct SplitButtonAccessibility {
-    /// The menu button inherits the primary title when this is absent.
+    /// Override for the primary button and group. An absent name follows the visible title.
+    pub primary_label: Option<SharedString>,
+    /// The menu button inherits the primary accessible name when this is absent.
     pub menu_label: Option<SharedString>,
     /// Keyboard help for the group when both actions are available.
     pub description: Option<SharedString>,
@@ -174,7 +176,11 @@ impl SplitButtonBuilder {
     pub fn label(self, label: impl Into<crate::infra::label::UiText>) -> Self {
         self.map_popup(|popup| popup.label(label))
     }
-    /// Accessible name for the menu button. Defaults to the primary title.
+    /// Name the primary action and group without replacing the visible title or presenter.
+    pub fn aria_label(self, label: impl Into<crate::infra::label::UiText>) -> Self {
+        self.map_popup(|popup| popup.aria_label(label))
+    }
+    /// Accessible name for the menu button. Defaults to the primary accessible name.
     pub fn menu_aria_label(mut self, label: impl Into<crate::infra::label::UiText>) -> Self {
         self.model.popup.menu_aria_label = Some(label.into());
         self

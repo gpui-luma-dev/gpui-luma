@@ -1049,8 +1049,18 @@ SplitButton::new("save")
     .spawn(cx)
 ```
 
-The primary title names the group and both buttons by default. Supply
-`menu_aria_label` for a distinct menu name. The group description applies
+The primary title names the group and both buttons by default. Use
+`.aria_label(msg_save_page())` for an icon-only or custom primary face.
+The group and menu inherit that name. Supply `.menu_aria_label(...)` for
+a distinct menu name. Clear the primary override with
+`set_aria_label(None, cx)` to follow the visible title again.
+
+The primary button exposes activation. The menu button exposes click
+and either expand or collapse. Disabling the primary button leaves the
+menu available. Disabling the control removes both sets of actions.
+Invalid state applies to the group and both buttons.
+
+The group description applies
 when both buttons are enabled. When only the primary action is disabled,
 its own description can explain how to open the menu. The SDK supplies
 the roles, keyboard shortcuts and expanded state. Help text is optional.
@@ -1538,6 +1548,10 @@ content without changing what callbacks receive.
   spoken instructions that used to be built into the template. Direct
   `PopupMenuRenderModel` and `SplitButtonRenderModel` literals need
   `split_accessibility: Default::default()` or explicit resolved text.
+  Existing `SplitButtonAccessibility` literals can use `primary_label: None`.
+  Custom templates constructing `SplitFaceHandlers` must supply
+  `activate_primary` and `set_menu_expanded`. Forward the supplied handlers
+  when wrapping a template. Static previews can keep `split_faces: None`.
 - Supply `.label(...)` on menu triggers, context targets and built-in rows that
   need text. Custom `SelectorItemLike` and `SelectionPanelItemLike` implementations
   should implement `label()` when they need a plain label. Omitted labels are
