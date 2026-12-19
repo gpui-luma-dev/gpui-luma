@@ -88,6 +88,33 @@ The SDK and Radix helper now accept `UiText` and share the same renderer.
 Literal strings, existing SVG paths and the returned `Div` still work.
 Build callouts on the UI thread. Serialization is unchanged.
 
+## Card
+
+```rust
+Card::new()
+    .title(msg_card_title())
+    .description(msg_card_description())
+    .child(custom_content())
+```
+
+The SDK and Shadcn resolve the two optional header fields independently.
+Each wraps and aligns to the app language. Omitting both removes the header
+and its spacing. A custom Shadcn header takes precedence. The app controls
+the contents and layout of the body.
+
+```lss
+card { footer_position = { ltr: right, rtl: left } }
+```
+
+Shadcn positions its existing footer as a unit. Its children keep their
+order. To pin it to a physical side, set `left` or `right`. The SDK's
+`card::header` and `card::footer` helpers let looks share this layout.
+Pass a style resolved for the current reading direction. The app-lab Card
+page uses the same footer helper for its status badge.
+
+Strings still work. Build cards on the UI thread because localized
+`UiText` can retain a message. Serialization is unchanged.
+
 ## Text Field
 
 ```rust

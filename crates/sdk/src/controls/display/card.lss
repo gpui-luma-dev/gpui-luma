@@ -4,6 +4,9 @@
 
 /// A passive content surface.
 card {
+  /// Side of the footer slot. A fixed side overrides the app's reading direction.
+  footer_position: inline_position = { ltr: right, rtl: left }
+
   /// Space between the header, body and footer; between the title and description; between body items.
   section_gap: length = exact(metrics.control.gap)
   header_gap: length = exact(max(metrics.control.gap / 2, 2))

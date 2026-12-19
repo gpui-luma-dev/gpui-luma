@@ -2,7 +2,6 @@
 
 use crate::controls::button::ControlIcon;
 use crate::infra::label::{ReadingDirection, UiText};
-use crate::infra::popup_placement::LayoutDirection;
 use crate::style::{
     PartRead, StyleBinding,
     lss::{InlinePosition, Prop},
@@ -81,31 +80,13 @@ impl IntoElement for Callout {
 struct CalloutContent(Callout);
 
 impl RenderOnce for CalloutContent {
-    fn render(self, window: &mut gpui::Window, cx: &mut gpui::App) -> impl IntoElement {
+    fn render(self, _: &mut gpui::Window, cx: &mut gpui::App) -> impl IntoElement {
         let Callout { text, icon, styled } = self.0;
         let direction = ReadingDirection::of(cx);
         let resolved = styled.binding.reading_direction(direction).resolve(&[], 1.);
         let root = resolved.root();
         let icon_right = root.get(Prop::new("icon_position")) == Some(InlinePosition::Right);
-        let text = text.resolve(cx);
-        // GPUI's flat lines use physical edges. Parley maps left/right to paragraph
-        // start/end, so RTL paragraphs need the opposite value for the same edge.
-        let rtl_paragraph = window.text_system().paragraph_support().supports_bidi()
-            && unicode_bidi::get_base_direction_full(text.as_ref()) == unicode_bidi::Direction::Rtl;
-        let align_right = direction == LayoutDirection::RightToLeft;
-        let message = div()
-            .debug_selector(|| "callout-text".into())
-            .min_w(px(0.))
-            .flex_1()
-            .whitespace_normal()
-            .map(|message| {
-                if align_right != rtl_paragraph {
-                    message.text_right()
-                } else {
-                    message.text_left()
-                }
-            })
-            .child(text);
+        let message = div().debug_selector(|| "callout-text".into()).min_w(px(0.)).flex_1().child(super::Message(text));
         div()
             .flex()
             .items_start()
@@ -133,6 +114,7 @@ impl RenderOnce for CalloutContent {
 #[cfg(all(test, feature = "test-support"))]
 mod element_tests {
     use gpui::{Context, Render, TestAppContext, Window};
+    use crate::infra::popup_placement::LayoutDirection;
 
     use super::*;
 

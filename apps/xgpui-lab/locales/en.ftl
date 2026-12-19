@@ -149,3 +149,8 @@ badge-upgrade = Upgrade
 badge-legacy = Legacy
 
 callout-shipping-delay = Deliveries to your region may take longer this week. Check your tracking link for updates.
+
+card-title = Home delivery preferences for upcoming orders
+card-description = Choose a delivery day. We'll send you an email when your order ships.
+card-day = Every Thursday
+card-status = Saved

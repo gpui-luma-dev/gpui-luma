@@ -19,32 +19,31 @@ use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
 use crate::size::ShadcnSize;
+use xgpui_luma::controls::card;
+use xgpui_luma::infra::label::{ReadingDirection, UiText};
+use xgpui_luma::infra::popup_placement::LayoutDirection;
+use xgpui_luma::style::lss::Resolved;
 use xgpui_luma::theme::LumaTextStyle;
 use xgpui_luma::theme::observe_theme_revision;
 
 use crate::look::ShadcnLook;
 
-#[derive(Clone, Debug)]
-pub struct CardLook {
+struct CardLook {
+    style: Arc<Resolved>,
     pub background: Hsla,
     pub border: Hsla,
-    pub title_color: Hsla,
-    pub description_color: Hsla,
     pub body_color: Hsla,
     pub shadow: Vec<BoxShadow>,
     pub radius: f32,
     pub padding: f32,
     pub section_gap: f32,
-    pub header_gap: f32,
     pub body_gap: f32,
-    pub title: LumaTextStyle,
-    pub description: LumaTextStyle,
     pub body: LumaTextStyle,
     pub font_family: SharedString,
 }
 
 /// The card from `.lss` (`style/card.lss`) at `size`.
-pub fn card_look(theme: &ShadcnLook, size: ShadcnSize) -> CardLook {
+fn card_look(theme: &ShadcnLook, size: ShadcnSize, direction: LayoutDirection) -> CardLook {
     let look = theme.clone();
     let binding = xgpui_luma::style::StyleBinding::new(
         "card",
@@ -56,24 +55,20 @@ pub fn card_look(theme: &ShadcnLook, size: ShadcnSize) -> CardLook {
         binding
     };
     use xgpui_luma::style::PartRead;
-    let resolved = xgpui_luma::controls::card::StyledCard::new(binding).resolve();
+    let resolved = card::StyledCard::new(binding.reading_direction(direction)).resolve();
     let card = resolved.root();
     CardLook {
         background: card.color("background"),
         border: card.color("border"),
-        title_color: resolved.part(xgpui_luma::style::lss::PartId::new("title")).color("foreground"),
-        description_color: resolved.part(xgpui_luma::style::lss::PartId::new("description")).color("foreground"),
         body_color: card.color("foreground"),
         shadow: card.box_shadow(),
         radius: card.number("radius"),
         padding: card.number("padding_x"),
         section_gap: card.number("section_gap"),
-        header_gap: card.number("header_gap"),
         body_gap: card.number("body_gap"),
-        title: resolved.part(xgpui_luma::style::lss::PartId::new("title")).typography(14.0, 20.0),
-        description: resolved.part(xgpui_luma::style::lss::PartId::new("description")).typography(14.0, 20.0),
         body: card.typography(14.0, 20.0),
         font_family: card.font_family_name(),
+        style: resolved,
     }
 }
 
@@ -83,8 +78,8 @@ pub type CardElementRenderer = Arc<dyn Fn(&mut Window, &mut App) -> AnyElement +
 struct ShadcnCardConfig {
     id: SharedString,
     size: ShadcnSize,
-    title: Option<SharedString>,
-    description: Option<SharedString>,
+    title: Option<UiText>,
+    description: Option<UiText>,
     header: Option<CardElementRenderer>,
     body: Vec<CardElementRenderer>,
     footer: Option<CardElementRenderer>,
@@ -133,12 +128,14 @@ impl Card {
         self
     }
 
-    pub fn title(mut self, title: impl Into<SharedString>) -> Self {
+    /// Set the default header’s literal or localized title. A custom header takes precedence.
+    pub fn title(mut self, title: impl Into<UiText>) -> Self {
         self.config.title = Some(title.into());
         self
     }
 
-    pub fn description(mut self, description: impl Into<SharedString>) -> Self {
+    /// Set the default header’s literal or localized description. A custom header takes precedence.
+    pub fn description(mut self, description: impl Into<UiText>) -> Self {
         self.config.description = Some(description.into());
         self
     }
@@ -223,7 +220,7 @@ impl Render for ShadcnCard {
 }
 
 fn render_card(look: &ShadcnLook, config: &ShadcnCardConfig, window: &mut Window, cx: &mut App) -> Stateful<Div> {
-    let card_look = card_look(look, config.size);
+    let card_look = card_look(look, config.size, ReadingDirection::of(cx));
 
     let mut root = div()
         .id(config.id.clone())
@@ -254,32 +251,8 @@ fn render_card(look: &ShadcnLook, config: &ShadcnCardConfig, window: &mut Window
 
     if let Some(header) = &config.header {
         root = root.child(header(window, cx));
-    } else if config.title.is_some() || config.description.is_some() {
-        let mut header = div().w_full().flex().flex_col().gap(px(card_look.header_gap));
-
-        if let Some(title) = &config.title {
-            header = header.child(
-                div()
-                    .text_size(px(card_look.title.size))
-                    .line_height(px(card_look.title.line_height))
-                    .font_weight(card_look.title.weight)
-                    .text_color(card_look.title_color)
-                    .child(title.clone()),
-            );
-        }
-
-        if let Some(description) = &config.description {
-            header = header.child(
-                div()
-                    .text_size(px(card_look.description.size))
-                    .line_height(px(card_look.description.line_height))
-                    .font_weight(card_look.description.weight)
-                    .text_color(card_look.description_color)
-                    .child(description.clone()),
-            );
-        }
-
-        root = root.child(header);
+    } else {
+        root = root.children(card::header(&card_look.style, config.title.clone(), config.description.clone()));
     }
 
     if !config.body.is_empty() {
@@ -297,15 +270,7 @@ fn render_card(look: &ShadcnLook, config: &ShadcnCardConfig, window: &mut Window
     }
 
     if let Some(footer) = &config.footer {
-        root = root.child(
-            div()
-                .w_full()
-                .flex()
-                .items_center()
-                .justify_end()
-                .text_color(card_look.body_color)
-                .child(footer(window, cx)),
-        );
+        root = root.child(card::footer(&card_look.style, footer(window, cx)));
     }
 
     root
@@ -322,7 +287,8 @@ mod tests {
     use crate::look::ShadcnLook;
     use crate::tokens::ShadcnToken;
 
-    use super::card_look;
+    use super::{LayoutDirection, card_look};
+    use xgpui_luma::style::{PartRead, lss::PartId};
 
     fn sample_look() -> ShadcnLook {
         ShadcnLook::from_css_str(
@@ -368,18 +334,82 @@ mod tests {
         .expect("look")
     }
 
+    #[cfg(feature = "test-support")]
+    #[test]
+    fn retained_header_updates_and_custom_slots_keep_their_contents() {
+        use super::{Card, ReadingDirection, ShadcnCard, UiText};
+        use gpui::{Context, Entity, Render, TestAppContext, Window, div, prelude::*, px};
+
+        struct Host(Entity<ShadcnCard>, ShadcnLook);
+        impl Render for Host {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let custom = Card::new("custom")
+                    .look(&self.1)
+                    .title(UiText::localized(|_| panic!("custom header replaces the default")))
+                    .header(|_, _| div().debug_selector(|| "custom-header".into()).child("Custom").into_any_element())
+                    .render(window, cx);
+                div().w(px(300.)).child(self.0.clone()).child(custom)
+            }
+        }
+        let mut app = TestAppContext::single();
+        let (_, cx) = app.add_window_view(|_, cx| {
+            let look = sample_look();
+            let title = UiText::localized(|cx| match ReadingDirection::of(cx) {
+                LayoutDirection::LeftToRight => "Delivery".into(),
+                LayoutDirection::RightToLeft => "تفضيلات\nالتوصيل".into(),
+            });
+            let card = Card::new("shipping")
+                .look(&look)
+                .title(title)
+                .description("Details")
+                .child_render(|_, _| div().debug_selector(|| "custom-body".into()).child("Body").into_any_element())
+                .footer(|_, _| {
+                    div()
+                        .debug_selector(|| "custom-footer".into())
+                        .w(px(80.))
+                        .flex()
+                        .child(div().debug_selector(|| "first".into()).size(px(10.)))
+                        .child(div().debug_selector(|| "second".into()).size(px(10.)))
+                        .into_any_element()
+                })
+                .spawn(cx);
+            Host(card, look)
+        });
+        cx.run_until_parked();
+        let height = cx.debug_bounds("card-title").unwrap().size.height;
+        let body = cx.debug_bounds("custom-body").unwrap();
+        for rtl in [false, true] {
+            if rtl {
+                cx.update(|_, cx| {
+                    cx.set_global(LayoutDirection::RightToLeft);
+                    cx.refresh_windows();
+                });
+                cx.run_until_parked();
+            }
+            assert!(cx.debug_bounds("custom-header").is_some());
+            assert_eq!(cx.debug_bounds("card-title").unwrap().size.height > height, rtl);
+            assert_eq!(cx.debug_bounds("custom-body").unwrap().left(), body.left());
+            let footer = cx.debug_bounds("custom-footer").unwrap();
+            assert_eq!(footer.center().x < body.center().x, rtl);
+            assert!(cx.debug_bounds("first").unwrap().left() < cx.debug_bounds("second").unwrap().left());
+        }
+    }
+
     #[test]
     fn card_resolves_stylesheet_shadow() {
-        let look = card_look(&sample_look(), ShadcnSize::Md);
+        let look = card_look(&sample_look(), ShadcnSize::Md, LayoutDirection::LeftToRight);
         assert!(!look.shadow.is_empty());
     }
 
     #[test]
     fn card_uses_card_tokens() {
         let shadcn = sample_look();
-        let look = card_look(&shadcn, ShadcnSize::Md);
+        let look = card_look(&shadcn, ShadcnSize::Md, LayoutDirection::LeftToRight);
 
         crate::assert_close(look.background, shadcn.color(ShadcnToken::Card));
-        crate::assert_close(look.title_color, shadcn.color(ShadcnToken::CardForeground));
+        crate::assert_close(
+            look.style.part(PartId::new("title")).color("foreground"),
+            shadcn.color(ShadcnToken::CardForeground),
+        );
     }
 }
