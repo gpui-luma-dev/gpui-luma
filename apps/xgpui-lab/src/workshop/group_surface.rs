@@ -10,7 +10,8 @@ use xgpui_luma::controls::control_group::{
     ControlGroupRenderModel, ControlGroupStateMode, ControlGroupTemplate, ControlGroupTemplateHandlers,
 };
 use xgpui_luma::controls::switch::Switch;
-use xgpui_luma::prelude::HasPresenter;
+use xgpui_luma::prelude::{HasPresenter, Label};
+use super::choice_labels::messages::*;
 use xgpui_luma_look_radix::RadixSize;
 
 use super::state_icons::icon_in_text_color;
@@ -18,28 +19,38 @@ use super::surface_control::StateSet;
 use super::surface_page::ControlSide;
 use crate::theme::Look;
 
-/// The items, with ascenders and descenders.
-pub(super) const ITEMS: [(&str, &str); 3] = [("left", "Left"), ("center", "Center"), ("right", "Right")];
-/// The item the "Disabled item" option disables.
 const DISABLED_ITEM: &str = "right";
 
-/// The items, one of them disabled when the option says so.
-pub(super) fn items(disabled_item: bool) -> [ControlGroupItem; 3] {
-    ITEMS.map(|(id, label)| ControlGroupItem::new(id).label(label).enabled(!(disabled_item && id == DISABLED_ITEM)))
+pub(super) enum AlignmentContent {
+    Icons,
+    Label,
+    LabelWithDescription,
 }
 
-/// An item's content: its label, or its alignment icon.
-pub(super) fn content(item: &ControlGroupItem, icons: bool) -> AnyElement {
+/// Toggle Group and Segmented use the same messages and stable alignment IDs.
+pub(super) fn alignment_items(content: AlignmentContent, disabled_item: bool) -> [ControlGroupItem; 3] {
+    [
+        ("left", msg_align_left(), msg_align_left_description()),
+        ("center", msg_align_center(), msg_align_center_description()),
+        ("right", msg_align_right(), msg_align_right_description()),
+    ]
+    .map(|(id, title, description)| {
+        let item = ControlGroupItem::new(id).enabled(!(disabled_item && id == DISABLED_ITEM));
+        match content {
+            AlignmentContent::Icons => item.aria_label(title),
+            AlignmentContent::Label => item.label(title),
+            AlignmentContent::LabelWithDescription => item.label(Label::new(title).description(description)),
+        }
+    })
+}
+
+pub(super) fn alignment_icon(item: &ControlGroupItem) -> AnyElement {
     let id = item.id().clone();
-    let content = if icons {
-        icon_in_text_color(match id.as_ref() {
-            "left" => Icon::TextAlignStart,
-            "center" => Icon::TextAlignCenter,
-            _ => Icon::TextAlignEnd,
-        })
-    } else {
-        div().child(ControlGroupItemLike::label(item).clone()).into_any_element()
-    };
+    let content = icon_in_text_color(match id.as_ref() {
+        "left" => Icon::TextAlignStart,
+        "center" => Icon::TextAlignCenter,
+        _ => Icon::TextAlignEnd,
+    });
     div().debug_selector(move || format!("group-item-{id}")).child(content).into_any_element()
 }
 
@@ -60,7 +71,12 @@ pub(super) fn item_state(
 /// The item the group's focus is on: its active one, else the first that is on, else the first.
 pub(super) fn active_item(group: &ControlGroup<ControlGroupItem>, cx: &App) -> SharedString {
     let group = group.read(cx);
-    group.active_id().or_else(|| group.selected_id()).cloned().unwrap_or_else(|| ITEMS[0].0.into())
+    group
+        .active_id()
+        .or_else(|| group.selected_id())
+        .or_else(|| group.items().first().map(ControlGroupItemLike::id))
+        .cloned()
+        .unwrap_or_default()
 }
 
 /// An option: a small one-of toggle group of `choices` (id, label), starting at `selected`, calling `pick`.

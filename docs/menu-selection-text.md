@@ -115,6 +115,29 @@ Shadcn’s `RadioGroup::horizontal(id)` for a horizontal group.
 `layout()` and `items()` for read-only previews. IDs, events and serialized
 data are unchanged.
 
+## Segmented Control
+
+```rust
+radio_group::horizontal("alignment")
+    .aria_label(msg_alignment())
+    .items([
+        RadioGroupItem::new("left").label(msg_align_left()),
+        RadioGroupItem::new("center")
+            .label(Label::new(msg_align_center()).description(msg_align_center_description())),
+        RadioGroupItem::new("right").label(msg_align_right()),
+    ])
+    .selected("center")
+    .template(segmented_template(StyledSegmented::sdk()))
+    .spawn(cx);
+```
+
+The segmented template displays one line per option. It exposes the full
+title and optional description to assistive technology. For custom icons,
+supply `.aria_label()` on each item. Horizontal radio groups and segmented
+controls share equal-width columns and mirror in RTL. Left and Right follow
+the displayed segments. Home and End use logical order. A language change
+preserves the focused and selected IDs.
+
 ## Popup Menu
 
 ```rust

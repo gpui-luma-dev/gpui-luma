@@ -81,25 +81,49 @@ where
         let geometry = RadioGroupGeometry::from_binding(&binding);
         let rows = render_radio_button_rows(model, handlers, &button_template, &geometry, window, cx);
         let rtl = ReadingDirection::of(cx) == LayoutDirection::RightToLeft;
-        let root = div()
-            .id(model.id.clone())
-            .when(model.selection_mode != ControlSelectionMode::Multiple, |root| root.role(gpui::Role::RadioGroup));
         match model.layout {
-            ControlGroupLayout::Vertical => root
+            ControlGroupLayout::Vertical => radio_group_root(model)
                 .flex()
                 .flex_col()
                 .gap(px(geometry.vertical_gap))
                 .when_else(rtl, |col| col.items_end(), |col| col.items_start())
                 .children(rows),
-            // Equal tracks measure the widest translated option when the group sizes to content.
-            ControlGroupLayout::Horizontal => root
-                .grid()
-                .grid_cols(u16::try_from(rows.len()).unwrap_or(u16::MAX).max(1))
-                .items_start()
-                .gap(px(geometry.horizontal_gap))
-                .children(rows),
+            ControlGroupLayout::Horizontal => {
+                horizontal_radio_group(model).items_start().gap(px(geometry.horizontal_gap)).children(rows)
+            }
         }
     })
+}
+
+fn radio_group_root<T: ControlGroupItemLike>(model: &ControlGroupRenderModel<'_, T>) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(model.id.clone())
+        .when(model.selection_mode != ControlSelectionMode::Multiple, |root| root.role(gpui::Role::RadioGroup))
+}
+
+/// Equal columns measure the widest translated option when the group sizes to content.
+pub(crate) fn horizontal_radio_group<T: ControlGroupItemLike>(
+    model: &ControlGroupRenderModel<'_, T>,
+) -> gpui::Stateful<gpui::Div> {
+    radio_group_root(model)
+        .grid()
+        .grid_cols(u16::try_from(model.items.len()).unwrap_or(u16::MAX).max(1))
+}
+
+/// Preserve logical order for focus and accessibility while placing the first item on the right in RTL.
+pub(crate) fn horizontal_radio_item<T: ControlGroupItemLike>(
+    row: gpui::Stateful<gpui::Div>,
+    item: &ControlGroupItemRenderModel<'_, T>,
+    cx: &App,
+) -> gpui::Stateful<gpui::Div> {
+    let row = radio_accessibility(row, item, cx);
+    if item.label.direction == LayoutDirection::RightToLeft
+        && let Ok(column) = i16::try_from(item.sibling_count - item.index)
+    {
+        row.row_start(1).col_start(column)
+    } else {
+        row
+    }
 }
 
 pub fn radio_group_button_item_element_template<T>(
@@ -222,15 +246,11 @@ where
         .into_iter()
         .zip(&model.items)
         .map(|(row, item)| {
-            let mut row = radio_accessibility(row, item, cx);
-            if model.layout == ControlGroupLayout::Horizontal {
-                // Position columns visually without reversing the order used by focus and accessibility.
-                if item.label.direction == LayoutDirection::RightToLeft
-                    && let Ok(column) = i16::try_from(item.sibling_count - item.index)
-                {
-                    row = row.row_start(1).col_start(column).justify_end();
-                }
-            }
+            let row = match model.layout {
+                ControlGroupLayout::Horizontal => horizontal_radio_item(row, item, cx)
+                    .when(item.label.direction == LayoutDirection::RightToLeft, |row| row.justify_end()),
+                ControlGroupLayout::Vertical => radio_accessibility(row, item, cx),
+            };
             row.into_any_element()
         })
         .collect()

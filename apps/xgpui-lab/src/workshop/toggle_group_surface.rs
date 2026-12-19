@@ -23,8 +23,7 @@ use xgpui_luma::theme::MetricTokens;
 
 use super::choice_labels::{language_picker, messages::*};
 use crate::lab_controls::{Choice, labels};
-use xgpui_luma::prelude::Label;
-use super::group_surface::{self, StillGroup};
+use super::group_surface::{self, AlignmentContent, StillGroup};
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
 use crate::theme::Look;
@@ -44,21 +43,14 @@ struct Setup {
 
 impl Setup {
     fn items(&self) -> [ControlGroupItem; 3] {
-        [
-            ("left", msg_align_left(), msg_align_left_description()),
-            ("center", msg_align_center(), msg_align_center_description()),
-            ("right", msg_align_right(), msg_align_right_description()),
-        ]
-        .map(|(id, title, description)| {
-            let item = ControlGroupItem::new(id).enabled(!(self.disabled_item && id == "right"));
-            if self.icons {
-                item.aria_label(title)
-            } else if self.details {
-                item.label(Label::new(title).description(description))
-            } else {
-                item.label(title)
-            }
-        })
+        let content = if self.icons {
+            AlignmentContent::Icons
+        } else if self.details {
+            AlignmentContent::LabelWithDescription
+        } else {
+            AlignmentContent::Label
+        };
+        group_surface::alignment_items(content, self.disabled_item)
     }
 
     /// The SDK toggle face from `theme` (the SDK's own until the page binds one), with a label or an icon.
@@ -68,7 +60,7 @@ impl Setup {
             None => default_toggle_template(),
         };
         if self.icons {
-            return animated_toggle_button_item_template(face, false, |item| group_surface::content(item, true));
+            return animated_toggle_button_item_template(face, false, group_surface::alignment_icon);
         }
         let labeled = control_group::labeled_toggle_button_item_template::<ControlGroupItem>(face);
         Arc::new(move |item, window, cx| {

@@ -1,7 +1,11 @@
 //! The segmented choice read from `.lss` (issue #285): `segmented.lss`, and its presentation for a
 //! radio group (issue #409): one track holding equal segments, the chosen one marked.
 
-use crate::controls::control_group::{ControlGroupItemHandlerExt, ControlGroupItemLike, ControlGroupTemplate};
+use crate::controls::control_group::{
+    ControlGroupItemHandlerExt, ControlGroupItemLike, ControlGroupTemplate, ControlGroupItemRenderModel,
+    ControlGroupRenderModel,
+};
+use crate::controls::radio_group::{horizontal_radio_group, horizontal_radio_item};
 use crate::style::StyleStates;
 use crate::theme::InteractionState;
 use crate::style::PartRead;
@@ -69,7 +73,8 @@ pub fn segment_border(resolved: &crate::style::lss::Resolved, state: SegmentStat
 ///
 /// Selection, keyboard and focus stay the control group's; this only draws. Colors and geometry
 /// come from `styled` (`segmented.lss`, so a look supplies only that file), and each item's content
-/// from the group's item template, or its label when there is none. A group with an item element
+/// from the group's item template, or the resolved title when there is none. Descriptions are
+/// exposed to assistive technology without adding a second line. A group with an item element
 /// template draws each segment with that instead, at an equal share of the track. Use it as a radio group's
 /// template (`radio_group::horizontal(..).single_required().template(segmented_template(..))`).
 pub fn segmented_template<T: ControlGroupItemLike + 'static>(styled: StyledSegmented) -> ControlGroupTemplate<T> {
@@ -79,56 +84,64 @@ pub fn segmented_template<T: ControlGroupItemLike + 'static>(styled: StyledSegme
             .iter()
             .zip(handlers.into_item_handlers())
             .map(|(item, handlers)| {
-                if let Some(element_template) = model.item_element_template {
-                    return element_template(item, model.item_template, window, cx)
-                        .flex_1()
-                        .when(item.enabled, |segment| segment.cursor_pointer())
-                        .control_group_item_handlers(handlers);
-                }
-                let state = SegmentState {
-                    selected: item.selected,
-                    hovered: item.state.hovered,
-                    pressed: item.state.pressed,
-                    focus_visible: item.state.focus_visible,
-                    disabled: item.state.disabled,
-                };
-                let resolved = styled.resolve_segment(state);
-                let segment = resolved.part(PartId::new("item"));
-                let typography = segment.typography(14.0, 20.0);
-                let content = match model.item_template {
-                    Some(template) => template(item, window, cx),
-                    None => div().child(item.item.label().clone()).into_any_element(),
-                };
-                div()
-                    .id(format!("{}-{}", model.id, item.item.id()))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .flex_1()
-                    .h(px(segment.number("height")))
-                    .px(px(segment.number("padding_x")))
-                    .rounded(px(segment.number("radius")))
-                    .border_1()
-                    .border_color(segment_border(&resolved, state))
-                    .bg(segment.color("background"))
-                    .text_size(px(typography.size))
-                    .line_height(px(typography.line_height))
-                    .text_color(segment.color("foreground"))
+                render_segment(model, item, &styled, window, cx)
                     .when(item.enabled, |segment| segment.cursor_pointer())
-                    .child(content)
                     .control_group_item_handlers(handlers)
             })
             .collect::<Vec<_>>();
         let track_style = styled.resolve_track();
         let track = track_style.root();
-        div()
-            .id(model.id.clone())
-            .flex()
+        horizontal_radio_group(model)
             .items_center()
             .rounded(px(track.number("radius")))
             .bg(track.color("background"))
             .children(segments)
     })
+}
+
+fn render_segment<T: ControlGroupItemLike>(
+    model: &ControlGroupRenderModel<'_, T>,
+    item: &ControlGroupItemRenderModel<'_, T>,
+    styled: &StyledSegmented,
+    window: &mut gpui::Window,
+    cx: &mut gpui::App,
+) -> gpui::Stateful<gpui::Div> {
+    let element = if let Some(template) = model.item_element_template {
+        template(item, model.item_template, window, cx)
+    } else {
+        let state = SegmentState {
+            selected: item.selected,
+            hovered: item.state.hovered,
+            pressed: item.state.pressed,
+            focus_visible: item.state.focus_visible,
+            disabled: item.state.disabled,
+        };
+        let resolved = styled.resolve_segment(state);
+        let segment = resolved.part(PartId::new("item"));
+        let typography = segment.typography(14.0, 20.0);
+        let content = match model.item_template {
+            Some(template) => template(item, window, cx),
+            None => div().min_w_0().truncate().child(item.label.title.clone()).into_any_element(),
+        };
+        div()
+            .id(format!("{}-{}", model.id, item.item.id()))
+            .debug_selector(|| format!("{}-{}", model.id, item.item.id()))
+            .flex()
+            .items_center()
+            .justify_center()
+            .min_w_0()
+            .h(px(segment.number("height")))
+            .px(px(segment.number("padding_x")))
+            .rounded(px(segment.number("radius")))
+            .border_1()
+            .border_color(segment_border(&resolved, state))
+            .bg(segment.color("background"))
+            .text_size(px(typography.size))
+            .line_height(px(typography.line_height))
+            .text_color(segment.color("foreground"))
+            .child(content)
+    };
+    horizontal_radio_item(element, item, cx)
 }
 
 #[cfg(all(test, feature = "test-support"))]
@@ -160,6 +173,51 @@ mod tests {
             xs.sort_by(f32::total_cmp);
             xs
         })
+    }
+
+    #[test]
+    fn segments_expose_radio_names_descriptions_and_checked_state() {
+        use crate::infra::label::{Label, UiText};
+        use gpui::{Element, Role, Toggled, accesskit::Node};
+
+        let mut app = TestAppContext::single();
+        let (_, cx) = app.add_window_view(|_, cx| {
+            let styled = StyledSegmented::sdk();
+            let track = segmented_template(styled.clone());
+            Host(
+                radio_group::horizontal("alignment")
+                    .items([
+                        ControlGroupItem::new("a").label(
+                            Label::new(UiText::localized(|_| "يسار".into())).description("محاذاة النص إلى اليسار"),
+                        ),
+                        ControlGroupItem::new("b").aria_label(UiText::localized(|_| "وسط".into())),
+                        ControlGroupItem::new("private-id"),
+                    ])
+                    .selected("b")
+                    .with_template(move |model, handlers, window, cx| {
+                        let root = track(model, handlers, window, cx);
+                        assert_eq!(root.a11y_role(), Some(Role::RadioGroup));
+                        for (index, name, description, checked) in [
+                            (0, Some("يسار"), Some("محاذاة النص إلى اليسار"), Toggled::False),
+                            (1, Some("وسط"), None, Toggled::True),
+                            (2, None, None, Toggled::False),
+                        ] {
+                            let row = render_segment(model, &model.items[index], &styled, window, cx);
+                            assert_eq!(row.a11y_role(), Some(Role::RadioButton));
+                            let mut node = Node::new(Role::RadioButton);
+                            row.write_a11y_info(&mut node);
+                            assert_eq!(node.label(), name);
+                            assert_eq!(node.description(), description);
+                            assert_eq!(node.toggled(), Some(checked));
+                            assert_eq!(node.position_in_set(), Some(index));
+                        }
+                        root
+                    })
+                    .spawn(cx),
+            )
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("alignment-a").is_some());
     }
 
     /// The segmented template draws the chosen segment in the `:selected` fill and moves it when the
