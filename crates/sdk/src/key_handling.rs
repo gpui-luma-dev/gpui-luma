@@ -54,6 +54,14 @@ pub(crate) struct TreeArrow {
     pub right: bool,
 }
 
+// Physical movement depends on the track's orientation and resolved minimum.
+#[derive(Clone, Debug, Default, PartialEq, Action)]
+#[action(namespace = luma_controls, no_json)]
+pub(crate) struct SliderArrow {
+    pub horizontal: bool,
+    pub positive: bool,
+}
+
 const COMMAND_CONTEXT: &str = "LumaCommandControl";
 const CHOICE_CONTEXT: &str = "LumaChoiceControl";
 const RANGE_VALUE_CONTEXT: &str = "LumaRangeValue";
@@ -118,10 +126,10 @@ impl ControlKeyProfile {
             ],
             Self::Choice => vec![KeyBinding::new("space", ActivateControl::key("space"), Some(context))],
             Self::RangeValue => vec![
-                KeyBinding::new("left", DecreaseValue, Some(context)),
-                KeyBinding::new("down", DecreaseValue, Some(context)),
-                KeyBinding::new("right", IncreaseValue, Some(context)),
-                KeyBinding::new("up", IncreaseValue, Some(context)),
+                KeyBinding::new("left", SliderArrow { horizontal: true, positive: false }, Some(context)),
+                KeyBinding::new("down", SliderArrow { horizontal: false, positive: false }, Some(context)),
+                KeyBinding::new("right", SliderArrow { horizontal: true, positive: true }, Some(context)),
+                KeyBinding::new("up", SliderArrow { horizontal: false, positive: true }, Some(context)),
                 KeyBinding::new("pagedown", DecreaseValueLarge, Some(context)),
                 KeyBinding::new("pageup", IncreaseValueLarge, Some(context)),
                 KeyBinding::new("home", MoveToStart, Some(context)),
@@ -265,9 +273,9 @@ mod tests {
     use gpui::{Action, KeyBinding, Keystroke};
 
     use super::{
-        ActivateControl, CloseSubmenu, ControlKeyProfile, DecreaseValue, DecreaseValueLarge, IncreaseValue,
-        IncreaseValueLarge, OpenSubmenu, SelectFirstItem, SelectLastItem, SelectNextItem, SelectNextRow,
-        SelectPreviousItem, SelectPreviousRow, default_control_key_bindings,
+        ActivateControl, CloseSubmenu, ControlKeyProfile, DecreaseValueLarge, IncreaseValue, IncreaseValueLarge,
+        OpenSubmenu, SelectFirstItem, SelectLastItem, SelectNextItem, SelectNextRow, SelectPreviousItem,
+        SelectPreviousRow, default_control_key_bindings,
     };
 
     #[test]
@@ -295,7 +303,7 @@ mod tests {
         let range = ControlKeyProfile::RangeValue.default_bindings();
         let scroll = ControlKeyProfile::ScrollOffset.default_bindings();
 
-        assert!(has_binding::<DecreaseValue>(&range, "down"));
+        assert!(has_binding::<super::SliderArrow>(&range, "down"));
         assert!(has_binding::<IncreaseValueLarge>(&range, "pageup"));
         assert!(has_binding::<IncreaseValue>(&scroll, "down"));
         assert!(has_binding::<DecreaseValueLarge>(&scroll, "pageup"));

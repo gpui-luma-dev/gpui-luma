@@ -141,6 +141,43 @@ and applies its overrides after the SDK chooses the font size. Its
 context-free `resolve_style()` previews localized text at the single-letter
 size. LSS and serialization are unchanged.
 
+## Slider
+
+```rust
+slider::new("volume")
+    .aria_label(msg_slider_volume())
+    .value_text(msg_slider_percent)
+    .value(30)
+    .spawn(cx);
+
+slider::new("levels")
+    .aria_label(msg_slider_levels())
+    .multi_stop()
+    .thumb_values([(30, None), (75, None)])
+    .thumb_label(|index| msg_slider_level(index + 1))
+    .value_text(msg_slider_percent)
+    .spawn(cx);
+```
+
+The app supplies the accessible name and optional unit text. The SDK exposes
+the numeric range, step and current value even without a formatter. Multiple
+thumbs have separate slider nodes. Tab and Shift+Tab visit them in insertion
+order within a Luma focus scope. The label callback receives the current
+zero-based index. Events continue to identify each thumb by its stable ID.
+
+Horizontal sliders use `minimum_position: inline_position = { ltr: left, rtl: right }`.
+Set it to `left` or `right` in LSS for a fixed minimum. The builder's
+`.reversed(true)` and the live `set_reversed` flip the resulting direction.
+Vertical tracks, dials and rings respond only to explicit reversal.
+Arrows along a linear track move physically. Page Up and Page Down adjust
+the value numerically, and Home and End target the minimum and maximum.
+
+Existing builders need no migration. A custom template defaults to a left
+minimum and can implement `SliderTemplate::minimum_position` to opt in.
+Wrappers should delegate it. Draw using `SliderRenderModel::reversed`,
+which already includes placement. The SDK owns input and accessibility
+across looks. No serialized values change.
+
 ## Tooltip
 
 ```rust

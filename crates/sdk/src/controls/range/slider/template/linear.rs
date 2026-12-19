@@ -31,6 +31,15 @@ pub fn default_slider_template() -> Arc<dyn SliderTemplate> {
 }
 
 impl SliderTemplate for ThemedSliderTemplate {
+    fn minimum_position(&self, state: crate::theme::InteractionState, cx: &App) -> crate::style::lss::InlinePosition {
+        use crate::style::lss::{InlinePosition, Prop};
+        let binding = self.theme.style().reading_direction(crate::infra::label::ReadingDirection::of(cx));
+        super::super::resolve_slider(&binding, state)
+            .root()
+            .get(Prop::new("minimum_position"))
+            .unwrap_or(InlinePosition::Left)
+    }
+
     fn resolve_style(&self, state: crate::theme::InteractionState) -> std::sync::Arc<crate::style::lss::Resolved> {
         super::super::resolve_slider(&self.theme.style(), state)
     }

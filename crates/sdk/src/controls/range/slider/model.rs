@@ -15,6 +15,7 @@ use super::input::{SliderInputStrategy, wrap_and_snap};
 use super::segments::build_track_segments;
 use super::template::{SliderTemplate, default_slider_template, modified_slider_template};
 use crate::theme::InteractionState;
+use crate::infra::label::UiText;
 use crate::infra::value::{ControlRange, normalized_step, value_from_input};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -180,6 +181,7 @@ pub struct SliderRenderModel<'a> {
     pub step: f32,
     pub thumbs: &'a [SliderThumbValue],
     pub track_segments: Vec<TrackSegment>,
+    /// Effective display reversal, including horizontal LSS placement. Thumb positions stay logical.
     pub reversed: bool,
     pub wrapping: bool,
     pub enabled: bool,
@@ -191,7 +193,15 @@ pub struct SliderRenderModel<'a> {
     pub domain_track: Option<Arc<dyn DomainTrackRenderer>>,
 }
 
+#[derive(Default)]
+pub(super) struct SliderAccessibility {
+    pub label: Option<UiText>,
+    pub thumb_label: Option<Box<dyn Fn(usize) -> UiText>>,
+    pub value_text: Option<Box<dyn Fn(f32) -> UiText>>,
+}
+
 pub struct SliderBuilder {
+    pub(super) accessibility: SliderAccessibility,
     callbacks: crate::infra::callbacks::EventCallbacks<crate::controls::slider::SliderEvent>,
 
     pub(crate) model: SliderModel,
@@ -352,6 +362,7 @@ impl SliderBuilder {
         let thumb_id = ThumbId::next();
         Self {
             callbacks: Default::default(),
+            accessibility: Default::default(),
 
             motion_enabled: true,
             model: SliderModel {
@@ -382,6 +393,24 @@ impl SliderBuilder {
                 radial_hit_target: None,
             },
         }
+    }
+
+    /// Accessible name for the slider, or the group when it has multiple thumbs.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.accessibility.label = Some(label.into());
+        self
+    }
+
+    /// Name each thumb by zero-based index in insertion order, independent of visual position.
+    pub fn thumb_label<T: Into<UiText>>(mut self, label: impl Fn(usize) -> T + 'static) -> Self {
+        self.accessibility.thumb_label = Some(Box::new(move |index| label(index).into()));
+        self
+    }
+
+    /// Describe each current numeric value to assistive technology, for example with localized units.
+    pub fn value_text<T: Into<UiText>>(mut self, text: impl Fn(f32) -> T + 'static) -> Self {
+        self.accessibility.value_text = Some(Box::new(move |value| text(value).into()));
+        self
     }
 
     pub fn strategy(mut self, strategy: SliderInputStrategy) -> Self {
@@ -486,6 +515,7 @@ impl SliderBuilder {
         self
     }
 
+    /// Flip the resolved track direction. This also works for vertical and angular sliders.
     pub fn reversed(mut self, reversed: bool) -> Self {
         self.model.reversed = reversed;
         self

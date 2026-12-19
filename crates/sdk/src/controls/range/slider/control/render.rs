@@ -25,7 +25,7 @@ impl SliderControl {
             step: self.model.step,
             thumbs: &self.display_thumbs,
             track_segments: build_render_segments_at(&self.model, display_thumb_position),
-            reversed: self.model.reversed,
+            reversed: self.reversed(),
             wrapping: self.model.wrapping,
             enabled: self.model.enabled,
             corner_radius: self.model.corner_radius,
@@ -79,6 +79,9 @@ impl Render for SliderControl {
             cx.notify();
         }
 
+        self.minimum_on_right = self.model.strategy == super::SliderInputStrategy::Horizontal
+            && self.model.template.minimum_position(self.interaction.render_state(self.model.enabled, window), cx)
+                == crate::style::lss::InlinePosition::Right;
         let model = self.render_model(window);
         let handlers = self.template_handlers(cx);
         let active_thumb_id = self
@@ -86,6 +89,8 @@ impl Render for SliderControl {
             .or_else(|| self.model.thumbs.first().map(|thumb| thumb.id))
             .expect("slider always has a thumb");
 
+        let root = self.model.template.render(&model, handlers, active_thumb_id, window, cx);
+        let root = self.attachments.render(root, model.state, cx);
         div()
             // A vertical template's root fills the height it is given (`h_full`): pass the parent's height on to it.
             .when(self.model.strategy.orientation() == crate::controls::slider::SliderOrientation::Vertical, |root| {
@@ -109,12 +114,22 @@ impl Render for SliderControl {
                 )
             })
             .child(
-                self.attachments
-                    .render(self.model.template.render(&model, handlers, active_thumb_id, window, cx), model.state, cx)
+                self.accessible_root(root, cx)
                     .track_focus(self.interaction.focus_handle())
                     .key_context(ControlKeyProfile::RangeValue.context())
                     .when(self.model.keyboard_position_step.is_some(), |root| {
                         root.on_key_down(cx.listener(Self::handle_position_step_key_down))
+                    })
+                    .on_action(cx.listener(Self::handle_arrow))
+                    .when(model.thumbs.len() > 1, |root| {
+                        root.on_action(
+                            cx.listener(|this, _: &crate::focus::NextFocus, _, cx| this.focus_adjacent_thumb(1, cx)),
+                        )
+                        .on_action(
+                            cx.listener(|this, _: &crate::focus::PreviousFocus, _, cx| {
+                                this.focus_adjacent_thumb(-1, cx)
+                            }),
+                        )
                     })
                     .on_action(cx.listener(Self::handle_decrease_value))
                     .on_action(cx.listener(Self::handle_increase_value))

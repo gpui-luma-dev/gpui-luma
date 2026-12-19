@@ -2,6 +2,8 @@
 
 /// A value picked by dragging a thumb along a track.
 slider {
+  /// Horizontal minimum before the slider's explicit reversal.
+  minimum_position: inline_position = { ltr: left, rtl: right }
   /// Track thickness and thumb diameter.
   track_height: length = exact(max(metrics.control.gap - 2, 2))
   thumb_size: length = exact(16)

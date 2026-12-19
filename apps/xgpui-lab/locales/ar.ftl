@@ -166,3 +166,8 @@ card-title = تفضيلات توصيل طلباتك القادمة إلى عنو
 card-description = اختر يوم التوصيل. سنرسل إليك رسالة إلكترونية عند شحن طلبك.
 card-day = كل يوم خميس
 card-status = تم الحفظ
+
+slider-volume = مستوى الصوت
+slider-levels = المستويات
+slider-level = المستوى { $number }
+slider-percent = { $value }٪

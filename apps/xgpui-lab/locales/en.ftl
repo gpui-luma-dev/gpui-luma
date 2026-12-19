@@ -166,3 +166,8 @@ card-title = Home delivery preferences for upcoming orders
 card-description = Choose a delivery day. We'll send you an email when your order ships.
 card-day = Every Thursday
 card-status = Saved
+
+slider-volume = Volume
+slider-levels = Levels
+slider-level = Level { $number }
+slider-percent = { $value }%
