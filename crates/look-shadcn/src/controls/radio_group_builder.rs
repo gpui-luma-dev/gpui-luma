@@ -3,7 +3,7 @@
 use gpui::{Context, SharedString};
 use xgpui_luma::controls::control_group::{ControlGroupItemLike, ControlGroupTemplate};
 use xgpui_luma::controls::radio_group::{
-    RadioGroupBuilder, RadioGroupLayout, radio_group_button_item_element_template, radio_group_buttons_template_with,
+    RadioGroupBuilder, radio_group_button_item_element_template, radio_group_buttons_template_with,
 };
 
 use super::button::ShadcnButtonStyle;
@@ -18,7 +18,6 @@ where
 
     look: Option<ShadcnLook>,
     style: ShadcnButtonStyle,
-    horizontal: bool,
     builder: RadioGroupBuilder<T>,
     custom_template: bool,
 }
@@ -145,7 +144,6 @@ where
 
             look: None,
             style: ShadcnButtonStyle::Primary,
-            horizontal: false,
             builder: xgpui_luma::controls::radio_group::new(id),
             custom_template: false,
         }
@@ -157,7 +155,6 @@ where
 
             look: None,
             style: ShadcnButtonStyle::Primary,
-            horizontal: true,
             builder: xgpui_luma::controls::radio_group::horizontal(id),
             custom_template: false,
         }
@@ -191,6 +188,12 @@ where
 
     pub fn item(mut self, item: T) -> Self {
         self.builder = self.builder.item(item);
+        self
+    }
+
+    /// Set the accessible name of the group.
+    pub fn aria_label(mut self, name: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.builder = self.builder.aria_label(name);
         self
     }
 
@@ -234,15 +237,9 @@ where
         let mut builder =
             self_builder.item_element_template(radio_group_button_item_element_template(radio_template.clone()));
         if !self.custom_template {
-            let layout = if self.horizontal {
-                RadioGroupLayout::Horizontal
-            } else {
-                RadioGroupLayout::Vertical
-            };
             builder = builder.template(radio_group_buttons_template_with(
                 super::templates::radio::radio_group_binding(&look),
                 radio_template,
-                layout,
             ));
         }
         builder

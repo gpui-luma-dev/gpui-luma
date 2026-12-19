@@ -7,8 +7,7 @@ use lucide_svg_static::Icon;
 use xgpui_luma::controls::control_group::{
     ControlFocusState, ControlGroup, ControlGroupEvent, ControlGroupFocusStrategy, ControlGroupItem,
     ControlGroupItemLike, ControlGroupItemRenderModel, ControlGroupItemState, ControlGroupItemTemplate,
-    ControlGroupLayout, ControlGroupRenderModel, ControlGroupStateMode, ControlGroupTemplate,
-    ControlGroupTemplateHandlers, ControlSelectionMode,
+    ControlGroupRenderModel, ControlGroupStateMode, ControlGroupTemplate, ControlGroupTemplateHandlers,
 };
 use xgpui_luma::controls::switch::Switch;
 use xgpui_luma::prelude::HasPresenter;
@@ -131,20 +130,35 @@ pub(super) struct StillGroup<'a> {
     pub(super) id: SharedString,
     pub(super) states: &'a StateSet,
     pub(super) disabled_item: bool,
-    pub(super) layout: ControlGroupLayout,
     pub(super) live: &'a ControlGroup<ControlGroupItem>,
-    pub(super) item_template: ControlGroupItemTemplate<ControlGroupItem>,
+    pub(super) item_template: Option<ControlGroupItemTemplate<ControlGroupItem>>,
     pub(super) template: ControlGroupTemplate<ControlGroupItem>,
 }
 
 impl StillGroup<'_> {
     pub(super) fn draw(self, window: &mut Window, cx: &mut App) -> AnyElement {
-        let records = items(self.disabled_item);
-        self.draw_with_items(&records, window, cx)
+        let disabled_item = self.disabled_item;
+        let states = self.states;
+        let selected = self.live.read(cx).selected_ids().to_vec();
+        self.draw_with_state(
+            selected,
+            |id, selected, active| item_state(states, id, disabled_item, selected, active),
+            window,
+            cx,
+        )
     }
 
-    pub(super) fn draw_with_items(self, records: &[ControlGroupItem], window: &mut Window, cx: &mut App) -> AnyElement {
-        let selected = self.live.read(cx).selected_ids().to_vec();
+    pub(super) fn draw_with_state(
+        self,
+        selected: Vec<SharedString>,
+        state_for: impl Fn(&str, bool, bool) -> ControlGroupItemState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let live = self.live.read(cx);
+        let records = live.items().to_vec();
+        let layout = live.layout();
+        let selection_mode = live.selection_mode();
         let active = active_item(self.live, cx);
         let stylesheet = Default::default();
         let enabled = !self.states.has("disabled");
@@ -154,11 +168,11 @@ impl StillGroup<'_> {
             .enumerate()
             .map(|(index, item)| {
                 let id = item.id();
-                let state = item_state(self.states, id, self.disabled_item, selected.contains(id), *id == active);
+                let state = state_for(id, selected.contains(id), *id == active);
                 ControlGroupItemRenderModel {
                     group_id: &self.id,
                     stylesheet: &stylesheet,
-                    layout: self.layout,
+                    layout,
                     item,
                     label: item.resolve_label(cx),
                     index,
@@ -168,7 +182,7 @@ impl StillGroup<'_> {
                     active: state.active,
                     enabled: !state.disabled,
                     state,
-                    selection_mode: ControlSelectionMode::Multiple,
+                    selection_mode,
                     foreground: None,
                 }
             })
@@ -179,14 +193,14 @@ impl StillGroup<'_> {
             items: drawn,
             selected_ids: &selected,
             active_id: Some(&active),
-            selection_mode: ControlSelectionMode::Multiple,
+            selection_mode,
             state_mode: ControlGroupStateMode::Unmanaged,
             enabled,
-            layout: self.layout,
+            layout,
             scroll_handle: None,
             focus: ControlFocusState { focused, focus_visible: focused },
             focus_strategy: ControlGroupFocusStrategy::ActiveDescendant,
-            item_template: Some(&self.item_template),
+            item_template: self.item_template.as_ref(),
             item_element_template: None,
         };
         (self.template)(&model, still_handlers(records.len()), window, cx).into_any_element()

@@ -46,10 +46,7 @@ impl PointExamples {
                     radio_group::RadioGroupItem::new("all").label("All points"),
                 ])
                 .selected("slice")
-                .template(radio_group::radio_group_buttons_template(
-                    look.radio_template(),
-                    radio_group::RadioGroupLayout::Horizontal,
-                ))
+                .template(radio_group::radio_group_buttons_template(look.radio_template()))
                 .spawn(cx);
             selector.clone().on_event(cx, |this, event: &RadioGroupEvent, cx| {
                 if let RadioGroupEvent::SelectionChanged { item_id: Some(value), .. } = event {
@@ -65,10 +62,7 @@ impl PointExamples {
                     radio_group::RadioGroupItem::new("smooth").label("Smooth"),
                 ])
                 .selected("smooth")
-                .template(radio_group::radio_group_buttons_template(
-                    look.radio_template(),
-                    radio_group::RadioGroupLayout::Horizontal,
-                ))
+                .template(radio_group::radio_group_buttons_template(look.radio_template()))
                 .spawn(cx);
             motion_selector.clone().on_event(cx, |this, event: &RadioGroupEvent, cx| {
                 if let RadioGroupEvent::SelectionChanged { item_id: Some(value), .. } = event {
@@ -84,10 +78,7 @@ impl PointExamples {
                     radio_group::RadioGroupItem::new("below").label("Below"),
                 ])
                 .selected("above")
-                .template(radio_group::radio_group_buttons_template(
-                    look.radio_template(),
-                    radio_group::RadioGroupLayout::Horizontal,
-                ))
+                .template(radio_group::radio_group_buttons_template(look.radio_template()))
                 .spawn(cx);
             placement_selector.clone().on_event(cx, |this, event: &RadioGroupEvent, cx| {
                 if let RadioGroupEvent::SelectionChanged { item_id: Some(value), .. } = event {

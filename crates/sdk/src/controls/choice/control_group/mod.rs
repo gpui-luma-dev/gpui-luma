@@ -24,6 +24,7 @@ pub use menu_choice_template::{
 pub use toggle_button_item_template::{
     animated_toggle_button_item_template, labeled_toggle_button_item_template, toggle_button_item_template,
 };
+pub(crate) use template::item_accessibility;
 pub use template::{
     ControlGroupBoundsHandler, ControlGroupClickHandler, ControlGroupHoverHandler, ControlGroupItemElement,
     ControlGroupItemElementTemplate, ControlGroupItemElements, ControlGroupItemHandlerExt, ControlGroupItemHandlers,

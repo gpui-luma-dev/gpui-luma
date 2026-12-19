@@ -15,6 +15,9 @@ use crate::controls::radio_button::RadioButtonData;
 
 use super::model::RadioGroupTemplate;
 use crate::style::StyleBinding;
+use crate::infra::label::ReadingDirection;
+use crate::infra::popup_placement::LayoutDirection;
+use crate::controls::control_group::ControlSelectionMode;
 
 /// The radio group's layout, from `radio_group.lss`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -53,28 +56,23 @@ impl RadioGroupGeometry {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RadioGroupLayout {
-    Vertical,
-    Horizontal,
-}
+/// Orientation is owned by the group builder and shared with navigation.
+pub use crate::controls::control_group::ControlGroupLayout as RadioGroupLayout;
 
 /// Radio rows laid out with the SDK's `radio_group.lss`.
 pub fn radio_group_buttons_template<T>(
     button_template: Arc<dyn ButtonTemplate<RadioButtonData>>,
-    layout: RadioGroupLayout,
 ) -> ControlGroupTemplate<T>
 where
     T: ControlGroupItemLike + 'static,
 {
-    radio_group_buttons_template_with(StyleBinding::sdk("radio_group"), button_template, layout)
+    radio_group_buttons_template_with(StyleBinding::sdk("radio_group"), button_template)
 }
 
 /// Radio rows laid out with `binding` (a look's `radio_group` control), resolved on every render.
 pub fn radio_group_buttons_template_with<T>(
     binding: StyleBinding,
     button_template: Arc<dyn ButtonTemplate<RadioButtonData>>,
-    layout: RadioGroupLayout,
 ) -> ControlGroupTemplate<T>
 where
     T: ControlGroupItemLike + 'static,
@@ -82,14 +80,24 @@ where
     Arc::new(move |model, handlers, window, cx| {
         let geometry = RadioGroupGeometry::from_binding(&binding);
         let rows = render_radio_button_rows(model, handlers, &button_template, &geometry, window, cx);
-        let gap = match layout {
-            RadioGroupLayout::Vertical => geometry.vertical_gap,
-            RadioGroupLayout::Horizontal => geometry.horizontal_gap,
-        };
-        let root = div().id(model.id.clone()).flex().gap(px(gap));
-        match layout {
-            RadioGroupLayout::Vertical => root.flex_col().items_start().children(rows),
-            RadioGroupLayout::Horizontal => root.items_center().children(rows),
+        let rtl = ReadingDirection::of(cx) == LayoutDirection::RightToLeft;
+        let root = div()
+            .id(model.id.clone())
+            .when(model.selection_mode != ControlSelectionMode::Multiple, |root| root.role(gpui::Role::RadioGroup));
+        match model.layout {
+            ControlGroupLayout::Vertical => root
+                .flex()
+                .flex_col()
+                .gap(px(geometry.vertical_gap))
+                .when_else(rtl, |col| col.items_end(), |col| col.items_start())
+                .children(rows),
+            // Equal tracks measure the widest translated option when the group sizes to content.
+            ControlGroupLayout::Horizontal => root
+                .grid()
+                .grid_cols(u16::try_from(rows.len()).unwrap_or(u16::MAX).max(1))
+                .items_start()
+                .gap(px(geometry.horizontal_gap))
+                .children(rows),
         }
     })
 }
@@ -116,7 +124,21 @@ pub fn render_radio_button_option<T>(
 where
     T: ControlGroupItemLike + 'static,
 {
-    render_choice_option(item, item_template, button_template, &RadioButtonData::new, geometry, window, cx)
+    let row = render_choice_option(item, item_template, button_template, &RadioButtonData::new, geometry, window, cx);
+    radio_accessibility(row, item, cx)
+}
+
+fn radio_accessibility<T: ControlGroupItemLike>(
+    row: gpui::Stateful<gpui::Div>,
+    item: &ControlGroupItemRenderModel<'_, T>,
+    cx: &App,
+) -> gpui::Stateful<gpui::Div> {
+    let role = if item.selection_mode == ControlSelectionMode::Multiple {
+        gpui::Role::CheckBox
+    } else {
+        gpui::Role::RadioButton
+    };
+    control_group::item_accessibility(row, item, role, cx)
 }
 
 /// One group item drawn as a choice (a radio, a checkbox, ...): `button_template` draws the indicator, and
@@ -159,6 +181,7 @@ where
             .flex()
             .items_center()
             .gap(px(geometry.item_gap))
+            .when(item.label.direction == LayoutDirection::RightToLeft, |row| row.flex_row_reverse())
             .child(indicator)
             .child(div().flex_1().min_w_0().child(content).map(|content| {
                 if item.enabled {
@@ -168,23 +191,19 @@ where
                 }
             }))
     } else {
-        let render_model = ButtonRenderModel {
+        let mut model = ButtonRenderModel {
             id: format!("{}-{}", item.group_id, item.item.id()).into(),
             data: data(item.selected),
-            content: Arc::new({
-                let label = item.item.label().clone();
-                move |_, _| div().child(label.clone()).into_any_element()
-            }),
             role: ButtonFamilyRole::Text,
             state: item.state.interaction_state(),
-            round: false,
-            radius_override: Cell::new(None),
-            elevation: true,
-            compact: false,
             ..Default::default()
         };
-
-        button_template.render(&render_model, window, cx)
+        if item.label.title.is_empty() && item.label.description.is_none() {
+            model.role = ButtonFamilyRole::Icon;
+            button_template.render(&model, window, cx)
+        } else {
+            button_template.render_labeled(&mut model, &item.label, window, cx)
+        }
     }
 }
 
@@ -201,12 +220,15 @@ where
 {
     render_choice_rows(model, handlers, button_template, &RadioButtonData::new, geometry, window, cx)
         .into_iter()
-        .map(|mut row| {
+        .zip(&model.items)
+        .map(|(row, item)| {
+            let mut row = radio_accessibility(row, item, cx);
             if model.layout == ControlGroupLayout::Horizontal {
-                row = row.flex_1();
-                // A custom element keeps its own height: in a row of unset height, filling it is no height at all.
-                if model.item_element_template.is_none() {
-                    row = row.h_full();
+                // Position columns visually without reversing the order used by focus and accessibility.
+                if item.label.direction == LayoutDirection::RightToLeft
+                    && let Ok(column) = i16::try_from(item.sibling_count - item.index)
+                {
+                    row = row.row_start(1).col_start(column).justify_end();
                 }
             }
             row.into_any_element()
@@ -249,33 +271,18 @@ where
     rows
 }
 
+/// The SDK radio rows, laid out using the group's orientation.
 pub fn radio_group_container_template<T>() -> RadioGroupTemplate<T>
 where
     T: ControlGroupItemLike + 'static,
 {
-    control_group::vertical_group_template()
+    radio_group_buttons_template(crate::controls::radio_button::default_radio_button_template())
 }
 
-pub fn horizontal_group_container_template<T>() -> RadioGroupTemplate<T>
-where
-    T: ControlGroupItemLike + 'static,
-{
-    control_group::horizontal_group_template()
-}
-
-pub fn default_radio_group_container_template<T>() -> RadioGroupTemplate<T>
-where
-    T: ControlGroupItemLike + 'static,
-{
-    radio_group_container_template()
-}
-
-pub fn default_horizontal_group_container_template<T>() -> RadioGroupTemplate<T>
-where
-    T: ControlGroupItemLike + 'static,
-{
-    horizontal_group_container_template()
-}
+// Legacy template names share the same renderer. Only the builder chooses orientation.
+pub use radio_group_container_template as default_radio_group_container_template;
+pub use radio_group_container_template as horizontal_group_container_template;
+pub use radio_group_container_template as default_horizontal_group_container_template;
 
 #[cfg(test)]
 mod tests {

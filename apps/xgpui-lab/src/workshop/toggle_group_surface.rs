@@ -37,7 +37,6 @@ const SELECTED: &str = "center";
 struct Setup {
     icons: bool,
     details: bool,
-    vertical: bool,
     disabled_item: bool,
     theme: Option<Theme>,
     pinned: Option<StateSet>,
@@ -135,7 +134,6 @@ impl ToggleGroupSurface {
         let setup = Rc::new(RefCell::new(Setup {
             details: false,
             icons: false,
-            vertical: false,
             disabled_item: false,
             theme: None,
             pinned: None,
@@ -179,7 +177,7 @@ impl ToggleGroupSurface {
             )
         };
         let layout = {
-            let (group, setup) = (group.clone(), setup.clone());
+            let group = group.clone();
             group_surface::picker(
                 look,
                 "workshop-surface-toggle-group-layout",
@@ -194,7 +192,6 @@ impl ToggleGroupSurface {
                         ControlGroupLayout::Horizontal
                     };
                     group.update(cx, |group, cx| group.set_layout(layout, cx));
-                    setup.borrow_mut().vertical = vertical;
                 },
             )
         };
@@ -301,16 +298,11 @@ impl SurfaceControl for ToggleGroupSurface {
             id,
             states,
             disabled_item: setup.disabled_item,
-            layout: if setup.vertical {
-                ControlGroupLayout::Vertical
-            } else {
-                ControlGroupLayout::Horizontal
-            },
             live: &self.group,
-            item_template: setup.item_template(Some(theme)),
+            item_template: Some(setup.item_template(Some(theme))),
             template: frame_template(theme, None),
         }
-        .draw_with_items(&setup.items(), window, cx)
+        .draw(window, cx)
     }
 
     fn options(&self) -> Option<AnyElement> {

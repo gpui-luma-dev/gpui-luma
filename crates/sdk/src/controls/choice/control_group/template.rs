@@ -342,9 +342,10 @@ where
     render_control_group_item_elements_with_opacity(model, handlers, window, cx, opacity)
 }
 
-pub(super) fn item_accessibility<T: ControlGroupItemLike>(
+pub(crate) fn item_accessibility<T: ControlGroupItemLike>(
     element: Stateful<Div>,
     item: &ControlGroupItemRenderModel<'_, T>,
+    role: gpui::Role,
     cx: &App,
 ) -> Stateful<Div> {
     use gpui::Element;
@@ -354,7 +355,7 @@ pub(super) fn item_accessibility<T: ControlGroupItemLike>(
     }
     let name = item.item.accessible_name(cx).unwrap_or_else(|| item.label.title.clone());
     element
-        .role(gpui::Role::Button)
+        .role(role)
         .aria_toggled(if item.selected {
             gpui::Toggled::True
         } else {
@@ -386,7 +387,7 @@ where
             default_item_element(item, model.item_template, window, cx)
         }
         .control_group_item_handlers(item_handlers);
-        element = item_accessibility(element, item, cx);
+        element = item_accessibility(element, item, gpui::Role::Button, cx);
 
         if item.enabled {
             element = element.cursor_pointer();

@@ -79,6 +79,42 @@ The item and the transient `ButtonRenderModel::content` presenter can now hold
 UI-thread data. Keep them on the UI thread. Stored button presenters retain
 their existing thread-safety requirements. No serialized data changes.
 
+## Radio Group
+
+```rust
+radio_group::new("frequency")
+    .aria_label(msg_frequency())
+    .horizontal()
+    .items([
+        RadioGroupItem::new("daily").label(msg_daily()),
+        RadioGroupItem::new("weekly")
+            .label(Label::new(msg_weekly()).description(msg_weekly_description())),
+    ])
+    .selected("weekly")
+    .spawn(cx);
+```
+
+The SDK draws radio buttons by default. The title names each option for
+assistive technology. Use `.aria_label()` on an item to override its name
+or give an indicator-only option a name. The description is also available
+to assistive technology. Single-selection groups report radio buttons.
+Multiple-selection groups report independent checkboxes.
+
+The builder sets orientation. Vertical is the default. Horizontal groups
+mirror with the reading direction. The separate `radio.lss` property
+`label_position` still controls which side of each radio its text occupies.
+A fixed side leaves the order of the options alone. Arrow keys move focus,
+and Space selects. The existing `selection_follows_active(true)` option
+selects on movement. Radix enables it by default.
+
+When migrating a custom radio template, remove its layout argument and
+select `.horizontal()` or `.vertical()` on the SDK builder. Shadcn uses
+`radio_group_template(style)` for both orientations. Use
+Shadcn’s `RadioGroup::horizontal(id)` for a horizontal group.
+`RadioGroupLayout` aliases `ControlGroupLayout`. The inner group exposes
+`layout()` and `items()` for read-only previews. IDs, events and serialized
+data are unchanged.
+
 ## Popup Menu
 
 ```rust

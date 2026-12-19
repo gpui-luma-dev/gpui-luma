@@ -100,18 +100,30 @@ where
     fn group_accessibility(&self, root: gpui::Stateful<gpui::Div>, cx: &App) -> gpui::Stateful<gpui::Div> {
         use gpui::Element;
         use super::super::ControlGroupLayout;
-        let root = if root.a11y_role().is_some() {
-            root
-        } else {
-            root.role(gpui::Role::Group)
+        let role = root.a11y_role();
+        let root = if role.is_none() || role == Some(gpui::Role::RadioGroup) {
+            let required = role == Some(gpui::Role::RadioGroup)
+                && self.model.selection_mode == super::super::ControlSelectionMode::SingleRequired;
+            let disabled = !self.model.enabled;
+            root.role(role.unwrap_or(gpui::Role::Group))
                 .aria_size_of_set(self.model.items.len())
                 .aria_orientation(match self.model.layout {
                     ControlGroupLayout::Horizontal => gpui::Orientation::Horizontal,
                     ControlGroupLayout::Vertical => gpui::Orientation::Vertical,
                 })
-                .when(!self.model.enabled, |group| {
-                    group.a11y_synthetic_children(|tree| tree.parent_node().set_disabled())
+                .when(disabled || required, |group| {
+                    group.a11y_synthetic_children(move |tree| {
+                        let node = tree.parent_node();
+                        if disabled {
+                            node.set_disabled();
+                        }
+                        if required {
+                            node.set_required();
+                        }
+                    })
                 })
+        } else {
+            root
         };
         root.when_some(self.model.aria_label.as_ref(), |group, name| group.aria_label(name.resolve(cx)))
     }
@@ -243,6 +255,70 @@ mod render_tests {
     }
 
     #[test]
+    fn radio_group_exposes_the_builder_orientation_and_checked_choices() {
+        use crate::controls::radio_button::default_radio_button_template;
+        use crate::controls::radio_group::{self, RadioGroupGeometry, RadioGroupLayout, render_radio_button_option};
+        use crate::infra::label::Label;
+        use gpui::{Element, Orientation, Role, Toggled, accesskit::Node};
+        let mut app = gpui::TestAppContext::single();
+        let cx = app.add_empty_window();
+        let group = cx.update(|_, cx| {
+            radio_group::new("frequency")
+                .aria_label("Email frequency")
+                .horizontal()
+                .items([
+                    ControlGroupItem::new("daily").label(Label::new("Daily").description("Every morning")),
+                    ControlGroupItem::new("weekly").aria_label("Weekly"),
+                ])
+                .selected("weekly")
+                .spawn(cx)
+                .read(cx)
+                .inner_group()
+        });
+        for (layout, orientation) in [
+            (RadioGroupLayout::Horizontal, Orientation::Horizontal),
+            (RadioGroupLayout::Vertical, Orientation::Vertical),
+        ] {
+            cx.update(|window, app| {
+                group.update(app, |group, cx| {
+                    if layout == RadioGroupLayout::Vertical {
+                        group.set_layout(layout, cx);
+                    }
+                    assert_eq!(group.layout(), layout);
+                    let model = group.render_model(window, cx);
+                    let root = (group.model.template)(&model, group.template_handlers(cx), window, cx);
+                    let root = group.group_accessibility(root, cx);
+                    assert_eq!(root.a11y_role(), Some(Role::RadioGroup));
+                    let mut parent = Node::new(Role::RadioGroup);
+                    root.write_a11y_info(&mut parent);
+                    assert_eq!(parent.orientation(), Some(orientation));
+                    assert_eq!(parent.label(), Some("Email frequency"));
+                    assert_eq!(parent.size_of_set(), Some(2));
+                    for (index, name, description, checked) in
+                        [(0, "Daily", Some("Every morning"), Toggled::False), (1, "Weekly", None, Toggled::True)]
+                    {
+                        let row = render_radio_button_option(
+                            &model.items[index],
+                            None,
+                            &default_radio_button_template(),
+                            &RadioGroupGeometry::sdk(),
+                            window,
+                            cx,
+                        );
+                        assert_eq!(row.a11y_role(), Some(Role::RadioButton));
+                        let mut node = Node::new(Role::RadioButton);
+                        row.write_a11y_info(&mut node);
+                        assert_eq!(node.label(), Some(name));
+                        assert_eq!(node.description(), description);
+                        assert_eq!(node.toggled(), Some(checked));
+                        assert_eq!(node.position_in_set(), Some(index));
+                    }
+                })
+            });
+        }
+    }
+
+    #[test]
     fn resolved_names_and_descriptions_follow_the_locale_without_exposing_ids() {
         use crate::infra::label::{Label, UiText};
         use crate::controls::control_group::template::item_accessibility;
@@ -283,7 +359,7 @@ mod render_tests {
                     assert_eq!(parent.orientation(), Some(gpui::Orientation::Horizontal));
                     assert_eq!(parent.size_of_set(), Some(3));
                     let node = |index: usize| {
-                        let row = item_accessibility(div().id("item"), &model.items[index], cx);
+                        let row = item_accessibility(div().id("item"), &model.items[index], Role::Button, cx);
                         assert_eq!(row.a11y_role(), Some(Role::Button));
                         let mut node = Node::new(Role::Button);
                         row.write_a11y_info(&mut node);
@@ -297,7 +373,7 @@ mod render_tests {
                     assert_eq!(node(1).toggled(), Some(Toggled::False));
                     assert_eq!(node(2).label(), None);
                     let custom = div().id("custom").role(Role::RadioButton).aria_label("Custom");
-                    let custom = item_accessibility(custom, &model.items[0], cx);
+                    let custom = item_accessibility(custom, &model.items[0], Role::Button, cx);
                     assert_eq!(custom.a11y_role(), Some(Role::RadioButton));
                     let mut node = Node::new(Role::RadioButton);
                     custom.write_a11y_info(&mut node);

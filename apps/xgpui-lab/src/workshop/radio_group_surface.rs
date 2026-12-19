@@ -1,19 +1,20 @@
 //! The SDK radio group on the design surface page (issue #383). Its rows are radio buttons, so the page
 //! shows the radio's `.lss` (`radio`); the group's own `radio_group.lss` only lays the rows out and has
-//! no states. Design mode pins the picked states on every row; `:selected` keeps the group's choice, and
-//! without it no row is selected.
+//! no states. Design pins the first row. Matrix cells show the middle row selected for `:selected`.
 
-use std::cell::Cell;
 use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, Context, SharedString, Subscription, Window, div, prelude::*, px};
-use xgpui_luma::controls::button::{ButtonRenderModel, ButtonTemplate};
-use xgpui_luma::controls::button_family::ButtonFamilyRole;
-use xgpui_luma::controls::radio_button::{RadioButtonData, StyledRadioButtonTemplate, default_radio_button_template};
+use xgpui_luma::controls::control_group::ControlGroupItemState;
+use xgpui_luma::controls::radio_button::{StyledRadioButtonTemplate, default_radio_button_template};
 use xgpui_luma::controls::radio_group::{
-    self, RadioGroup, RadioGroupEvent, RadioGroupGeometry, RadioGroupItem, RadioGroupLayout,
+    self, RadioGroup, RadioGroupEvent, RadioGroupLayout, RadioGroupItem, RadioGroupTemplate,
     radio_group_buttons_template_with,
 };
+use xgpui_luma::prelude::Label;
+use super::choice_labels::{language_picker, position_picker, messages::*};
+use super::group_surface::StillGroup;
+use crate::lab_controls::{Choice, labels};
 use xgpui_luma::style::lss::Theme;
 use xgpui_luma::style::{StyleBinding, ThemeSource};
 
@@ -21,25 +22,77 @@ use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEv
 use super::surface_page::ControlSide;
 use crate::theme::Look;
 
-/// The rows: id and label, with ascenders and descenders; the middle one starts selected.
-const ROWS: [(&str, &str); 3] = [("daily", "Daily digest"), ("weekly", "Weekly summary"), ("quarterly", "Quarterly")];
 const SELECTED: &str = "weekly";
+
+fn items(content: usize) -> [RadioGroupItem; 3] {
+    [
+        ("daily", msg_daily(), msg_daily_description()),
+        ("weekly", msg_weekly(), msg_weekly_description()),
+        ("quarterly", msg_quarterly(), msg_quarterly_description()),
+    ]
+    .map(|(id, title, description)| {
+        let item = RadioGroupItem::new(id);
+        match content {
+            0 => item.aria_label(title),
+            1 => item.label(title),
+            _ => item.label(Label::new(title).description(description)),
+        }
+    })
+}
 
 pub(super) struct RadioGroupSurface {
     group: RadioGroup<RadioGroupItem>,
+    language: Choice,
+    orientation: Choice,
+    content: Choice,
+    position: Choice,
 }
 
 impl RadioGroupSurface {
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let language = language_picker("radio-group", look, cx);
         let group = radio_group::new("workshop-sdk-radio-group")
-            .template(xgpui_luma::controls::radio_group::radio_group_buttons_template(
-                default_radio_button_template(),
-                RadioGroupLayout::Vertical,
-            ))
-            .items(ROWS.map(|(id, label)| RadioGroupItem::new(id).label(label)))
+            .aria_label(msg_frequency())
+            .items(items(1))
             .selected(SELECTED)
             .spawn(cx);
-        Box::new(Self { group })
+        let inner = group.read(cx).inner_group();
+        let target = inner.clone();
+        let orientation = Choice::new(
+            "radio-group-orientation",
+            "Orientation",
+            look,
+            labels(&["Vertical", "Horizontal"]),
+            0,
+            cx,
+            move |_, index, cx| {
+                let layout = if index == 0 {
+                    RadioGroupLayout::Vertical
+                } else {
+                    RadioGroupLayout::Horizontal
+                };
+                target.update(cx, |group, cx| group.set_layout(layout, cx));
+                cx.notify();
+            },
+        );
+        let position = position_picker("radio-group-position", "Label position", look, cx, |side, value, cx| {
+            side.set_root_property("label_position", value, cx);
+        });
+        let placement = position.selector.clone();
+        let content = Choice::new(
+            "radio-group-content",
+            "Content",
+            look,
+            labels(&["No label", "Label", "Label + description"]),
+            1,
+            cx,
+            move |_, index, cx| {
+                placement.update(cx, |selector, cx| selector.set_enabled(index != 0, cx));
+                inner.update(cx, |group, cx| group.set_items(items(index), cx));
+                cx.notify();
+            },
+        );
+        Box::new(Self { group, language, orientation, content, position })
     }
 
     /// The SDK radio group, for tests.
@@ -49,9 +102,9 @@ impl RadioGroupSurface {
     }
 }
 
-/// The `radio_group` control in `theme`, for the rows' layout.
-fn group_binding(theme: &Theme) -> StyleBinding {
-    StyleBinding::new("radio_group", ThemeSource::Fixed(theme.clone()))
+fn group_template(theme: &Theme) -> RadioGroupTemplate<RadioGroupItem> {
+    let binding = StyleBinding::new("radio_group", ThemeSource::Fixed(theme.clone()));
+    radio_group_buttons_template_with(binding, Arc::new(StyledRadioButtonTemplate::new(theme.clone())))
 }
 
 impl SurfaceControl for RadioGroupSurface {
@@ -64,17 +117,40 @@ impl SurfaceControl for RadioGroupSurface {
         &["radio_group"]
     }
 
+    fn options(&self) -> Option<AnyElement> {
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(10.))
+                .child(self.language.clone())
+                .child(self.orientation.clone())
+                .into_any_element(),
+        )
+    }
+
+    fn design_options(&self) -> Option<AnyElement> {
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(10.))
+                .child(self.content.clone())
+                .child(self.position.clone())
+                .into_any_element(),
+        )
+    }
+
     fn view(&self) -> AnyView {
         self.group.clone().into()
     }
 
     fn bind(&self, theme: Theme, pinned: Option<&StateSet>, cx: &mut App) {
-        let rows = Arc::new(StyledRadioButtonTemplate::new(theme.clone()));
-        let template = radio_group_buttons_template_with(group_binding(&theme), rows, RadioGroupLayout::Vertical);
+        let template = group_template(&theme);
         let inner = self.group.read(cx).inner_group();
         inner.update(cx, |group, cx| group.set_template(template, cx));
         // Design mode pins the picked states on the first row only; the others draw at rest (#397).
-        let first = pinned.map(|states| states.first_item_override(SharedString::from(ROWS[0].0)));
+        let first = pinned.map(|states| states.first_item_override(SharedString::from("daily")));
         self.group.update(cx, |group, cx| group.set_item_state_override(first, cx));
     }
 
@@ -118,22 +194,29 @@ impl SurfaceControl for RadioGroupSurface {
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
-        let template = StyledRadioButtonTemplate::new(theme.clone());
-        let gap = RadioGroupGeometry::from_binding(&group_binding(theme)).vertical_gap;
-        let rows = ROWS.map(|(row, label)| {
-            let model = ButtonRenderModel {
-                id: format!("{id}-{row}").into(),
-                data: RadioButtonData::new(states.has("selected") && row == SELECTED),
-                content: Arc::new(move |_, _| div().child(label).into_any_element()),
-                role: ButtonFamilyRole::Text,
-                state: states.interaction(),
-                radius_override: Cell::new(None),
-                elevation: true,
-                ..Default::default()
-            };
-            template.render(&model, window, cx)
-        });
-        div().flex().flex_col().gap(px(gap)).children(rows).into_any_element()
+        let live = self.group.read(cx).inner_group();
+        let selected = states.has("selected").then(|| SharedString::from(SELECTED)).into_iter().collect();
+        StillGroup {
+            id,
+            states,
+            disabled_item: false,
+            live: &live,
+            item_template: None,
+            template: group_template(theme),
+        }
+        .draw_with_state(
+            selected,
+            |_, selected, _| ControlGroupItemState {
+                selected,
+                disabled: states.has("disabled"),
+                pressed: states.has("pressed"),
+                hovered: states.has("hover"),
+                active: states.has("focused"),
+                focus_visible: states.has("focused"),
+            },
+            window,
+            cx,
+        )
     }
 
     #[cfg(all(test, feature = "test-support"))]
@@ -149,6 +232,129 @@ mod tests {
     use super::*;
     use crate::workshop::surface_page::WorkMode;
     use crate::workshop::tests_support::open_surface;
+
+    #[test]
+    fn equal_columns_fit_the_widest_title_and_skip_disabled_radios() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "radio-group");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (group, orientation) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<RadioGroupSurface>().unwrap();
+            (surface.group(), surface.orientation.clone())
+        });
+        let inner = cx.update(|_, cx| group.read(cx).inner_group());
+        inner.update(cx, |group, cx| {
+            group.set_items(
+                [
+                    RadioGroupItem::new("daily").label("Day"),
+                    RadioGroupItem::new("weekly").label("Full weekly summary").enabled(false),
+                    RadioGroupItem::new("quarterly").label("Qtr"),
+                ],
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        let weekly = "workshop-sdk-radio-group-weekly-label";
+        let natural = cx.debug_bounds(weekly).unwrap().size.height;
+        cx.update(|_, cx| orientation.select(1, cx));
+        cx.run_until_parked();
+        assert_eq!(cx.debug_bounds(weekly).unwrap().size.height, natural);
+        let [a, b, c] = [
+            "workshop-sdk-radio-group-daily-indicator",
+            "workshop-sdk-radio-group-weekly-indicator",
+            "workshop-sdk-radio-group-quarterly-indicator",
+        ]
+        .map(|id| cx.debug_bounds(id).unwrap().left());
+        assert!(f32::from((c - b) - (b - a)).abs() <= 1.);
+        cx.update(|window, cx| group.read(cx).focus_handle(cx).focus(window, cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("home right space");
+        cx.run_until_parked();
+        cx.update(|_, cx| assert_eq!(group.read(cx).selected_id(cx).as_deref(), Some("quarterly")));
+    }
+
+    #[test]
+    fn radio_group_mirrors_the_row_independently_of_label_placement() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "radio-group");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (group, language, orientation, content, position) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<RadioGroupSurface>().unwrap();
+            (
+                surface.group(),
+                surface.language.clone(),
+                surface.orientation.clone(),
+                surface.content.clone(),
+                surface.position.clone(),
+            )
+        });
+        let daily = "workshop-sdk-radio-group-daily-indicator";
+        let weekly = "workshop-sdk-radio-group-weekly-indicator";
+        let label = "workshop-sdk-radio-group-daily-label";
+        let description = "workshop-sdk-radio-group-daily-description";
+        let bounds = |cx: &mut gpui::VisualTestContext, id: &'static str| {
+            cx.debug_bounds(id).unwrap_or_else(|| panic!("missing {id}"))
+        };
+        assert!(bounds(cx, daily).top() < bounds(cx, weekly).top());
+        assert!(bounds(cx, daily).left() < bounds(cx, label).left());
+        cx.update(|_, cx| orientation.select(1, cx));
+        cx.run_until_parked();
+        assert!(bounds(cx, daily).left() < bounds(cx, weekly).left());
+        cx.update(|window, cx| group.read(cx).focus_handle(cx).focus(window, cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("home");
+        cx.run_until_parked();
+        cx.update(|_, cx| language.select(1, cx));
+        cx.run_until_parked();
+        assert!(bounds(cx, daily).left() > bounds(cx, weekly).left());
+        assert!(bounds(cx, daily).left() > bounds(cx, label).left());
+        cx.update(|window, cx| {
+            assert!(group.read(cx).focus_handle(cx).is_focused(window));
+            assert_eq!(group.read(cx).active_id(cx).as_deref(), Some("daily"));
+            assert_eq!(group.read(cx).selected_id(cx).as_deref(), Some("weekly"));
+        });
+        for (key, expected) in [("left", "weekly"), ("right", "daily"), ("end", "quarterly"), ("home", "daily")] {
+            cx.simulate_keystrokes(key);
+            cx.run_until_parked();
+            cx.update(|_, cx| assert_eq!(group.read(cx).active_id(cx).as_deref(), Some(expected)));
+        }
+        cx.simulate_keystrokes("space");
+        cx.run_until_parked();
+        cx.update(|_, cx| assert_eq!(group.read(cx).selected_id(cx).as_deref(), Some("daily")));
+
+        side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+        cx.run_until_parked();
+        cx.update(|_, cx| content.select(2, cx));
+        cx.run_until_parked();
+        assert!(bounds(cx, description).top() > bounds(cx, label).top());
+        cx.update(|_, cx| position.select(3, cx));
+        cx.run_until_parked();
+        assert!(bounds(cx, daily).left() < bounds(cx, label).left(), "fixed right");
+        assert!(bounds(cx, daily).left() > bounds(cx, weekly).left(), "still RTL");
+        cx.update(|_, cx| content.select(0, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds(label).is_none());
+        assert!(cx.debug_bounds(description).is_none());
+        cx.update(|_, cx| assert!(!position.selector.read(cx).is_enabled()));
+        cx.update(|_, cx| content.select(1, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds(label).is_some());
+        assert!(cx.debug_bounds(description).is_none());
+        cx.update(|_, cx| orientation.select(0, cx));
+        cx.run_until_parked();
+        assert!(bounds(cx, daily).top() < bounds(cx, weekly).top());
+        assert_eq!(bounds(cx, label).right(), bounds(cx, "workshop-sdk-radio-group-weekly-label").right());
+        side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Test, cx));
+        cx.run_until_parked();
+        cx.update(|window, cx| group.read(cx).focus_handle(cx).focus(window, cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("home down");
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(group.read(cx).active_id(cx).as_deref(), Some("weekly"));
+            assert_eq!(group.read(cx).selected_id(cx).as_deref(), Some("daily"));
+        });
+    }
 
     #[test]
     fn the_radio_group_page_selects_and_pins_its_row_states() {

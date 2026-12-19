@@ -205,14 +205,11 @@ mod tests {
     fn segmented_and_radio_row_templates_honor_an_item_element_template() {
         use crate::controls::control_group::{ControlGroupItemElementTemplate, ControlGroupTemplate};
         use crate::controls::radio_button::default_radio_button_template;
-        use crate::controls::radio_group::{RadioGroupLayout, radio_group_buttons_template};
+        use crate::controls::radio_group::radio_group_buttons_template;
 
         let templates: [(&str, ControlGroupTemplate<ControlGroupItem>); 2] = [
             ("segmented", segmented_template(StyledSegmented::sdk())),
-            (
-                "radio rows",
-                radio_group_buttons_template(default_radio_button_template(), RadioGroupLayout::Horizontal),
-            ),
+            ("radio rows", radio_group_buttons_template(default_radio_button_template())),
         ];
         for (name, template) in templates {
             let element: ControlGroupItemElementTemplate<ControlGroupItem> = std::sync::Arc::new(|item, _, _, _| {

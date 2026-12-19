@@ -10,7 +10,7 @@ use std::sync::Arc;
 use gpui::{AnyElement, AnyView, App, Context, SharedString, Subscription, Window};
 use xgpui_luma::controls::control_group::{
     ControlGroup, ControlGroupItem, ControlGroupItemRenderModel, ControlGroupItemState, ControlGroupItemTemplate,
-    ControlGroupLayout, ControlGroupTemplate, make_control_group_item_template,
+    ControlGroupTemplate, make_control_group_item_template,
 };
 use xgpui_luma::controls::radio_group::{self, RadioGroup, RadioGroupEvent};
 use xgpui_luma::controls::segmented::{StyledSegmented, segmented_template};
@@ -183,9 +183,8 @@ impl SurfaceControl for SegmentedSurface {
             id,
             states,
             disabled_item: setup.disabled_item,
-            layout: ControlGroupLayout::Horizontal,
             live: &live,
-            item_template: setup.item_template(),
+            item_template: Some(setup.item_template()),
             template: track_template(theme),
         }
         .draw(window, cx)
