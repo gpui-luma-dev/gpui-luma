@@ -1,6 +1,6 @@
 //! Retained display text. Only the resolved strings cross into a template or presenter.
 use std::rc::Rc;
-use gpui::{App, Div, SharedString, div, prelude::*};
+use gpui::{App, Div, IntoElement, RenderOnce, SharedString, div, prelude::*, px};
 use super::popup_placement::{LayoutDirection, layout_direction};
 
 /// Literal or localized display text, resolved against the app at render time.
@@ -132,5 +132,27 @@ impl ResolvedLabel {
             block = block.gap(gpui::px(gap)).child(description_style.child(description.clone()));
         }
         block
+    }
+}
+
+/// Resolve and align each wrapping message independently, including mixed-script headers.
+#[derive(IntoElement)]
+pub(crate) struct Message(pub(crate) UiText);
+
+impl RenderOnce for Message {
+    fn render(self, window: &mut gpui::Window, cx: &mut gpui::App) -> impl IntoElement {
+        let text = self.0.resolve(cx);
+        // GPUI's flat lines use physical edges. Parley maps left/right to paragraph
+        // start/end, so RTL paragraphs need the opposite value for the same edge.
+        let rtl_paragraph = window.text_system().paragraph_support().supports_bidi()
+            && unicode_bidi::get_base_direction_full(text.as_ref()) == unicode_bidi::Direction::Rtl;
+        let align_right = ReadingDirection::of(cx) == LayoutDirection::RightToLeft;
+        let block = div().min_w(px(0.)).whitespace_normal();
+        let block = if align_right != rtl_paragraph {
+            block.text_right()
+        } else {
+            block.text_left()
+        };
+        block.child(text)
     }
 }

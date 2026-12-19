@@ -478,13 +478,15 @@ macro_rules! declare_form {
     };
 }
 
-/// Wraps a control in a labeled column with the standard 4px gap.
+/// Places a literal or localized caption above one control or a row of controls.
+/// The caption wraps within the column. Set accessible names on the individual controls.
 #[macro_export]
 macro_rules! form_field {
     ($label:expr, $chrome:expr; $control:expr) => {
         ::gpui::div()
             .flex()
             .flex_col()
+            .min_w(::gpui::px(0.))
             .gap(::gpui::px($crate::theme::stylesheet::SharedGeometry::sdk().form_field_gap))
             .child($crate::infra::field_label::field_label($label, $chrome.body_text))
             .child($control)

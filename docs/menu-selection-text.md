@@ -437,6 +437,23 @@ Serialization is unchanged.
 In app-lab, hover or keyboard-focus the Copy style button in Test mode.
 Design mode and the matrix show the open bubble.
 
+## Field label and `form_field!`
+
+```rust
+let email = textfield::new("email").aria_label(msg_email()).spawn(cx);
+form_field!(msg_email(), chrome; email)
+```
+
+`field_label` accepts a literal or a localized message. It resolves the caption
+at render time, wraps it to the available width and aligns it left in LTR or
+right in RTL. Existing literal calls and `form_field!` syntax still work.
+There are no LSS or serialization changes.
+
+The macro places the caption above its child. A row keeps its own layout
+and each input needs its own accessible name. Try switching languages in
+app-lab’s **Compositions → Color Harmonies** to see both a row and a single
+selector under their captions.
+
 ## Text Field
 
 ```rust
