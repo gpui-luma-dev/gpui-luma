@@ -171,3 +171,7 @@ slider-volume = Volume
 slider-levels = Levels
 slider-level = Level { $number }
 slider-percent = { $value }%
+
+progress-download = Download
+progress-percent = { $value }% complete
+progress-pending = Downloading…

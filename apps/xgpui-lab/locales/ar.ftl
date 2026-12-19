@@ -171,3 +171,7 @@ slider-volume = مستوى الصوت
 slider-levels = المستويات
 slider-level = المستوى { $number }
 slider-percent = { $value }٪
+
+progress-download = التنزيل
+progress-percent = اكتمل { $value }٪
+progress-pending = جارٍ التنزيل…

@@ -141,6 +141,35 @@ and applies its overrides after the SDK chooses the font size. Its
 context-free `resolve_style()` previews localized text at the single-letter
 size. LSS and serialization are unchanged.
 
+## Progress
+
+```rust
+progress::new("download")
+    .linear()
+    .aria_label(msg_progress_download())
+    .value_text(msg_progress_percent)
+    .value(40)
+    .spawn(cx);
+```
+
+The SDK exposes a passive progress indicator. The app supplies its name and
+optional value text. The formatter receives the current value in the app's
+range, even during animation. Indeterminate progress retains its name and
+omits the numeric value and formatted text.
+
+Horizontal bars use `minimum_position: inline_position = { ltr: left, rtl: right }`
+for the fill, thumb and shimmer. The value stays the same when the language
+changes. Vertical bars and rings keep their direction. An explicit
+`.direction(...)` or `set_direction` always wins. Use
+`set_orientation(ProgressOrientation::Horizontal, cx)` to resume automatic
+placement on a running control.
+
+Existing builder calls still work. Construct SDK, Radix and Shadcn progress
+builders on the UI thread because they can now retain localized messages.
+Custom templates default to a left minimum. Wrappers should delegate
+`ProgressTemplate::minimum_position` and draw using the resolved
+`ProgressRenderModel::direction`. The render model and serialization are unchanged.
+
 ## Slider
 
 ```rust
