@@ -47,6 +47,8 @@ pub struct NavNode {
     pub(crate) id: SharedString,
     pub(crate) kind: NavNodeKind,
     pub(crate) label: Option<Label>,
+    pub(crate) badge: Option<UiText>,
+    pub(crate) action_label: Option<UiText>,
     pub(crate) tooltip: Option<crate::controls::tooltip::Tooltip>,
     pub(crate) icon: Option<LucideIcon>,
     pub(crate) presenter: Option<NavPresenter>,
@@ -66,6 +68,8 @@ impl NavNode {
             id: id.into(),
             kind: NavNodeKind::Item,
             label: None,
+            badge: None,
+            action_label: None,
             tooltip: None,
             icon: None,
             presenter: None,
@@ -202,6 +206,10 @@ pub struct RenderedNavNode {
     pub label: Option<SharedString>,
     /// Supporting text resolved alongside the title, also used by icon-only rows.
     pub description: Option<SharedString>,
+    /// Badge text resolved for this render, when supplied by the item.
+    pub badge: Option<SharedString>,
+    /// Action label resolved for this item or group heading.
+    pub action_label: Option<SharedString>,
     pub icon: Option<LucideIcon>,
     pub state: NavNodeState,
     pub custom_element: Option<AnyElement>,

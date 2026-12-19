@@ -178,6 +178,8 @@ fn cell_node(id: &str, kind: SidebarNodeKind, label: &str, index: usize, selecte
         id: id.to_string().into(),
         kind,
         label: Some(label.to_string().into()),
+        badge: None,
+        action_label: None,
         icon: None,
         state: SidebarNodeState {
             id: id.to_string().into(),

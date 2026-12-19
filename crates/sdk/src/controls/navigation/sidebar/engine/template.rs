@@ -475,6 +475,7 @@ fn render_node(
         children_height_px,
         children,
         tooltip,
+        ..
     } = node;
     let row = render_row(
         RowRenderInput {
@@ -1138,6 +1139,8 @@ mod focus_tests {
                                 label: Some("Node".into()),
                                 description: None,
                                 icon: Some(LucideIcon::Folder),
+                                badge: None,
+                                action_label: None,
                                 state,
                                 custom_element: None,
                                 focus_handle: None,

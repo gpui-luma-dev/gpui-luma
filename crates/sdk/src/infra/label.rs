@@ -51,6 +51,21 @@ impl<T: Into<SharedString>> From<T> for UiText {
     }
 }
 
+/// Optional locale provider for whole numbers displayed by SDK controls.
+/// Return `None` to use plain decimal digits. Reading direction is independent.
+pub struct IntegerFormatter(pub fn(usize, &App) -> Option<SharedString>);
+
+impl gpui::Global for IntegerFormatter {}
+
+impl IntegerFormatter {
+    /// Format a count or one-based display number in the current locale.
+    pub fn format(value: usize, cx: &App) -> SharedString {
+        cx.try_global::<Self>()
+            .and_then(|formatter| (formatter.0)(value, cx))
+            .unwrap_or_else(|| value.to_string().into())
+    }
+}
+
 /// The application's natural reading direction, queried at render time.
 /// Localization providers install this once so a change of locale needs no per-control update.
 pub struct ReadingDirection(pub fn(&App) -> LayoutDirection);

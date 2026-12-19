@@ -8,7 +8,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use crate::lab_controls::{Choice, labels};
 use super::choice_labels::{language_picker, messages};
-use xgpui_luma_l10n::Localizer;
+use xgpui_luma_l10n::{L10nExt, Localizer};
+use xgpui_luma::infra::label::{IntegerFormatter, UiText};
 use xgpui_luma::prelude::Label;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -161,6 +162,15 @@ pub(super) struct TableSurface {
     cells: RefCell<HashMap<SharedString, Entity<TableControl<Row>>>>,
 }
 
+fn selection_summary(selected: usize, total: usize) -> UiText {
+    UiText::localized(move |cx| {
+        cx.tr_message(messages::msg_table_selected(
+            IntegerFormatter::format(selected, cx).as_ref(),
+            IntegerFormatter::format(total, cx).as_ref(),
+        ))
+    })
+}
+
 impl TableSurface {
     pub(super) fn make_paging(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
         Self::make(true, look, cx)
@@ -194,7 +204,7 @@ impl TableSurface {
                 .template_parameters(super::pager_surface::parameters(false))
                 .page_size_options([3, 4, 5]);
             let paging = table::PagingTableBuilder::new(builder.paged(4), pager)
-                .selection_summary(messages::msg_table_selected)
+                .selection_summary(selection_summary)
                 .spawn(cx);
             let table = paging.read(cx).list().clone();
             let automatic = Rc::new(Cell::new(true));
@@ -374,6 +384,23 @@ mod tests {
     use super::*;
     use crate::workshop::surface_page::WorkMode;
     use crate::workshop::tests_support::open_surface;
+
+    #[test]
+    fn page_and_selection_messages_follow_numbering_changes_in_place() {
+        let indicator = crate::workshop::pager_surface::parameters(false).page_indicator_formatter.unwrap();
+        let page = indicator(2, 12);
+        let summary = selection_summary(3, 25);
+        TestAppContext::single().update(|cx| {
+            crate::language::install_messages(cx).unwrap();
+            for (tag, current, total, selected, rows) in
+                [("ar-u-nu-arab", "٢", "١٢", "٣", "٢٥"), ("ar-u-nu-latn", "2", "12", "3", "25")]
+            {
+                assert!(xgpui_luma_l10n::set_locale(tag.parse().unwrap(), cx));
+                assert_eq!(page.resolve(cx), cx.tr_message(messages::msg_pager_position(current, total)));
+                assert_eq!(summary.resolve(cx), cx.tr_message(messages::msg_table_selected(selected, rows)));
+            }
+        });
+    }
 
     #[test]
     fn paging_table_sizes_localized_rows_and_keeps_selection_and_manual_size() {

@@ -173,8 +173,13 @@ preview. Selection, expansion, actions and drag destinations keep their IDs.
 Literal strings work in both the SDK and Shadcn builders. Localized models
 stay on the UI thread. No serialization changes are required.
 
-For custom templates, add `description: None` to existing `SidebarRenderedNode`
-literals and use `SidebarPanelTemplateHandlers::default()` for unused handlers.
+Item `.badge(...)` and item or group `.action(...)` accept localized messages.
+Templates receive the resolved text on each item and group heading. The default
+template still leaves badge and action presentation to the application.
+
+For custom templates, add `description: None`, `badge: None` and
+`action_label: None` to existing `SidebarRenderedNode` literals and use
+`SidebarPanelTemplateHandlers::default()` for unused handlers.
 The new `rail_submenu_child_hovers` field carries nested menu hover callbacks.
 
 ## Stepper
@@ -199,6 +204,9 @@ The SDK exposes a passive ordered list. Its items keep their workflow order
 and announce the committed step and status while the badges animate.
 Completing the workflow clears the current marker. The app owns navigation,
 status wording and any content supplied with `step_content`.
+
+Badge numbers and the fallback names of untitled steps use the same
+[integer formatter as Pager](#pager).
 
 ```lss
 first_step_position: inline_position = { ltr: left, rtl: right }
@@ -1338,6 +1346,32 @@ buttons use the same message for their accessible target, falling back to the
 target number. Omitting the indicator hides it in Minimal and Edge. The
 standalone size picker appears when both a label and options are present.
 The application owns the page count when page size changes.
+
+With the `sdk` and `format-numbers` features enabled on `xgpui-luma-l10n`,
+`install` connects the current locale to the SDK's `IntegerFormatter`.
+Numeric buttons, page sizes and fallback page names follow the locale's
+numbering system, including `ar-u-nu-arab` and `ar-u-nu-latn`. Without a
+provider the SDK uses plain decimal digits. Paging Table uses the same pager.
+
+The app still receives integers in page and selection callbacks. For a
+message with display-only arguments, format them when resolving the text.
+Keep numeric arguments used for plural rules separate.
+
+```rust
+use xgpui_luma::infra::label::{IntegerFormatter, UiText};
+use xgpui_luma_l10n::L10nExt;
+
+fn page_position(page: usize, total: usize) -> UiText {
+    UiText::localized(move |cx| {
+        cx.tr_message(msg_pager_position(
+            IntegerFormatter::format(page, cx).as_ref(),
+            IntegerFormatter::format(total, cx).as_ref(),
+        ))
+    })
+}
+```
+
+Pass this function to `.page_indicator(page_position)`.
 
 RTL mirrors the layout and default horizontal icons. Explicit icon sets stay
 as supplied. Left and Right follow the visual direction. Home, End, Page Up

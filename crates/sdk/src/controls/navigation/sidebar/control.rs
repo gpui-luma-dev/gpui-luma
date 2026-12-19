@@ -298,6 +298,48 @@ mod tests {
     use lucide_svg_static::Icon;
 
     #[test]
+    fn templates_receive_live_badge_and_action_text() {
+        use crate::infra::label::UiText;
+        struct French(bool);
+        impl gpui::Global for French {}
+        let mut app = TestAppContext::single();
+        let (sidebar, cx) = app.add_window_view(|_, cx| {
+            cx.set_global(French(false));
+            let text = |en: &'static str, fr: &'static str| {
+                UiText::localized(move |cx| if cx.global::<French>().0 { fr.into() } else { en.into() })
+            };
+            let item = sidebar_menu_item("inbox", "Inbox")
+                .icon(Icon::House)
+                .badge(text("New", "Nouveau"))
+                .action(text("Open", "Ouvrir"));
+            let group =
+                sidebar_group().label("Mail").action(text("Add", "Ajouter")).menu(sidebar_menu("main").item(item));
+            SidebarControl::from_builder(
+                SidebarControl::new("nav").sidebar(sidebar("content").content(sidebar_content().group(group))),
+                cx,
+            )
+        });
+        for (french, group, badge, action) in [(false, "Add", "New", "Open"), (true, "Ajouter", "Nouveau", "Ouvrir")] {
+            cx.update(|window, app| {
+                app.set_global(French(french));
+                let panel = sidebar.read(app).panel.clone();
+                for mode in [SidebarPresentation::Expanded, SidebarPresentation::Icons] {
+                    sidebar.update(app, |view, cx| view.set_presentation(mode, cx));
+                    let model = panel.update(app, |view, cx| view.render_model(window, cx));
+                    let row = if mode == SidebarPresentation::Icons {
+                        &model.rail_nodes[0]
+                    } else {
+                        assert_eq!(model.nodes[0].action_label.as_deref(), Some(group));
+                        &model.nodes[1]
+                    };
+                    assert_eq!(row.badge.as_deref(), Some(badge));
+                    assert_eq!(row.action_label.as_deref(), Some(action));
+                }
+            });
+        }
+    }
+
+    #[test]
     fn bare_navigation_preserves_selection_across_presentations() {
         let mut app = TestAppContext::single();
         let (sidebar, cx) = app.add_window_view(|_, cx| {

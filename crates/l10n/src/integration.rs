@@ -13,6 +13,10 @@ pub fn install(localizer: Localizer, cx: &mut App) -> Result<(), Error> {
             LayoutDirection::Ltr => SdkDirection::LeftToRight,
             LayoutDirection::Rtl => SdkDirection::RightToLeft,
         }));
+        #[cfg(feature = "format-numbers")]
+        cx.set_global(xgpui_luma::infra::label::IntegerFormatter(|value, cx| {
+            cx.locale()?.fmt_number(&value.into()).ok().map(Into::into)
+        }));
     }
     cx.refresh_windows();
     Ok(())

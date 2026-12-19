@@ -625,6 +625,8 @@ fn sidebar_sample(
             tooltip: None,
             id: node_id.clone(),
             kind: sidebar::SidebarNodeKind::Item,
+            badge: None,
+            action_label: None,
             description: None,
             label: Some(label.to_owned().into()),
             icon: Some(

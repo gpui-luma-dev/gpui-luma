@@ -155,6 +155,29 @@ fn disabled_rows_preserve_click_targets_after_filtering() {
 }
 
 #[test]
+fn unicode_exact_match_commits_the_original_title_on_blur() {
+    let mut app = TestAppContext::single();
+    let (combo, cx) = app.add_window_view(|window, cx| {
+        window.activate_window();
+        ComboBoxControl::from_builder(
+            ComboBoxBuilder::new("unicode", [SelectionItem::new("school", "École")]).motion_enabled(false),
+            cx,
+        )
+    });
+    cx.update(|window, app| combo.read(app).textfield.read(app).focus_handle(app).focus(window, app));
+    cx.run_until_parked();
+    cx.simulate_input("école");
+    cx.run_until_parked();
+    cx.update(|window, app| window.blur(app));
+    cx.run_until_parked();
+    cx.update(|_, app| {
+        let control = combo.read(app);
+        assert_eq!(control.committed_selection, Some(0));
+        assert_eq!(control.textfield.read(app).value(), "École");
+    });
+}
+
+#[test]
 fn no_matches_keeps_the_query_open_and_blur_restores_the_commit() {
     let mut app = TestAppContext::single();
     let (combo, cx) = app.add_window_view(|window, cx| {

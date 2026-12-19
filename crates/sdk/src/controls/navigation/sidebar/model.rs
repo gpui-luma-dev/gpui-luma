@@ -23,8 +23,8 @@ pub struct SidebarMenuItemModel {
     pub(crate) label: Label,
     pub(crate) tooltip: Option<crate::controls::tooltip::Tooltip>,
     pub(crate) icon: Option<LucideIcon>,
-    pub(crate) badge: Option<SharedString>,
-    pub(crate) action_label: Option<SharedString>,
+    pub(crate) badge: Option<UiText>,
+    pub(crate) action_label: Option<UiText>,
     pub(crate) active: bool,
     pub(crate) disabled: bool,
     pub(crate) draggable: bool,
@@ -44,7 +44,7 @@ pub struct SidebarMenuModel {
 pub struct SidebarGroupModel {
     pub(crate) id: Option<SharedString>,
     pub(crate) label: Option<UiText>,
-    pub(crate) action_label: Option<SharedString>,
+    pub(crate) action_label: Option<UiText>,
     pub(crate) menu: Option<SidebarMenuModel>,
 }
 
@@ -145,12 +145,14 @@ impl SidebarMenuItemBuilder {
         self
     }
 
-    pub fn badge(mut self, badge: impl Into<SharedString>) -> Self {
+    /// Retain literal or localized badge text for the panel template.
+    pub fn badge(mut self, badge: impl Into<UiText>) -> Self {
         self.model.badge = Some(badge.into());
         self
     }
 
-    pub fn action(mut self, label: impl Into<SharedString>) -> Self {
+    /// Retain a literal or localized action label for the panel template.
+    pub fn action(mut self, label: impl Into<UiText>) -> Self {
         self.model.action_label = Some(label.into());
         self
     }
@@ -252,7 +254,8 @@ impl SidebarGroupBuilder {
         self
     }
 
-    pub fn action(mut self, label: impl Into<SharedString>) -> Self {
+    /// Retain a literal or localized action label for the panel template.
+    pub fn action(mut self, label: impl Into<UiText>) -> Self {
         self.model.action_label = Some(label.into());
         self
     }
@@ -845,7 +848,9 @@ pub(crate) fn panel_to_nav_nodes(panel: &SidebarPanelModel) -> (Vec<NavNode>, Ve
             if let Some(label) = &group.label {
                 let section_id =
                     group.id.clone().unwrap_or_else(|| SharedString::from(format!("{}-group-{group_index}", panel.id)));
-                main_nodes.push(NavNode::section(section_id, label.clone()));
+                let mut section = NavNode::section(section_id, label.clone());
+                section.action_label = group.action_label.clone();
+                main_nodes.push(section);
             }
             if let Some(menu) = &group.menu {
                 main_nodes.extend(menu.items.iter().map(menu_item_to_nav_node));
@@ -867,6 +872,8 @@ fn menu_item_to_nav_node(item: &SidebarMenuItemModel) -> NavNode {
 
     node.branch = item.branch;
     node.tooltip = item.tooltip.clone();
+    node.badge = item.badge.clone();
+    node.action_label = item.action_label.clone();
     if let Some(icon) = item.icon {
         node = node.icon(icon);
     }

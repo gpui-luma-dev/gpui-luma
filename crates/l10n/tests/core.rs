@@ -110,3 +110,18 @@ fn retained_text_owns_borrowed_arguments_and_resolves_attributes_again_after_loc
         }
     });
 }
+
+#[cfg(all(feature = "sdk", feature = "format-numbers", feature = "test-support"))]
+#[test]
+fn sdk_integer_format_uses_the_current_numbering_system() {
+    use xgpui_luma::infra::label::IntegerFormatter;
+    use xgpui_luma_l10n::{install, set_locale};
+    gpui::TestAppContext::single().update(|cx| {
+        assert_eq!(IntegerFormatter::format(1234, cx).as_ref(), "1234");
+        install(Localizer::new(locale("en")), cx).unwrap();
+        for (tag, expected) in [("ar-u-nu-arab", "١٬٢٣٤"), ("ar-u-nu-latn", "1,234"), ("de", "1.234")] {
+            assert!(set_locale(locale(tag), cx));
+            assert_eq!(IntegerFormatter::format(1234, cx).as_ref(), expected);
+        }
+    });
+}

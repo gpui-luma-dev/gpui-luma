@@ -6,7 +6,7 @@ use super::control::PagerControl;
 use super::template::{PagerTemplate, ThemedPagerTemplate, default_pager_template, template_with_modifier};
 use super::theme::PagerTheme;
 use crate::infra::icon::IconSource;
-use crate::infra::label::UiText;
+use crate::infra::label::{IntegerFormatter, UiText};
 
 pub type PagerInfoSlot =
     Arc<dyn for<'a> Fn(&PagerRenderModel<'a>, &mut Window, &mut App) -> AnyElement + Send + Sync + 'static>;
@@ -249,7 +249,7 @@ impl PagerRenderModel<'_> {
     /// Name a zero-based page target, including a numeric gap jump.
     pub fn target_name(&self, page: usize, cx: &App) -> SharedString {
         let number = page.saturating_add(1).min(self.display_page_count());
-        self.page_message(number, cx).unwrap_or_else(|| number.to_string().into())
+        self.page_message(number, cx).unwrap_or_else(|| IntegerFormatter::format(number, cx))
     }
 
     fn page_message(&self, number: usize, cx: &App) -> Option<SharedString> {

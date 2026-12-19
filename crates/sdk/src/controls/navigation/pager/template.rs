@@ -13,7 +13,7 @@ use crate::controls::button::{ButtonContentContext, ButtonRenderModel, ControlPr
 use crate::infra::icon::{IconSource, render_icon_source};
 use crate::infra::popup_placement::{PopupSide, attached_popup};
 use crate::theme::InteractionState;
-use crate::infra::label::ReadingDirection;
+use crate::infra::label::{IntegerFormatter, ReadingDirection};
 use super::is_rtl;
 
 pub type PagerOutsideMouseDownHandler = Arc<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + Send + Sync + 'static>;
@@ -254,6 +254,7 @@ fn render_page_size_select(
     let direction = ReadingDirection::of(cx);
     let rtl = is_rtl(cx);
     let label = model.page_size_label(cx);
+    let size = IntegerFormatter::format(model.page_size, cx);
     let trigger = div()
         .relative()
         .flex_none()
@@ -265,7 +266,7 @@ fn render_page_size_select(
                 .role(gpui::Role::ComboBox)
                 .when_some(label.clone(), |slot, label| slot.aria_label(label))
                 .aria_expanded(model.page_size_open)
-                .aria_value(model.page_size.to_string())
+                .aria_value(size.clone())
                 .when(!model.enabled, |slot| slot.a11y_synthetic_children(|tree| tree.parent_node().set_disabled()))
                 .when(rtl, |slot| slot.flex_row_reverse())
                 .w_full()
@@ -283,7 +284,7 @@ fn render_page_size_select(
                 .text_size(px(look.typography(11.0, 16.0).size))
                 .line_height(px(look.typography(11.0, 16.0).line_height))
                 .when(model.enabled, |slot| slot.cursor_pointer())
-                .child(format!("{}", model.page_size))
+                .child(size)
                 .child(div().text_color(look.color("muted_text")).child(render_icon_source(
                     if model.page_size_open {
                         &model.icons.page_size_open
@@ -329,11 +330,12 @@ fn render_page_size_select(
                 .shadow(look.box_shadow())
                 .children(model.page_size_options.iter().copied().enumerate().map(|(index, option)| {
                     let selected = option == model.page_size;
+                    let value = IntegerFormatter::format(option, cx);
                     div()
                         .id(("page-size", index))
                         .debug_selector(move || format!("pager-size-{index}"))
                         .role(gpui::Role::ListBoxOption)
-                        .aria_label(option.to_string())
+                        .aria_label(value.clone())
                         .aria_selected(selected)
                         .aria_position_in_set(index)
                         .aria_size_of_set(model.page_size_options.len())
@@ -352,7 +354,7 @@ fn render_page_size_select(
                         .text_size(px(look.typography(11.0, 16.0).size))
                         .line_height(px(look.typography(11.0, 16.0).line_height))
                         .when(model.enabled, |slot| slot.cursor_pointer())
-                        .child(format!("{option}"))
+                        .child(value)
                         .when(model.enabled, |slot| {
                             slot.on_click({
                                 let set_page_size = handlers.set_page_size.clone();
@@ -613,7 +615,7 @@ fn render_page_button(
     cx: &mut App,
 ) -> AnyElement {
     let selected = page == model.current_page.min(model.page_count.saturating_sub(1));
-    let label = SharedString::from(format!("{}", page + 1));
+    let label = IntegerFormatter::format(page + 1, cx);
     let content: ControlPresenter<ButtonContentContext<()>> =
         Arc::new(move |_, _| div().child(label.clone()).into_any_element());
 

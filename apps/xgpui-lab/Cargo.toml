@@ -20,7 +20,7 @@ portable-app = []
 xgpui-luma-l10n = { path = "../../crates/l10n", default-features = false, features = ["build-support"] }
 
 [dependencies]
-xgpui-luma-l10n = { path = "../../crates/l10n", features = ["sdk"] }
+xgpui-luma-l10n = { path = "../../crates/l10n", features = ["sdk", "format-numbers"] }
 futures = "0.3"
 xgpui-shell = "0.9.0"
 clap = { version = "4", features = ["derive"] }

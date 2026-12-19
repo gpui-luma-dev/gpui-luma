@@ -165,7 +165,7 @@ impl SelectionBehavior {
             .filtered
             .iter()
             .copied()
-            .find(|index| items[*index].enabled && items[*index].label_text().eq_ignore_ascii_case(query.as_str()))
+            .find(|index| items[*index].enabled && items[*index].label_text().to_lowercase() == query)
         {
             return SubmitResult::Select { index, exact_complete: true };
         }
@@ -269,10 +269,14 @@ impl SelectionBehavior {
 
         let mut starts_with = Vec::new();
         let mut contains = Vec::new();
+        let mut exact_index = None;
 
         for (index, item) in items.iter().enumerate() {
             let candidate = item.label_text().to_lowercase();
             if candidate.starts_with(&query) {
+                if exact_index.is_none() && item.enabled && candidate == query {
+                    exact_index = Some(index);
+                }
                 starts_with.push(index);
             } else if candidate.contains(&query) {
                 contains.push(index);
@@ -289,13 +293,6 @@ impl SelectionBehavior {
             self.state.open = false;
             return;
         }
-
-        let exact_index = self
-            .state
-            .filtered
-            .iter()
-            .copied()
-            .find(|index| items[*index].enabled && items[*index].label_text().eq_ignore_ascii_case(query.as_str()));
 
         self.state.selected_item = exact_index;
         self.state.status = if exact_index.is_some() {

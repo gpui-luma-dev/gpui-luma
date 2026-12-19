@@ -7,7 +7,10 @@ use super::model::{StepperLabelPlacement, StepperRenderModel};
 use super::theme::{StepperTheme, default_stepper_theme};
 use crate::style::PartRead;
 use crate::style::lss::{InlinePosition, PartView, Prop};
-use crate::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
+use crate::infra::{
+    label::{IntegerFormatter, ReadingDirection},
+    popup_placement::LayoutDirection,
+};
 use super::StepperText;
 use gpui::{
     Role,
@@ -123,7 +126,7 @@ impl StepperTemplate for ThemedStepperTemplate {
         let resolved = super::resolve_stepper(&binding, model.enabled);
         let look = resolved.root();
         let horizontal = model.direction.orientation() == ProgressOrientation::Horizontal;
-        let indicator = render_steps(model, text, look, rtl);
+        let indicator = render_steps(model, text, look, rtl, cx);
 
         let root = if model.has_content_panel() {
             let panel = render_content_panel(model, horizontal, look, window, cx);
@@ -171,15 +174,10 @@ fn step_state(node: &mut Node, current: bool, state: Option<SharedString>) {
     }
 }
 
-fn step_item(model: &StepperRenderModel<'_>, text: &StepperText, index: usize) -> Stateful<Div> {
+fn step_item(model: &StepperRenderModel<'_>, text: &StepperText, index: usize, number: &SharedString) -> Stateful<Div> {
     let current = !text.complete && index == model.current_step;
     let state = text.state_text.get(index).cloned();
-    let name = model
-        .labels
-        .get(index)
-        .filter(|name| !name.is_empty())
-        .cloned()
-        .unwrap_or_else(|| (index + 1).to_string().into());
+    let name = model.labels.get(index).filter(|name| !name.is_empty()).cloned().unwrap_or_else(|| number.clone());
     div()
         .id(("step", index))
         .debug_selector(move || format!("stepper-step-{index}"))
@@ -197,7 +195,13 @@ fn step_item(model: &StepperRenderModel<'_>, text: &StepperText, index: usize) -
         .items_center()
 }
 
-fn render_steps(model: &StepperRenderModel<'_>, text: &StepperText, look: PartView<'_>, rtl: bool) -> Stateful<Div> {
+fn render_steps(
+    model: &StepperRenderModel<'_>,
+    text: &StepperText,
+    look: PartView<'_>,
+    rtl: bool,
+    cx: &App,
+) -> Stateful<Div> {
     let horizontal = model.direction.orientation() == ProgressOrientation::Horizontal;
     let reverse = reversed(model.direction);
     let side = if horizontal {
@@ -243,9 +247,10 @@ fn render_steps(model: &StepperRenderModel<'_>, text: &StepperText, look: PartVi
     };
 
     for index in 0..model.step_count {
-        let item = step_item(model, text, index);
+        let number = IntegerFormatter::format(index + 1, cx);
+        let item = step_item(model, text, index, &number);
         let state = model.step_states.get(index).copied().unwrap_or(StepState::Incomplete);
-        let badge = render_badge(index, state, size, look, model.icons);
+        let badge = render_badge(index, number, state, size, look, model.icons);
         let label = model.labels.get(index).map(|title| {
             let description = text.descriptions.get(index).and_then(Option::as_ref);
             render_step_label(index, title, description, look, side)
@@ -420,6 +425,7 @@ fn positioned_panel(content: AnyElement, horizontal: bool, offset: f32, index: u
 
 fn render_badge(
     step_index: usize,
+    number: SharedString,
     state: StepState,
     badge_size: f32,
     look: PartView<'_>,
@@ -457,12 +463,9 @@ fn render_badge(
             StepState::Complete => {
                 render_checkmark(foreground, badge_size * look.number("glyph_scale"), &icons.completed)
             }
-            StepState::InProgress | StepState::Incomplete => render_step_number(
-                step_index + 1,
-                foreground,
-                badge_size * look.number("number_scale"),
-                look.font_weight(),
-            ),
+            StepState::InProgress | StepState::Incomplete => {
+                render_step_number(number, foreground, badge_size * look.number("number_scale"), look.font_weight())
+            }
         })
         .into_any_element()
 }
@@ -478,12 +481,12 @@ fn render_checkmark(color: gpui::Hsla, size: f32, icon: &crate::infra::icon::Ico
         .into_any_element()
 }
 
-fn render_step_number(step_number: usize, color: gpui::Hsla, size: f32, weight: FontWeight) -> AnyElement {
+fn render_step_number(step_number: SharedString, color: gpui::Hsla, size: f32, weight: FontWeight) -> AnyElement {
     div()
         .font_weight(weight)
         .text_color(color)
         .text_size(px(size))
-        .child(step_number.to_string())
+        .child(step_number)
         .into_any_element()
 }
 
@@ -617,12 +620,16 @@ mod tests {
             root.write_a11y_info(&mut list);
             assert_eq!(list.label(), Some("Checkout"));
             assert_eq!(list.size_of_set(), Some(2));
-            let item = step_item(&model, &text, 1);
+            let item = step_item(&model, &text, 1, &"٢".into());
             assert_eq!(item.a11y_role(), Some(Role::ListItem));
             let mut node = Node::new(Role::ListItem);
             item.write_a11y_info(&mut node);
             step_state(&mut node, true, text.state_text.get(1).cloned());
             assert_eq!(node.label(), Some("الشحن"));
+            let unnamed = StepperRenderModel { labels: &[], ..model };
+            let mut fallback = Node::new(Role::ListItem);
+            step_item(&unnamed, &text, 1, &"٢".into()).write_a11y_info(&mut fallback);
+            assert_eq!(fallback.label(), Some("٢"));
             assert_eq!(node.description(), Some("عنوان التوصيل"));
             assert_eq!(node.position_in_set(), Some(1));
             assert_eq!(node.state_description(), Some("Current"));

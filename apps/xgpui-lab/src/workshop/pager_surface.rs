@@ -19,9 +19,9 @@ use super::surface_page::ControlSide;
 use crate::theme::Look;
 use crate::lab_controls::{Choice, labels};
 use super::choice_labels::{language_picker, messages};
-use xgpui_luma::infra::label::ReadingDirection;
+use xgpui_luma::infra::label::{IntegerFormatter, ReadingDirection, UiText};
 use xgpui_luma::infra::popup_placement::LayoutDirection;
-use xgpui_luma_l10n::Localizer;
+use xgpui_luma_l10n::{L10nExt, Localizer};
 
 const PAGE_COUNT: usize = 12;
 const PAGE_SIZE: usize = 10;
@@ -42,11 +42,20 @@ pub(super) struct PagerSurface {
     style_picker: ControlGroup<ControlGroupItem>,
 }
 
+fn page_position(page: usize, total: usize) -> UiText {
+    UiText::localized(move |cx| {
+        cx.tr_message(messages::msg_pager_position(
+            IntegerFormatter::format(page, cx).as_ref(),
+            IntegerFormatter::format(total, cx).as_ref(),
+        ))
+    })
+}
+
 pub(super) fn parameters(show_labels: bool) -> PagerTemplateParameters {
     use messages::*;
     PagerTemplateParameters::default()
         .aria_label(msg_pager_navigation())
-        .page_indicator(msg_pager_position)
+        .page_indicator(page_position)
         .page_size_label(msg_pager_size())
         .first_label(msg_pager_first())
         .previous_label(msg_pager_previous())
