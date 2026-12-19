@@ -7,6 +7,7 @@ use gpui::{
 
 use super::{FlatTreeNode, TreeViewRenderModel, TreeViewTheme, default_tree_view_theme};
 use crate::infra::icon::render_disclosure_icon;
+use crate::infra::label::edge_alignment;
 
 /// Shared callback retained across redraws; use `Rc::new` when supplying a custom handler.
 pub type TreeViewHoverHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
@@ -236,7 +237,7 @@ impl ThemedTreeViewTemplate {
         handlers: TreeViewTemplateHandlers,
         content: Option<AnyElement>,
         window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) -> AnyElement {
         let scale_factor = window.scale_factor();
         let scale = self.theme.resolve_scale(scale_factor);
@@ -340,17 +341,14 @@ impl ThemedTreeViewTemplate {
                     .line_height(px(palette.description.line_height))
                     .font_weight(palette.description.weight)
                     .opacity(palette.description_opacity);
-                node.display_label
-                    .block(detail, palette.description_gap)
-                    .flex_1()
-                    .py(px(((scale.row_height - palette.typography.line_height) / 2.).max(0.)))
-                    .when(rtl, |label| label.text_right())
+                let padding = ((scale.row_height - palette.typography.line_height) / 2.).max(0.);
+                node.display_label.aligned_block(detail, palette.description_gap, rtl, cx).flex_1().py(px(padding))
             }
             None => div()
                 .flex_1()
                 .min_w(px(0.))
                 .truncate()
-                .when(rtl, |label| label.text_right())
+                .text_align(edge_alignment(&node.label, rtl, cx))
                 .child(node.label.clone()),
         });
 

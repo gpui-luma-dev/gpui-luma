@@ -12,7 +12,7 @@ use gpui::{
 use lucide_svg_static::Icon as LucideIcon;
 
 use super::{NavNodeKind, SidebarPanelEngineRenderModel, RenderedNavNode, RenderedRailSubmenu};
-use crate::infra::label::{ReadingDirection, ResolvedLabel};
+use crate::infra::label::{ReadingDirection, ResolvedLabel, edge_alignment};
 use gpui::accesskit::{AriaCurrent, HasPopup, Node};
 use crate::infra::popup_placement::{LayoutDirection, PopupPlacementRequest, PopupSide, PopupSpace};
 use crate::controls::floating_menu::{
@@ -261,7 +261,7 @@ impl SidebarPanelTemplate for ThemedSidebarPanelTemplate {
         }
 
         if model.title.is_some() || model.subtitle.is_some() {
-            root = root.child(render_title(model.title, model.subtitle, &self.theme, rtl));
+            root = root.child(render_title(model.title, model.subtitle, &self.theme, rtl, cx));
         }
 
         if !model.header_nodes.is_empty() {
@@ -342,6 +342,7 @@ fn render_title(
     subtitle: Option<SharedString>,
     theme: &Arc<dyn SidebarTheme>,
     rtl: bool,
+    cx: &App,
 ) -> Div {
     let typography = theme.typography();
     let title_style = sidebar_title_style(&typography);
@@ -351,7 +352,7 @@ fn render_title(
         .flex_col()
         .gap(px(theme.geometry().title_gap))
         .pb(px(theme.geometry().title_padding_bottom))
-        .when(rtl, |header| header.items_end().text_right());
+        .when(rtl, |header| header.items_end());
 
     if let Some(title) = title {
         header = header.child(
@@ -361,6 +362,7 @@ fn render_title(
                 .text_size(px(title_style.size))
                 .line_height(px(title_style.line_height))
                 .font_weight(title_style.weight)
+                .text_align(edge_alignment(&title, rtl, cx))
                 .child(title),
         );
     }
@@ -372,6 +374,7 @@ fn render_title(
                 .line_height(px(subtitle_style.line_height))
                 .font_weight(subtitle_style.weight)
                 .opacity(theme.geometry().subtitle_opacity)
+                .text_align(edge_alignment(&subtitle, rtl, cx))
                 .child(subtitle),
         );
     }
@@ -605,17 +608,13 @@ fn render_row(input: RowRenderInput, handlers: RowHandlers, theme: &Arc<dyn Side
     }
 
     match input.kind {
-        NavNodeKind::Section => render_section_row(
-            input.label.unwrap_or_default(),
-            theme,
-            ReadingDirection::of(cx) == LayoutDirection::RightToLeft,
-        )
-        .into_any_element(),
+        NavNodeKind::Section => render_section_row(input.label.unwrap_or_default(), theme, cx).into_any_element(),
         NavNodeKind::Item => render_item_row(input, handlers, theme, cx),
     }
 }
 
-fn render_section_row(label: SharedString, theme: &Arc<dyn SidebarTheme>, rtl: bool) -> Div {
+fn render_section_row(label: SharedString, theme: &Arc<dyn SidebarTheme>, cx: &App) -> Div {
+    let rtl = ReadingDirection::of(cx) == LayoutDirection::RightToLeft;
     let resolved = super::resolve_sidebar_row(&theme.style(), false, InteractionState::default());
     let look = resolved.part(PartId::new("section"));
     let typography = look.typography(12.5, 18.0);
@@ -623,7 +622,7 @@ fn render_section_row(label: SharedString, theme: &Arc<dyn SidebarTheme>, rtl: b
     div()
         .min_h(px(look.number("height")))
         .pt(px(theme.geometry().section_padding_top))
-        .when(rtl, |row| row.text_right())
+        .text_align(edge_alignment(&label, rtl, cx))
         .text_size(px(typography.size))
         .line_height(px(typography.line_height))
         .font_weight(typography.weight)
@@ -703,7 +702,7 @@ fn render_item_row(
             .flex()
             .items_center()
             .gap(px(look.number("gap")))
-            .when(rtl, |row| row.flex_row_reverse().text_right())
+            .when(rtl, |row| row.flex_row_reverse())
             .pl(px(if rtl { padding } else { indent }))
             .pr(px(if rtl { indent } else { padding }))
             .rounded(px(look.number("radius")))
@@ -717,7 +716,7 @@ fn render_item_row(
     }
 
     let label = ResolvedLabel { title: label.unwrap_or_default(), description, direction };
-    row = row.child(label.block(div(), 0.).flex_1().debug_selector(|| format!("sidebar-label-{id}")));
+    row = row.child(label.aligned_block(div(), 0., rtl, cx).flex_1().debug_selector(|| format!("sidebar-label-{id}")));
 
     if has_children {
         row = row.child(render_disclosure_icon(

@@ -1,6 +1,6 @@
 //! Retained display text. Only the resolved strings cross into a template or presenter.
 use std::rc::Rc;
-use gpui::{App, Div, IntoElement, RenderOnce, SharedString, div, prelude::*, px};
+use gpui::{App, Div, IntoElement, RenderOnce, SharedString, TextAlign, div, prelude::*, px};
 use super::popup_placement::{LayoutDirection, layout_direction};
 
 /// Literal or localized display text, resolved against the app at render time.
@@ -137,6 +137,14 @@ impl ResolvedLabel {
         std::sync::Arc::new(move |_, _| label.block(div(), 0.).into_any_element())
     }
 
+    /// Title and description can have different paragraph directions.
+    pub(crate) fn aligned_block(&self, mut detail: Div, gap: f32, right: bool, cx: &App) -> Div {
+        if let Some(description) = &self.description {
+            detail = detail.text_align(edge_alignment(description, right, cx));
+        }
+        self.block(detail, gap).text_align(edge_alignment(&self.title, right, cx))
+    }
+
     pub(crate) fn block(&self, description_style: Div, gap: f32) -> Div {
         let mut block = div().min_w(gpui::px(0.)).flex().flex_col().child(self.title.clone());
         if self.direction == LayoutDirection::RightToLeft {
@@ -150,24 +158,25 @@ impl ResolvedLabel {
     }
 }
 
+/// GPUI aligns flat lines to physical edges. Parley maps left/right to paragraph start/end.
+pub(crate) fn edge_alignment(text: &str, right: bool, cx: &App) -> TextAlign {
+    let rtl_paragraph = cx.text_system().paragraph_support().supports_bidi()
+        && unicode_bidi::get_base_direction_full(text) == unicode_bidi::Direction::Rtl;
+    if right != rtl_paragraph {
+        TextAlign::Right
+    } else {
+        TextAlign::Left
+    }
+}
+
 /// Resolve and align each wrapping message independently, including mixed-script headers.
 #[derive(IntoElement)]
 pub(crate) struct Message(pub(crate) UiText);
 
 impl RenderOnce for Message {
-    fn render(self, window: &mut gpui::Window, cx: &mut gpui::App) -> impl IntoElement {
+    fn render(self, _: &mut gpui::Window, cx: &mut gpui::App) -> impl IntoElement {
         let text = self.0.resolve(cx);
-        // GPUI's flat lines use physical edges. Parley maps left/right to paragraph
-        // start/end, so RTL paragraphs need the opposite value for the same edge.
-        let rtl_paragraph = window.text_system().paragraph_support().supports_bidi()
-            && unicode_bidi::get_base_direction_full(text.as_ref()) == unicode_bidi::Direction::Rtl;
-        let align_right = ReadingDirection::of(cx) == LayoutDirection::RightToLeft;
-        let block = div().min_w(px(0.)).whitespace_normal();
-        let block = if align_right != rtl_paragraph {
-            block.text_right()
-        } else {
-            block.text_left()
-        };
-        block.child(text)
+        let right = ReadingDirection::of(cx) == LayoutDirection::RightToLeft;
+        div().min_w(px(0.)).whitespace_normal().text_align(edge_alignment(&text, right, cx)).child(text)
     }
 }

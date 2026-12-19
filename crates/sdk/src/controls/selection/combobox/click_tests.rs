@@ -166,7 +166,7 @@ fn unicode_exact_match_commits_the_original_title_on_blur() {
     });
     cx.update(|window, app| combo.read(app).textfield.read(app).focus_handle(app).focus(window, app));
     cx.run_until_parked();
-    cx.simulate_input("école");
+    cx.simulate_input("e\u{301}cole");
     cx.run_until_parked();
     cx.update(|window, app| window.blur(app));
     cx.run_until_parked();

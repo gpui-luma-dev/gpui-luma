@@ -4,7 +4,7 @@ use gpui::{
     Window, div, prelude::*, px,
 };
 use crate::infra::drag_drop::{DropEdge, DropZone, KeyedDropTarget, bind_drag_source};
-use crate::infra::label::IntegerFormatter;
+use crate::infra::label::{IntegerFormatter, edge_alignment};
 use super::{TableControl, reorder::RowDrag};
 use super::super::theme::TableGeometry;
 use crate::style::PartRead;
@@ -33,7 +33,8 @@ impl Render for RowPreview {
                 .debug_selector(|| "table-row-drag-preview".to_string())
                 .relative()
                 .left(self.offset.x + px(x))
-                .when(rtl, |preview| preview.flex().justify_end().text_right())
+                .when(rtl, |preview| preview.flex().justify_end())
+                .text_align(edge_alignment(&self.label, rtl, cx))
                 .top(self.offset.y + px(geometry.drag_offset))
                 .w(px(geometry.drag_width))
                 .px(px(geometry.drag_padding_x))

@@ -222,12 +222,12 @@ impl AccordionTemplate for ThemedAccordionTemplate {
                         .min_w(px(0.))
                         .items_center()
                         .gap(px(scale.inner_gap))
-                        .when(rtl, |row| row.flex_row_reverse().text_right());
+                        .when(rtl, |row| row.flex_row_reverse());
                     if let Some(icon) = item.trigger.icon {
                         row = row.child(render_icon(icon, trigger_palette.icon_color, scale.icon_size));
                     }
                     let detail = div().font_weight(gpui::FontWeight::NORMAL).text_color(content_palette.foreground);
-                    row = row.child(label.block(detail, 0.));
+                    row = row.child(label.aligned_block(detail, 0., rtl, cx));
                     row.into_any_element()
                 }
             };

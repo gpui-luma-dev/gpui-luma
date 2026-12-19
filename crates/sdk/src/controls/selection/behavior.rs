@@ -1,6 +1,7 @@
 //! Shared filter/highlight/submit state for ComboBox, SearchSelector, and Autocomplete.
 
 use gpui::SharedString;
+use icu_normalizer::ComposingNormalizerBorrowed;
 pub use super::item::SelectionItem;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -76,6 +77,15 @@ impl Default for SelectionBehavior {
     }
 }
 
+// Normalize only comparison keys. Keep typed text and the app's original labels intact.
+fn canonical(text: &str) -> std::borrow::Cow<'_, str> {
+    ComposingNormalizerBorrowed::new_nfc().normalize(text)
+}
+
+fn search_key(text: &str) -> String {
+    canonical(text).to_lowercase()
+}
+
 impl SelectionBehavior {
     pub fn new() -> Self {
         Self { state: SelectionState::default() }
@@ -101,7 +111,9 @@ impl SelectionBehavior {
                 self.state.focused = true;
                 // Refocusing an unchanged value must not select a different row with the same text.
                 let selected = self.state.selected_item.filter(|&index| {
-                    items.get(index).is_some_and(|item| item.enabled && item.label_text() == &self.state.query)
+                    items.get(index).is_some_and(|item| {
+                        item.enabled && canonical(item.label_text()) == canonical(&self.state.query)
+                    })
                 });
                 self.recompute(items);
                 if let Some(index) = selected {
@@ -145,7 +157,7 @@ impl SelectionBehavior {
     }
 
     fn submit(&mut self, items: &[SelectionItem]) -> SubmitResult {
-        let query = self.state.query.as_ref().trim().to_lowercase();
+        let query = search_key(self.state.query.trim());
 
         if let Some(index) = self
             .state
@@ -165,7 +177,7 @@ impl SelectionBehavior {
             .filtered
             .iter()
             .copied()
-            .find(|index| items[*index].enabled && items[*index].label_text().to_lowercase() == query)
+            .find(|index| items[*index].enabled && search_key(items[*index].label_text()) == query)
         {
             return SubmitResult::Select { index, exact_complete: true };
         }
@@ -256,7 +268,7 @@ impl SelectionBehavior {
     }
 
     fn recompute(&mut self, items: &[SelectionItem]) {
-        let query = self.state.query.as_ref().trim().to_lowercase();
+        let query = search_key(self.state.query.trim());
         self.state.filtered.clear();
 
         if query.is_empty() {
@@ -272,7 +284,7 @@ impl SelectionBehavior {
         let mut exact_index = None;
 
         for (index, item) in items.iter().enumerate() {
-            let candidate = item.label_text().to_lowercase();
+            let candidate = search_key(item.label_text());
             if candidate.starts_with(&query) {
                 if exact_index.is_none() && item.enabled && candidate == query {
                     exact_index = Some(index);
@@ -324,6 +336,29 @@ mod tests {
     }
 
     #[test]
+    fn canonical_matches_preserve_query_and_source_text() {
+        for (query, title) in [("e\u{301}cole", "École"), ("ÉCOLE", "e\u{301}cole"), ("ا\u{654}مل", "أمل")] {
+            let items = [
+                SelectionItem::new("contains", format!("…{title}")),
+                SelectionItem::new("prefix", format!("{title}…")),
+                SelectionItem::new("exact", title),
+                SelectionItem::new("distinct", "Ecole"),
+            ];
+            let mut behavior = SelectionBehavior::new();
+            behavior.set_query(query, &items);
+            assert_eq!(behavior.state.filtered, [1, 2, 0]);
+            assert_eq!(behavior.state.selected_item, Some(2));
+            assert_eq!(behavior.state.query.as_ref(), query);
+            behavior.apply(SelectionEvent::Blur, &items);
+            assert_eq!(
+                behavior.apply(SelectionEvent::Submit, &items),
+                SubmitResult::Select { index: 2, exact_complete: true }
+            );
+            assert_eq!(items[2].label_text().as_ref(), title);
+        }
+    }
+
+    #[test]
     fn escape_after_partial_match_clears_session() {
         let items = sample_items();
         let mut behavior = SelectionBehavior::new();
@@ -360,9 +395,9 @@ mod tests {
 
     #[test]
     fn refocus_does_not_replace_a_choice_with_the_first_matching_label() {
-        let items = [SelectionItem::new("a", "Same"), SelectionItem::new("b", "Same")];
+        let items = [SelectionItem::new("a", "École"), SelectionItem::new("b", "E\u{301}cole")];
         let mut behavior = SelectionBehavior::new();
-        behavior.set_query("Same", &items);
+        behavior.set_query("École", &items);
         behavior.select_index(1);
         behavior.apply(SelectionEvent::Blur, &items);
         behavior.apply(SelectionEvent::Focus, &items);

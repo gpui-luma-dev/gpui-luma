@@ -8,7 +8,7 @@ use super::theme::{StepperTheme, default_stepper_theme};
 use crate::style::PartRead;
 use crate::style::lss::{InlinePosition, PartView, Prop};
 use crate::infra::{
-    label::{IntegerFormatter, ReadingDirection},
+    label::{IntegerFormatter, ReadingDirection, edge_alignment},
     popup_placement::LayoutDirection,
 };
 use super::StepperText;
@@ -253,7 +253,7 @@ fn render_steps(
         let badge = render_badge(index, number, state, size, look, model.icons);
         let label = model.labels.get(index).map(|title| {
             let description = text.descriptions.get(index).and_then(Option::as_ref);
-            render_step_label(index, title, description, look, side)
+            render_step_label(index, title, description, look, side, cx)
         });
         let gap = px(look.number("label_gap"));
         let row = if horizontal {
@@ -281,7 +281,10 @@ fn render_step_label(
     description: Option<&SharedString>,
     look: PartView<'_>,
     left: Option<bool>,
+    cx: &App,
 ) -> Div {
+    // Side labels face the badge. Centered labels stay centered in either language.
+    let alignment = |text: &str| left.map_or(gpui::TextAlign::Center, |left| edge_alignment(text, left, cx));
     let typography = look.typography(12., 16.);
     let block = div()
         .min_w(px(0.))
@@ -293,19 +296,21 @@ fn render_step_label(
         .font_weight(look.font_weight())
         .line_height(px(typography.line_height))
         .text_color(look.color("incomplete_foreground"))
+        .text_align(alignment(title))
         .child(title.clone())
         .when_some(description, |block, description| {
             block.child(
                 div()
                     .debug_selector(move || format!("stepper-description-{index}"))
                     .font_weight(FontWeight::NORMAL)
+                    .text_align(alignment(description))
                     .child(description.clone()),
             )
         });
     match left {
-        None => block.items_center().text_center(),
-        Some(true) => block.items_end().text_right(),
-        Some(false) => block.items_start().text_left(),
+        None => block.items_center(),
+        Some(true) => block.items_end(),
+        Some(false) => block.items_start(),
     }
 }
 

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::style::PartRead;
-use crate::infra::label::{Label, ResolvedLabel};
+use crate::infra::label::{Label, ResolvedLabel, edge_alignment};
 use crate::style::lss::{Resolved, PartId};
 use gpui::{AnyElement, App, Div, Window, div, prelude::*, px};
 
@@ -17,7 +17,7 @@ where
 {
     Arc::new(move |model, _window, cx| {
         let label = value_fn(model.row).into().resolve(cx);
-        label_content(&label, &model.style, false).into_any_element()
+        label_content(&label, &model.style, false, cx).into_any_element()
     })
 }
 
@@ -29,7 +29,7 @@ where
 {
     Arc::new(move |model, _window, cx| {
         let label = value_fn(model.row).into().resolve(cx);
-        label_content(&label, &model.style, false)
+        label_content(&label, &model.style, false, cx)
             .opacity(model.style.root().number("column_muted_opacity"))
             .into_any_element()
     })
@@ -43,7 +43,7 @@ where
 {
     Arc::new(move |model, _window, cx| {
         let label = value_fn(model.row).into().resolve(cx);
-        label_content(&label, &model.style, false)
+        label_content(&label, &model.style, false, cx)
             .font_weight(gpui::FontWeight(model.style.root().number("column_emphasis_weight").max(100.0)))
             .into_any_element()
     })
@@ -57,12 +57,13 @@ where
 {
     Arc::new(move |model, _window, cx| {
         let label = value_fn(model.row).into().resolve(cx);
-        label_content(&label, &model.style, true).into_any_element()
+        label_content(&label, &model.style, true, cx).into_any_element()
     })
 }
 
-pub(super) fn label_content(label: &ResolvedLabel, style: &Resolved, numeric: bool) -> gpui::Stateful<Div> {
+pub(super) fn label_content(label: &ResolvedLabel, style: &Resolved, numeric: bool, cx: &App) -> gpui::Stateful<Div> {
     let rtl = label.direction == crate::infra::popup_placement::LayoutDirection::RightToLeft;
+    let right = rtl != numeric;
     let content = if label.description.is_some() {
         let part = style.part(PartId::new("description"));
         let typography = part.typography(12., 16.);
@@ -72,20 +73,20 @@ pub(super) fn label_content(label: &ResolvedLabel, style: &Resolved, numeric: bo
             .font_weight(typography.weight)
             .opacity(part.opacity());
         label
-            .block(detail, style.root().number("description_gap"))
+            .aligned_block(detail, style.root().number("description_gap"), right, cx)
             .when(numeric && rtl, |block| block.items_start())
             .when(numeric && !rtl, |block| block.items_end())
     } else {
         div()
             .min_w(px(0.))
             .flex()
-            .when(rtl != numeric, |cell| cell.justify_end())
+            .when(right, |cell| cell.justify_end())
+            .text_align(edge_alignment(&label.title, right, cx))
             .truncate()
             .child(label.title.clone())
     };
     content
         .w_full()
-        .when(rtl != numeric, |cell| cell.text_right())
         .id("table-cell-label")
         .role(gpui::Role::Label)
         .aria_label(label.title.clone())

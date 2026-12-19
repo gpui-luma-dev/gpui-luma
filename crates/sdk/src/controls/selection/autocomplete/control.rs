@@ -882,9 +882,9 @@ fn filtered_click_preserves_identity_after_disabled_and_duplicate_labels() {
             "filter",
             [
                 SelectionItem::new("other", "Other"),
-                SelectionItem::new("disabled", "Match").enabled(false),
-                SelectionItem::new("first", "Match"),
-                SelectionItem::new("second", "Match"),
+                SelectionItem::new("disabled", "École").enabled(false),
+                SelectionItem::new("first", "École"),
+                SelectionItem::new("second", "École"),
             ],
         )
         .motion_enabled(false)
@@ -910,14 +910,14 @@ fn filtered_click_preserves_identity_after_disabled_and_duplicate_labels() {
         })
     });
     cx.run_until_parked();
-    cx.simulate_input("Mat");
+    cx.simulate_input("e\u{301}co");
     cx.run_until_parked();
     let bounds = cx.debug_bounds("last-second").unwrap();
     cx.simulate_click(point(bounds.center().x, bounds.bottom() - bounds.size.height / 6.0), Default::default());
     cx.run_until_parked();
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
-    assert_eq!(*events.borrow(), ["select:second:Match", "complete:second:Match"]);
+    assert_eq!(*events.borrow(), ["select:second:École", "complete:second:École"]);
 }
 
 #[cfg(all(test, feature = "test-support"))]

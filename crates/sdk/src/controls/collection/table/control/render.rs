@@ -140,7 +140,7 @@ where
         } else {
             accessibility::cell(div().w_full(), row_index, 0)
                 .when_some(label.as_ref(), |cell, label| {
-                    cell.child(super::super::column_template::label_content(label, &style, false))
+                    cell.child(super::super::column_template::label_content(label, &style, false, cx))
                 })
                 .into_any_element()
         };

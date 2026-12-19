@@ -8268,6 +8268,7 @@ version = "1.1.0"
 dependencies = [
  "anyhow",
  "fasteval",
+ "icu_normalizer",
  "lucide-static-svg",
  "pest",
  "pest_derive",

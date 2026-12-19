@@ -31,6 +31,7 @@ xgpui-color.workspace = true
 smallvec.workspace = true
 toml.workspace = true
 unicode-bidi = "0.3.18"
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 unicode-segmentation = "1"
 
 [dev-dependencies]

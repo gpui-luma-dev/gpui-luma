@@ -180,8 +180,8 @@ fn localized_items_keep_identity_and_recompute_filtered_source_indices() {
         let builder = SearchSelectorBuilder::from_selector_items(
             "filter",
             [
-                SelectorItem::new("a").label("Alpha").selected(true),
-                SelectorItem::new("b").label(Label::new("Beta").description("Alpha")),
+                SelectorItem::new("a").label("École").selected(true),
+                SelectorItem::new("b").label(Label::new("Beta").description("École")),
             ],
         )
         .motion_enabled(false);
@@ -190,14 +190,14 @@ fn localized_items_keep_identity_and_recompute_filtered_source_indices() {
     cx.run_until_parked();
     cx.simulate_click(gpui::point(px(25.), px(15.)), Default::default());
     cx.run_until_parked();
-    cx.simulate_input("alpha");
+    cx.simulate_input("e\u{301}cole");
     cx.run_until_parked();
     selector.update(cx, |control, cx| {
         assert_eq!(control.behavior.state.filtered, [0]);
-        control.set_selector_items([SelectorItem::new("b").label("Beta"), SelectorItem::new("a").label("Alpha")], cx);
+        control.set_selector_items([SelectorItem::new("b").label("Beta"), SelectorItem::new("a").label("École")], cx);
         assert_eq!(control.behavior.state.filtered, [1]);
         assert_eq!(control.selected_id().unwrap().as_ref(), "a");
-        assert_eq!(control.popup_search_textfield.read(cx).value(), "alpha");
+        assert_eq!(control.popup_search_textfield.read(cx).value(), "e\u{301}cole");
     });
 }
 
