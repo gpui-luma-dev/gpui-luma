@@ -161,6 +161,45 @@ controls share equal-width columns and mirror in RTL. Left and Right follow
 the displayed segments. Home and End use logical order. A language change
 preserves the focused and selected IDs.
 
+## Accordion
+
+```rust
+accordion::new("policies")
+    .aria_label(msg_store_policies())
+    .items([
+        AccordionItem::new(
+            "shipping",
+            AccordionTrigger::new(Label::new(msg_shipping_policy()).description(msg_shipping_description())),
+            AccordionContent::text(msg_shipping_body()),
+        ),
+        AccordionItem::new(
+            "quality",
+            AccordionTrigger::new(msg_quality_guarantee()),
+            AccordionContent::text(msg_quality_body()),
+        ),
+    ])
+    .reordering(true)
+    .drag_handle_label(msg_move_section())
+    .spawn(cx);
+```
+
+The trigger title names the button, its expanded panel and the drag preview.
+The description supplies a second line and accessible help. Use
+`.aria_label()` on a custom trigger to name it and its panel. A preview with
+no visible title uses that name. Item IDs stay private. The optional
+`.drag_handle_label()` supplies both the grip name and the tooltip.
+
+In RTL, the grip and leading icon move to the right. The default closed
+chevron points left. Explicit `.disclosure_icons()` overrides stay as supplied.
+Left and Right mirror, including their Ctrl or Command shortcuts. Up, Down,
+Home, End and drop positions follow the vertical order in both languages.
+
+Existing string titles and custom element builders still work. Localized
+items retain UI-thread resolvers, so construct them on the UI thread.
+Custom templates can use `trigger.resolve_label(cx)`, `content.render(window, cx)`
+and the render model’s disclosure icons. No LSS or serialized data changes
+are required.
+
 ## Tabs
 
 ```rust

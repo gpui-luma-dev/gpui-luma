@@ -100,3 +100,11 @@ tab-typography = الخطوط
 tab-legacy = القديم
 tab-spacing = التباعد
 tab-display = العرض
+
+store-policies = سياسات المتجر
+shipping-policy = سياسة الشحن
+shipping-description = إرسال الطلبات وتتبعها
+shipping-body = نشحن معظم الطلبات في يوم العمل التالي، وسنرسل إليك رابطًا لتتبع شحنتك عبر البريد الإلكتروني.
+quality-guarantee = ضمان الجودة
+quality-body = إذا وصلك منتج معيب، فتواصل معنا لنرسل إليك بديلًا مجانًا ونتكفل بتكاليف الشحن.
+move-section = اسحب لتغيير الترتيب

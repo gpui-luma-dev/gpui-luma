@@ -4,6 +4,7 @@ crate::motion_profile!(AccordionMotion => accordion {
 });
 
 use std::sync::Arc;
+use gpui::prelude::*;
 
 use gpui::{AnyElement, App, AppContext, Div, Entity, IntoElement, SharedString, Stateful, Window};
 use lucide_svg_static::Icon as LucideIcon;
@@ -11,6 +12,8 @@ use lucide_svg_static::Icon as LucideIcon;
 use super::{AccordionControl, AccordionTemplate, default_accordion_template};
 use super::template::modified_accordion_template;
 use crate::infra::icon::DisclosureIcons;
+use crate::infra::label::{Label, ReadingDirection, ResolvedLabel, UiText};
+use crate::infra::popup_placement::LayoutDirection;
 
 pub type AccordionElementRenderer = Arc<dyn Fn(&mut Window, &mut App) -> AnyElement + Send + Sync>;
 
@@ -26,14 +29,40 @@ pub enum AccordionSelectionMode {
 /// Represents the header/trigger area of an accordion item.
 #[derive(Clone)]
 pub struct AccordionTrigger {
-    pub(crate) label: Option<SharedString>,
+    label: Label,
+    aria_label: Option<UiText>,
     pub(crate) icon: Option<LucideIcon>,
     pub(crate) custom_element: Option<AccordionElementRenderer>,
 }
 
 impl AccordionTrigger {
-    pub fn new(label: impl Into<SharedString>) -> Self {
-        Self { label: Some(label.into()), icon: None, custom_element: None }
+    /// Use a literal or localized title with an optional supporting description.
+    pub fn new(label: impl Into<Label>) -> Self {
+        Self { label: label.into(), aria_label: None, icon: None, custom_element: None }
+    }
+
+    /// Name a custom trigger or override its visible title for assistive technology.
+    pub fn aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.aria_label = Some(name.into());
+        self
+    }
+
+    /// Resolve the trigger for a custom template in the active language.
+    pub fn resolve_label(&self, cx: &App) -> ResolvedLabel {
+        self.label.resolve(cx)
+    }
+
+    pub(super) fn accessible_name(&self, label: &ResolvedLabel, cx: &App) -> SharedString {
+        self.aria_label.as_ref().map_or_else(|| label.title.clone(), |name| name.resolve(cx))
+    }
+
+    pub(super) fn drag_label(&self, cx: &App) -> SharedString {
+        let label = self.resolve_label(cx);
+        if label.title.is_empty() {
+            self.accessible_name(&label, cx)
+        } else {
+            label.title
+        }
     }
 
     pub fn icon(mut self, icon: LucideIcon) -> Self {
@@ -42,23 +71,43 @@ impl AccordionTrigger {
     }
 
     pub fn custom(custom: impl Fn(&mut Window, &mut App) -> AnyElement + Send + Sync + 'static) -> Self {
-        Self { label: None, icon: None, custom_element: Some(Arc::new(custom)) }
+        Self { custom_element: Some(Arc::new(custom)), ..Self::new("") }
     }
 }
 
 /// Represents the collapsible panel content.
 #[derive(Clone)]
-pub struct AccordionContent {
-    pub(crate) element: Option<AccordionElementRenderer>,
+pub struct AccordionContent(pub(super) Content);
+
+#[derive(Clone)]
+pub(super) enum Content {
+    Element(AccordionElementRenderer),
+    Text(UiText),
 }
 
 impl AccordionContent {
     pub fn new(element: impl IntoElement + Clone + Send + Sync + 'static) -> Self {
-        Self { element: Some(Arc::new(move |_, _| element.clone().into_any_element())) }
+        Self::custom(move |_, _| element.clone().into_any_element())
+    }
+
+    /// Resolve plain panel text when the panel is rendered.
+    pub fn text(text: impl Into<UiText>) -> Self {
+        Self(Content::Text(text.into()))
     }
 
     pub fn custom(custom: impl Fn(&mut Window, &mut App) -> AnyElement + Send + Sync + 'static) -> Self {
-        Self { element: Some(Arc::new(custom)) }
+        Self(Content::Element(Arc::new(custom)))
+    }
+
+    /// Draw the panel body in a custom accordion template.
+    pub fn render(&self, window: &mut Window, cx: &mut App) -> AnyElement {
+        match &self.0 {
+            Content::Element(renderer) => renderer(window, cx),
+            Content::Text(text) => gpui::div()
+                .when(ReadingDirection::of(cx) == LayoutDirection::RightToLeft, |body| body.text_right())
+                .child(text.resolve(cx))
+                .into_any_element(),
+        }
     }
 }
 
@@ -103,6 +152,8 @@ pub struct AccordionModel {
     pub(crate) enabled: bool,
     pub(crate) motion_enabled: bool,
     pub(crate) reordering: bool,
+    pub(crate) aria_label: Option<UiText>,
+    pub(crate) drag_handle_label: Option<UiText>,
     pub(crate) item_dividers: bool,
     /// When set, overrides themed vertical padding inside expanded item panels (both edges).
     pub(crate) content_padding_y: Option<f32>,
@@ -400,6 +451,8 @@ impl AccordionBuilder {
                 enabled: true,
                 motion_enabled: true,
                 reordering: false,
+                aria_label: None,
+                drag_handle_label: None,
                 item_dividers: true,
                 content_padding_y: None,
                 content_padding_top: None,
@@ -427,6 +480,18 @@ impl AccordionBuilder {
     /// Enable native same-Accordion reordering through header drag handles.
     pub fn reordering(mut self, enabled: bool) -> Self {
         self.model.reordering = enabled;
+        self
+    }
+
+    /// Give the accordion a localized group name.
+    pub fn aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(name.into());
+        self
+    }
+
+    /// Set the accessible name and tooltip for the optional reorder handles.
+    pub fn drag_handle_label(mut self, label: impl Into<UiText>) -> Self {
+        self.model.drag_handle_label = Some(label.into());
         self
     }
 

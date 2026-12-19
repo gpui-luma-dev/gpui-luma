@@ -1,5 +1,7 @@
 //! Native headless gestures; no GUI process is launched.
 use super::*;
+use crate::infra::label::{ReadingDirection, UiText};
+use crate::infra::popup_placement::LayoutDirection;
 use crate::infra::drag_drop::{DragDropEvent as E, DragEndReason};
 use gpui::{
     Context, Entity, Render, Window, TestAppContext, VisualTestContext, IntoElement, MouseButton, div, point, px,
@@ -30,6 +32,10 @@ fn setup(app: &mut TestAppContext, mode: u8) -> (Entity<Page>, &mut VisualTestCo
         let accordion = new("drag-accordion")
             .multiple()
             .reordering(true)
+            .drag_handle_label(UiText::localized(|cx| match ReadingDirection::of(cx) {
+                LayoutDirection::LeftToRight => "Move section".into(),
+                LayoutDirection::RightToLeft => "نقل القسم".into(),
+            }))
             .motion_enabled(false)
             .items([
                 item("a", 48.).expanded(true),
@@ -102,10 +108,30 @@ fn events(page: &Entity<Page>, cx: &mut VisualTestContext) -> Vec<AccordionDragE
 }
 #[test]
 fn native_move_preserves_expansion_measurements_focus_and_callback_order() {
+    for rtl in [false, true] {
+        check_native_move(rtl);
+    }
+}
+
+fn check_native_move(rtl: bool) {
     let mut app = TestAppContext::single();
     let (page, cx) = setup(&mut app, 0);
     let accordion = cx.update(|_, cx| page.read(cx).accordion.clone());
-    let old = cx.update(|_, cx| accordion.read(cx).content_heights_px.clone());
+    if rtl {
+        cx.update(|_, cx| {
+            cx.set_global(LayoutDirection::RightToLeft);
+            cx.refresh_windows();
+        });
+        cx.run_until_parked();
+    }
+    let header = cx.debug_bounds("accordion-trigger-a").unwrap();
+    let handle = cx.debug_bounds("accordion-drag-a").unwrap();
+    assert_eq!(handle.center().x > header.center().x, rtl);
+    let old = cx.update(|_, cx| {
+        let control = accordion.read(cx);
+        assert_eq!(control.drag_help.as_deref(), Some(if rtl { "نقل القسم" } else { "Move section" }));
+        control.content_heights_px.clone()
+    });
     start(cx, "a");
     finish(cx, "c", 0.8);
     cx.update(|_, cx| {
@@ -354,6 +380,28 @@ fn keyboard_navigation_and_activation_survive_drag_focus_context() {
     cx.simulate_keystrokes("space");
     cx.run_until_parked();
     cx.update(|_, cx| assert!(!page.read(cx).accordion.read(cx).is_expanded(&"b".into())));
+    cx.simulate_keystrokes("left");
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        assert_eq!(page.read(cx).accordion.read(cx).focused_item_index, Some(0));
+        cx.set_global(LayoutDirection::RightToLeft);
+        cx.refresh_windows();
+    });
+    cx.run_until_parked();
+    for (key, expected) in [
+        ("left", 1),
+        ("right", 0),
+        ("right", 2),
+        ("down", 0),
+        ("end", 2),
+        ("home", 0),
+        ("ctrl-left", 2),
+        ("ctrl-right", 0),
+    ] {
+        cx.simulate_keystrokes(key);
+        cx.run_until_parked();
+        cx.update(|_, cx| assert_eq!(page.read(cx).accordion.read(cx).focused_item_index, Some(expected), "{key}"));
+    }
 }
 
 #[test]
@@ -392,10 +440,15 @@ fn commit_moves_disclosure_progress_and_content_renderers_without_reconstruction
         a.transitions[1].set_target(1.);
         a.set_drop_handler(|a, p, _, cx| {
             let progress = a.transitions[1].progress();
-            let content = a.model.items[0].content.element.clone().unwrap();
+            let super::model::Content::Element(content) = a.model.items[0].content.0.clone() else {
+                panic!("expected a custom renderer");
+            };
             a.commit_drop(p, cx).unwrap();
             assert_eq!(a.transitions[0].progress(), progress);
-            assert!(std::sync::Arc::ptr_eq(a.model.items[2].content.element.as_ref().unwrap(), &content));
+            let super::model::Content::Element(moved) = &a.model.items[2].content.0 else {
+                panic!("lost the custom renderer");
+            };
+            assert!(std::sync::Arc::ptr_eq(moved, &content));
         });
     });
     start(cx, "a");
@@ -450,8 +503,8 @@ fn only_the_handle_starts_drag_and_its_tooltip_dismisses_on_drag() {
     assert!(events(&page, cx).is_empty(), "header drag must not start DnD");
     let a = cx.update(|_, cx| page.read(cx).accordion.clone());
     a.update(cx, |a, cx| {
-        let config = super::drag::reorder_help().template(|model| {
-            assert_eq!(model.text.as_ref(), "Drag to reorder");
+        let config = crate::controls::tooltip::Tooltip::new(a.drag_help.clone().unwrap()).template(|model| {
+            assert_eq!(model.text.as_ref(), "Move section");
             div()
                 .debug_selector(|| "accordion-reorder-tooltip".into())
                 .child(crate::controls::tooltip::bubble(model))

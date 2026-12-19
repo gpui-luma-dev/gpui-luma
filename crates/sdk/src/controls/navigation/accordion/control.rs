@@ -1,4 +1,7 @@
+use crate::infra::icon::{DisclosureIcons, IconSource};
 use crate::infra::item_tracker::ItemChange;
+use crate::infra::label::ReadingDirection;
+use crate::infra::popup_placement::LayoutDirection;
 use crate::infra::focus_report::ReportsFocus as _;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -60,6 +63,7 @@ enum AccordionKeyAction {
 
 pub struct AccordionControl {
     pub(super) hovered_drag_handle: Option<SharedString>,
+    pub(super) drag_help: Option<SharedString>,
     pub(super) drag_tooltips: std::collections::HashMap<SharedString, crate::infra::attachments::TooltipHandle>,
     pub(super) active_drag: Option<super::drag::AccordionDrag>,
     pub(super) drop_handler: Option<super::drag::DropHandler>,
@@ -134,6 +138,7 @@ impl AccordionControl {
         observe_theme_revision(cx, |_, cx| cx.notify()).detach();
         Self {
             hovered_drag_handle: None,
+            drag_help: None,
             drag_tooltips: Default::default(),
             external_scroll: false,
             active_drag: None,
@@ -250,7 +255,19 @@ impl AccordionControl {
         cx.notify();
     }
 
-    fn render_model<'a>(&'a self, window: &Window) -> AccordionRenderModel<'a> {
+    /// Resolve the disclosure pair for the current language. Explicit overrides keep their orientation.
+    pub fn disclosure_icons(&self, cx: &App) -> DisclosureIcons {
+        let mut icons = self.model.disclosure_icons.clone();
+        if !self.model.disclosure_icons_explicit
+            && ReadingDirection::of(cx) == LayoutDirection::RightToLeft
+            && matches!(icons.collapsed, IconSource::Lucide(lucide_svg_static::Icon::ChevronRight))
+        {
+            icons.collapsed = lucide_svg_static::Icon::ChevronLeft.into();
+        }
+        icons
+    }
+
+    fn render_model<'a>(&'a self, window: &Window, disclosure_icons: &'a DisclosureIcons) -> AccordionRenderModel<'a> {
         let focus = ControlFocusState::from_focus_handle(self.model.enabled, &self.focus_handle, window);
 
         let items = self
@@ -304,7 +321,7 @@ impl AccordionControl {
             content_padding_bottom: self.model.content_padding_bottom,
             trigger_min_height: self.model.trigger_min_height,
             trigger_padding_y: self.model.trigger_padding_y,
-            disclosure_icons: &self.model.disclosure_icons,
+            disclosure_icons,
             focus,
         }
     }
@@ -397,7 +414,14 @@ impl AccordionControl {
     }
 
     fn handle_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let key = event.keystroke.key.as_str();
+        if !self.model.enabled || !self.focus_handle.is_focused(window) {
+            return;
+        }
+        let key = match (event.keystroke.key.as_str(), ReadingDirection::of(cx)) {
+            ("left", LayoutDirection::RightToLeft) => "right",
+            ("right", LayoutDirection::RightToLeft) => "left",
+            (key, _) => key,
+        };
         let modifiers = event.keystroke.modifiers;
         let shortcut = modifiers.platform || modifiers.control;
 
@@ -477,6 +501,9 @@ impl AccordionControl {
 
     fn handle_focus_in(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         if self.model.enabled && self.emit_focus_changed(true, cx) {
+            if self.focused_item_index.is_none() {
+                self.set_focused_item_index(first_enabled_index(&self.model.items), cx);
+            }
             cx.notify();
         }
     }
@@ -539,7 +566,8 @@ impl Render for AccordionControl {
             .ensure(&focus_handle, window, cx, Self::handle_focus_in, Self::handle_focus_out);
 
         let handlers = self.template_handlers(cx);
-        let model = self.render_model(window);
+        let icons = self.disclosure_icons(cx);
+        let model = self.render_model(window, &icons);
 
         let root = div().w_full();
         let root = if self.model.reordering && !self.external_scroll {
@@ -551,6 +579,9 @@ impl Render for AccordionControl {
             self.model
                 .template
                 .render(&model, handlers, window, cx)
+                .role(gpui::Role::Group)
+                .when_some(self.model.aria_label.as_ref(), |root, name| root.aria_label(name.resolve(cx)))
+                .when(!model.enabled, |root| root.a11y_synthetic_children(|tree| tree.parent_node().set_disabled()))
                 .key_context(crate::key_handling::ControlKeyProfile::Navigation.context())
                 .track_focus(&self.focus_handle)
                 .on_key_down(cx.listener(Self::handle_key_down))
@@ -751,7 +782,8 @@ mod item_state_override_tests {
                     })),
                     cx,
                 );
-                let model = accordion.render_model(window);
+                let icons = accordion.disclosure_icons(cx);
+                let model = accordion.render_model(window, &icons);
                 let (a, b) = (&model.items[0], &model.items[1]);
                 assert!(b.state.hovered && b.state.selected && !b.expanded, "b drawn hovered and open, but closed");
                 assert!(!a.state.hovered, "a as it is");

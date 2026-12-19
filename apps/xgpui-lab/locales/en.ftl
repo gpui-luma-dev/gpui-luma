@@ -100,3 +100,11 @@ tab-typography = Typography
 tab-legacy = Legacy
 tab-spacing = Spacing
 tab-display = Display
+
+store-policies = Store policies
+shipping-policy = Shipping policy
+shipping-description = Dispatch and tracking
+shipping-body = Most orders ship the next business day. We’ll email you a tracking link.
+quality-guarantee = Quality guarantee
+quality-body = We’ll replace faulty items free of charge.
+move-section = Drag to reorder
