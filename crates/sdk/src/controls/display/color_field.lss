@@ -25,8 +25,9 @@ color_field {
   part thumb {
     border       = black
     border_width = exact(1)
+    shadow       = elevation.thumb
     :hover   { border_width = exact(2) }
-    :pressed { border_width = exact(2)  shadow = elevation.thumb }
+    :pressed { border_width = exact(2) }
     :focused { border = palette.focus.ring  border_width = exact(2) }
   }
 

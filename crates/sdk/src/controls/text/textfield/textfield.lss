@@ -38,7 +38,7 @@ textfield {
     foreground   = palette.form.input.foreground
     border       = palette.form.input.border
     focus_border = palette.focus.ring
-    shadow       = []
+    shadow       = elevation.control
     font_family  = typography.font.sans
     font_size    = typography.text.body.size
     line_height  = typography.text.body.line_height
@@ -51,6 +51,7 @@ textfield {
       placeholder = palette.state.disabled.foreground
       icon        = palette.state.disabled.foreground
       caret       = palette.state.disabled.foreground
+      shadow      = []
     }
     :disabled:invalid { border = palette.form.input.border }
   }

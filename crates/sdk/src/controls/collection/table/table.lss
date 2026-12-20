@@ -69,12 +69,12 @@ table {
     :focused                   { background = palette.surface.subtle.background }
     :hover:focused             { background = palette.surface.subtle.background }
     :pressed:focused           { background = palette.surface.subtle.background }
-    :selected                  { background = palette.surface.subtle.background  foreground = palette.surface.subtle.foreground }
-    :selected:hover            { background = palette.surface.subtle.background }
-    :selected:pressed          { background = palette.surface.subtle.background }
+    :selected                  { background = palette.navigation.selected_background  foreground = palette.navigation.selected_foreground }
+    :selected:hover            { background = palette.navigation.selected_background }
+    :selected:pressed          { background = palette.navigation.selected_background }
     :disabled                  { background = transparent  foreground = palette.state.disabled.foreground }
     :selected:disabled         { background = transparent  foreground = palette.state.disabled.foreground }
     :focused:disabled          { background = palette.surface.subtle.background }
-    :selected:focused:disabled { background = palette.surface.subtle.background }
+    :selected:focused:disabled { background = palette.navigation.selected_background }
   }
 }

@@ -18,7 +18,7 @@ card {
     foreground   = palette.app.foreground
     border       = palette.border.default
     border_width = exact(1)
-    shadow       = []
+    shadow       = elevation.panel
     radius       = exact(8)
     padding_x    = exact(metrics.control.padding_x)
     padding_y    = exact(metrics.control.padding_x)

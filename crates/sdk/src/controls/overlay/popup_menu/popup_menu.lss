@@ -11,6 +11,4 @@ popup_menu extends trigger_button {
   /// Space between the trigger and its menu.
   menu_offset_y: length = gap / 2
 
-  part root { shadow = elevation.control }
-
 }

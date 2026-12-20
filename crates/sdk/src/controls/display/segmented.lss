@@ -29,5 +29,6 @@ segmented {
     :pressed          { background = palette.state.pressed.background  border = palette.state.pressed.background }
     :selected:pressed { background = palette.state.pressed.background  foreground = palette.app.foreground  border = palette.border.default }
     :disabled         { foreground = palette.state.disabled.foreground }
+    :selected:disabled { background = palette.state.disabled.background }
   }
 }

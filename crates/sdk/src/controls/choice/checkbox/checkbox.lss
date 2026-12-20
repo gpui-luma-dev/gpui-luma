@@ -43,11 +43,12 @@ checkbox {
   part indicator {
     background = palette.form.input.background
     border     = palette.form.input.border
+    shadow     = elevation.control
     :hover         { background = palette.state.hover.background }
-    :pressed       { background = palette.state.pressed.background }
+    :pressed       { background = palette.state.pressed.background  shadow = [] }
     :checked       { background = palette.state.selected.background  border = background }
     :checked:hover { background = palette.state.selected.background }
-    :disabled      { background = palette.state.disabled.background  border = palette.form.input.border }
+    :disabled      { background = palette.state.disabled.background  border = palette.form.input.border  shadow = [] }
   }
 
   /// The checkmark.
