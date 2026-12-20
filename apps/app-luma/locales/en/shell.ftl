@@ -19,3 +19,6 @@ heading-color-controls = LUMA COLOR CONTROLS
 
 titlebar-toggle-sidebar = Toggle sidebar
 titlebar-toggle-theme = Toggle light or dark theme
+titlebar-toggle-language = Switch between English and Arabic
+# The current language, as shown on its title bar toggle.
+titlebar-language-code = EN

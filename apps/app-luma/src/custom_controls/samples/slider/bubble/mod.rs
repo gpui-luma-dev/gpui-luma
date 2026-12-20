@@ -31,6 +31,8 @@ fn body(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Body {
             let Some(thumb) = model.thumbs.first() else { return root };
             let position = thumb.position.clamp(0., 1.);
             let value = model.range.value_at(position);
+            // Positions are logical; a right-to-left slider draws them mirrored.
+            let position = if model.reversed { 1. - position } else { position };
             // The same half-thumb inset as the themed template, so the bubble sits over the handle.
             root.when(model.state.pressed, |root| {
                 root.child(

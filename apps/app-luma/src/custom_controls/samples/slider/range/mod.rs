@@ -9,7 +9,7 @@ use xgpui_luma::controls::slider::SliderThumbPolicy;
 use xgpui_luma_look_radix::{Look, ScaleFamily};
 
 use crate::language::{self, messages::*};
-use xgpui_luma_l10n::L10nExt;
+use xgpui_luma_l10n::{L10nExt, LayoutDirection};
 use crate::custom_controls::kit::type_scale::*;
 use crate::custom_controls::kit::{Body, CardSize, Gallery, Rung, Sample};
 use crate::screen::TextRole;
@@ -111,6 +111,7 @@ fn body(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Body {
             .child(
                 div()
                     .flex()
+                    .when(cx.layout_direction() == LayoutDirection::Rtl, |row| row.flex_row_reverse())
                     .gap(px(8.))
                     .child(field(cx.tr_message(msg_cc_range_min()), low * PRICE_MAX))
                     .child(field(cx.tr_message(msg_cc_range_max()), high * PRICE_MAX)),

@@ -31,6 +31,12 @@ pub(crate) fn install_messages(cx: &mut App) -> Result<(), l10n::Error> {
     Ok(())
 }
 
+/// Move to the next language; the title bar's toggle.
+pub(crate) fn toggle_language(cx: &mut App) {
+    let next = LANGUAGES[(language_index(cx) + 1) % LANGUAGES.len()];
+    l10n::set_locale(next.parse().expect("known locale"), cx);
+}
+
 pub(crate) fn language_picker<M: 'static>(id: &str, look: &Look, cx: &mut Context<M>) -> Choice {
     install_messages(cx).expect("validated messages");
     let language = Choice::new(

@@ -535,5 +535,16 @@ mod tests {
             assert_ne!(label.resolve(cx).as_ref(), "Control Workshop");
         });
         cx.run_until_parked();
+
+        // The title bar's toggle goes round the languages.
+        cx.update(|_, cx| {
+            let code = text(msg_titlebar_language_code);
+            assert_eq!(code.resolve(cx).as_ref(), "AR");
+            crate::language::toggle_language(cx);
+            assert_eq!(code.resolve(cx).as_ref(), "EN");
+            crate::language::toggle_language(cx);
+            assert_eq!(code.resolve(cx).as_ref(), "AR");
+        });
+        cx.run_until_parked();
     }
 }

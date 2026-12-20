@@ -7,8 +7,10 @@ use std::sync::Arc;
 
 use gpui::{App, Div, Hsla, Stateful, Window, div, hsla, linear_color_stop, linear_gradient, prelude::*, px, relative};
 use lucide_svg_static::Icon;
+use xgpui_luma::style::lss::InlinePosition;
+use xgpui_luma::theme::InteractionState;
 use xgpui_luma::controls::slider::{
-    SliderInteractionHandlers, SliderRenderModel, SliderTemplate, SliderTemplateHandlers, ThumbId,
+    display_position, SliderInteractionHandlers, SliderRenderModel, SliderTemplate, SliderTemplateHandlers, ThumbId,
     attach_linear_interaction, attach_thumb_drag, track_bounds_canvas,
 };
 use xgpui_luma::infra::icon::lucide_icon;
@@ -51,6 +53,10 @@ impl EmojiTemplate {
 }
 
 impl SliderTemplate for EmojiTemplate {
+    fn minimum_position(&self, _state: InteractionState, cx: &App) -> InlinePosition {
+        crate::custom_controls::kit::minimum_position(cx)
+    }
+
     fn render(
         &self,
         model: &SliderRenderModel<'_>,
@@ -83,9 +89,10 @@ impl SliderTemplate for EmojiTemplate {
 
         let handle = model.thumbs.first().map(|thumb| {
             let node = div()
+                .debug_selector(|| "cc-emoji-handle".into())
                 .id(("custom-controls-emoji-handle", thumb.id.as_u64() as usize))
                 .absolute()
-                .left(relative(position))
+                .left(relative(display_position(position, model.reversed)))
                 .ml(px(-HANDLE / 2.))
                 .top(px(0.))
                 .size(px(HANDLE))
@@ -115,17 +122,29 @@ impl SliderTemplate for EmojiTemplate {
             )
             .child(
                 div()
+                    .debug_selector(|| "cc-emoji-fill".into())
                     .absolute()
-                    .left_0()
+                    .when(model.reversed, |fill| fill.right_0())
+                    .when(!model.reversed, |fill| fill.left_0())
                     .w(relative(position))
                     .top(px((HANDLE - TRACK) / 2.))
                     .h(px(TRACK))
                     .rounded_full()
-                    .bg(linear_gradient(90., linear_color_stop(mood(0.), 0.), linear_color_stop(mood(position), 1.))),
+                    .bg(linear_gradient(
+                        if model.reversed { 270. } else { 90. },
+                        linear_color_stop(mood(0.), 0.),
+                        linear_color_stop(mood(position), 1.),
+                    )),
             )
             .child(track_bounds_canvas(track_bounds))
             .children(handle);
-        let root = div().id(model.id.clone()).w_full().h(px(HANDLE)).px(px(HANDLE / 2.)).child(track);
+        let root = div()
+            .debug_selector(|| "cc-emoji-track".into())
+            .id(model.id.clone())
+            .w_full()
+            .h(px(HANDLE))
+            .px(px(HANDLE / 2.))
+            .child(track);
         attach_linear_interaction(root, model, interaction)
     }
 }

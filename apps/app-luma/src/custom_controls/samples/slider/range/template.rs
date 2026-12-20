@@ -10,10 +10,12 @@ use std::sync::{
 };
 
 use gpui::{App, Bounds, Corners, Div, Hsla, Pixels, Stateful, Window, div, fill, point, prelude::*, px, relative, size};
+use xgpui_luma::style::lss::InlinePosition;
+use xgpui_luma::theme::InteractionState;
 use xgpui_luma::controls::slider::{
-    DomainTrackRenderer, SliderInteractionHandlers, SliderOrientation, SliderRenderModel, SliderTemplate,
-    SliderTemplateHandlers, ThumbId, attach_linear_interaction, attach_thumb_drag, render_domain_track_layer,
-    track_bounds_canvas,
+    display_position, DomainTrackRenderer, SliderInteractionHandlers, SliderOrientation, SliderRenderModel,
+    SliderTemplate, SliderTemplateHandlers, ThumbId, attach_linear_interaction, attach_thumb_drag,
+    render_domain_track_layer, track_bounds_canvas,
 };
 
 /// How many histogram bars there are.
@@ -56,7 +58,7 @@ pub(crate) struct Histogram {
 }
 
 impl DomainTrackRenderer for Histogram {
-    fn paint(&self, bounds: Bounds<Pixels>, _: SliderOrientation, _: bool, window: &mut Window) {
+    fn paint(&self, bounds: Bounds<Pixels>, _: SliderOrientation, reversed: bool, window: &mut Window) {
         let counts = counts();
         let max = counts.iter().copied().max().unwrap_or(1) as f32;
         let (low, high) = self.selection.get();
@@ -66,7 +68,7 @@ impl DomainTrackRenderer for Histogram {
             let center = (i as f32 + 0.5) / BARS as f32;
             let height = (bounds.size.height.as_f32() - 6.) * (*count as f32 / max);
             let origin = point(
-                bounds.origin.x + px(i as f32 * (width + gap)),
+                bounds.origin.x + px((if reversed { BARS - 1 - i } else { i }) as f32 * (width + gap)),
                 bounds.origin.y + bounds.size.height - px(height) - px(6.),
             );
             let mut bar = fill(
@@ -96,6 +98,10 @@ impl RangeTemplate {
 }
 
 impl SliderTemplate for RangeTemplate {
+    fn minimum_position(&self, _state: InteractionState, cx: &App) -> InlinePosition {
+        crate::custom_controls::kit::minimum_position(cx)
+    }
+
     fn render(
         &self,
         model: &SliderRenderModel<'_>,
@@ -127,11 +133,12 @@ impl SliderTemplate for RangeTemplate {
         let handle = self.handle;
         let border = self.handle_border;
 
-        let handles = model.thumbs.iter().map(|thumb| {
+        let handles = model.thumbs.iter().enumerate().map(|(index, thumb)| {
             let node = div()
+                .debug_selector(move || format!("cc-range-handle-{index}"))
                 .id(("custom-controls-range-handle", thumb.id.as_u64() as usize))
                 .absolute()
-                .left(relative(thumb.position.clamp(0., 1.)))
+                .left(relative(display_position(thumb.position.clamp(0., 1.), model.reversed)))
                 .ml(px(-HANDLE / 2.))
                 .bottom(px(-HANDLE / 2. + 3.))
                 .size(px(HANDLE))
@@ -152,6 +159,7 @@ impl SliderTemplate for RangeTemplate {
             .child(track_bounds_canvas(track_bounds))
             .children(handles);
         let root = div()
+            .debug_selector(|| "cc-range-track".into())
             .id(model.id.clone())
             .w_full()
             .h(px(HEIGHT + HANDLE / 2.))

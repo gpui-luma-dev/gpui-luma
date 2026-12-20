@@ -9,8 +9,10 @@
 use std::sync::Arc;
 
 use gpui::{App, Div, Hsla, PathBuilder, Stateful, Window, canvas, div, point, prelude::*, px, relative};
+use xgpui_luma::style::lss::InlinePosition;
+use xgpui_luma::theme::InteractionState;
 use xgpui_luma::controls::slider::{
-    SliderInteractionHandlers, SliderRenderModel, SliderTemplate, SliderTemplateHandlers, ThumbId,
+    display_position, SliderInteractionHandlers, SliderRenderModel, SliderTemplate, SliderTemplateHandlers, ThumbId,
     attach_linear_interaction, attach_thumb_drag, track_bounds_canvas,
 };
 
@@ -46,6 +48,10 @@ impl StepsTemplate {
 }
 
 impl SliderTemplate for StepsTemplate {
+    fn minimum_position(&self, _state: InteractionState, cx: &App) -> InlinePosition {
+        crate::custom_controls::kit::minimum_position(cx)
+    }
+
     fn render(
         &self,
         model: &SliderRenderModel<'_>,
@@ -75,16 +81,18 @@ impl SliderTemplate for StepsTemplate {
         let model_id = model.id.clone();
         let enabled = model.enabled;
         let position = model.thumbs.first().map_or(0., |thumb| thumb.position.clamp(0., 1.));
+        let reversed = model.reversed;
         let stops = self.labels.len();
         let selected = (position * (stops - 1) as f32).round() as usize;
-        let at = move |stop: usize| relative(stop as f32 / (stops - 1) as f32);
+        let at = move |stop: usize| relative(display_position(stop as f32 / (stops - 1) as f32, reversed));
         let (thumb_color, rim_color) = (self.thumb, self.rim);
 
         let thumb = model.thumbs.first().map(|thumb| {
             let node = div()
+                .debug_selector(|| "cc-steps-handle".into())
                 .id(("custom-controls-steps-thumb", thumb.id.as_u64() as usize))
                 .absolute()
-                .left(relative(position))
+                .left(relative(display_position(position, reversed)))
                 .ml(px(-THUMB / 2.))
                 .top(px(0.))
                 .size(px(THUMB))
@@ -123,13 +131,23 @@ impl SliderTemplate for StepsTemplate {
             .relative()
             .size_full()
             .child(div().absolute().left_0().right_0().top(px(centerline)).h(px(TRACK)).bg(self.track))
-            .child(div().absolute().left_0().w(relative(position)).top(px(centerline)).h(px(TRACK)).bg(self.fill))
+            .child(
+                div()
+                    .absolute()
+                    .when(reversed, |fill| fill.right_0())
+                    .when(!reversed, |fill| fill.left_0())
+                    .w(relative(position))
+                    .top(px(centerline))
+                    .h(px(TRACK))
+                    .bg(self.fill),
+            )
             .child(div().absolute().left_0().right_0().top(px(TICK_TOP)).h(px(TICK)).children(
                 (0..stops).map(|stop| div().absolute().left(at(stop)).ml(px(-1.)).w(px(2.)).h(px(TICK)).bg(self.tick)),
             ))
             .child(div().absolute().left_0().right_0().top(px(LABEL_TOP)).h(px(LABEL_HEIGHT)).children(
                 self.labels.iter().enumerate().map(|(stop, name)| {
                     div()
+                        .debug_selector(move || format!("cc-steps-label-{stop}"))
                         .absolute()
                         .left(at(stop))
                         .ml(px(-12.))
@@ -147,7 +165,13 @@ impl SliderTemplate for StepsTemplate {
             ))
             .child(track_bounds_canvas(track_bounds))
             .children(thumb);
-        let root = div().id(model.id.clone()).w_full().h(px(HEIGHT)).px(px(THUMB / 2.)).child(track);
+        let root = div()
+            .debug_selector(|| "cc-steps-track".into())
+            .id(model.id.clone())
+            .w_full()
+            .h(px(HEIGHT))
+            .px(px(THUMB / 2.))
+            .child(track);
         attach_linear_interaction(root, model, interaction)
     }
 }

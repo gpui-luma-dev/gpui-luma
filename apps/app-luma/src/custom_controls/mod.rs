@@ -170,4 +170,55 @@ mod tests {
             }
         }
     }
+
+    /// Pointer input is mirrored right to left, so the full templates must draw the handle there too.
+    #[test]
+    fn full_template_handles_follow_the_pointer_in_every_language() {
+        // (track, the handles that may answer the click, half a handle's width)
+        const SLIDERS: [(&str, &[&str], f32); 3] = [
+            ("cc-range-track", &["cc-range-handle-0", "cc-range-handle-1"], 7.5),
+            ("cc-steps-track", &["cc-steps-handle"], 10.),
+            ("cc-emoji-track", &["cc-emoji-handle"], 15.),
+        ];
+        let mut app = TestAppContext::single();
+        app.update(|cx| {
+            xgpui_luma::init(cx).unwrap();
+            crate::language::install_messages(cx).unwrap();
+        });
+        let (_pages, cx) =
+            app.add_window_view(|_, cx| page(crate::theme::default_look(), Arc::new(AtomicUsize::new(0)), cx));
+        cx.simulate_resize(gpui::size(px(1400.), px(1200.)));
+        for tag in ["en", "ar"] {
+            cx.update(|window, cx| {
+                xgpui_luma_l10n::set_locale(tag.parse().unwrap(), cx);
+                window.refresh();
+            });
+            cx.run_until_parked();
+            let rtl = tag == "ar";
+            let mut x_of = |selector| cx.debug_bounds(selector).unwrap().center().x;
+            assert_eq!(x_of("cc-range-handle-0") > x_of("cc-range-handle-1"), rtl, "{tag}: Range minimum side");
+            assert_eq!(x_of("cc-steps-label-0") > x_of("cc-steps-label-4"), rtl, "{tag}: Steps minimum side");
+            // The Emoji track is inset from its root by half a handle.
+            let (fill, root) = (cx.debug_bounds("cc-emoji-fill").unwrap(), cx.debug_bounds("cc-emoji-track").unwrap());
+            let gap = if rtl {
+                root.right() - fill.right()
+            } else {
+                fill.left() - root.left()
+            };
+            assert!((gap - px(15.)).abs() < px(1.), "{tag}: Emoji fill starts at its minimum side, gap {gap:?}");
+            for (track, handles, half) in SLIDERS {
+                let bounds = cx.debug_bounds(track).unwrap_or_else(|| panic!("{track} is rendered"));
+                // A quarter of the way along from the left, which is one of the Steps stops.
+                let x = bounds.left() + px(half) + (bounds.size.width - px(2. * half)) * 0.25;
+                cx.simulate_click(gpui::point(x, bounds.center().y), gpui::Modifiers::none());
+                cx.run_until_parked();
+                let centers: Vec<_> =
+                    handles.iter().map(|handle| cx.debug_bounds(handle).unwrap().center().x).collect();
+                assert!(
+                    centers.iter().any(|center| (*center - x).abs() < px(3.)),
+                    "{tag} {track}: clicked at {x:?}, handles are at {centers:?}"
+                );
+            }
+        }
+    }
 }

@@ -8,7 +8,7 @@ use xgpui_luma::infra::icon::lucide_icon;
 use xgpui_luma_look_radix::{self as radix, Look};
 
 use crate::language::{self, messages::*};
-use xgpui_luma_l10n::L10nExt;
+use xgpui_luma_l10n::{L10nExt, LayoutDirection};
 use crate::custom_controls::kit::type_scale::*;
 use crate::custom_controls::kit::{Body, CardSize, Gallery, Rung, Sample};
 use crate::theme::ColorVizLookExt;
@@ -43,6 +43,8 @@ fn body(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Body {
             let time = clock(model.range.value_at(position));
             // A preview card above the handle while it is hovered or pressed: a frame from the
             // video with its time, like a video player's scrub preview.
+            // Positions are logical; a right-to-left slider draws them mirrored.
+            let position = if model.reversed { 1. - position } else { position };
             root.when(model.state.pressed || model.state.hovered, |root| {
                 root.child(
                     div().absolute().left(px(0.)).right(px(0.)).top(px(-58.)).child(
@@ -105,6 +107,8 @@ fn body(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Body {
                 div()
                     .w_full()
                     .flex()
+                    // The elapsed time sits at the end of the track where the slider starts.
+                    .when(cx.layout_direction() == LayoutDirection::Rtl, |row| row.flex_row_reverse())
                     .justify_between()
                     .text_size(px(FIELD_VALUE))
                     .text_color(chrome.muted_text)

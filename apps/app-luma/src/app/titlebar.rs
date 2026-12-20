@@ -11,7 +11,7 @@ use xgpui_luma::theme::{LumaThemeSyncExt, ThemeMode};
 use xgpui_luma::controls::resizable_panels::PanelHideMode;
 use xgpui_luma_l10n::{L10nExt, Localizer};
 use crate::language::messages::*;
-use crate::language::{Named, text};
+use crate::language::{Named, label, text, toggle_language};
 use crate::theme::ColorVizLookExt;
 use lucide_svg_static::Icon;
 use super::{LumaApp, shell_style::*};
@@ -107,47 +107,65 @@ pub(crate) fn open_shell(cx: &mut App) -> anyhow::Result<()> {
                                         .child(cx.tr_message(msg_app_title())),
                                 ),
                         ))
-                        .child(div().flex_none().flex().items_center().gap(px(BUTTON_GAP)).pr_2().child(
-                            titlebar.button("shell-theme", cx, |cx| {
-                                icon_button("shell-theme", Icon::Sun, &app.look)
-                                    .content({
-                                        let look = app.look.clone();
-                                        move |model, _| {
-                                            let icon = if look.mode() == ThemeMode::Dark {
-                                                Icon::Sun
-                                            } else {
-                                                Icon::Moon
+                        .child(
+                            div()
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .gap(px(BUTTON_GAP))
+                                .pr_2()
+                                .child(titlebar.button("shell-language", cx, |cx| {
+                                    icon_button("shell-language", Icon::Languages, &app.look)
+                                        .content(|model, _| {
+                                            div()
+                                                .text_size(px(12.0))
+                                                .text_color(model.foreground())
+                                                .child(label(msg_titlebar_language_code))
+                                        })
+                                        .on_activate(cx, |_: &mut LumaApp, cx| toggle_language(cx))
+                                        .spawn(cx)
+                                        .named(text(msg_titlebar_toggle_language), cx)
+                                }))
+                                .child(titlebar.button("shell-theme", cx, |cx| {
+                                    icon_button("shell-theme", Icon::Sun, &app.look)
+                                        .content({
+                                            let look = app.look.clone();
+                                            move |model, _| {
+                                                let icon = if look.mode() == ThemeMode::Dark {
+                                                    Icon::Sun
+                                                } else {
+                                                    Icon::Moon
+                                                };
+                                                xgpui_luma::infra::icon::lucide_icon(
+                                                    icon,
+                                                    model.foreground(),
+                                                    model.icon_size(),
+                                                )
+                                            }
+                                        })
+                                        .on_activate(cx, move |app: &mut LumaApp, cx| {
+                                            let mode = match app.look.mode() {
+                                                ThemeMode::Light => ThemeMode::Dark,
+                                                ThemeMode::Dark => ThemeMode::Light,
                                             };
-                                            xgpui_luma::infra::icon::lucide_icon(
-                                                icon,
-                                                model.foreground(),
-                                                model.icon_size(),
-                                            )
-                                        }
-                                    })
-                                    .on_activate(cx, move |app: &mut LumaApp, cx| {
-                                        let mode = match app.look.mode() {
-                                            ThemeMode::Light => ThemeMode::Dark,
-                                            ThemeMode::Dark => ThemeMode::Light,
-                                        };
-                                        app.look.set_mode(mode);
-                                        app.sync_theme(mode, cx);
-                                        super::sync_color_control_theme(&app.look);
-                                        cx.bump_luma_theme_revision();
-                                        cx.notify();
-                                        // Recolor the shell in this same update. Updated after the next
-                                        // render instead, the shell-painted traffic-light gutter and right
-                                        // inset change a frame after everything else (xgpui #565). A click
-                                        // means the window is active; the render below corrects it if not.
-                                        if let Some(shell) = &shell {
-                                            let colors = shell_colors(&app.look, true, cx.platform_info().os);
-                                            set_shell_colors(shell, colors, cx);
-                                        }
-                                    })
-                                    .spawn(cx)
-                                    .named(text(msg_titlebar_toggle_theme), cx)
-                            }),
-                        ))
+                                            app.look.set_mode(mode);
+                                            app.sync_theme(mode, cx);
+                                            super::sync_color_control_theme(&app.look);
+                                            cx.bump_luma_theme_revision();
+                                            cx.notify();
+                                            // Recolor the shell in this same update. Updated after the next
+                                            // render instead, the shell-painted traffic-light gutter and right
+                                            // inset change a frame after everything else (xgpui #565). A click
+                                            // means the window is active; the render below corrects it if not.
+                                            if let Some(shell) = &shell {
+                                                let colors = shell_colors(&app.look, true, cx.platform_info().os);
+                                                set_shell_colors(shell, colors, cx);
+                                            }
+                                        })
+                                        .spawn(cx)
+                                        .named(text(msg_titlebar_toggle_theme), cx)
+                                })),
+                        )
                         .into_any_element()
                 })
             });
