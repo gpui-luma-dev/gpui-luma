@@ -3,6 +3,7 @@ resolver = "2"
 members = [
   "tools/release",
   "apps/xgpui-lab",
+  "apps/app-luma",
   "apps/docs-embed",
   "apps/sdk-perf",
   "crates/sdk",
@@ -80,6 +81,9 @@ split-debuginfo = "unpacked"
 
 [profile.dev.package.xgpui-luma]
 opt-level = 2
+
+[profile.dev.package.app-luma]
+opt-level = 1
 
 [profile.dev.package.luma-studio]
 opt-level = 1

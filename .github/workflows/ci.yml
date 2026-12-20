@@ -125,6 +125,10 @@ jobs:
           --package xgpui-luma-look-shadcn
           --package luma-app-common
 
+      - name: Test app-luma
+        if: needs.scope.result != 'success' || needs.scope.outputs.native == 'true'
+        run: cargo test --locked -p app-luma --all-targets --features test-support
+
       - name: Test XGPUI Lab
         if: needs.scope.result != 'success' || needs.scope.outputs.native == 'true'
         run: cargo test --locked -p xgpui-lab --all-targets --features test-support,portable-app
