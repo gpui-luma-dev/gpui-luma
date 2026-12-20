@@ -208,7 +208,7 @@ impl TextArea {
         }
     }
 
-    fn navigate(&mut self, event: &KeyDownEvent, secondary: bool) -> Option<()> {
+    fn navigate(&mut self, event: &KeyDownEvent, word: bool, line: bool) -> Option<()> {
         use gpui::{ParagraphPosition, TextAffinity, VisualDirection};
         let modifiers = event.keystroke.modifiers;
         let key = event.keystroke.key.as_str();
@@ -225,13 +225,13 @@ impl TextArea {
         let mut preferred = None;
         let next = match key {
             "home" | "homekey" | "end" | "endkey" => line_end(key.starts_with("end"))?,
-            "up" | "down" if secondary => at(if key == "up" { 0 } else { self.model.value.len() }),
+            "up" | "down" if line => at(if key == "up" { 0 } else { self.model.value.len() }),
             "up" | "down" => {
                 let (next, x) = geometry.vertical_target(caret, self.preferred_x, key == "down")?;
                 preferred = Some(x);
                 next
             }
-            "left" | "right" if secondary || modifiers.alt => {
+            "left" | "right" if line || word => {
                 let rtl = match self.model.direction {
                     gpui::TextDirection::Auto => {
                         let start = geometry.layout.caret_bounds(line_end(false)?).ok()?;
@@ -241,7 +241,7 @@ impl TextArea {
                     direction => direction == gpui::TextDirection::RightToLeft,
                 };
                 let forward = (key == "right") != rtl;
-                if secondary {
+                if line {
                     line_end(forward)?
                 } else if forward {
                     at(paragraph::next_word(&self.model.value, caret.byte_index))
@@ -283,7 +283,8 @@ impl TextArea {
             return;
         }
         let secondary = event.keystroke.modifiers.secondary(cx);
-        if self.navigate(event, secondary).is_some() {
+        let (word, line) = paragraph::key_units(event.keystroke.modifiers, cx.platform_info().is_mac());
+        if self.navigate(event, word, line).is_some() {
             self.ensure_cursor_visible();
             self.pause_caret_blink(cx);
             window.prevent_default();
@@ -295,12 +296,12 @@ impl TextArea {
         if matches!(key, "backspace" | "delete") && !self.state.has_selection() {
             let caret = self.positions().1;
             let backward = key == "backspace";
-            let boundary = if secondary {
+            let boundary = if line {
                 self.geometry()
                     .and_then(|g| g.line_bounds(caret))
                     .map_or(caret.byte_index, |range| if backward { range.start } else { range.end })
             } else {
-                match (backward, event.keystroke.modifiers.alt) {
+                match (backward, word) {
                     (true, true) => paragraph::previous_word(&self.model.value, caret.byte_index),
                     (false, true) => paragraph::next_word(&self.model.value, caret.byte_index),
                     (true, false) => paragraph::previous_grapheme(&self.model.value, caret.byte_index),

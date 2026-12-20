@@ -17,6 +17,9 @@ pub enum PagerEvent {
 pub struct PagerControl {
     model: PagerModel,
     fallback_info: Option<UiText>,
+    // `model.enabled` is in effect only while both the app and a hosting control allow it.
+    requested_enabled: bool,
+    host_enabled: bool,
     focus: FocusHandle,
     focus_subscriptions: crate::infra::focus_report::FocusSubscriptions,
     // Index of the highlighted option while open. The committed size stays unchanged until acceptance.
@@ -36,6 +39,8 @@ impl PagerControl {
         observe_theme_revision(cx, |_, cx| cx.notify()).detach();
         Self {
             focus: cx.focus_handle().tab_stop(builder.model.enabled),
+            requested_enabled: builder.model.enabled,
+            host_enabled: true,
             model: builder.model,
             fallback_info: None,
             size_cursor: None,
@@ -119,6 +124,18 @@ impl PagerControl {
     }
 
     pub fn set_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.requested_enabled = enabled;
+        self.apply_enabled(cx);
+    }
+
+    /// Let a hosting control disable the pager without replacing the app's own choice.
+    pub(crate) fn set_host_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.host_enabled = enabled;
+        self.apply_enabled(cx);
+    }
+
+    fn apply_enabled(&mut self, cx: &mut Context<Self>) {
+        let enabled = self.requested_enabled && self.host_enabled;
         if self.model.enabled == enabled {
             return;
         }

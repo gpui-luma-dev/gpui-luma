@@ -63,6 +63,12 @@ pub(super) fn at(byte_index: usize) -> ParagraphPosition {
     ParagraphPosition { byte_index, affinity: TextAffinity::Downstream }
 }
 
+/// Whether an arrow or delete key acts on a word, and whether it acts on the whole line.
+/// Command is the line key on macOS; elsewhere Control is a word key.
+pub(super) fn key_units(modifiers: gpui::Modifiers, mac: bool) -> (bool, bool) {
+    (modifiers.alt || (!mac && modifiers.control), mac && modifiers.platform)
+}
+
 pub(super) fn previous_grapheme(text: &str, index: usize) -> usize {
     text.grapheme_indices(true).rev().find(|(start, _)| *start < index).map_or(0, |(start, _)| start)
 }
@@ -343,5 +349,28 @@ impl TextPaint {
                 ));
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::key_units;
+    use gpui::Modifiers;
+
+    #[test]
+    fn control_is_a_word_key_off_macos_and_command_a_line_key_on_it() {
+        let control = Modifiers { control: true, ..Default::default() };
+        let platform = Modifiers { platform: true, ..Default::default() };
+        let alt = Modifiers { alt: true, ..Default::default() };
+        for (modifiers, mac, expected) in [
+            (control, false, (true, false)),
+            (control, true, (false, false)),
+            (platform, false, (false, false)),
+            (platform, true, (false, true)),
+            (alt, false, (true, false)),
+            (alt, true, (true, false)),
+        ] {
+            assert_eq!(key_units(modifiers, mac), expected, "{modifiers:?} mac={mac}");
+        }
     }
 }

@@ -723,7 +723,8 @@ impl TextFieldControl {
         let secondary = modifiers.secondary(cx);
         let key = event.keystroke.key.as_str();
         if matches!(key, "left" | "right")
-            && let Some(next) = self.horizontal_target(key == "right", modifiers.shift, modifiers.alt, secondary)
+            && let (word, line) = paragraph::key_units(modifiers, cx.platform_info().is_mac())
+            && let Some(next) = self.horizontal_target(key == "right", modifiers.shift, word, line)
         {
             self.set_position(next, modifiers.shift);
             window.prevent_default();

@@ -1355,9 +1355,9 @@ where
                 this.model.pointer_focus.claim_press(window);
             }))
             .key_context(if self.model.selection_policy.mode == TreeViewSelectionMode::Extended {
-                ControlKeyProfile::TreeViewExtended.context()
+                ControlKeyProfile::TreeViewExtended.physical_context()
             } else {
-                ControlKeyProfile::TreeView.context()
+                ControlKeyProfile::TreeView.physical_context()
             })
             .when(self.model.enabled && self.model.drag_drop.is_some() && !self.has_projection(), |root| {
                 let owner = cx.weak_entity();

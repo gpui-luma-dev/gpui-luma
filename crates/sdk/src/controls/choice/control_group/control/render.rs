@@ -206,7 +206,7 @@ where
         let root = div().child(
             self.group_accessibility(group, cx)
                 .when(self.model.enabled, |root| root.track_focus(&self.focus_handle))
-                .key_context(ControlKeyProfile::TabList.context())
+                .key_context(ControlKeyProfile::TabList.physical_context())
                 .on_key_down(cx.listener(|this, event, window, cx| {
                     if this.model.enabled
                         && crate::key_handling::context_key(event)

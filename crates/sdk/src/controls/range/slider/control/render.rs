@@ -116,7 +116,7 @@ impl Render for SliderControl {
             .child(
                 self.accessible_root(root, cx)
                     .when(self.model.enabled, |root| root.track_focus(self.interaction.focus_handle()))
-                    .key_context(ControlKeyProfile::RangeValue.context())
+                    .key_context(ControlKeyProfile::RangeValue.physical_context())
                     .on_key_down(cx.listener(|this, event, window, cx| {
                         if this.model.enabled
                             && this.interaction.focus_handle().is_focused(window)

@@ -593,6 +593,8 @@ impl Scrollbar {
             if self.reversed {
                 keys.add("LumaScrollRtl");
             }
+        } else {
+            keys.add("LumaScrollVertical");
         }
         for action in [Action::Increment, Action::Decrement, Action::SetValue] {
             let listener = cx.listener(move |this, value: &Option<f32>, _, cx| match action {

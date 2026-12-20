@@ -17,7 +17,6 @@ pub struct PagingTableControl<T: 'static> {
     counts: Option<(usize, usize)>,
     // Retain the user's last manual size and choices while the viewport controls the size.
     manual: Option<(usize, Vec<usize>)>,
-    pager_enabled: bool,
 }
 
 impl<T: 'static> PagingTableControl<T> {
@@ -49,20 +48,19 @@ impl<T: 'static> PagingTableControl<T> {
         .detach();
         cx.subscribe(&list, |_, _, event, cx| cx.emit(event.clone())).detach();
 
-        let pager_enabled = pager.read(cx).is_enabled();
-        let mut this = Self { list, pager, summary, show_summary: true, counts: None, manual: None, pager_enabled };
+        let mut this = Self { list, pager, summary, show_summary: true, counts: None, manual: None };
         this.sync_pager(cx);
         this
     }
 
     fn sync_pager(&mut self, cx: &mut Context<Self>) {
         let list = self.list.read(cx);
-        let enabled = list.is_enabled() && self.pager_enabled;
+        let enabled = list.is_enabled();
         let automatic = list.should_sync_page_size_to_viewport();
         let (size, pages, page) = (list.page_size(), list.page_count(), list.current_page());
         let counts = self.show_summary.then_some((list.selected_indices().len(), list.items().len()));
         self.pager.update(cx, |pager, cx| {
-            pager.set_enabled(enabled, cx);
+            pager.set_host_enabled(enabled, cx);
             if let Some(size) = size {
                 if automatic && self.manual.is_none() {
                     self.manual = Some((size, pager.page_size_options().to_vec()));
@@ -558,6 +556,33 @@ mod silent_setter_tests {
             app.quit();
             app.run_until_parked();
         }
+    }
+
+    #[test]
+    fn table_updates_keep_the_apps_pager_enabled_choice() {
+        let app = TestAppContext::single();
+        app.update(|cx| {
+            let table = PagingTableBuilder::new(
+                TableBuilder::new_typed("items").items(0..12).paged(3),
+                PagerBuilder::new("footer"),
+            )
+            .spawn(cx);
+            let list = table.read(cx).list().clone();
+            let pager = table.read(cx).pager().clone();
+            // (app's pager choice, table enabled, pager in effect)
+            for (requested, table_enabled, expected) in [
+                (false, true, false),
+                (false, false, false),
+                (false, true, false),
+                (true, false, false),
+                (true, true, true),
+            ] {
+                pager.update(cx, |pager, cx| pager.set_enabled(requested, cx));
+                list.update(cx, |list, cx| list.set_enabled(table_enabled, cx));
+                table.update(cx, |table, cx| table.sync_pager(cx));
+                assert_eq!(pager.read(cx).is_enabled(), expected, "requested {requested}, table {table_enabled}");
+            }
+        });
     }
 
     /// A setter reports nothing, and the pager still follows the table; the pager's own picks are reported (#409).

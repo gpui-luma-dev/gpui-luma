@@ -70,6 +70,9 @@ pub(crate) struct SliderArrow {
 
 const COMMAND_CONTEXT: &str = "LumaCommandControl";
 const CHOICE_CONTEXT: &str = "LumaChoiceControl";
+// SDK controls add this to their context to receive the crate's direction-aware arrow actions.
+// A context without it receives the public actions.
+const PHYSICAL_ARROWS: &str = "LumaPhysicalArrows";
 const RANGE_VALUE_CONTEXT: &str = "LumaRangeValue";
 const SCROLL_OFFSET_CONTEXT: &str = "LumaScrollOffset";
 const MENU_CONTROL_CONTEXT: &str = "LumaMenuControl";
@@ -110,6 +113,14 @@ impl ControlKeyProfile {
         }
     }
 
+    /// Key context for an SDK control that resolves arrows itself.
+    pub(crate) fn physical_context(self) -> gpui::KeyContext {
+        let mut context = gpui::KeyContext::default();
+        context.add(self.context());
+        context.add(PHYSICAL_ARROWS);
+        context
+    }
+
     /// Key context for a menu host in the current reading direction. Recompute on each render
     /// so the physical arrows mapped to OpenSubmenu and CloseSubmenu follow the locale.
     pub fn menu_context(self, cx: &App) -> gpui::KeyContext {
@@ -124,6 +135,8 @@ impl ControlKeyProfile {
 
     pub fn default_bindings(self) -> Vec<KeyBinding> {
         let context = self.context();
+        let public = format!("{context} && !{PHYSICAL_ARROWS}");
+        let physical = format!("{context} && {PHYSICAL_ARROWS}");
 
         match self {
             Self::Command => vec![
@@ -132,10 +145,14 @@ impl ControlKeyProfile {
             ],
             Self::Choice => vec![KeyBinding::new("space", ActivateControl::key("space"), Some(context))],
             Self::RangeValue => vec![
-                KeyBinding::new("left", SliderArrow { horizontal: true, positive: false }, Some(context)),
-                KeyBinding::new("down", SliderArrow { horizontal: false, positive: false }, Some(context)),
-                KeyBinding::new("right", SliderArrow { horizontal: true, positive: true }, Some(context)),
-                KeyBinding::new("up", SliderArrow { horizontal: false, positive: true }, Some(context)),
+                KeyBinding::new("left", DecreaseValue, Some(&public)),
+                KeyBinding::new("down", DecreaseValue, Some(&public)),
+                KeyBinding::new("right", IncreaseValue, Some(&public)),
+                KeyBinding::new("up", IncreaseValue, Some(&public)),
+                KeyBinding::new("left", SliderArrow { horizontal: true, positive: false }, Some(&physical)),
+                KeyBinding::new("down", SliderArrow { horizontal: false, positive: false }, Some(&physical)),
+                KeyBinding::new("right", SliderArrow { horizontal: true, positive: true }, Some(&physical)),
+                KeyBinding::new("up", SliderArrow { horizontal: false, positive: true }, Some(&physical)),
                 KeyBinding::new("pagedown", DecreaseValueLarge, Some(context)),
                 KeyBinding::new("pageup", IncreaseValueLarge, Some(context)),
                 KeyBinding::new("home", MoveToStart, Some(context)),
@@ -145,11 +162,15 @@ impl ControlKeyProfile {
             ],
             Self::ScrollOffset => {
                 let vertical = format!("{context} && !LumaScrollHorizontal");
+                // A host that names no orientation takes all four arrows.
+                let unoriented = format!("{context} && !LumaScrollHorizontal && !LumaScrollVertical");
                 let ltr = format!("{context} && LumaScrollHorizontal && !LumaScrollRtl");
                 let rtl = format!("{context} && LumaScrollHorizontal && LumaScrollRtl");
                 vec![
                     KeyBinding::new("up", DecreaseValue, Some(&vertical)),
                     KeyBinding::new("down", IncreaseValue, Some(&vertical)),
+                    KeyBinding::new("left", DecreaseValue, Some(&unoriented)),
+                    KeyBinding::new("right", IncreaseValue, Some(&unoriented)),
                     KeyBinding::new("left", DecreaseValue, Some(&ltr)),
                     KeyBinding::new("right", IncreaseValue, Some(&ltr)),
                     KeyBinding::new("right", DecreaseValue, Some(&rtl)),
@@ -213,8 +234,10 @@ impl ControlKeyProfile {
                 KeyBinding::new("cmd-down", SelectLastItem, Some(context)),
                 KeyBinding::new("ctrl-a", SelectFirstItem, Some(context)),
                 KeyBinding::new("ctrl-e", SelectLastItem, Some(context)),
-                KeyBinding::new("right", TreeArrow { right: true }, Some(context)),
-                KeyBinding::new("left", TreeArrow { right: false }, Some(context)),
+                KeyBinding::new("right", crate::controls::tree_view::ExpandNode, Some(&public)),
+                KeyBinding::new("left", crate::controls::tree_view::CollapseNode, Some(&public)),
+                KeyBinding::new("right", TreeArrow { right: true }, Some(&physical)),
+                KeyBinding::new("left", TreeArrow { right: false }, Some(&physical)),
                 KeyBinding::new("enter", ActivateControl::key("enter"), Some(context)),
                 KeyBinding::new("space", ActivateControl::key("space"), Some(context)),
             ],
@@ -222,13 +245,17 @@ impl ControlKeyProfile {
                 KeyBinding::new("escape", crate::focus::EscapeFocus, Some(context)),
                 KeyBinding::new("pagedown", IncreaseValueLarge, Some(context)),
                 KeyBinding::new("pageup", DecreaseValueLarge, Some(context)),
-                KeyBinding::new("right", TreeArrow { right: true }, Some(context)),
-                KeyBinding::new("left", TreeArrow { right: false }, Some(context)),
+                KeyBinding::new("right", crate::controls::tree_view::ExpandNode, Some(&public)),
+                KeyBinding::new("left", crate::controls::tree_view::CollapseNode, Some(&public)),
+                KeyBinding::new("right", TreeArrow { right: true }, Some(&physical)),
+                KeyBinding::new("left", TreeArrow { right: false }, Some(&physical)),
             ],
             Self::TabList => vec![
                 KeyBinding::new("escape", crate::focus::EscapeFocus, Some(context)),
-                KeyBinding::new("left", GroupArrow { right: false }, Some(context)),
-                KeyBinding::new("right", GroupArrow { right: true }, Some(context)),
+                KeyBinding::new("left", SelectPreviousItem, Some(&public)),
+                KeyBinding::new("right", SelectNextItem, Some(&public)),
+                KeyBinding::new("left", GroupArrow { right: false }, Some(&physical)),
+                KeyBinding::new("right", GroupArrow { right: true }, Some(&physical)),
                 KeyBinding::new("up", SelectPreviousRow, Some(context)),
                 KeyBinding::new("down", SelectNextRow, Some(context)),
                 KeyBinding::new("home", SelectFirstItem, Some(context)),
@@ -278,23 +305,85 @@ mod tests {
     };
 
     #[test]
+    fn host_contexts_receive_public_actions_and_sdk_contexts_physical_ones() {
+        use gpui::{Context, FocusHandle, IntoElement, KeyContext, Render, TestAppContext, Window, div, prelude::*};
+        use std::{cell::RefCell, rc::Rc};
+        use crate::controls::tree_view::{CollapseNode, ExpandNode};
+        use super::DecreaseValue;
+
+        struct Host {
+            context: KeyContext,
+            focus: FocusHandle,
+            seen: Rc<RefCell<Vec<&'static str>>>,
+        }
+
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                macro_rules! record {
+                    ($root:expr, $($action:ident),+) => {
+                        $root$(.on_action({
+                            let seen = self.seen.clone();
+                            move |_: &$action, _, _| seen.borrow_mut().push(stringify!($action))
+                        }))+
+                    };
+                }
+                let root = div().track_focus(&self.focus).key_context(self.context.clone());
+                record!(
+                    root,
+                    DecreaseValue,
+                    IncreaseValue,
+                    SelectPreviousItem,
+                    SelectNextItem,
+                    CollapseNode,
+                    ExpandNode
+                )
+            }
+        }
+
+        let public = |profile: ControlKeyProfile| KeyContext::parse(profile.context()).unwrap();
+        for (context, expected) in [
+            (public(ControlKeyProfile::RangeValue), &["DecreaseValue", "IncreaseValue"][..]),
+            (public(ControlKeyProfile::ScrollOffset), &["DecreaseValue", "IncreaseValue"]),
+            (public(ControlKeyProfile::TabList), &["SelectPreviousItem", "SelectNextItem"]),
+            (public(ControlKeyProfile::TreeView), &["CollapseNode", "ExpandNode"]),
+            (public(ControlKeyProfile::TreeViewExtended), &["CollapseNode", "ExpandNode"]),
+            (ControlKeyProfile::RangeValue.physical_context(), &[]),
+            (ControlKeyProfile::TabList.physical_context(), &[]),
+            (ControlKeyProfile::TreeView.physical_context(), &[]),
+        ] {
+            let mut app = TestAppContext::single();
+            app.update(|cx| cx.bind_keys(default_control_key_bindings()));
+            let seen = Rc::new(RefCell::new(Vec::new()));
+            let (host, cx) = app.add_window_view(|_, cx| Host {
+                context: context.clone(),
+                focus: cx.focus_handle(),
+                seen: seen.clone(),
+            });
+            cx.update(|window, cx| host.read(cx).focus.clone().focus(window, cx));
+            cx.run_until_parked();
+            cx.simulate_keystrokes("left right");
+            assert_eq!(seen.borrow().as_slice(), expected, "{context:?}");
+        }
+    }
+
+    #[test]
     fn default_control_key_bindings_are_parseable() {
-        assert_eq!(default_control_key_bindings().len(), 116);
+        assert_eq!(default_control_key_bindings().len(), 128);
     }
 
     #[test]
     fn profile_binding_counts_are_stable() {
         assert_eq!(ControlKeyProfile::Command.default_bindings().len(), 2);
         assert_eq!(ControlKeyProfile::Choice.default_bindings().len(), 1);
-        assert_eq!(ControlKeyProfile::RangeValue.default_bindings().len(), 10);
-        assert_eq!(ControlKeyProfile::ScrollOffset.default_bindings().len(), 10);
+        assert_eq!(ControlKeyProfile::RangeValue.default_bindings().len(), 14);
+        assert_eq!(ControlKeyProfile::ScrollOffset.default_bindings().len(), 12);
         assert_eq!(ControlKeyProfile::Menu.default_bindings().len(), 15);
         assert_eq!(ControlKeyProfile::Selector.default_bindings().len(), 13);
-        assert_eq!(ControlKeyProfile::TreeView.default_bindings().len(), 15);
-        assert_eq!(ControlKeyProfile::TreeViewExtended.default_bindings().len(), 5);
+        assert_eq!(ControlKeyProfile::TreeView.default_bindings().len(), 17);
+        assert_eq!(ControlKeyProfile::TreeViewExtended.default_bindings().len(), 7);
         assert_eq!(ControlKeyProfile::ContextMenu.default_bindings().len(), 17);
         assert_eq!(ControlKeyProfile::Navigation.default_bindings().len(), 15);
-        assert_eq!(ControlKeyProfile::TabList.default_bindings().len(), 13);
+        assert_eq!(ControlKeyProfile::TabList.default_bindings().len(), 15);
     }
 
     #[test]
