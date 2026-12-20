@@ -145,7 +145,7 @@ place the label before the box in reading order. The property selects a
 physical side. It does not set paragraph direction. See
 [directional style resolution](style-crate-api.md#directional-placement).
 
-In XGPUI Lab → Control Workshop → Checkbox, switch Language in Test mode.
+In app-luma → Control Workshop → Checkbox, switch Language in Test mode.
 Use Design mode to compare No label, Label and Label + description and the
 four placements. The checked state should survive each change.
 
