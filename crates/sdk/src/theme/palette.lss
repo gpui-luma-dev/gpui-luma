@@ -6,88 +6,92 @@
 // `LumaPalette`, `LumaElevation`) read it at startup. Adding or removing a token here means changing
 // the Rust type too; `LumaThemeMode::from_theme` rejects tokens that don't match.
 //
-// Grays (#397): each interaction state has its own gray, evenly spaced (rest → hover → pressed), and no
-// state shares a value with a border or with another state, so they stay distinguishable. Disabled is
-// set apart by lightness, not hue. Only two hues: a muted blue focus ring and a muted red invalid border.
+// Colors are Radix Colors 3.0.0: `slate` for text and plain surfaces, `indigo` for the primary and for
+// tinted subtle surfaces, interaction states, borders and the title bar. `red` marks invalid input and
+// `green` marks completion. The step is noted beside each value.
 
 tokens {
   palette {
     app {
-      background       = gray(98.04, 1)
-      foreground       = gray(11.18, 1)
-      muted_foreground = gray(45, 1)
+      background       = #f9f9fb   // slate 2
+      foreground       = #1c2024   // slate 12
+      muted_foreground = #60646c   // slate 11
     }
     shell {
-      background              = gray(11, 1)
-      foreground              = gray(100, 1)
+      background              = #1f2d5c   // indigo 12
+      foreground              = #ffffff
       border                  = gray(100, 0.1)
       hover_background        = gray(100, 0.12)
       active_background       = gray(100, 0.2)
-      close_hover_background  = gray(30, 1)
-      close_active_background = gray(40, 1)
-      close_foreground        = gray(100, 1)
+      close_hover_background  = #3a4f97   // indigo dark 7
+      close_active_background = #435db1   // indigo dark 8
+      close_foreground        = #ffffff
     }
     surface {
       panel {
-        background = gray(100, 1)
-        foreground = gray(11.18, 1)
-        border     = gray(80, 1)
+        background = #ffffff
+        foreground = #1c2024   // slate 12
+        border     = #c1d0ff   // indigo 6
       }
       floating {
-        background = gray(100, 1)
-        foreground = gray(11.18, 1)
-        border     = gray(80, 1)
+        background = #ffffff
+        foreground = #1c2024   // slate 12
+        border     = #c1d0ff   // indigo 6
       }
       subtle {
-        background = gray(96, 1)
-        foreground = gray(26.67, 1)
+        background = #edf2fe   // indigo 3
+        foreground = #3a5bc7   // indigo 11
       }
     }
     state {
       hover {
-        background = gray(92, 1)
-        foreground = gray(11.18, 1)
+        background = #e1e9ff   // indigo 4
+        foreground = #1c2024   // slate 12
       }
-      pressed  { background = gray(86, 1) }
+      pressed {
+        background = #d2deff   // indigo 5
+      }
       selected {
-        background = gray(12, 1)
-        foreground = gray(100, 1)
+        background = #3e63dd   // indigo 9
+        foreground = #ffffff
       }
       disabled {
-        background = gray(94, 1)
-        foreground = gray(70, 1)
+        background = #f0f0f3   // slate 3
+        foreground = #8b8d98   // slate 9
       }
     }
     form {
       input {
-        background     = gray(100, 1)
-        foreground     = gray(11.18, 1)
-        border         = gray(72, 1)
-        invalid_border = srgb(0.78431, 0.27451, 0.23529, 1)
-        placeholder    = gray(55, 1)
+        background     = #ffffff
+        foreground     = #1c2024   // slate 12
+        border         = #abbdf9   // indigo 7
+        invalid_border = #e5484d   // red 9
+        placeholder    = #80838d   // slate 10
       }
     }
-    focus  { ring = srgb(0.23137, 0.43529, 0.83137, 1) }
+    focus {
+      ring = #3e63dd   // indigo 9
+    }
     border {
-      default = gray(80, 1)
-      strong  = gray(58, 1)
+      default = #c1d0ff   // indigo 6
+      strong  = #8b8d98   // slate 9
     }
     navigation {
-      background          = gray(100, 1)
-      foreground          = gray(11.18, 1)
-      muted_foreground    = gray(45, 1)
-      hover_background    = gray(92, 1)
-      selected_background = gray(12, 1)
-      selected_foreground = gray(100, 1)
-      border              = gray(80, 1)
+      background          = #ffffff
+      foreground          = #1c2024   // slate 12
+      muted_foreground    = #60646c   // slate 11
+      hover_background    = #e1e9ff   // indigo 4
+      selected_background = #d2deff   // indigo 5
+      selected_foreground = #1f2d5c   // indigo 12
+      border              = #c1d0ff   // indigo 6
     }
     data {
-      positive = gray(30, 1)
-      accent_1 = gray(20, 1)
-      accent_2 = gray(35, 1)
-      accent_3 = gray(45, 1)
-      accent_4 = gray(55, 1)
-      accent_5 = gray(65, 1)
+      positive = #218358   // green 11
+      accent_1 = #1f2d5c   // indigo 12
+      accent_2 = #3a5bc7   // indigo 11
+      accent_3 = #3e63dd   // indigo 9
+      accent_4 = #8da4ef   // indigo 8
+      accent_5 = #abbdf9   // indigo 7
     }
   }
 
@@ -95,91 +99,94 @@ tokens {
   elevation {
     none           = []
     drag_preview   = [shadow(0.1, 0, 1, 3, 0), shadow(0.1, 0, 1, 2, -1)]
-    control        = [shadow(0.05, 0, 1, 2, 0)]
+    control        = [shadow(0.1, 0, 1, 2, 0), shadow(0.14, 0, 3, 6, -1)]
     thumb          = [shadow(0.14, 0, 1, 2, 0)]
-    menu           = [shadow(0.1, 0, 1, 3, 0), shadow(0.1, 0, 1, 2, -1)]
+    menu           = [shadow(0.12, 0, 2, 4, -1), shadow(0.18, 0, 10, 24, -6)]
     popover        = [shadow(0.12, 0, 4, 8, -2), shadow(0.06, 0, 2, 4, -1)]
-    panel          = [shadow(0.06, 0, 1, 3, 0)]
+    panel          = [shadow(0.08, 0, 1, 2, 0), shadow(0.1, 0, 2, 4, -1)]
     dialog         = [shadow(0.16, 0, 18, 32, -8), shadow(0.08, 0, 6, 12, -4)]
     overlay_window = [shadow(0.2, 0, 18, 38, -16)]
   }
 
-  // Dark mode: only the values that differ from the shared (light) ones. The shell, `data.accent_4`,
-  // and the `none`, `drag_preview`, `thumb` and `overlay_window` shadows are the same in both.
+  // Dark mode: only the values that differ from the shared (light) ones. The shell, `state.selected`,
+  // `form.input.invalid_border`, and the `none`, `drag_preview`, `thumb` and `overlay_window` shadows are
+  // the same in both.
   mode dark {
     palette {
       app {
-        background       = gray(8.43, 1)
-        foreground       = gray(98.04, 1)
-        muted_foreground = gray(65.1, 1)
+        background       = #111113   // slate 1
+        foreground       = #edeef0   // slate 12
+        muted_foreground = #b0b4ba   // slate 11
       }
       surface {
         panel {
-          background = gray(10.98, 1)
-          foreground = gray(98.04, 1)
-          border     = gray(32, 1)
+          background = #18191b   // slate 2
+          foreground = #edeef0   // slate 12
+          border     = #304384   // indigo 6
         }
         floating {
-          background = gray(10.98, 1)
-          foreground = gray(98.04, 1)
-          border     = gray(32, 1)
+          background = #18191b   // slate 2
+          foreground = #edeef0   // slate 12
+          border     = #304384   // indigo 6
         }
         subtle {
-          background = gray(17, 1)
-          foreground = gray(83.92, 1)
+          background = #182449   // indigo 3
+          foreground = #9eb1ff   // indigo 11
         }
       }
       state {
         hover {
-          background = gray(22, 1)
-          foreground = gray(98.04, 1)
+          background = #1d2e62   // indigo 4
+          foreground = #edeef0   // slate 12
         }
-        pressed  { background = gray(28, 1) }
-        selected {
-          background = gray(90, 1)
-          foreground = gray(10, 1)
+        pressed {
+          background = #253974   // indigo 5
         }
         disabled {
-          background = gray(15, 1)
-          foreground = gray(40, 1)
+          background = #212225   // slate 3
+          foreground = #696e77   // slate 9
         }
       }
       form {
         input {
-          background     = gray(11.18, 1)
-          foreground     = gray(98.04, 1)
-          border         = gray(38, 1)
-          invalid_border = srgb(0.89804, 0.45098, 0.41569, 1)
-          placeholder    = gray(50, 1)
+          background  = #18191b   // slate 2
+          foreground  = #edeef0   // slate 12
+          border      = #3a4f97   // indigo 7
+          placeholder = #777b84   // slate 10
         }
       }
-      focus  { ring = srgb(0.41961, 0.60784, 0.94118, 1) }
+      focus {
+        ring = #5472e4   // indigo 10
+      }
       border {
-        default = gray(32, 1)
-        strong  = gray(55, 1)
+        default = #304384   // indigo 6
+        strong  = #696e77   // slate 9
       }
       navigation {
-        background          = gray(10.98, 1)
-        foreground          = gray(98.04, 1)
-        muted_foreground    = gray(65.1, 1)
-        hover_background    = gray(22, 1)
-        selected_background = gray(90, 1)
-        selected_foreground = gray(10, 1)
-        border              = gray(32, 1)
+        background          = #18191b   // slate 2
+        foreground          = #edeef0   // slate 12
+        muted_foreground    = #b0b4ba   // slate 11
+        hover_background    = #1d2e62   // indigo 4
+        selected_background = #253974   // indigo 5
+        selected_foreground = #d6e1ff   // indigo 12
+        border              = #304384   // indigo 6
       }
       data {
-        positive = gray(75, 1)
-        accent_1 = gray(90, 1)
-        accent_2 = gray(75, 1)
-        accent_3 = gray(65, 1)
-        accent_5 = gray(45, 1)
+        positive = #3dd68c   // green 11
+        accent_1 = #d6e1ff   // indigo 12
+        accent_2 = #9eb1ff   // indigo 11
+        accent_3 = #5472e4   // indigo 10
+        accent_4 = #3e63dd   // indigo 9
+        accent_5 = #435db1   // indigo 8
       }
     }
+    // Black shadows barely show on a dark background, so raised surfaces also get a light top edge
+    // (2px down, so 1px shows below the border, which paints over it).
     elevation {
-      control = [shadow(0.18, 0, 1, 2, 0)]
-      menu    = [shadow(0.28, 0, 1, 3, 0), shadow(0.18, 0, 1, 2, -1)]
+      control = [inset_shadow(gray(100, 0.14), 0, 2, 0, 0), shadow(0.4, 0, 1, 2, 0), shadow(0.35, 0, 3, 8, -1)]
+      menu    = [inset_shadow(gray(100, 0.14), 0, 2, 0, 0), shadow(0.45, 0, 2, 4, -1), shadow(0.5, 0, 10, 24, -6)]
       popover = [shadow(0.32, 0, 4, 8, -2), shadow(0.22, 0, 2, 4, -1)]
-      panel   = [shadow(0.2, 0, 1, 3, 0)]
+      panel   = [inset_shadow(gray(100, 0.14), 0, 2, 0, 0), shadow(0.35, 0, 1, 2, 0), shadow(0.3, 0, 2, 6, -1)]
       dialog  = [shadow(0.42, 0, 18, 32, -8), shadow(0.24, 0, 6, 12, -4)]
     }
   }

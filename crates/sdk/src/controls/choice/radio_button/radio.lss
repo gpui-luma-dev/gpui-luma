@@ -42,9 +42,10 @@ radio {
   part indicator {
     background = palette.form.input.background
     border     = palette.form.input.border
+    shadow     = elevation.control
     :hover    { background = palette.state.hover.background }
-    :pressed  { background = palette.state.pressed.background }
-    :disabled { background = palette.state.disabled.background }
+    :pressed  { background = palette.state.pressed.background  shadow = [] }
+    :disabled { background = palette.state.disabled.background  shadow = [] }
     :selected          { border = palette.state.selected.background }
     :selected:pressed  { border = palette.state.pressed.background }
     :selected:disabled { border = palette.form.input.border }

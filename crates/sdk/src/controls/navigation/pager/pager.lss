@@ -30,7 +30,7 @@ pager {
     foreground   = palette.app.foreground
     border       = palette.form.input.border
     border_width = exact(1)
-    shadow       = []
+    shadow       = elevation.menu
     height       = exact(metrics.control.control_height)
     radius       = exact(metrics.control.radius)
     padding_x    = exact(max(metrics.control.padding_x - 2, 0))

@@ -12,6 +12,7 @@ drag_preview {
     background  = palette.surface.floating.background
     foreground  = palette.surface.floating.foreground
     radius      = exact(metrics.control.radius)
+    shadow      = elevation.drag_preview
     font_family = typography.font.sans
     font_size   = typography.text.label.size
     line_height = typography.text.label.line_height

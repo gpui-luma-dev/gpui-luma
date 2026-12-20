@@ -330,18 +330,19 @@ mod shadow_tests {
         theme.resolve(&theme.key_named("switch", &[], states).expect("key"))
     }
 
-    /// The SDK track reads the control elevation; the thumb has no shadow unless a look sets one.
+    /// The SDK track reads the control elevation and the thumb the thumb elevation.
     #[test]
-    fn sdk_switch_shadows_the_track_not_the_thumb() {
+    fn sdk_switch_shadows_the_track_and_the_thumb() {
         for theme in fixture::themes() {
             fixture::assert_reads(&theme, "switch", &[], "track", "shadow", "elevation.control");
+            fixture::assert_reads(&theme, "switch", &[], "thumb", "shadow", "elevation.thumb");
             let resolved = switch(&theme, &[]);
-            assert!(painted_shadow(resolved.part(PartId::new("thumb")), true, false).is_none(), "no thumb shadow");
+            assert!(painted_shadow(resolved.part(PartId::new("thumb")), true, false).is_some(), "a thumb shadow");
             assert!(painted_shadow(resolved.part(PartId::new("track")), true, false).is_some(), "a track shadow");
         }
     }
 
-    /// A look that sets `thumb.shadow` gets it painted on the thumb, unless elevation is off or the
+    /// A look that sets its own `thumb.shadow` gets it painted on the thumb, unless elevation is off or the
     /// switch is disabled; the track keeps its own shadow.
     #[test]
     fn a_thumb_shadow_is_painted_on_the_thumb() {

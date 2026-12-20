@@ -1962,8 +1962,8 @@ impl Render for SideSlot {
     }
 }
 
-/// The stage's background in `theme`'s mode: `palette.surface.subtle.background`, a step off the app
-/// background (lighter in dark mode), read through the stage probe control.
+/// The stage's background in `theme`'s mode: `palette.app.background`, so samples sit on the canvas an app
+/// gives them (subtle surfaces and shadows stay visible), read through the stage probe control.
 fn stage_color(theme: &Theme, probe: &Stylesheet) -> Option<Hsla> {
     let theme = theme.with_stylesheet(probe).ok()?;
     let stage = probe.control("workshop_stage")?;
@@ -1972,7 +1972,7 @@ fn stage_color(theme: &Theme, probe: &Stylesheet) -> Option<Hsla> {
 
 /// The stage probe: the stage's background, and the text colors that read on it in each mode.
 const STAGE_PROBE: &str = "workshop_stage {
-  background = palette.surface.subtle.background
+  background = palette.app.background
   foreground = palette.app.foreground
   muted: color = palette.app.muted_foreground
 }";
