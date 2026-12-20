@@ -18,6 +18,8 @@ use crate::controls::button_family::ButtonFamilyRole;
 use crate::controls::button::{Button, ButtonBuilder, ButtonContentContext, ButtonEvent, ButtonTemplate};
 use crate::infra::presenter::{ControlPresenter, HasPresenter};
 use crate::infra::icon::SelectionStatusIcons;
+use crate::infra::label::{Label, UiText};
+use super::ChoiceContent;
 
 pub type Checkbox = Entity<CheckboxControl>;
 
@@ -78,6 +80,8 @@ pub struct CheckboxControl {
     /// The button's template, kept here so transitions resolve without reading the button.
     template: Arc<dyn ButtonTemplate<CheckboxData>>,
     button: Entity<Button<CheckboxData>>,
+    // Restore the configured role if a bare control later receives a presenter.
+    content_role: ButtonFamilyRole,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -110,12 +114,8 @@ impl CheckboxControl {
 
         let mut button_builder = builder.button;
         button_builder.model.data = CheckboxData { checked, progress, icons: button_builder.model.data.icons.clone() };
-        let button = button_builder.spawn(cx);
-        button.update(cx, |button, _| {
-            let host = crate::infra::attachments::AttachmentTarget::attachments_mut(button);
-            host.set_accessible_role(gpui::Role::CheckBox);
-            host.set_checked(checked);
-        });
+        let content_role = button_builder.model.role;
+        let button = builder.content.spawn(button_builder, gpui::Role::CheckBox, checked, cx);
         let subscription = cx.subscribe(&button, Self::handle_button_event);
 
         Self {
@@ -125,6 +125,7 @@ impl CheckboxControl {
             transition_override,
             template,
             button,
+            content_role,
             _subscriptions: vec![subscription],
         }
     }
@@ -181,7 +182,10 @@ impl CheckboxControl {
         content: ControlPresenter<ButtonContentContext<CheckboxData>>,
         cx: &mut Context<Self>,
     ) {
-        self.button.update(cx, |button, cx| button.set_presenter(content, cx));
+        self.button.update(cx, |button, cx| {
+            button.model.role = self.content_role;
+            button.set_presenter(content, cx);
+        });
         cx.notify();
     }
 
@@ -247,6 +251,7 @@ impl IntoElement for CheckboxControl {
 pub struct CheckboxBuilder {
     callbacks: CheckboxCallbacks,
     button: ButtonBuilder<CheckboxData>,
+    content: ChoiceContent<CheckboxData>,
     motion_enabled: bool,
     transition: Option<Transition>,
     icons_explicit: bool,
@@ -254,6 +259,12 @@ pub struct CheckboxBuilder {
 }
 
 impl CheckboxBuilder {
+    /// A literal, localized message or title with supporting text. The last label or content wins.
+    pub fn label(mut self, label: impl Into<Label>) -> Self {
+        self.content = ChoiceContent::Label(Box::new(label.into()));
+        self
+    }
+
     /// Animate check changes with `transition` instead of the template's `transition` (`.lss`).
     pub fn transition(mut self, transition: Transition) -> Self {
         self.transition = Some(transition);
@@ -321,6 +332,11 @@ impl CheckboxBuilder {
         Self { button: self.button.with_data(CheckboxData::new(checked)), ..self }
     }
 
+    /// Name an indicator-only or custom choice, or override its visible title.
+    pub fn aria_label(self, name: impl Into<UiText>) -> Self {
+        Self { button: self.button.aria_label(name), ..self }
+    }
+
     pub fn enabled(self, enabled: bool) -> Self {
         Self { button: self.button.enabled(enabled), ..self }
     }
@@ -376,13 +392,19 @@ impl CheckboxBuilder {
 
 impl HasPresenter<ButtonContentContext<CheckboxData>> for CheckboxBuilder {
     fn set_presenter(&mut self, content: ControlPresenter<ButtonContentContext<CheckboxData>>) {
-        self.button.set_presenter(content);
+        self.content = ChoiceContent::Custom(content);
+    }
+
+    fn label(self, text: impl Into<SharedString>) -> Self {
+        CheckboxBuilder::label(self, text)
     }
 }
 
+/// Without a label or custom content, only the checkbox indicator is drawn. The id is never a label.
 pub fn new(id: impl Into<SharedString>) -> CheckboxBuilder {
     CheckboxBuilder {
         callbacks: CheckboxCallbacks::default(),
+        content: ChoiceContent::Empty,
         button: ButtonBuilder::new(id).typed(CheckboxData::default()).template(default_checkbox_template()),
         motion_enabled: true,
         transition: None,

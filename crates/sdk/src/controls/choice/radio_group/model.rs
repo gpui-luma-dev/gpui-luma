@@ -191,6 +191,12 @@ where
         self
     }
 
+    /// Set a literal or localized accessible name for the group.
+    pub fn aria_label(self, name: impl Into<crate::infra::label::UiText>) -> Self {
+        Self { inner: self.inner.aria_label(name), ..self }
+    }
+
+    /// Set the orientation used by the template, keyboard navigation and accessibility.
     pub fn layout(self, layout: ControlGroupLayout) -> Self {
         Self { inner: self.inner.layout(layout), ..self }
     }

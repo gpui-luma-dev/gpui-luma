@@ -126,13 +126,12 @@ impl DevelopPanel {
         let ranges = radio_group::horizontal("photolab-grade-range")
             .single_required()
             .selection_follows_active(true)
-            // Short labels: segments are equal and four full names are wider than the sidebar. The
-            // selected range is named in full below the picker.
+            // Equal segments size to the widest label. Use initials and name the selection in full below.
             .items([
-                RadioGroupItem::new("shadows").label("S"),
-                RadioGroupItem::new("midtones").label("M"),
-                RadioGroupItem::new("highlights").label("H"),
-                RadioGroupItem::new("global").label("All"),
+                RadioGroupItem::new("shadows").label("S").aria_label(RANGE_NAMES[0]),
+                RadioGroupItem::new("midtones").label("M").aria_label(RANGE_NAMES[1]),
+                RadioGroupItem::new("highlights").label("H").aria_label(RANGE_NAMES[2]),
+                RadioGroupItem::new("global").label("G").aria_label(RANGE_NAMES[GLOBAL]),
             ])
             .selected("shadows")
             .template(radix::segmented_radio_template(look))
@@ -641,7 +640,7 @@ mod tests {
     }
 
     #[test]
-    fn the_four_range_picker_fits_the_default_sidebar() {
+    fn the_four_range_picker_fits_the_default_and_narrowest_sidebar() {
         let mut app = TestAppContext::single();
         app.update(|cx| xgpui_luma::init(cx).unwrap());
         let look = crate::theme::default_look();
@@ -649,13 +648,14 @@ mod tests {
             let viewport = cx.new(|_| Viewport::new(look.clone()));
             DevelopPanel::new(&look, viewport, cx)
         });
-        cx.simulate_resize(gpui::size(crate::style::INITIAL_SIDEBAR_WIDTH, px(1400.0)));
-        cx.run_until_parked();
-        let picker = cx.debug_bounds("photolab-grade-ranges").expect("the picker is laid out");
-        let inside = crate::style::INITIAL_SIDEBAR_WIDTH - px(12.0);
-        // It also fits the narrowest sidebar.
-        assert!(picker.size.width <= crate::style::MIN_SIDEBAR_WIDTH - px(24.0), "{picker:?}");
-        assert!(picker.left() >= px(12.0) && picker.right() <= inside, "{picker:?} must fit within {inside:?}");
+        for width in [crate::style::INITIAL_SIDEBAR_WIDTH, crate::style::MIN_SIDEBAR_WIDTH] {
+            cx.simulate_resize(gpui::size(width, px(1400.0)));
+            cx.run_until_parked();
+            let picker = cx.debug_bounds("photolab-grade-ranges").expect("the picker is laid out");
+            let inside = width - px(12.0);
+            assert!(picker.size.width <= crate::style::MIN_SIDEBAR_WIDTH - px(24.0), "{picker:?}");
+            assert!(picker.left() >= px(12.0) && picker.right() <= inside, "{picker:?} must fit within {inside:?}");
+        }
     }
 
     #[test]

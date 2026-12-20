@@ -120,6 +120,7 @@ fn render_split_button_template_cell(
         full_width: false,
         without_elevation: false,
         split: true,
+        split_accessibility: Default::default(),
         split_state: xgpui_luma::controls::split_button::SplitButtonState {
             primary: sample.state,
             disclosure: InteractionState {
@@ -148,6 +149,7 @@ fn render_split_button_template_cell(
 
 fn split_button_template_handlers(item_count: usize) -> PopupMenuTemplateHandlers {
     PopupMenuTemplateHandlers {
+        menu_interaction: None,
         split_faces: None,
         trigger_bounds: Box::new(input_noop_bounds),
         action_click: Box::new(input_noop_click),

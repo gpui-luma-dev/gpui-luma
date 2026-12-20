@@ -120,6 +120,7 @@ fn composite_item(
         stylesheet: &stylesheet,
         layout: ControlGroupLayout::Vertical,
         item: &item,
+        label: item.resolve_label(cx),
         index: 0,
         sibling_count: 1,
         selected,

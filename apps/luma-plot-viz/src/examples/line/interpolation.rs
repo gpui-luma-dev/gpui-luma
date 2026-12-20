@@ -1,6 +1,5 @@
 use xgpui_luma::controls::button;
 use xgpui_luma::controls::radio_group;
-use xgpui_luma::prelude::HasPresenter;
 use xgpui_luma::motion::{Transition, Easing};
 use xgpui_luma::controls::radio_group::RadioGroupEventExt;
 use std::time::Duration;
@@ -65,10 +64,7 @@ impl InterpolationExample {
                     Interpolation::Linear => "linear",
                     Interpolation::Monotone => "monotone",
                 })
-                .template(radio_group::radio_group_buttons_template(
-                    look.radio_template(),
-                    radio_group::RadioGroupLayout::Horizontal,
-                ))
+                .template(radio_group::radio_group_buttons_template(look.radio_template()))
                 .spawn(cx);
             selector.clone().on_event(cx, |this, event: &RadioGroupEvent, cx| {
                 if let RadioGroupEvent::SelectionChanged { item_id: Some(value), .. } = event {

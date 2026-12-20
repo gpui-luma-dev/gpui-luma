@@ -6,6 +6,7 @@ use gpui::{Context, Entity, SharedString};
 use xgpui_luma::controls::autocomplete::{AutocompleteBuilder, AutocompleteControl, SelectionItem};
 use crate::look::{ShadcnLook, resolve_look_from};
 use crate::size::ShadcnSize;
+use xgpui_luma::prelude::UiText;
 
 /// Builder in the guise of an autocomplete: Shadcn templates plus SDK options, until `.spawn(cx)`.
 pub struct Autocomplete {
@@ -171,7 +172,25 @@ impl Autocomplete {
         self
     }
 
-    pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    /// Name the editable field independently of its value and placeholder.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.builder = self.builder.aria_label(label);
+        self
+    }
+
+    /// Name the clear button when it is visible.
+    pub fn clear_aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.builder = self.builder.clear_aria_label(label);
+        self
+    }
+
+    /// Localized status for a query with no matching options.
+    pub fn no_matches_text(mut self, message: impl Into<UiText>) -> Self {
+        self.builder = self.builder.no_matches_text(message);
+        self
+    }
+
+    pub fn placeholder(mut self, placeholder: impl Into<UiText>) -> Self {
         self.builder = self.builder.placeholder(placeholder);
         self
     }

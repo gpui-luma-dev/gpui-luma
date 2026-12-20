@@ -4,7 +4,7 @@
 //! paragraphs are left-to-right only (xgpui#325 A4); tests of bidirectional
 //! behavior then skip those checks.
 use super::*;
-use gpui::{Entity, InputHandler, Modifiers, TestAppContext, TestDispatcher, VisualTestContext};
+use gpui::{Hsla, size, Entity, InputHandler, Modifiers, TestAppContext, TestDispatcher, VisualTestContext};
 use std::{cell::RefCell, rc::Rc};
 
 /// Window and field width. The field is also the window's root view, so both
@@ -850,7 +850,7 @@ fn content_width_matches_every_caret() {
     let font_id = window_system.resolve_font(&test_backend::font());
     for text in ["office café", "שלום עולם", "abc אבג 123 مرحبا", "👍🏽 emoji 🇮🇹 flags", "שלום office עולם"]
     {
-        let runs = [FontRun { len: text.len(), font_id }];
+        let runs = [gpui::FontRun { len: text.len(), font_id }];
         let (_, max) = window_system.paragraph_content_widths(text.into(), px(14.0), &runs).unwrap();
         // Laid out at its max-content width, the text stays on one row.
         let layout = window_system.layout_paragraph(text.into(), px(14.0), &runs, max).unwrap();
@@ -1019,24 +1019,26 @@ fn autoscroll_speed_grows_with_distance_and_is_capped() {
 /// Role, value, placeholder and label the control gives its focused element,
 /// read as the SDK's accessibility tests do (GPUI's test windows build no
 /// accessibility tree, since no assistive technology is connected).
-fn accessibility(field: &ParleyTextField) -> (Option<Role>, Option<String>, Option<String>, Option<String>) {
+fn accessibility(fixture: &mut Fixture) -> (Option<Role>, Option<String>, Option<String>, Option<String>) {
     use gpui::Element as _;
-    let root = field.accessible(div().id("probe"));
-    let role = root.a11y_role();
-    let mut node = gpui::accesskit::Node::new(role.unwrap_or(Role::Unknown));
-    root.write_a11y_info(&mut node);
-    (
-        role,
-        node.value().map(str::to_owned),
-        node.placeholder().map(str::to_owned),
-        node.label().map(str::to_owned),
-    )
+    fixture.field.update(&mut fixture.visual, |field, cx| {
+        let root = field.accessible(div().id("probe"), &field.placeholder.resolve(cx), cx);
+        let role = root.a11y_role();
+        let mut node = gpui::accesskit::Node::new(role.unwrap_or(Role::Unknown));
+        root.write_a11y_info(&mut node);
+        (
+            role,
+            node.value().map(str::to_owned),
+            node.placeholder().map(str::to_owned),
+            node.label().map(str::to_owned),
+        )
+    })
 }
 
 #[test]
 fn fields_and_areas_expose_text_input_accessibility() {
     let mut field = Fixture::with("hello", |builder| builder.placeholder("Name").aria_label("Full name"));
-    let (role, value, placeholder, label) = field.read(accessibility);
+    let (role, value, placeholder, label) = accessibility(&mut field);
     assert_eq!(role, Some(Role::TextInput), "the SDK text field's role");
     assert_eq!(value.as_deref(), Some("hello"));
     assert_eq!(placeholder.as_deref(), Some("Name"));
@@ -1044,10 +1046,10 @@ fn fields_and_areas_expose_text_input_accessibility() {
     // The value follows edits.
     field.visual.simulate_input("!");
     field.draw();
-    assert_eq!(field.read(accessibility).1.as_deref(), Some("hello!"));
+    assert_eq!(accessibility(&mut field).1.as_deref(), Some("hello!"));
 
     let mut area = Fixture::area("one\ntwo", 3);
-    let (role, value, placeholder, label) = area.read(accessibility);
+    let (role, value, placeholder, label) = accessibility(&mut area);
     assert_eq!(role, Some(Role::MultilineTextInput));
     assert_eq!(value.as_deref(), Some("one\ntwo"), "line breaks as \\n");
     assert_eq!((placeholder, label), (None, None), "none set");
@@ -1197,6 +1199,23 @@ fn home_and_end_reach_the_logical_ends_of_mixed_direction_rows() {
 }
 
 #[test]
+fn only_empty_paragraphs_follow_a_change_in_ui_direction() {
+    let mut f = Fixture::area("abc\n\nabc", 3);
+    let before = f.geometry();
+    f.visual.update(|_, cx| {
+        cx.set_global(crate::infra::popup_placement::LayoutDirection::RightToLeft);
+        cx.refresh_windows();
+    });
+    f.draw();
+    let after = f.geometry();
+    for byte in [0, 4, 5] {
+        let start = before.layout.caret_bounds(at(byte)).unwrap();
+        let moved = after.layout.caret_bounds(at(byte)).unwrap();
+        assert_eq!(moved.left() > start.left(), byte == 4);
+    }
+}
+
+#[test]
 fn home_and_end_stay_on_a_wrapped_mixed_direction_row() {
     let text = "first row words then אבג דהו זחט עברית and more English words to wrap onto more rows";
     let mut f = Fixture::area(text, 4);
@@ -1275,6 +1294,15 @@ fn dragging_the_resize_handle_sizes_the_area_by_whole_rows() {
         f.read(|field| field.visible_rows())
     };
     assert_eq!(f.read(|field| field.visible_rows()), Some(3));
+    f.focus();
+    f.keys("alt-shift-up");
+    assert_eq!(f.read(|field| field.visible_rows()), Some(3), "the chord belongs to the text");
+    f.visual.update(|window, cx| window.focus_next(cx));
+    f.draw();
+    f.keys("up");
+    assert_eq!(f.read(|field| field.visible_rows()), Some(2));
+    f.focus();
+    assert_eq!(f.value(), "a\nb\nc");
     assert_eq!(resize(&mut f, 140.0), Some(5), "two line heights down: two more rows");
     assert_eq!(resize(&mut f, 110.0), Some(4), "half a line height rounds to the nearest row");
     assert_eq!(resize(&mut f, -900.0), Some(1), "never fewer than one row");

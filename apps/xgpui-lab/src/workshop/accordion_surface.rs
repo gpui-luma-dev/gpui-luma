@@ -11,20 +11,32 @@ use xgpui_luma::controls::accordion::{
     AccordionSelectionMode, AccordionTemplate, AccordionTemplateHandlers, AccordionTheme, AccordionTrigger,
     ControlFocusState, StyledAccordion, ThemedAccordionTemplate,
 };
-use xgpui_luma::infra::icon::DisclosureIcons;
+use xgpui_luma::prelude::Label;
 use xgpui_luma::style::lss::Theme;
 use xgpui_luma::style::{StyleBinding, ThemeSource};
 use xgpui_luma::theme::{InteractionState, MetricTokens};
 
+use super::choice_labels::{language_picker, messages::*};
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
+use crate::lab_controls::Choice;
 use crate::theme::Look;
 
-/// The sections: id, trigger and content, with ascenders and descenders.
-const SECTIONS: [(&str, &str, &str); 2] = [
-    ("shipping", "Shipping policy", "Packages ship quickly, typically by the next day."),
-    ("quality", "Quality guarantee", "Faulty goods qualify for a prompt replacement."),
-];
+fn sections() -> [(&'static str, AccordionTrigger, AccordionContent); 2] {
+    [
+        (
+            "shipping",
+            AccordionTrigger::new(Label::new(msg_shipping_policy()).description(msg_shipping_description()))
+                .icon(lucide_svg_static::Icon::Truck),
+            AccordionContent::text(msg_shipping_body()),
+        ),
+        (
+            "quality",
+            AccordionTrigger::new(msg_quality_guarantee()),
+            AccordionContent::text(msg_quality_body()),
+        ),
+    ]
+}
 
 /// The accordion fills its width: the stage gives it this one (resizable), so opening or closing a section
 /// never changes it.
@@ -35,21 +47,24 @@ const STATES: [&str; 4] = ["hover", "pressed", "focused", "disabled"];
 
 pub(super) struct AccordionSurface {
     accordion: Accordion,
+    language: Choice,
 }
 
 impl AccordionSurface {
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let items = SECTIONS.iter().enumerate().map(|(index, (id, trigger, content))| {
-            let content = *content;
-            AccordionItem::new(
-                *id,
-                AccordionTrigger::new(*trigger),
-                AccordionContent::custom(move |_, _| div().child(content).into_any_element()),
-            )
-            .expanded(index == 0)
-        });
-        let accordion = accordion::new("workshop-sdk-accordion").items(items).collapsible(true).spawn(cx);
-        Box::new(Self { accordion })
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let language = language_picker("accordion", look, cx);
+        let items = sections()
+            .into_iter()
+            .enumerate()
+            .map(|(index, (id, trigger, content))| AccordionItem::new(id, trigger, content).expanded(index == 0));
+        let accordion = accordion::new("workshop-sdk-accordion")
+            .aria_label(msg_store_policies())
+            .items(items)
+            .collapsible(true)
+            .reordering(true)
+            .drag_handle_label(msg_move_section())
+            .spawn(cx);
+        Box::new(Self { accordion, language })
     }
 
     /// The SDK accordion, for tests.
@@ -150,6 +165,10 @@ impl SurfaceControl for AccordionSurface {
         "Accordion"
     }
 
+    fn options(&self) -> Option<AnyElement> {
+        Some(self.language.clone().into_any_element())
+    }
+
     fn view(&self) -> AnyView {
         self.accordion.clone().into()
     }
@@ -160,7 +179,9 @@ impl SurfaceControl for AccordionSurface {
 
     fn bind(&self, theme: Theme, pinned: Option<&StateSet>, cx: &mut App) {
         // Design mode pins the picked states on the first trigger only; the others draw at rest (#397).
-        let rows = pinned.map(|states| states.first_item_override(SharedString::from(SECTIONS[0].0)));
+        let rows = pinned.and_then(|states| {
+            self.accordion.read(cx).items().first().map(|item| states.first_item_override(item.id().clone()))
+        });
         self.accordion.update(cx, |accordion, cx| {
             accordion.set_template(Arc::new(template(theme)), cx);
             accordion.set_item_state_override(rows, cx);
@@ -196,17 +217,10 @@ impl SurfaceControl for AccordionSurface {
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
-        let sections: Vec<(SharedString, AccordionTrigger, AccordionContent)> = SECTIONS
-            .iter()
-            .map(|(id, trigger, _)| {
-                (
-                    SharedString::from(*id),
-                    AccordionTrigger::new(*trigger),
-                    AccordionContent::custom(|_, _| div().into_any_element()),
-                )
-            })
-            .collect();
-        let icons = DisclosureIcons::default();
+        let mut sections = sections().map(|(id, trigger, content)| (SharedString::from(id), trigger, content));
+        let accordion = self.accordion.read(cx);
+        sections.sort_by_key(|(id, _, _)| accordion.items().iter().position(|item| item.id() == id));
+        let icons = accordion.disclosure_icons(cx);
         let model = AccordionRenderModel {
             id: &id,
             items: sections
@@ -260,8 +274,13 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "accordion");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let accordion =
-            cx.update(|_, cx| side.read(cx).control_as::<AccordionSurface>().expect("an accordion").accordion());
+        let (accordion, language) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<AccordionSurface>().expect("an accordion");
+            (surface.accordion(), surface.language.clone())
+        });
+        let header = "accordion-trigger-shipping";
+        let grip = "accordion-drag-shipping";
+        assert!(cx.debug_bounds(grip).unwrap().center().x < cx.debug_bounds(header).unwrap().center().x);
 
         cx.update(|window, cx| accordion.read(cx).focus_handle(cx).focus(window, cx));
         cx.run_until_parked();
@@ -270,6 +289,20 @@ mod tests {
         cx.update(|_, cx| assert!(accordion.read(cx).is_expanded(&"quality".into())));
         let text = cx.update(|_, cx| side.read(cx).events_text(cx));
         assert!(text.contains("ExpandedChanged"), "expansion is logged: {text}");
+        accordion.update(cx, |a, cx| a.set_motion_enabled(false, cx));
+        cx.run_until_parked();
+        let height = cx.debug_bounds("accordion-item-quality").unwrap().size.height;
+        cx.update(|_, cx| language.select(1, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds(grip).unwrap().center().x > cx.debug_bounds(header).unwrap().center().x);
+        assert!(cx.debug_bounds("accordion-item-quality").unwrap().size.height > height);
+        cx.update(|window, cx| {
+            assert!(accordion.read(cx).focus_handle(cx).is_focused(window));
+            assert!(accordion.read(cx).is_expanded(&"quality".into()));
+            language.select(0, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(cx.debug_bounds("accordion-item-quality").unwrap().size.height, height);
 
         side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
         side.update(cx, |side, cx| side.choose_interaction("hover", cx));

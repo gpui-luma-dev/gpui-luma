@@ -42,6 +42,7 @@ pub trait ColorSliderDelegate: Send + Sync + 'static {
         window: &mut gpui::Window,
     );
 
+    /// Sample the normalized value from minimum to maximum. Only track painting mirrors with direction.
     fn get_color_for_context(
         &self,
         context: &super::track_context::ColorSliderTrackContext,

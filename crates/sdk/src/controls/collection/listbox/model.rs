@@ -147,6 +147,9 @@ pub struct ListBoxItemState {
 pub struct ListBoxVisibleItem<'a, T, K> {
     pub key: K,
     pub item: &'a T,
+    /// Populated by the control builder for mounted rows. The state iterator
+    /// and raw builder leave presentation to the host.
+    pub label: Option<crate::infra::label::ResolvedLabel>,
     pub source_index: usize,
     pub visible_index: usize,
     pub state: ListBoxItemState,
@@ -377,6 +380,7 @@ impl<T, K: Clone + Eq + Hash> ListBoxState<T, K> {
             ListBoxVisibleItem {
                 key: key.clone(),
                 item: &self.snapshot.items[index],
+                label: None,
                 source_index: index,
                 visible_index,
                 state: ListBoxItemState {

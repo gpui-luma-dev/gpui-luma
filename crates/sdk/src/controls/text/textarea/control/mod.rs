@@ -16,6 +16,7 @@ use crate::controls::text::select_all;
 use crate::theme::observe_theme_revision;
 
 use self::layout::TextAreaLayoutCache;
+use crate::infra::label::UiText;
 
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -74,7 +75,6 @@ pub struct TextArea {
     model: TextAreaModel,
     state: TextAreaState,
     focus_handle: FocusHandle,
-    theme_epoch: u64,
     change_count: usize,
     focus_count: usize,
     blur_count: usize,
@@ -92,8 +92,11 @@ pub struct TextArea {
     marked_range: Option<Range<usize>>,
     vertical_scroll: Pixels,
     layout_cache: Option<TextAreaLayoutCache>,
+    caret_affinity: gpui::TextAffinity,
+    anchor_affinity: gpui::TextAffinity,
+    preferred_x: Option<Pixels>,
+    reveal_caret: bool,
     scrollbar: Entity<Scrollbar>,
-    scrollbar_enabled: bool,
     resize_drag_id: SharedString,
     resize_dragging: bool,
     resize_start_y: f32,
@@ -156,7 +159,6 @@ impl TextArea {
             model: builder.model,
             state,
             focus_handle: cx.focus_handle().tab_stop(true),
-            theme_epoch: 0,
             change_count: 0,
             focus_count: 0,
             blur_count: 0,
@@ -173,8 +175,11 @@ impl TextArea {
             marked_range: None,
             vertical_scroll: px(0.0),
             layout_cache: None,
+            caret_affinity: gpui::TextAffinity::Downstream,
+            anchor_affinity: gpui::TextAffinity::Downstream,
+            preferred_x: None,
+            reveal_caret: false,
             scrollbar,
-            scrollbar_enabled: false,
             resize_drag_id,
             resize_dragging: false,
             resize_start_y: 0.0,
@@ -187,7 +192,6 @@ impl TextArea {
         this.recompute_invalid();
         this._subscriptions.push(observe_theme_revision(cx, |this, cx| {
             this.layout_cache = None;
-            this.theme_epoch = this.theme_epoch.wrapping_add(1);
             cx.notify();
         }));
         this
@@ -236,7 +240,8 @@ impl TextArea {
     }
 
     pub fn set_value(&mut self, value: impl Into<String>, cx: &mut Context<Self>) {
-        self.model.value = value.into().into();
+        self.reset_affinity();
+        self.model.value = super::super::stacked::normalize(&value.into()).into();
         if self.value_to_commit.is_some() {
             self.value_to_commit = Some(self.model.value.to_string());
         }
@@ -249,8 +254,14 @@ impl TextArea {
         cx.notify();
     }
 
-    pub fn set_placeholder(&mut self, placeholder: impl Into<String>, cx: &mut Context<Self>) {
-        self.model.placeholder = placeholder.into().into();
+    pub fn set_placeholder(&mut self, placeholder: impl Into<UiText>, cx: &mut Context<Self>) {
+        self.model.placeholder = placeholder.into();
+        cx.notify();
+    }
+
+    /// Replace or clear the accessible name in place.
+    pub fn set_aria_label(&mut self, label: Option<UiText>, cx: &mut Context<Self>) {
+        self.model.aria_label = label;
         cx.notify();
     }
 
@@ -290,15 +301,6 @@ impl TextArea {
         self.model.overrides = overrides;
         self.layout_cache = None;
         cx.notify();
-    }
-
-    fn resolved_look(&self) -> super::values::AreaValues {
-        super::values::AreaValues::read(&super::values::resolve_area(
-            &self.model.theme,
-            self.state,
-            self.model.enabled,
-            &self.model.overrides,
-        ))
     }
 
     fn sync_focus(&mut self, window: &Window, cx: &mut Context<Self>) {
@@ -418,6 +420,7 @@ impl TextArea {
     }
 
     fn emit_change(&mut self, cx: &mut Context<Self>) {
+        self.reset_affinity();
         self.change_count += 1;
         cx.emit(TextAreaEvent::ValueChanged { value: self.model.value.to_string() });
     }
@@ -476,6 +479,23 @@ fn scrollbar_focus_does_not_allow_ancestor_text_editing() {
         focus.focus(window, app);
     });
     cx.run_until_parked();
+    // The chord selects text; only the focused resize grip changes the rows.
+    cx.simulate_keystrokes("alt-shift-up");
+    cx.update(|window, app| {
+        let view = editor.read(app);
+        assert_eq!(view.model.rows, 3);
+        assert!(view.state.has_selection());
+        // The grip is the tab stop before the area's first, found by going back around.
+        window.focus_prev(app);
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("down");
+    cx.update(|window, app| {
+        assert_eq!(editor.read(app).model.rows, 4);
+        let focus = editor.read(app).focus_handle.clone();
+        focus.focus(window, app);
+    });
+    cx.run_until_parked();
     cx.simulate_keystrokes("backspace");
     cx.update(|_, app| assert_ne!(editor.read(app).model.value, original));
 }
@@ -491,7 +511,7 @@ fn shaped_lines_reuse_and_invalidate_on_editing_and_style_changes() {
         TextArea::from_builder(TextAreaBuilder::new("layout-reuse").value("Unicode é中🙂\n".repeat(40)).rows(3), cx)
     });
     cx.run_until_parked();
-    let mut previous = cx.update(|_, app| editor.read(app).layout_cache.as_ref().unwrap().lines.clone());
+    let mut previous = cx.update(|_, app| editor.read(app).layout_cache.as_ref().unwrap().geometry.layout.clone());
     editor.update(cx, |view, cx| {
         view.state.cursor = 2;
         view.vertical_scroll = px(20.0);
@@ -500,7 +520,7 @@ fn shaped_lines_reuse_and_invalidate_on_editing_and_style_changes() {
     cx.run_until_parked();
     cx.update(|_, app| {
         let cache = editor.read(app).layout_cache.as_ref().unwrap();
-        assert!(Arc::ptr_eq(&previous, &cache.lines));
+        assert!(Arc::ptr_eq(&previous, &cache.geometry.layout));
     });
 
     // Each change reaches prepaint through the real control, rather than testing the key in isolation.
@@ -551,8 +571,8 @@ fn shaped_lines_reuse_and_invalidate_on_editing_and_style_changes() {
             cx.notify();
         });
         cx.run_until_parked();
-        let current = cx.update(|_, app| editor.read(app).layout_cache.as_ref().unwrap().lines.clone());
-        if matches!(change, 1 | 2 | 6) {
+        let current = cx.update(|_, app| editor.read(app).layout_cache.as_ref().unwrap().geometry.layout.clone());
+        if matches!(change, 1 | 2 | 5 | 6) {
             assert!(Arc::ptr_eq(&previous, &current), "decoration change {change} must preserve geometry");
         } else {
             assert!(!Arc::ptr_eq(&previous, &current), "geometry change {change} must reshape");
@@ -560,7 +580,9 @@ fn shaped_lines_reuse_and_invalidate_on_editing_and_style_changes() {
         previous = current;
         editor.update(cx, |_, cx| cx.notify());
         cx.run_until_parked();
-        cx.update(|_, app| assert!(Arc::ptr_eq(&previous, &editor.read(app).layout_cache.as_ref().unwrap().lines)));
+        cx.update(|_, app| {
+            assert!(Arc::ptr_eq(&previous, &editor.read(app).layout_cache.as_ref().unwrap().geometry.layout))
+        });
     }
 }
 
@@ -597,25 +619,20 @@ fn wrapping_shapes_logical_lines_once_and_selection_decorates_only_visible_lines
     cx.run_until_parked();
     let initial = cx.update(|_, app| {
         let cache = editor.read(app).layout_cache.as_ref().unwrap();
-        assert!(cache.lines.len() > 10, "fixture must wrap");
-        assert_eq!(cache.lines.iter().map(|line| line.text.as_str()).collect::<String>(), value);
-        assert!(cache.lines.iter().all(|line| line.end > line.start));
-        cache.lines.clone()
+        assert!(cache.geometry.layout.size().height > cache.metrics.line_height * 10., "fixture must wrap");
+        assert!(cache.metrics.text_viewport.size.width < px(180.), "template modifier controls live width");
+        assert_eq!(cache.geometry.layout.source(), value);
+        cache.geometry.layout.clone()
     });
-    let before = element::SHAPING_COUNTS.with(|counts| counts.get());
     editor.update(cx, |view, cx| {
         view.model.value = format!("{}z", view.model.value).into();
         cx.notify();
     });
     cx.run_until_parked();
-    let after = element::SHAPING_COUNTS.with(|counts| counts.get());
-    assert_eq!(after.0 - before.0, 1, "one logical line requires one geometry shaping call");
-    assert_eq!(after.1, before.1, "plain wrapped segments must not be reshaped");
-    let geometry = cx.update(|_, app| editor.read(app).layout_cache.as_ref().unwrap().lines.clone());
+    let geometry = cx.update(|_, app| editor.read(app).layout_cache.as_ref().unwrap().geometry.layout.clone());
     assert!(!Arc::ptr_eq(&initial, &geometry));
 
     for end in [2, 5, 9] {
-        let before = element::SHAPING_COUNTS.with(|counts| counts.get());
         editor.update(cx, |view, cx| {
             view.state.selection_anchor = Some(0);
             view.state.cursor = end;
@@ -623,20 +640,9 @@ fn wrapping_shapes_logical_lines_once_and_selection_decorates_only_visible_lines
             cx.notify();
         });
         cx.run_until_parked();
-        let after = element::SHAPING_COUNTS.with(|counts| counts.get());
-        assert_eq!(after.0, before.0, "selection and IME must preserve wrapping");
         cx.update(|window, app| {
             let cache = editor.read(app).layout_cache.as_ref().unwrap();
-            assert!(Arc::ptr_eq(&geometry, &cache.lines));
-            let affected = cache.paint_lines.iter().filter(|line| line.key.selection.is_some()).count();
-            assert!(affected > 0);
-            for painted in &cache.paint_lines {
-                assert!(
-                    Arc::ptr_eq(&painted.line, &cache.lines[painted.key.line_index].line),
-                    "decorations must preserve contextual glyph geometry"
-                );
-            }
-            assert_eq!(after.1 - before.1, affected, "only affected visible lines need new decorations");
+            assert!(Arc::ptr_eq(&geometry, &cache.geometry.layout), "selection and IME must preserve wrapping");
             let underlines = window.painted_underlines();
             assert!(!underlines.is_empty(), "IME underline must reach paint");
             assert!(
@@ -650,7 +656,7 @@ fn wrapping_shapes_logical_lines_once_and_selection_decorates_only_visible_lines
         });
         editor.update(cx, |_, cx| cx.notify());
         cx.run_until_parked();
-        assert_eq!(element::SHAPING_COUNTS.with(|counts| counts.get()), after, "unchanged decoration must reuse");
+        cx.update(|_, app| assert!(Arc::ptr_eq(&geometry, &editor.read(app).geometry().unwrap().layout)));
     }
     editor.update(cx, |view, cx| {
         view.model.overrides = crate::style::lss::Overrides::new()
@@ -668,7 +674,7 @@ fn wrapping_shapes_logical_lines_once_and_selection_decorates_only_visible_lines
     });
     cx.run_until_parked();
     cx.update(|window, app| {
-        assert!(Arc::ptr_eq(&geometry, &editor.read(app).layout_cache.as_ref().unwrap().lines));
+        assert!(Arc::ptr_eq(&geometry, &editor.read(app).layout_cache.as_ref().unwrap().geometry.layout));
         let underlines = window.painted_underlines();
         assert!(!underlines.is_empty());
         assert!(
@@ -687,14 +693,16 @@ fn wrapping_shapes_logical_lines_once_and_selection_decorates_only_visible_lines
     cx.run_until_parked();
     cx.update(|window, app| {
         let cache = editor.read(app).layout_cache.as_ref().unwrap();
-        assert!(Arc::ptr_eq(&geometry, &cache.lines));
-        assert!(cache.paint_lines.iter().all(|line| line.key.selection.is_none() && line.key.marked_range.is_none()));
+        assert!(Arc::ptr_eq(&geometry, &cache.geometry.layout));
         assert!(window.painted_underlines().is_empty(), "unmarking must remove the underline");
     });
 }
 
 #[cfg(all(test, feature = "test-support"))]
 mod perf_tests;
+
+#[cfg(all(test, feature = "test-support"))]
+mod paragraph_tests;
 
 /// A press in the area with the focus left where it was, or taken, under `policy`: whether the area then has keyboard
 /// focus, and where the caret went.

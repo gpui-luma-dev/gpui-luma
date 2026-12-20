@@ -136,19 +136,17 @@ pub fn remove_thumb(model: &mut SliderModel, thumb_id: ThumbId) -> bool {
     true
 }
 
-pub fn set_thumb_position(model: &mut SliderModel, thumb_id: ThumbId, percentage: f32) -> bool {
+pub fn set_thumb_position(model: &mut SliderModel, thumb_id: ThumbId, percentage: f32) -> Option<f32> {
     let policy = model.thumb_policy;
     let position = constrain_thumb_position(percentage, thumb_id, &model.thumbs, policy);
-    let Some(thumb) = model.thumbs.iter_mut().find(|thumb| thumb.id == thumb_id) else {
-        return false;
-    };
+    let thumb = model.thumbs.iter_mut().find(|thumb| thumb.id == thumb_id)?;
 
     if (thumb.position - position).abs() <= f32::EPSILON {
-        return false;
+        return None;
     }
 
     thumb.position = position;
-    true
+    Some(position)
 }
 
 #[cfg(test)]

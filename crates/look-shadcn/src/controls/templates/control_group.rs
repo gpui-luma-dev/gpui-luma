@@ -26,7 +26,7 @@ pub fn control_group_theme(theme: ShadcnLook) -> Arc<dyn ControlGroupTheme> {
 
 pub fn control_group_template<T>(theme: ShadcnLook) -> ControlGroupTemplate<T>
 where
-    T: ControlGroupItemLike + Clone + Send + Sync + 'static,
+    T: ControlGroupItemLike + Clone + 'static,
 {
     control_group_template_with_theme(control_group_theme(theme))
 }

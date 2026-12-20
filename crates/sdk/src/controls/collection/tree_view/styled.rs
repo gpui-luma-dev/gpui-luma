@@ -36,12 +36,16 @@ impl StyledTreeView {
         let root = resolved.root();
         let background = root.color("background");
         let icon = root.color("icon_color");
+        let description = resolved.part(crate::style::lss::PartId::new("description"));
         TreeViewPalette {
             background: (background.a > 0.0).then_some(background),
             foreground: root.color("foreground"),
             icon_color: icon,
             chevron_color: icon,
             typography: root.typography(14.0, 20.0),
+            description: description.typography(12., 16.),
+            description_gap: root.number("description_gap"),
+            description_opacity: description.opacity(),
             font_family: root.font_family_name(),
             opacity: root.opacity(),
         }

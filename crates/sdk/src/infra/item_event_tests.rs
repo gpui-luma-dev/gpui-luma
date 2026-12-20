@@ -96,6 +96,10 @@ fn a_right_click_on_a_group_item_is_reported_without_selecting_it() {
     cx.run_until_parked();
 
     assert_eq!(first_right_click(cx, &log).1, ["context a"]);
+    cx.update(|window, cx| group.focus_handle(cx).focus(window, cx));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("home shift-f10");
+    assert_eq!(taken(&log), ["context a"]);
 }
 
 #[test]
@@ -121,6 +125,10 @@ fn a_slider_reports_one_context_request_for_a_thumb_or_the_track() {
     });
     cx.run_until_parked();
 
+    cx.update(|window, cx| control.focus_handle(cx).focus(window, cx));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("menu");
+    assert_eq!(taken(&log), ["thumb"]);
     let (start, first) = first_right_click(cx, &log);
     assert_eq!(first, ["track"], "the left end of the track");
     let mut kinds = Vec::new();
@@ -164,6 +172,8 @@ fn a_table_reports_context_requests_and_activation() {
     assert_eq!(events, ["context 0"]);
     press(cx, row, MouseButton::Left, 1);
     assert!(taken(&log).is_empty(), "one click only selects");
+    cx.simulate_keystrokes("shift-f10");
+    assert_eq!(taken(&log), ["context 0"]);
     press(cx, row, MouseButton::Left, 2);
     assert_eq!(taken(&log), ["activate 0"]);
     cx.simulate_keystrokes("space");
@@ -193,6 +203,12 @@ fn a_tree_row_and_a_sidebar_item_report_context_requests() {
     });
     cx.run_until_parked();
     assert_eq!(first_right_click(cx, &log).1, ["context leaf"]);
+    cx.update(|window, cx| tree.focus_handle(cx).focus(window, cx));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("home");
+    taken(&log);
+    cx.simulate_keystrokes("menu");
+    assert_eq!(taken(&log), ["context leaf"]);
 
     let mut sidebar_app = app();
     let (control, cx) = sidebar_app.add_window_view(|window, cx| {
@@ -220,6 +236,10 @@ fn a_tree_row_and_a_sidebar_item_report_context_requests() {
     });
     cx.run_until_parked();
     assert_eq!(first_right_click(cx, &log).1, ["context first"]);
+    cx.update(|window, cx| window.focus_next(cx));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("shift-f10");
+    assert_eq!(taken(&log), ["context first"]);
 }
 
 #[test]

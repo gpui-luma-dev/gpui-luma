@@ -7,7 +7,9 @@ tooltip {
   window_margin: length = exact(8)
   pointer_size: length = exact(6)
   pointer_inset: length = exact(12)
-  /// A keyboard shortcut after the text: its spacing, font size and opacity.
+  /// Side of the shortcut. Set left or right to pin it to a physical side.
+  shortcut_position: inline_position = { ltr: right, rtl: left }
+  /// Shortcut spacing, font size and opacity.
   shortcut_gap: length = exact(16)
   shortcut_font_size: length = exact(12)
   shortcut_opacity: number = 0.65

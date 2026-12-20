@@ -9,6 +9,9 @@ button {
   gap       = metrics.control.gap
   radius    = exact(metrics.control.radius)
   border_width = exact(metrics.border_width)
+  /// Side of an icon beside a label. A fixed side overrides reading order.
+  icon_position: inline_position = { ltr: left, rtl: right }
+  description_gap: length = 2
   /// Icon size for icon buttons, and for icons beside a label.
   icon_size: length = metrics.control.icon_size
   text_icon_size: length = exact(font_size)
@@ -24,6 +27,13 @@ button {
   /// raised buttons). `background` stays the face color that content and references read.
   background_start: color = none
   background_end: color = none
+
+  /// Supporting text inherits the face color, including selected and disabled states.
+  part description {
+    font_size = 12
+    line_height = 16
+    opacity = 0.8
+  }
 
   /// The face.
   part root {

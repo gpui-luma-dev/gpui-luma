@@ -81,19 +81,26 @@ impl SidebarPanelEngine {
             .or_else(|| find_node_in_nodes(&self.model.footer_nodes, node_id))
     }
 
-    pub(super) fn find_top_level_main_node(&self, node_id: &SharedString) -> Option<&NavNode> {
-        self.model.nodes.iter().find(|node| node.id == *node_id)
+    pub(super) fn find_rail_node(&self, node_id: &SharedString) -> Option<&NavNode> {
+        self.model.nodes.iter().chain(&self.model.footer_nodes).find(|node| node.id == *node_id)
     }
 
     pub(super) fn can_interact_with_rail_node(&self, node_id: &SharedString) -> bool {
         self.model.enabled
-            && self
-                .find_top_level_main_node(node_id)
-                .is_some_and(|node| collapsed_rail_node_visible(node) && node.enabled)
+            && self.find_rail_node(node_id).is_some_and(|node| collapsed_rail_node_visible(node) && node.enabled)
     }
 
-    pub(super) fn node_label(&self, node_id: &SharedString) -> SharedString {
-        self.find_node(node_id).and_then(|node| node.label.clone()).unwrap_or_else(|| node_id.clone())
+    pub(super) fn parent_of(&self, id: &SharedString) -> Option<&NavNode> {
+        fn find<'a>(nodes: &'a [NavNode], id: &SharedString) -> Option<&'a NavNode> {
+            nodes.iter().find_map(|node| {
+                if node.children.iter().any(|child| &child.id == id) {
+                    Some(node)
+                } else {
+                    find(&node.children, id)
+                }
+            })
+        }
+        find(&self.model.nodes, id).or_else(|| find(&self.model.footer_nodes, id))
     }
 }
 

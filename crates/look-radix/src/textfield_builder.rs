@@ -19,7 +19,9 @@ pub struct TextField {
     look: Option<Look>,
     variant: TextFieldVariant,
     size: TextFieldSize,
-    placeholder: SharedString,
+    placeholder: xgpui_luma::prelude::UiText,
+    aria_label: Option<xgpui_luma::prelude::UiText>,
+    direction: gpui::TextDirection,
     value: SharedString,
     prefix_icon: Option<ControlIcon>,
     enabled: bool,
@@ -120,7 +122,9 @@ impl TextField {
             look: None,
             variant: TextFieldVariant::default(),
             size: TextFieldSize::default(),
-            placeholder: SharedString::default(),
+            placeholder: xgpui_luma::prelude::UiText::from(""),
+            aria_label: None,
+            direction: gpui::TextDirection::Auto,
             value: SharedString::default(),
             prefix_icon: None,
             enabled: true,
@@ -165,8 +169,20 @@ impl TextField {
         self
     }
 
-    pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    pub fn placeholder(mut self, placeholder: impl Into<xgpui_luma::prelude::UiText>) -> Self {
         self.placeholder = placeholder.into();
+        self
+    }
+
+    /// Accessible name, independent of the hint and the editable value.
+    pub fn aria_label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.aria_label = Some(label.into());
+        self
+    }
+
+    /// Paragraph base direction. Auto follows the first strong character.
+    pub fn direction(mut self, direction: gpui::TextDirection) -> Self {
+        self.direction = direction;
         self
     }
 
@@ -261,6 +277,7 @@ impl TextField {
         let mut builder = xgpui_luma::controls::textfield::new(self.id)
             .template(template)
             .placeholder(self.placeholder)
+            .direction(self.direction)
             .value(self.value)
             .enabled(self.enabled)
             .tab_stop(self.tab_stop)
@@ -269,6 +286,9 @@ impl TextField {
             .select_all_on_tab_focus(self.select_all_on_tab_focus)
             .propagate_home_end_to_parent(self.propagate_home_end_to_parent)
             .max_clipboard_paste_bytes(self.max_clipboard_paste_bytes);
+        if let Some(name) = self.aria_label {
+            builder = builder.aria_label(name);
+        }
         if let Some(icon) = self.prefix_icon {
             builder = builder.prefix_icon(icon);
         }
@@ -303,7 +323,7 @@ mod tests {
         let field = TextField::new("name").soft().size(TextFieldSize::Three).placeholder("Name").value("Ada");
         assert!(matches!(field.variant, TextFieldVariant::Soft));
         assert_eq!(field.size, TextFieldSize::Three);
-        assert_eq!(field.placeholder.as_ref(), "Name");
+        gpui::TestAppContext::single().update(|cx| assert_eq!(field.placeholder.resolve(cx).as_ref(), "Name"));
         assert_eq!(field.value.as_ref(), "Ada");
     }
 

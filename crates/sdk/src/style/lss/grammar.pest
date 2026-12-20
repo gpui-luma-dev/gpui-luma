@@ -26,7 +26,10 @@ key       = @{ (ASCII_ALPHANUMERIC | "_")+ }
 states    = { state+ ~ "{" ~ decl* ~ "}" }
 state     = ${ ":" ~ ident }
 extends   = { kw_extends ~ path }
-decl      = { doc* ~ ident ~ kind_ann? ~ assign ~ expr }
+decl      = { doc* ~ ident ~ kind_ann? ~ assign ~ (directional | expr) }
+directional = { "{" ~ ((ltr ~ "," ~ rtl) | (rtl ~ "," ~ ltr)) ~ ","? ~ "}" }
+ltr         = { "ltr" ~ ":" ~ expr }
+rtl         = { "rtl" ~ ":" ~ expr }
 assign    = { ":=" | "=" }
 
 expr    = { prefix* ~ postfix ~ (infix ~ prefix* ~ postfix)* }

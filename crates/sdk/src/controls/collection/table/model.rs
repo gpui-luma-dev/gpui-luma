@@ -13,21 +13,24 @@ use super::styled::TableRowLayout;
 use super::theme::{TableTheme, default_table_theme};
 use crate::infra::state::ControlFocusState;
 
-pub type TableLabelFn<T> = Arc<dyn Fn(&T) -> SharedString + Send + Sync + 'static>;
+use crate::infra::label::{Label, UiText, ResolvedLabel};
+
+/// Display text for a mounted row, resolved on the UI thread.
+pub type TableLabelFn<T> = Arc<dyn Fn(&T) -> Label + Send + Sync + 'static>;
 pub type TableEnabledFn<T> = Arc<dyn Fn(&T) -> bool + Send + Sync + 'static>;
 
 #[derive(Clone, Debug)]
 pub struct TableLabel {
-    pub(crate) label: SharedString,
+    pub(crate) label: Label,
     pub(crate) enabled: bool,
 }
 
 impl TableLabel {
-    pub fn new(label: impl Into<SharedString>) -> Self {
+    pub fn new(label: impl Into<Label>) -> Self {
         Self { label: label.into(), enabled: true }
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn label(mut self, label: impl Into<Label>) -> Self {
         self.label = label.into();
         self
     }
@@ -186,7 +189,7 @@ pub struct TableColumn<T>
 where
     T: 'static,
 {
-    header: SharedString,
+    header: UiText,
     pub(super) width: TableColumnWidth,
     pub(super) fill_weight: f32,
     pub(super) resizable: bool,
@@ -214,11 +217,7 @@ impl<T> TableColumn<T>
 where
     T: 'static,
 {
-    pub fn new(
-        header: impl Into<SharedString>,
-        width: TableColumnWidth,
-        cell_template: TableColumnCellTemplate<T>,
-    ) -> Self {
+    pub fn new(header: impl Into<UiText>, width: TableColumnWidth, cell_template: TableColumnCellTemplate<T>) -> Self {
         Self {
             header: header.into(),
             width,
@@ -229,17 +228,13 @@ where
         }
     }
 
-    pub fn fixed(
-        header: impl Into<SharedString>,
-        width: f32,
-        cell_template: impl IntoTableColumnCellTemplate<T>,
-    ) -> Self {
+    pub fn fixed(header: impl Into<UiText>, width: f32, cell_template: impl IntoTableColumnCellTemplate<T>) -> Self {
         Self::fixed_with_layout(header, width, TableColumnCellLayout::Text, cell_template)
     }
 
     /// Fixed-width column for embedded controls (checkboxes, icon buttons).
     pub fn fixed_control(
-        header: impl Into<SharedString>,
+        header: impl Into<UiText>,
         width: f32,
         cell_template: impl IntoTableColumnCellTemplate<T>,
     ) -> Self {
@@ -247,7 +242,7 @@ where
     }
 
     pub fn fixed_with_layout(
-        header: impl Into<SharedString>,
+        header: impl Into<UiText>,
         width: f32,
         cell_layout: TableColumnCellLayout,
         cell_template: impl IntoTableColumnCellTemplate<T>,
@@ -262,7 +257,7 @@ where
         }
     }
 
-    pub fn fill(header: impl Into<SharedString>, cell_template: impl IntoTableColumnCellTemplate<T>) -> Self {
+    pub fn fill(header: impl Into<UiText>, cell_template: impl IntoTableColumnCellTemplate<T>) -> Self {
         Self {
             header: header.into(),
             width: TableColumnWidth::Fill,
@@ -285,8 +280,15 @@ where
         self.cell_layout
     }
 
+    /// Original literal header, or empty for a message. Use `resolve_header` for display.
     pub fn header(&self) -> &SharedString {
-        &self.header
+        static EMPTY: SharedString = SharedString::new_static("");
+        self.header.literal().unwrap_or(&EMPTY)
+    }
+
+    /// Header in the current locale.
+    pub fn resolve_header(&self, cx: &App) -> SharedString {
+        self.header.resolve(cx)
     }
 
     pub fn width(&self) -> TableColumnWidth {
@@ -316,7 +318,9 @@ where
     pub(crate) pointer_focus: crate::interaction::PointerFocusPolicy,
     pub(crate) alignment: ListAlignment,
     pub(crate) overdraw: f32,
-    pub(crate) row_label: TableLabelFn<T>,
+    pub(crate) row_label: Option<TableLabelFn<T>>,
+    pub(crate) aria_label: Option<UiText>,
+    pub(crate) group_label: Option<Arc<dyn Fn(usize) -> UiText + Send + Sync>>,
     pub(crate) row_enabled: TableEnabledFn<T>,
     pub(crate) template: Arc<dyn TableTemplate>,
     pub(crate) header_template: Option<TableHeaderTemplate>,
@@ -339,8 +343,8 @@ impl<T> TableModel<T>
 where
     T: 'static,
 {
-    pub(crate) fn label_for_row(&self, row: &T) -> SharedString {
-        (self.row_label)(row)
+    pub(crate) fn label_for_row(&self, row: &T, cx: &App) -> Option<ResolvedLabel> {
+        self.row_label.as_ref().map(|label| label(row).resolve(cx))
     }
 
     pub(crate) fn row_is_enabled(&self, row: &T) -> bool {
@@ -700,7 +704,9 @@ where
                 pointer_focus: Default::default(),
                 alignment: ListAlignment::Top,
                 overdraw: 480.0,
-                row_label: Arc::new(|_| SharedString::default()),
+                row_label: None,
+                aria_label: None,
+                group_label: None,
                 row_enabled: Arc::new(|_| true),
                 template: default_table_template(),
                 header_template: None,
@@ -839,9 +845,8 @@ where
     /// Fill the parent height instead of using a content-sized shell.
     ///
     /// Intended for pane/split layouts. The shell uses `h_full` unless [`Self::visible_rows`]
-    /// is also set. For paged lists, `page_size` is recalculated from the tableport on
-    /// resize and row heights are stretched so the page fills the viewport flush (pager updates
-    /// with the new page size).
+    /// is also set. Paged tables fit whole rows to the viewport and distribute spare height
+    /// across the page. Standard rows account for their measured label and description.
     pub fn fill_height(mut self) -> Self {
         self.model.fill_height = true;
         self
@@ -857,12 +862,25 @@ where
         self
     }
 
+    /// Accessible name for the table, resolved in the current locale.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(label.into());
+        self
+    }
+
+    /// Format a multi-row drag preview at drag start. Defaults to the count alone.
+    pub fn group_label<U: Into<UiText>>(mut self, label: impl Fn(usize) -> U + Send + Sync + 'static) -> Self {
+        self.model.group_label = Some(Arc::new(move |count| label(count).into()));
+        self
+    }
+
+    /// Accessible row label and single-row drag title. Also drawn when there are no columns.
     pub fn row_label<F, S>(mut self, label: F) -> Self
     where
         F: Fn(&T) -> S + Send + Sync + 'static,
-        S: Into<SharedString>,
+        S: Into<Label>,
     {
-        self.model.row_label = Arc::new(move |row| label(row).into());
+        self.model.row_label = Some(Arc::new(move |row| label(row).into()));
         self
     }
 
@@ -965,7 +983,7 @@ impl<T> TableGridColumnsBuilder<T>
 where
     T: 'static,
 {
-    pub fn column_fixed<F, E>(mut self, header: impl Into<SharedString>, width: f32, cell_template: F) -> Self
+    pub fn column_fixed<F, E>(mut self, header: impl Into<UiText>, width: f32, cell_template: F) -> Self
     where
         F: Fn(&T) -> E + Send + Sync + 'static,
         E: gpui::IntoElement + 'static,
@@ -974,7 +992,7 @@ where
         self
     }
 
-    pub fn column_fill<F, E>(mut self, header: impl Into<SharedString>, cell_template: F) -> Self
+    pub fn column_fill<F, E>(mut self, header: impl Into<UiText>, cell_template: F) -> Self
     where
         F: Fn(&T) -> E + Send + Sync + 'static,
         E: gpui::IntoElement + 'static,
@@ -991,16 +1009,18 @@ where
 pub(crate) fn render_grid_view_cells<T>(
     model: &TableRowRenderModel<'_, T>,
     columns: &[TableColumn<T>],
+    row_index: usize,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement
 where
     T: 'static,
 {
-    let mut cells = div().w_full().flex().items_center();
+    let rtl = super::is_rtl(cx);
+    let mut cells = div().w_full().flex().items_center().when(rtl, |row| row.flex_row_reverse());
 
-    for column in columns {
-        cells = cells.child(render_grid_view_column_slot(
+    for (index, column) in columns.iter().enumerate() {
+        let cell = render_grid_view_column_slot(
             column.width(),
             column.fill_weight,
             column.cell_layout(),
@@ -1009,7 +1029,14 @@ where
                 model.style.root().number("column_padding_x")
             },
             column.render_cell(model, window, cx),
-        ));
+        );
+        let cell = super::accessibility::cell(cell, row_index, index);
+        #[cfg(any(test, feature = "test-support"))]
+        let cell = {
+            let row = model.index;
+            cell.debug_selector(move || format!("table-cell-{row}-{index}"))
+        };
+        cells = cells.child(cell);
     }
 
     cells.into_any_element()
@@ -1021,38 +1048,16 @@ fn render_grid_view_column_slot(
     cell_layout: TableColumnCellLayout,
     padding_x: f32,
     content: AnyElement,
-) -> AnyElement {
-    match (width, cell_layout) {
-        (TableColumnWidth::Fixed(width), TableColumnCellLayout::Control) => div()
-            .w(px(width))
-            .min_w(px(width))
-            .max_w(px(width))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(content)
-            .into_any_element(),
-        (TableColumnWidth::Fixed(width), TableColumnCellLayout::Text) => div()
-            .w(px(width))
-            .min_w(px(width))
-            .max_w(px(width))
-            .child(div().w_full().min_w(px(0.0)).px(px(padding_x)).truncate().child(content))
-            .into_any_element(),
-        (TableColumnWidth::Fill, TableColumnCellLayout::Control) => div()
-            .flex_1()
-            .flex_grow(fill_weight)
-            .min_w(px(0.0))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(content)
-            .into_any_element(),
-        (TableColumnWidth::Fill, TableColumnCellLayout::Text) => div()
-            .flex_1()
-            .flex_grow(fill_weight)
-            .min_w(px(0.0))
-            .child(div().w_full().min_w(px(0.0)).px(px(padding_x)).truncate().child(content))
-            .into_any_element(),
+) -> Div {
+    let slot = match width {
+        TableColumnWidth::Fixed(width) => div().w(px(width)).min_w(px(width)).max_w(px(width)),
+        TableColumnWidth::Fill => div().flex_1().flex_grow(fill_weight).min_w(px(0.0)),
+    };
+    match cell_layout {
+        TableColumnCellLayout::Control => slot.flex().items_center().justify_center().child(content),
+        TableColumnCellLayout::Text => {
+            slot.child(div().w_full().min_w(px(0.)).px(px(padding_x)).overflow_hidden().child(content))
+        }
     }
 }
 

@@ -169,13 +169,14 @@ impl ParleyTextField {
     pub(super) fn move_horizontal(&mut self, direction: VisualDirection, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let modifiers = event.keystroke.modifiers;
         let extend = modifiers.shift;
-        if modifiers.secondary(cx) {
+        let (word, line) = key_units(modifiers, cx.platform_info().is_mac());
+        if line {
             // Line start/end: logical, as in a single-line native field.
             let end = matches!(direction, VisualDirection::Right) != self.is_rtl();
             self.move_to_line_end(end, extend, cx);
             return;
         }
-        if modifiers.alt {
+        if word {
             let forward = matches!(direction, VisualDirection::Right) != self.is_rtl();
             let index = self.caret.byte_index;
             let next = if forward {
@@ -186,24 +187,15 @@ impl ParleyTextField {
             self.set_caret(at(next), extend, cx);
             return;
         }
-        let Some(layout) = self.geometry.as_ref().map(|geometry| geometry.layout.clone()) else {
-            return;
-        };
-        if self.anchor.byte_index != self.caret.byte_index && !extend {
-            // Collapse to the selection edge on the side of the key.
-            let (Ok(a), Ok(b)) = (layout.caret_bounds(self.anchor), layout.caret_bounds(self.caret)) else {
-                return;
-            };
-            let anchor_left = a.left() <= b.left();
-            let edge = if anchor_left == matches!(direction, VisualDirection::Left) {
-                self.anchor
-            } else {
-                self.caret
-            };
-            self.set_caret(edge, false, cx);
-            return;
-        }
-        if let Ok(next) = layout.move_visual(self.caret, direction) {
+        if let Some(geometry) = &self.geometry
+            && let Some(next) = super::super::paragraph::visual_target(
+                geometry.layout.as_ref(),
+                self.anchor,
+                self.caret,
+                direction,
+                extend,
+            )
+        {
             self.set_caret(next, extend, cx);
         }
     }

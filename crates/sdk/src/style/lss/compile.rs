@@ -10,7 +10,7 @@ use crate::style::lss::model::{
     ConstDef, ConstScope, ControlDef, FileInfo, Model, PartDef, PropDecl, Rule, TokenDef, Tokens,
 };
 use crate::style::lss::names::{self, Ctx, Target};
-use crate::style::lss::syntax::{self, Binding, ControlAst, Decl, Expr, ExprKind, Item, Top, TokenItem};
+use crate::style::lss::syntax::{self, Binding, ControlAst, Decl, Expr, ExprKind, Item, PropertyValue, Top, TokenItem};
 use crate::style::lss::handles::{ControlId, FromValue, PartId, Prop};
 use crate::style::lss::value::Kind;
 
@@ -743,6 +743,25 @@ impl Compiler {
             }
             return;
         };
+        // Contextual literals keep left/right available as ordinary names elsewhere.
+        let mut value = d.value.clone();
+        if kind == Kind::InlinePosition {
+            let parse = |expr: &mut Arc<Expr>| {
+                if let ExprKind::Path(path) = &expr.kind
+                    && let [name] = path.as_slice()
+                    && let Some(position) = super::InlinePosition::parse(name)
+                {
+                    *expr = Arc::new(Expr { kind: ExprKind::InlinePosition(position), span: expr.span });
+                }
+            };
+            match &mut value {
+                PropertyValue::Fixed(expr) => parse(expr),
+                PropertyValue::Directional { ltr, rtl, .. } => {
+                    parse(ltr);
+                    parse(rtl);
+                }
+            }
+        }
         let order = self.next_order();
         self.model.controls[cx.control].rules.push(Rule {
             part: cx.part,
@@ -753,7 +772,7 @@ impl Compiler {
             layer: cx.layer,
             order,
             owning: d.owning,
-            expr: d.value.clone(),
+            value,
             scope: cx.scope,
             span: d.name.span,
         });
@@ -802,15 +821,23 @@ impl Compiler {
         for (ci, control) in self.model.controls.iter().enumerate() {
             for rule in &control.rules {
                 let ctx = Ctx::Prop { control: ci, part: rule.part, scope: rule.scope };
-                let mut stack = Vec::new();
-                if let Some(found) = checker.infer(&rule.expr, ctx, false, &mut stack)
-                    && !rule.kind.accepts(found)
-                {
-                    checker.problems.push((
-                        rule.expr.span,
-                        Code::KindMismatch,
-                        format!("{} expects {}, found {found} ({})", rule.prop, rule.kind, describe_expr(&rule.expr)),
-                    ));
+                let mut check = |expr: &Expr| {
+                    if let Some(found) = checker.infer(expr, ctx, false, &mut Vec::new())
+                        && !rule.kind.accepts(found)
+                    {
+                        checker.problems.push((
+                            expr.span,
+                            Code::KindMismatch,
+                            format!("{} expects {}, found {found} ({})", rule.prop, rule.kind, describe_expr(expr)),
+                        ));
+                    }
+                };
+                match &rule.value {
+                    PropertyValue::Fixed(expr) => check(expr),
+                    PropertyValue::Directional { ltr, rtl, .. } => {
+                        check(ltr);
+                        check(rtl);
+                    }
                 }
             }
         }
@@ -907,6 +934,7 @@ struct Checker<'m> {
 impl Checker<'_> {
     fn infer(&mut self, expr: &Expr, ctx: Ctx<'_>, as_arg: bool, stack: &mut Vec<String>) -> Option<Kind> {
         match &expr.kind {
+            ExprKind::InlinePosition(_) => Some(Kind::InlinePosition),
             ExprKind::Number(_) => Some(Kind::Number),
             ExprKind::Hex(h) => {
                 if crate::style::lss::color::Color::parse_hex(h).is_none() {

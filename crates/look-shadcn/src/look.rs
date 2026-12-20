@@ -854,7 +854,7 @@ impl ShadcnLook {
 
     pub fn control_group_template<T>(&self) -> xgpui_luma::controls::control_group::ControlGroupTemplate<T>
     where
-        T: xgpui_luma::controls::control_group::ControlGroupItemLike + Clone + Send + Sync + 'static,
+        T: xgpui_luma::controls::control_group::ControlGroupItemLike + Clone + 'static,
     {
         templates::control_group_template(self.clone())
     }
@@ -894,25 +894,7 @@ impl ShadcnLook {
     where
         T: xgpui_luma::controls::control_group::ControlGroupItemLike + 'static,
     {
-        templates::radio_group_template(
-            self.clone(),
-            style,
-            xgpui_luma::controls::radio_group::RadioGroupLayout::Vertical,
-        )
-    }
-
-    pub fn radio_group_horizontal_template<T>(
-        &self,
-        style: ShadcnButtonStyle,
-    ) -> xgpui_luma::controls::control_group::ControlGroupTemplate<T>
-    where
-        T: xgpui_luma::controls::control_group::ControlGroupItemLike + 'static,
-    {
-        templates::radio_group_template(
-            self.clone(),
-            style,
-            xgpui_luma::controls::radio_group::RadioGroupLayout::Horizontal,
-        )
+        templates::radio_group_template(self.clone(), style)
     }
 
     pub fn progress_template(&self) -> Arc<dyn xgpui_luma::controls::progress::ProgressTemplate> {

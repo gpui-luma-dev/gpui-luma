@@ -6,7 +6,8 @@ use gpui::{
 use crate::controls::resizable_panels::{ResizablePanelsOrientation, ResizeHandleMetrics, handle_hit_target_main_axis_px};
 
 use super::resize::SlidePanelResizeDrag;
-use super::super::model::SlidePanelEdge;
+use super::super::model::{SlidePanelEdge, SlidePanelSizeConfig, ResizeHandle};
+use gpui::accesskit::{Action, ActionData, Orientation};
 
 pub type SlidePanelMouseDownHandler = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>;
 pub type SlidePanelDragMoveHandler = Box<dyn Fn(&DragMoveEvent<SlidePanelResizeDrag>, &mut Window, &mut App) + 'static>;
@@ -34,6 +35,86 @@ pub fn render_slide_panel_resize_handle(
     handle_active: bool,
     handlers: SlidePanelResizeHitHandlers,
 ) -> AnyElement {
+    resize_handle(edge, look, handle_metrics, split_px, handle_active, handlers).into_any_element()
+}
+
+/// Position the inset handle on the panel's inner edge in the current language.
+pub fn render_slide_panel_inner_resize_handle(
+    edge: SlidePanelEdge,
+    look: &crate::style::lss::Resolved,
+    handle_metrics: &ResizeHandleMetrics,
+    handle_active: bool,
+    handlers: SlidePanelResizeHitHandlers,
+    cx: &App,
+) -> AnyElement {
+    inner_handle(edge.resolve(cx), look, handle_metrics, handle_active, handlers).into_any_element()
+}
+
+const STEP: f32 = 10.;
+
+pub(super) fn accessible_handle(
+    handle: gpui::Stateful<Div>,
+    resize: Option<&ResizeHandle>,
+    edge: SlidePanelEdge,
+    range: SlidePanelSizeConfig,
+    cx: &App,
+) -> gpui::Stateful<Div> {
+    let handle = handle.debug_selector(|| "slide-panel-splitter".into());
+    let Some(resize) = resize else { return handle };
+    let horizontal = edge.is_horizontal_main_axis();
+    let adjust = resize.set_size.clone();
+    let mut handle = handle
+        .track_focus(&resize.focus)
+        .role(gpui::Role::Splitter)
+        .aria_label(resize.name.resolve(cx))
+        .aria_orientation(if horizontal {
+            Orientation::Vertical
+        } else {
+            Orientation::Horizontal
+        })
+        .aria_min_numeric_value(range.min.into())
+        .aria_max_numeric_value(range.max.into())
+        .aria_numeric_value(range.size.into())
+        .aria_numeric_value_step(STEP.into())
+        .on_key_down(move |event, window, cx| {
+            if event.keystroke.modifiers.modified() {
+                return;
+            }
+            let step = if edge.grows_with_pointer() { STEP } else { -STEP };
+            let next = match (event.keystroke.key.as_str(), horizontal) {
+                ("left", true) | ("up", false) => range.size - step,
+                ("right", true) | ("down", false) => range.size + step,
+                ("home", _) => range.min,
+                ("end", _) => range.max,
+                _ => return,
+            };
+            adjust(next.clamp(range.min, range.max), cx);
+            window.prevent_default();
+            cx.stop_propagation();
+        });
+    for action in [Action::Increment, Action::Decrement, Action::SetValue] {
+        let adjust = resize.set_size.clone();
+        handle = handle.on_a11y_action(action, move |data, _, cx| {
+            let next = match (action, data) {
+                (Action::Increment, _) => range.size + STEP,
+                (Action::Decrement, _) => range.size - STEP,
+                (Action::SetValue, Some(ActionData::NumericValue(value))) if value.is_finite() => *value as f32,
+                _ => return,
+            };
+            adjust(next.clamp(range.min, range.max), cx);
+        });
+    }
+    handle
+}
+
+pub(super) fn resize_handle(
+    edge: SlidePanelEdge,
+    look: &crate::style::lss::Resolved,
+    handle_metrics: &ResizeHandleMetrics,
+    split_px: f32,
+    handle_active: bool,
+    handlers: SlidePanelResizeHitHandlers,
+) -> gpui::Stateful<Div> {
     let orientation = if edge.is_horizontal_main_axis() {
         ResizablePanelsOrientation::Horizontal
     } else {
@@ -84,16 +165,16 @@ pub fn render_slide_panel_resize_handle(
     let handle_hit_px = px(handle_hit_target_main_axis_px(handle_metrics));
     let interaction_layer = render_handle_interaction_layer(orientation, handle_hit_px, split_px, origin_px, handlers);
 
-    handle.child(divider).child(interaction_layer).into_any_element()
+    handle.child(divider).child(interaction_layer)
 }
 
-pub fn render_slide_panel_inner_resize_handle(
+pub(super) fn inner_handle(
     edge: SlidePanelEdge,
     look: &crate::style::lss::Resolved,
     handle_metrics: &ResizeHandleMetrics,
     handle_active: bool,
     handlers: SlidePanelResizeHitHandlers,
-) -> AnyElement {
+) -> gpui::Stateful<Div> {
     let orientation = if edge.is_horizontal_main_axis() {
         ResizablePanelsOrientation::Horizontal
     } else {
@@ -102,7 +183,8 @@ pub fn render_slide_panel_inner_resize_handle(
 
     let hit_px = handle_hit_target_main_axis_px(handle_metrics);
     let hit_main = px(hit_px);
-    let hit_inset = px(hit_px * 0.5 - 0.5);
+    // Absolute offsets start inside the border. Center the hit target on the divider itself.
+    let hit_inset = px((hit_px + look.root().number("divider_width")) * 0.5);
 
     let mut handle = div()
         .id("slide-panel-resize-handle")
@@ -114,6 +196,7 @@ pub fn render_slide_panel_inner_resize_handle(
     handle = match edge {
         SlidePanelEdge::Right => handle.left(-hit_inset).top_0().bottom_0().w(hit_main),
         SlidePanelEdge::Left => handle.right(-hit_inset).top_0().bottom_0().w(hit_main),
+        SlidePanelEdge::Start | SlidePanelEdge::End => unreachable!("resolve logical edges before layout"),
         SlidePanelEdge::Bottom => handle.top(-hit_inset).left_0().right_0().h(hit_main),
         SlidePanelEdge::Top => handle.bottom(-hit_inset).left_0().right_0().h(hit_main),
     };
@@ -131,14 +214,13 @@ pub fn render_slide_panel_inner_resize_handle(
 
     let SlidePanelResizeHitHandlers { mouse_down, hover } = handlers;
 
-    handle
-        .on_hover(hover)
-        .on_mouse_down(MouseButton::Left, mouse_down)
-        .on_drag(SlidePanelResizeDrag, |drag, _, _, cx| {
+    handle.on_hover(hover).on_mouse_down(MouseButton::Left, mouse_down).on_drag(
+        SlidePanelResizeDrag,
+        |drag, _, _, cx| {
             cx.stop_propagation();
             cx.new(|_| drag.clone())
-        })
-        .into_any_element()
+        },
+    )
 }
 
 fn handle_overlay_geometry(split_px: f32, handle_width_px: f32) -> (f32, f32, f32) {

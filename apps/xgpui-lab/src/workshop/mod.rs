@@ -38,6 +38,7 @@ mod sdk_sample;
 mod event_log_view;
 mod lss_inspector;
 mod surface_page;
+mod choice_labels;
 mod checkbox_surface;
 mod switch_surface;
 mod radio_button_surface;

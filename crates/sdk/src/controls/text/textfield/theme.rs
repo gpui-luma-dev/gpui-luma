@@ -66,6 +66,21 @@ mod override_tests {
 
     /// Style overrides set over a field's style reach the resolved root.
     #[test]
+    fn the_prefix_follows_ui_direction_unless_pinned_by_the_style() {
+        use crate::infra::popup_placement::LayoutDirection::{LeftToRight, RightToLeft};
+        use crate::style::lss::InlinePosition::{Left, Right};
+        let theme = default_textfield_theme();
+        let position = Prop::new("prefix_icon_position");
+        for (reading_direction, expected) in [(LeftToRight, Left), (RightToLeft, Right)] {
+            let state = TextFieldState { reading_direction, ..Default::default() };
+            assert_eq!(theme.resolve_style(state, true).root().get(position), Some(expected));
+            let pinned = Overrides::new().set(PartId::ROOT, position, Left);
+            let style = crate::controls::text::resolve_text_field(&theme.style().with_overrides(&pinned), state, true);
+            assert_eq!(style.root().get(position), Some(Left));
+        }
+    }
+
+    #[test]
     fn overrides_set_values_over_the_resolved_style() {
         let theme = default_textfield_theme();
         let overrides = Overrides::new().set(PartId::ROOT, Prop::<f32>::new("font_size"), 21.0).set(

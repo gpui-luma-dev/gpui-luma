@@ -290,6 +290,18 @@ impl Accordion {
         self
     }
 
+    /// Give the accordion a localized group name.
+    pub fn aria_label(mut self, name: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.builder = self.builder.aria_label(name);
+        self
+    }
+
+    /// Set the accessible name and tooltip for the optional reorder handles.
+    pub fn drag_handle_label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.builder = self.builder.drag_handle_label(label);
+        self
+    }
+
     pub fn single(mut self) -> Self {
         self.builder = self.builder.single();
         self
@@ -400,6 +412,8 @@ mod tests {
     fn into_sdk_builder_does_not_panic() {
         let look = ShadcnLook::built_in();
         let _builder = Accordion::new("ok")
+            .aria_label("Policies")
+            .drag_handle_label("Reorder")
             .look(&look)
             .single()
             .item(AccordionItem::new("one", AccordionTrigger::new("One"), AccordionContent::new("Body")))

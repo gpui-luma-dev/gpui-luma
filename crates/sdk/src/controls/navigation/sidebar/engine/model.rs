@@ -1,4 +1,5 @@
 use super::super::SidebarMotion;
+use crate::infra::label::{Label, UiText};
 use std::sync::Arc;
 
 use gpui::{AnyElement, AppContext, Bounds, Entity, FocusHandle, IntoElement, Pixels, SharedString, Size, div, prelude::*};
@@ -45,7 +46,9 @@ pub enum NavNodeKind {
 pub struct NavNode {
     pub(crate) id: SharedString,
     pub(crate) kind: NavNodeKind,
-    pub(crate) label: Option<SharedString>,
+    pub(crate) label: Option<Label>,
+    pub(crate) badge: Option<UiText>,
+    pub(crate) action_label: Option<UiText>,
     pub(crate) tooltip: Option<crate::controls::tooltip::Tooltip>,
     pub(crate) icon: Option<LucideIcon>,
     pub(crate) presenter: Option<NavPresenter>,
@@ -65,6 +68,8 @@ impl NavNode {
             id: id.into(),
             kind: NavNodeKind::Item,
             label: None,
+            badge: None,
+            action_label: None,
             tooltip: None,
             icon: None,
             presenter: None,
@@ -76,7 +81,7 @@ impl NavNode {
         }
     }
 
-    pub fn section(id: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
+    pub fn section(id: impl Into<SharedString>, label: impl Into<Label>) -> Self {
         Self::new(id).label(label).kind(NavNodeKind::Section).enabled(false)
     }
 
@@ -85,7 +90,7 @@ impl NavNode {
         self
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn label(mut self, label: impl Into<Label>) -> Self {
         self.label = Some(label.into());
         self
     }
@@ -144,8 +149,9 @@ impl NavNode {
 pub struct SidebarPanelEngineModel {
     pub(crate) motion: crate::motion::MotionConfig<SidebarMotion>,
     pub(crate) id: SharedString,
-    pub(crate) title: Option<SharedString>,
-    pub(crate) subtitle: Option<SharedString>,
+    pub(crate) aria_label: Option<UiText>,
+    pub(crate) title: Option<UiText>,
+    pub(crate) subtitle: Option<UiText>,
     pub(crate) header_nodes: Vec<NavNode>,
     pub(crate) nodes: Vec<NavNode>,
     pub(crate) footer_nodes: Vec<NavNode>,
@@ -198,6 +204,12 @@ pub struct RenderedNavNode {
     pub id: SharedString,
     pub kind: NavNodeKind,
     pub label: Option<SharedString>,
+    /// Supporting text resolved alongside the title, also used by icon-only rows.
+    pub description: Option<SharedString>,
+    /// Badge text resolved for this render, when supplied by the item.
+    pub badge: Option<SharedString>,
+    /// Action label resolved for this item or group heading.
+    pub action_label: Option<SharedString>,
     pub icon: Option<LucideIcon>,
     pub state: NavNodeState,
     pub custom_element: Option<AnyElement>,
@@ -219,6 +231,7 @@ impl SidebarPanelEngineBuilder {
             model: SidebarPanelEngineModel {
                 motion: Default::default(),
                 id: id.into(),
+                aria_label: None,
                 title: None,
                 subtitle: None,
                 header_nodes: Vec::new(),
@@ -245,12 +258,12 @@ impl SidebarPanelEngineBuilder {
         self
     }
 
-    pub fn title(mut self, title: impl Into<SharedString>) -> Self {
+    pub fn title(mut self, title: impl Into<UiText>) -> Self {
         self.model.title = Some(title.into());
         self
     }
 
-    pub fn subtitle(mut self, subtitle: impl Into<SharedString>) -> Self {
+    pub fn subtitle(mut self, subtitle: impl Into<UiText>) -> Self {
         self.model.subtitle = Some(subtitle.into());
         self
     }

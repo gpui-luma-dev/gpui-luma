@@ -30,12 +30,18 @@ use xgpui_luma_color::color_ring::{
     ColorRingTrackDelegate, HueRingDelegate, LightnessRingDelegate, RasterRingDelegate, SaturationRingDelegate,
     color_ring_template, update_ring_delegate,
 };
+use xgpui_luma_l10n::{L10nExt, Message};
 
-use super::color_exposition_common::{color_readout, picked_id, refresh_color_slider as refresh};
+use super::choice_labels::{
+    language_picker,
+    messages::{msg_color_degrees, msg_slider_percent},
+};
+use super::color_exposition_common::{channel_label, color_readout, picked_id, refresh_color_slider as refresh};
 use super::length_overrides::{Bound, LengthOption, LengthOverrides, LengthValues};
 use super::slider_surface::{PinnedSliderTemplate, inert_handlers, pinned_state};
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
+use crate::lab_controls::{Choice, labels};
 use crate::theme::Look;
 
 /// The `.lss` states the templates read: the thumb answers hover, press and focus; disabled washes or fades the band.
@@ -130,11 +136,11 @@ impl Channel {
         }
     }
 
-    fn label(self) -> &'static str {
+    fn value_text(self, value: f32) -> Message<'static> {
         match self {
-            Channel::Hue => "Hue",
-            Channel::Saturation => "Saturation",
-            Channel::Lightness => "Lightness",
+            Self::Hue => msg_color_degrees(value.round()),
+            // The channel step is 0.001, so keep tenths of a percent.
+            Self::Saturation | Self::Lightness => msg_slider_percent((value * 1000.).round() / 10.),
         }
     }
 
@@ -238,7 +244,11 @@ impl RadialColor for RingColor {
             Channel::Lightness => ColorRingBuilder::lightness(id, channel.value(), HUE, SATURATION),
         };
         let (renderer, context) = (builder.domain_renderer(), builder.track_context());
-        (builder.spawn(cx), renderer, context)
+        let slider = builder
+            .aria_label(channel_label(channel.id()))
+            .value_text(move |value| channel.value_text(value))
+            .spawn(cx);
+        (slider, renderer, context)
     }
 
     fn cell_context(context: &Self::Context) -> Self::Context {
@@ -320,7 +330,11 @@ impl RadialColor for ArcColor {
         .start_degrees(ARC_START_DEGREES)
         .sweep_degrees(ARC_SWEEP_DEGREES);
         let (renderer, context) = (builder.domain_renderer(), builder.track_context());
-        (builder.spawn(cx), renderer, context)
+        let slider = builder
+            .aria_label(channel_label(channel.id()))
+            .value_text(move |value| channel.value_text(value))
+            .spawn(cx);
+        (slider, renderer, context)
     }
 
     fn cell_context(context: &Self::Context) -> Self::Context {
@@ -391,6 +405,7 @@ struct Live<K: RadialColor> {
 struct Picked {
     channel: Cell<Channel>,
     draw: Cell<Draw>,
+    reversed: Cell<bool>,
 }
 
 /// Design's length overrides, the dragged diameter, and what the page last bound, so a new length can redraw.
@@ -420,6 +435,8 @@ pub(super) struct RadialColorSurface<K: RadialColor> {
     /// Radix toggle groups: Raster · Vector, and Hue · Saturation · Lightness.
     draw_picker: ControlGroup<ControlGroupItem>,
     channel_picker: ControlGroup<ControlGroupItem>,
+    language: Choice,
+    reversal: Choice,
     design: Rc<Design>,
     /// The length override sliders (Design mode).
     lengths: LengthOverrides,
@@ -428,11 +445,32 @@ pub(super) struct RadialColorSurface<K: RadialColor> {
 
 impl<K: RadialColor> RadialColorSurface<K> {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let language = language_picker(K::ID, look, cx);
         let live = Rc::new(Channel::ALL.map(|channel| {
             let (slider, renderer, context) = K::spawn(channel, cx);
             Live::<K> { slider, renderer, context }
         }));
-        let picked = Rc::new(Picked { channel: Cell::new(Channel::Hue), draw: Cell::new(Draw::Raster) });
+        let picked = Rc::new(Picked {
+            channel: Cell::new(Channel::Hue),
+            draw: Cell::new(Draw::Raster),
+            reversed: Cell::new(false),
+        });
+        let (shared_live, shared_picked) = (live.clone(), picked.clone());
+        let reversal = Choice::new(
+            format!("color-{}-reversal", K::ID),
+            "Reversed",
+            look,
+            labels(&["No", "Yes"]),
+            0,
+            cx,
+            move |_, index, cx| {
+                shared_picked.reversed.set(index == 1);
+                for live in shared_live.iter() {
+                    live.slider.update(cx, |slider, cx| slider.set_reversed(index == 1, cx));
+                }
+                cx.notify();
+            },
+        );
         let cell_renderer = K::renderer(Channel::Hue, Draw::Raster, K::cell_context(&live[0].context));
         let mut toggle_group = |option: &str, items: Vec<ControlGroupItem>, selected: &'static str| {
             crate::lab_controls::toggle_group(
@@ -453,7 +491,7 @@ impl<K: RadialColor> RadialColorSurface<K> {
         );
         let channel_picker = toggle_group(
             "channel",
-            Channel::ALL.iter().map(|c| ControlGroupItem::new(c.id()).label(c.label())).collect(),
+            Channel::ALL.iter().map(|c| ControlGroupItem::new(c.id()).label(channel_label(c.id()))).collect(),
             Channel::Hue.id(),
         );
 
@@ -494,7 +532,18 @@ impl<K: RadialColor> RadialColorSurface<K> {
             Rc::new(move |cx: &mut App| bind_all(&shared_live, &shared_design, cx)),
             cx,
         );
-        Box::new(Self { live, picked, cell_renderer, draw_picker, channel_picker, design, lengths, kind: PhantomData })
+        Box::new(Self {
+            live,
+            picked,
+            cell_renderer,
+            draw_picker,
+            channel_picker,
+            language,
+            reversal,
+            design,
+            lengths,
+            kind: PhantomData,
+        })
     }
 
     /// The control the stage shows.
@@ -635,7 +684,7 @@ impl<K: RadialColor> SurfaceControl for RadialColorSurface<K> {
             step: 1.,
             thumbs: &thumbs,
             track_segments: build_track_segments(TrackPresentation::Fill, CELL_POSITION, &[], range),
-            reversed: false,
+            reversed: self.picked.reversed.get(),
             wrapping: K::WRAPS,
             enabled: !states.has("disabled"),
             corner_radius: None,
@@ -656,9 +705,20 @@ impl<K: RadialColor> SurfaceControl for RadialColorSurface<K> {
             .into_any_element()
     }
 
-    /// The control's color: a swatch and its HSL.
     fn readout(&self, cx: &App) -> Option<AnyElement> {
-        Some(color_readout(self.picked.channel.get().color(self.shown().slider.read(cx).value())))
+        let channel = self.picked.channel.get();
+        let value = self.shown().slider.read(cx).value();
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(channel_label(channel.id()).resolve(cx))
+                .child(cx.tr_message(channel.value_text(value)))
+                .child(color_readout(channel.color(value)))
+                .into_any_element(),
+        )
     }
 
     /// Raster · Vector, then Hue · Saturation · Lightness with a `*` to its right (see [`Self::footnote`]).
@@ -666,10 +726,13 @@ impl<K: RadialColor> SurfaceControl for RadialColorSurface<K> {
         Some(
             div()
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .gap(px(10.))
+                .child(self.language.clone())
                 .child(self.draw_picker.clone())
                 .child(div().flex().items_start().gap(px(2.)).child(self.channel_picker.clone()).child("*"))
+                .child(self.reversal.clone())
                 .into_any_element(),
         )
     }
@@ -699,11 +762,85 @@ impl<K: RadialColor> SurfaceControl for RadialColorSurface<K> {
 
 #[cfg(all(test, feature = "test-support"))]
 mod tests {
-    use gpui::TestAppContext;
+    use gpui::{Focusable, TestAppContext};
 
     use super::*;
     use crate::workshop::surface_page::WorkMode;
     use crate::workshop::tests_support::open_surface;
+
+    #[test]
+    fn language_preserves_angular_geometry_and_only_reversal_flips_input() {
+        check_angles::<RingColor>("color-ring", "workshop-color-ring-hue-thumb");
+        check_angles::<ArcColor>("color-arc", "workshop-color-arc-hue-thumb");
+    }
+
+    fn check_angles<K: RadialColor>(page_id: &'static str, thumb_id: &'static str) {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, page_id);
+        let (slider, language, reversal) = cx.update(|window, cx| {
+            let surface = page.read(cx).side().read(cx).control_as::<RadialColorSurface<K>>().unwrap();
+            let controls = (surface.slider(), surface.language.clone(), surface.reversal.clone());
+            controls.0.read(cx).focus_handle(cx).focus(window, cx);
+            controls
+        });
+        slider.update(cx, |slider, cx| slider.set_motion_enabled(false, cx));
+        for reverse in [0, 1] {
+            cx.update(|_, cx| {
+                reversal.select(reverse, cx);
+                slider.update(cx, |slider, cx| slider.set_value(90., cx));
+            });
+            cx.run_until_parked();
+            let offset = |cx: &mut gpui::VisualTestContext| {
+                cx.debug_bounds(thumb_id).unwrap().center()
+                    - cx.debug_bounds("workshop-surface-control").unwrap().center()
+            };
+            let original = offset(cx);
+            // A quarter turn starts on the right of the ring and above the center of the arc.
+            let forward = if K::WRAPS {
+                original.x > px(0.)
+            } else {
+                original.y < px(0.)
+            };
+            assert_eq!(forward, reverse == 0, "{page_id} thumb offset {original:?}");
+            for locale in [1, 0] {
+                cx.update(|_, cx| language.select(locale, cx));
+                cx.run_until_parked();
+                assert_eq!(offset(cx), original);
+                cx.update(|window, cx| {
+                    let slider = slider.read(cx);
+                    assert!(slider.focus_handle(cx).is_focused(window));
+                    assert_eq!(slider.value(), 90.);
+                    assert_eq!(slider.thumbs()[0].preview.unwrap().h, 0.25);
+                    assert_eq!(
+                        channel_label("hue").resolve(cx).as_ref(),
+                        if locale == 0 { "Hue" } else { "تدرّج اللون" }
+                    );
+                    assert!(cx.tr_message(Channel::Lightness.value_text(0.501)).contains(if locale == 0 {
+                        '%'
+                    } else {
+                        '٪'
+                    }));
+                });
+                cx.simulate_keystrokes("right");
+                cx.run_until_parked();
+                cx.update(|_, cx| assert_eq!(slider.read(cx).value(), if reverse == 0 { 91. } else { 89. }));
+                let bounds = cx.debug_bounds("workshop-surface-control").unwrap();
+                // Click 45° clockwise from the top on both tracks.
+                let radius = (bounds.size.width - px(sdk_length::<K>(K::THICKNESS))) / 2.;
+                let delta = radius * std::f32::consts::FRAC_1_SQRT_2;
+                let point = bounds.center() + gpui::point(delta, -delta);
+                cx.simulate_click(point, Default::default());
+                cx.run_until_parked();
+                let angle = if K::WRAPS { 45. } else { 120. };
+                let expected = if reverse == 0 { angle } else { 360. - angle };
+                slider.update(cx, |slider, cx| {
+                    assert!((slider.value() - expected).abs() <= 1., "{page_id} got {}", slider.value());
+                    slider.set_value(90., cx);
+                });
+                cx.run_until_parked();
+            }
+        }
+    }
 
     #[test]
     fn readouts_show_each_channels_color_as_hsl() {

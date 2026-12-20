@@ -5,9 +5,11 @@ crate::motion_profile!(SearchSelectorMotion => search_selector {
 
 use std::sync::Arc;
 
-use gpui::{App, AppContext, Entity, IntoElement, ParentElement, SharedString, Styled};
+use gpui::{App, AppContext, Entity, IntoElement, SharedString};
 
 use super::behavior::SelectionItem;
+use super::super::item::SelectionItems;
+use crate::infra::label::UiText;
 use super::control::SearchSelectorControl;
 use crate::controls::autocomplete::{AutocompleteTheme, default_autocomplete_theme};
 use super::item_template::{
@@ -22,7 +24,7 @@ use super::template::{
     default_search_selector_template, template_with_modifier,
 };
 use crate::controls::scrollbar::{ScrollbarTemplate, default_scrollbar_template};
-use crate::controls::selector::{SelectorTheme, SelectorTriggerStyle, default_selector_theme};
+use crate::controls::selector::{SelectorItem, SelectorTheme, SelectorTriggerStyle, default_selector_theme};
 use crate::controls::textfield::{TextFieldTemplate, default_textfield_template};
 
 #[derive(Clone)]
@@ -31,9 +33,11 @@ pub struct SearchSelectorModel {
     pub(crate) motion: crate::motion::MotionConfig<SearchSelectorMotion>,
     pub(crate) geometry: crate::theme::stylesheet::SearchSelectorGeometry,
     pub(crate) id: SharedString,
-    pub(crate) items: Vec<SelectionItem>,
-    pub(crate) placeholder: SharedString,
-    pub(crate) search_placeholder: SharedString,
+    pub(crate) items: SelectionItems,
+    pub(crate) aria_label: Option<UiText>,
+    pub(crate) placeholder: UiText,
+    pub(crate) search_placeholder: UiText,
+    pub(crate) no_matches_text: UiText,
     pub(crate) enabled: bool,
     /// Build the diagnostic status line (search status, selection, last event and key); off by default.
     pub(crate) debug_status: bool,
@@ -65,6 +69,7 @@ pub struct SearchSelectorBuilder {
 
     pub(crate) model: SearchSelectorModel,
     pub(crate) initial_selected_id: Option<SharedString>,
+    pub(crate) search_aria_label: Option<UiText>,
 }
 
 impl SearchSelectorBuilder {
@@ -199,19 +204,31 @@ impl SearchSelectorBuilder {
         })
     }
 
+    /// Use the same localized items as Selector. Only the current title participates in search.
+    pub fn from_selector_items(id: impl Into<SharedString>, items: impl IntoIterator<Item = SelectorItem>) -> Self {
+        let mut builder = Self::new(id, []);
+        builder.model.items = SelectionItems::from_selector_items(items);
+        builder.initial_selected_id =
+            builder.model.items.initial_selection().map(|i| builder.model.items[i].id.clone());
+        builder
+    }
+
     pub fn new(id: impl Into<SharedString>, items: impl IntoIterator<Item = SelectionItem>) -> Self {
         Self {
             callbacks: Default::default(),
 
             initial_selected_id: None,
+            search_aria_label: None,
             model: SearchSelectorModel {
                 motion: Default::default(),
                 icons: crate::theme::stylesheet::CommonStylesheet::sdk_default().icons.clone(),
                 geometry: crate::theme::stylesheet::SearchSelectorGeometry::sdk(),
                 id: id.into(),
-                items: items.into_iter().collect(),
-                placeholder: SharedString::from("Select…"),
-                search_placeholder: SharedString::from("Selection search"),
+                items: SelectionItems::plain(items),
+                aria_label: None,
+                placeholder: "".into(),
+                search_placeholder: "".into(),
+                no_matches_text: "".into(),
                 enabled: true,
                 debug_status: false,
                 scroll_interaction: crate::interaction::ScrollInteraction::VIEWPORT,
@@ -260,17 +277,37 @@ impl SearchSelectorBuilder {
     }
 
     pub fn items(mut self, items: impl IntoIterator<Item = SelectionItem>) -> Self {
-        self.model.items = items.into_iter().collect();
+        self.model.items = SelectionItems::plain(items);
         self
     }
 
-    pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    /// Name the trigger independently of its placeholder and committed selection.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(label.into());
+        self
+    }
+
+    /// Name the popup's editable filter independently of the trigger.
+    pub fn search_aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.search_aria_label = Some(label.into());
+        self
+    }
+
+    /// Hint for the unselected trigger. Defaults to empty.
+    pub fn placeholder(mut self, placeholder: impl Into<UiText>) -> Self {
         self.model.placeholder = placeholder.into();
         self
     }
 
-    pub fn search_placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    /// Hint for the popup search field, independent of the trigger. Defaults to empty.
+    pub fn search_placeholder(mut self, placeholder: impl Into<UiText>) -> Self {
         self.model.search_placeholder = placeholder.into();
+        self
+    }
+
+    /// Text for the empty results row. Defaults to empty and never becomes a selectable item.
+    pub fn no_matches_text(mut self, text: impl Into<UiText>) -> Self {
+        self.model.no_matches_text = text.into();
         self
     }
 
@@ -435,11 +472,7 @@ impl SearchSelectorBuilder {
             + Sync
             + 'static,
     {
-        let base = self.model.item_template.take().unwrap_or_else(|| {
-            make_search_selector_item_template(|item: &SearchSelectorItemRenderModel<'_, SelectionItem>, _cx| {
-                gpui::div().flex_1().child(item.item.label.clone())
-            })
-        });
+        let base = self.model.item_template.take().unwrap_or_else(super::item_template::default_item_template);
         self.model.item_template = Some(item_template_with_modifier(base, modifier));
         self
     }

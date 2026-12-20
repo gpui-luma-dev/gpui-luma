@@ -211,31 +211,26 @@ impl ScrollbarTemplate for ThemedScrollbarTemplate {
             .rounded(px(look.number("radius")))
             .child(canvas(move |bounds, window, cx| thumb_bounds(&bounds, window, cx), |_, _, _, _| {}).size_full());
 
-        let mut root = div()
-            .id(model.id.clone())
-            .relative()
-            .w(px(width))
-            .h(px(height))
-            .on_hover(hover)
-            .on_mouse_down(MouseButton::Left, mouse_down)
-            .on_mouse_up(MouseButton::Left, mouse_up)
-            .on_mouse_up_out(MouseButton::Left, mouse_up_out)
-            .on_scroll(scroll_wheel)
-            .on_drag(ScrollbarDrag::new(model.id.clone()), |drag, _, _, cx| {
-                cx.stop_propagation();
-                cx.new(|_| drag.clone())
-            })
-            .on_drag_move(drag_move)
-            .child(track)
-            .child(thumb)
-            .child(
+        let mut root =
+            div().id(model.id.clone()).relative().w(px(width)).h(px(height)).child(track).child(thumb).child(
                 canvas(move |bounds, window, cx| track_bounds(&bounds, window, cx), |_, _, _, _| {})
                     .absolute()
                     .size_full(),
             );
 
         if model.enabled {
-            root = root.cursor_pointer();
+            root = root
+                .cursor_pointer()
+                .on_hover(hover)
+                .on_mouse_down(MouseButton::Left, mouse_down)
+                .on_mouse_up(MouseButton::Left, mouse_up)
+                .on_mouse_up_out(MouseButton::Left, mouse_up_out)
+                .on_scroll(scroll_wheel)
+                .on_drag(ScrollbarDrag::new(model.id.clone()), |drag, _, _, cx| {
+                    cx.stop_propagation();
+                    cx.new(|_| drag.clone())
+                })
+                .on_drag_move(drag_move);
         }
         root = crate::style::fade(root, look.opacity());
 

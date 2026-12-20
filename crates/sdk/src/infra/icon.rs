@@ -26,6 +26,9 @@ pub fn render_disclosure_icon(icons: &DisclosureIcons, progress: f32, color: Hsl
         (IconSource::Lucide(LucideIcon::ChevronRight), IconSource::Lucide(LucideIcon::ChevronDown)) => {
             Some((SvgIcon::ChevronRight, std::f32::consts::FRAC_PI_2))
         }
+        (IconSource::Lucide(LucideIcon::ChevronLeft), IconSource::Lucide(LucideIcon::ChevronDown)) => {
+            Some((SvgIcon::ChevronLeft, -std::f32::consts::FRAC_PI_2))
+        }
         (IconSource::Lucide(LucideIcon::ChevronDown), IconSource::Lucide(LucideIcon::ChevronUp)) => {
             Some((SvgIcon::ChevronDown, std::f32::consts::PI))
         }

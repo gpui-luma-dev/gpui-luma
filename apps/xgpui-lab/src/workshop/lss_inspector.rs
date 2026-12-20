@@ -147,8 +147,6 @@ pub(super) struct LssInspector {
     control: ControlId,
     states: Vec<StateId>,
     key: StyleKey,
-    /// The control's style file, shown by the Source view.
-    source: Option<Source>,
     /// The theme's palette file (`theme/palette.lss` for the SDK: light values and `mode dark` overrides).
     palette: Option<Source>,
     /// The parts picked in the Part picker, in part order; each gets an accordion item.
@@ -184,8 +182,6 @@ impl LssInspector {
         let inspection = theme.inspect(&key, None);
         let parts: Vec<SharedString> = inspection.parts.iter().map(|p| p.part.name().to_string().into()).collect();
         let palette = theme.stylesheet().sources().find(|(_, s)| s.name.contains("palette")).map(|(_, s)| s.clone());
-        let source = control_source(&inspection)
-            .and_then(|(file, _)| theme.stylesheet().sources().find(|(_, s)| *s.name == *file).map(|(_, s)| s.clone()));
 
         let view_tabs = xgpui_luma_look_radix::Tabs::new("lss-inspector-view")
             .look(look.as_ref())
@@ -303,7 +299,6 @@ impl LssInspector {
             control,
             states,
             key,
-            source,
             palette,
             picked: vec![0],
             open_parts: (0..parts.len()).collect(),
@@ -769,7 +764,10 @@ impl LssInspector {
 
     /// The control's style file, each rule line marked for the current key.
     fn source(&self, inspection: &Inspection) -> AnyElement {
-        let Some(source) = &self.source else {
+        // The workshop may have edited the active stylesheet since the inspector was opened.
+        let Some(source) = control_source(inspection).and_then(|(file, _)| {
+            self.theme.stylesheet().sources().find(|(_, s)| *s.name == *file).map(|(_, source)| source)
+        }) else {
             return self.missing("No style file found.");
         };
         let mut lines: HashMap<u32, Vec<RuleStatus>> = HashMap::new();

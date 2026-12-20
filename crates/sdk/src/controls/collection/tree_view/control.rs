@@ -83,6 +83,10 @@ where
     },
 }
 
+fn is_rtl(cx: &App) -> bool {
+    crate::infra::label::ReadingDirection::of(cx) == crate::infra::popup_placement::LayoutDirection::RightToLeft
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum TreeDirection {
     Previous,
@@ -379,10 +383,8 @@ where
     }
 
     pub fn set_template(&mut self, template: std::sync::Arc<dyn super::TreeViewTemplate<T>>, cx: &mut Context<Self>) {
-        self.cancel_position();
         self.model.template = template;
-        self.list_state.remeasure();
-        cx.notify();
+        self.invalidate_measurements(cx);
     }
 
     /// Draw each row in the state `map` gives it, from its node id and the state input gives it, or as input gives it
@@ -763,6 +765,18 @@ where
         true
     }
 
+    fn request_disclosure(&mut self, id: &SharedString, expand: bool, cx: &mut Context<Self>) {
+        if self.model.enabled
+            && self.is_expanded(id) != expand
+            && !self.projection.forced_expanded.contains(id)
+            && let Some(index) = self.flat_index_for_id(id)
+            && self.flat_cache[index].enabled
+            && self.flat_cache[index].has_children
+        {
+            self.toggle_node_at_index(index, cx);
+        }
+    }
+
     pub fn toggle_node_at_index(&mut self, index: usize, cx: &mut Context<Self>) {
         if index >= self.flat_cache.len() {
             return;
@@ -779,6 +793,36 @@ where
         } else {
             self.expand(id, cx);
         }
+    }
+
+    fn display_label(&self, node: &FlatNodeWrapper<T>, cx: &App) -> crate::infra::label::ResolvedLabel {
+        self.model
+            .display_label
+            .as_ref()
+            .map_or_else(|| crate::infra::label::Label::new(node.label.clone()), |label| label(&node.id, &node.data))
+            .resolve(cx)
+    }
+
+    /// Remeasure the current projection after a locale or label-content change.
+    /// Preserve expansion and selection. Keep a fully visible active row in view
+    /// and respect scrolling away from it.
+    pub fn invalidate_measurements(&mut self, cx: &mut Context<Self>) {
+        let viewport = self.list_state.viewport_bounds();
+        let visible_active = self
+            .active_node_id
+            .as_ref()
+            .filter(|id| {
+                self.flat_index_for_id(id)
+                    .and_then(|index| self.list_state.bounds_for_item(index))
+                    .is_some_and(|row| row.top() >= viewport.top() && row.bottom() <= viewport.bottom())
+            })
+            .cloned();
+        self.cancel_position();
+        self.list_state.remeasure();
+        if let Some(id) = visible_active {
+            self.scroll_to(id, cx);
+        }
+        cx.notify();
     }
 
     fn render_row(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -803,15 +847,33 @@ where
         };
         let state = self.item_state_override.as_ref().map_or(state, |map| map(&node.id, state));
 
+        let label = self.display_label(node, cx);
+        let mut disclosure = &self.model.disclosure_icons;
+        let mirrored;
+        if node.has_children
+            && !self.model.disclosure_icons_explicit
+            && label.direction == crate::infra::popup_placement::LayoutDirection::RightToLeft
+            && matches!(
+                disclosure.collapsed,
+                crate::infra::icon::IconSource::Lucide(lucide_svg_static::Icon::ChevronRight)
+            )
+        {
+            mirrored = crate::infra::icon::DisclosureIcons::new(
+                disclosure.expanded.clone(),
+                lucide_svg_static::Icon::ChevronLeft,
+            );
+            disclosure = &mirrored;
+        }
         let render_node = FlatTreeNode {
             id: &node.id,
-            label: &node.label,
+            label: &label.title,
+            display_label: &label,
             icon: node.icon,
             depth: node.depth,
             has_children: node.has_children,
             expanded: self.is_expanded(&node.id),
             expand_progress: node.expand_progress,
-            disclosure_icons: &self.model.disclosure_icons,
+            disclosure_icons: disclosure,
             row_height_factor: node.row_height_factor,
             enabled: item_enabled,
             state,
@@ -831,15 +893,46 @@ where
             self.model.template.render_node(&render_node, handlers, window, cx)
         };
         let id = node.id.clone();
-        let label = node.label.clone();
         let row = div()
             .id((id.clone(), 0usize))
             .relative()
             .role(gpui::Role::TreeItem)
             .aria_level(node.depth + 1)
-            .aria_label(label.clone())
+            .aria_label(label.title.clone())
+            .when_some(label.description.clone(), |row, text| row.aria_description(text))
+            .when(!item_enabled, |row| row.a11y_synthetic_children(|tree| tree.parent_node().set_disabled()))
             .aria_selected(selected)
+            .when(item_enabled, |row| {
+                let context_id = id.clone();
+                let owner = cx.weak_entity();
+                let row = row.on_a11y_action(gpui::AccessibleAction::ShowContextMenu, move |_, _, cx| {
+                    let _ = owner.update(cx, |tree, cx| tree.request_node_context(&context_id, cx));
+                });
+                if self.model.selection_policy.mode == TreeViewSelectionMode::None
+                    && !(node.has_children && self.model.expand_on_row_click)
+                {
+                    return row;
+                }
+                let key = id.clone();
+                let owner = cx.weak_entity();
+                row.on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
+                    let _ = owner.update(cx, |tree, cx| tree.select_accessible_row(&key, window, cx));
+                })
+            })
             .when(node.has_children, |row| row.aria_expanded(render_node.expanded))
+            .when(item_enabled && node.has_children && !self.projection.forced_expanded.contains(&id), |row| {
+                let expand = !render_node.expanded;
+                let action = if expand {
+                    gpui::AccessibleAction::Expand
+                } else {
+                    gpui::AccessibleAction::Collapse
+                };
+                let key = id.clone();
+                let owner = cx.weak_entity();
+                row.on_a11y_action(action, move |_, _, cx| {
+                    let _ = owner.update(cx, |tree, cx| tree.request_disclosure(&key, expand, cx));
+                })
+            })
             .when(active, |row| row.aria_active_descendant())
             .child(content);
         #[cfg(any(test, feature = "test-support"))]
@@ -849,7 +942,7 @@ where
             row.debug_selector(move || format!("{}/node/{}", tree_id, debug_node_id))
         };
         let key = id.clone();
-        let row = self.bind_row_drag(row, id, label, index, cx);
+        let row = self.bind_row_drag(row, id, label.title, index, cx);
         self.drop_layout.item(key, row)
     }
 
@@ -884,6 +977,41 @@ where
     pub(super) fn clear_row_pointer(&mut self, cx: &mut Context<Self>) {
         let changes = self.rows_pointer.clear();
         self.emit_row_changes(changes, cx);
+    }
+
+    fn request_node_context(&self, id: &SharedString, cx: &mut Context<Self>) {
+        if self.model.enabled
+            && let Some(index) = self.flat_index_for_id(id)
+            && self.flat_cache[index].enabled
+            && let Some(bounds) = self.list_state.bounds_for_item(index)
+        {
+            cx.emit(TreeViewEvent::ItemContextRequested {
+                item_id: id.clone(),
+                data: self.flat_cache[index].data.clone(),
+                position: bounds.center(),
+            });
+        }
+    }
+
+    fn select_accessible_row(&mut self, id: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = self.flat_index_for_id(id) else {
+            return;
+        };
+        if !self.model.enabled || !self.flat_cache[index].enabled {
+            return;
+        }
+        self.cancel_position();
+        self.focus_handle.focus(window, cx);
+        self.prepare_selection_anchor();
+        self.set_active_index(Some(index), true, cx);
+        self.click_row(index, Default::default(), cx);
+    }
+
+    fn click_row(&mut self, index: usize, modifiers: gpui::Modifiers, cx: &mut Context<Self>) {
+        if self.flat_cache[index].has_children && self.model.expand_on_row_click {
+            self.toggle_node_at_index(index, cx);
+        }
+        self.select_with_modifiers(index, modifiers, cx);
     }
 
     fn template_row_handlers(&self, node_id: SharedString, cx: &mut Context<Self>) -> TreeViewTemplateHandlers {
@@ -959,11 +1087,7 @@ where
                     return;
                 }
 
-                let is_branch = this.flat_cache.get(idx).is_some_and(|node| node.has_children);
-                if is_branch && this.model.expand_on_row_click {
-                    this.toggle_node_at_index(idx, cx);
-                }
-                this.select_with_modifiers(idx, event.modifiers(), cx);
+                this.click_row(idx, event.modifiers(), cx);
             })),
         };
         let mut cache = self.row_handlers.borrow_mut();
@@ -1208,16 +1332,45 @@ where
             .template
             .render(&render_model, body, window, cx)
             .role(gpui::Role::Tree)
+            .when_some(self.model.aria_label.as_ref(), |root, label| root.aria_label(label.resolve(cx)))
+            .a11y_synthetic_children({
+                let disabled = !self.model.enabled;
+                let multiple = matches!(
+                    self.model.selection_policy.mode,
+                    TreeViewSelectionMode::Multiple | TreeViewSelectionMode::Extended
+                );
+                move |tree| {
+                    if multiple {
+                        tree.parent_node().set_multiselectable();
+                    }
+                    if disabled {
+                        tree.parent_node().set_disabled();
+                    }
+                }
+            })
             .cancel_drag_on_escape()
-            .track_focus(&self.focus_handle)
+            .when(self.model.enabled, |tree| tree.track_focus(&self.focus_handle))
             // A preserving tree claims the press before GPUI focuses it; see `PointerFocusPolicy::claim_press`.
             .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, window, _| {
                 this.model.pointer_focus.claim_press(window);
             }))
             .key_context(if self.model.selection_policy.mode == TreeViewSelectionMode::Extended {
-                ControlKeyProfile::TreeViewExtended.context()
+                ControlKeyProfile::TreeViewExtended.physical_context()
             } else {
-                ControlKeyProfile::TreeView.context()
+                ControlKeyProfile::TreeView.physical_context()
+            })
+            .when(self.model.enabled && self.model.drag_drop.is_some() && !self.has_projection(), |root| {
+                let owner = cx.weak_entity();
+                root.on_key_down(move |event, window, cx| {
+                    if let Some(direction) = crate::infra::drag_drop::Move::key(event, gpui::Axis::Vertical, cx)
+                        && let Some(tree) = owner.upgrade()
+                        && tree.read(cx).focus_handle.is_focused(window)
+                        && let Some(key) = tree.read(cx).active_node_id.clone()
+                    {
+                        Self::move_sibling(&owner, &key, direction, window, cx);
+                        cx.stop_propagation();
+                    }
+                })
             })
             .on_key_down(cx.listener(Self::handle_selection_key))
             .on_action(cx.listener(|this, event, window, cx| {
@@ -1260,6 +1413,15 @@ where
                     this.handle_last(event, window, cx);
                 } else {
                     cx.propagate();
+                }
+            }))
+            .on_action(cx.listener(|this, arrow: &crate::key_handling::TreeArrow, window, cx| {
+                if !this.model.enabled || !this.focus_handle.is_focused(window) {
+                    cx.propagate();
+                } else if arrow.right != is_rtl(cx) {
+                    this.handle_expand_focused_node(&ExpandNode, window, cx);
+                } else {
+                    this.handle_collapse_focused_node(&CollapseNode, window, cx);
                 }
             }))
             .on_action(cx.listener(|this, event, window, cx| {

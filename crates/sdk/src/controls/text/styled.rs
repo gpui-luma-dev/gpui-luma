@@ -32,12 +32,14 @@ pub fn resolve_text_input(
 
 /// A text field's style for `binding` (the `textfield` control) in `state` (#433).
 pub fn resolve_text_field(binding: &StyleBinding, state: TextFieldState, enabled: bool) -> Arc<Resolved> {
-    resolve_text_input(binding, state.hovered, state.focused, state.invalid, enabled)
+    let binding = binding.clone().reading_direction(state.reading_direction);
+    resolve_text_input(&binding, state.hovered, state.focused, state.invalid, enabled)
 }
 
 /// A textarea's style for `binding` (the `textarea` control) in `state` (#433).
 pub fn resolve_text_area(binding: &StyleBinding, state: TextAreaState, enabled: bool) -> Arc<Resolved> {
-    resolve_text_input(binding, state.hovered, state.focused, state.invalid, enabled)
+    let binding = binding.clone().reading_direction(state.reading_direction);
+    resolve_text_input(&binding, state.hovered, state.focused, state.invalid, enabled)
 }
 
 /// The text style a resolved input root sets.

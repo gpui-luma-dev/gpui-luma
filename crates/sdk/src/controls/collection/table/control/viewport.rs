@@ -38,13 +38,18 @@ where
         model.visible_row_height.filter(|height| height.is_finite() && *height > 0.0)
     }
 
+    pub(super) fn measure_all_rows(model: &TableModel<T>) -> bool {
+        // Keep exact extents for pages and arbitrary row templates. Standard scrolling
+        // rows are measured by GPUI only around the viewport, including descriptions.
+        model.scroll_mode.is_paged()
+            || ((model.visible_rows.is_some() || model.fill_height) && model.row_template.is_some())
+    }
+
     pub(super) fn new_list_state(model: &TableModel<T>, page: usize) -> ListState {
         let state = ListState::new(Self::visible_list_item_count(model, page), model.alignment, px(model.overdraw));
         if let Some(height) = Self::fixed_row_height(model) {
             state.with_uniform_item_height(px(height))
-        } else if model.visible_rows.is_some() || model.fill_height {
-            // Arbitrary row/cell content can grow. Preserve exact extents for
-            // variable-height fixed viewports instead of assuming a row size.
+        } else if Self::measure_all_rows(model) {
             state.measure_all()
         } else {
             state
@@ -53,13 +58,27 @@ where
 
     pub(super) fn sync_row_measurement_policy(&mut self) {
         let height = Self::fixed_row_height(&self.model);
-        if self.uniform_row_height != height {
+        let measure_all = Self::measure_all_rows(&self.model);
+        if self.uniform_row_height != height || self.measure_all_rows != measure_all {
+            self.measure_all_rows = measure_all;
             let top = self.list_state.logical_scroll_top();
             self.list_state = Self::new_list_state(&self.model, self.current_page);
             self.list_state.scroll_to(top);
             self.uniform_row_height = height;
             self.uniform_hint_width = None;
         }
+    }
+
+    /// Refresh row heights after the application changes localized or external label content.
+    /// Keep an already visible active row in view without undoing manual scrolling.
+    pub fn invalidate_measurements(&mut self, cx: &mut Context<Self>) {
+        if !self.is_paged() && self.uniform_row_height.is_none() {
+            self.reveal_active_after_measurement |=
+                self.model.active_index.is_some_and(|i| self.is_active_index_in_viewport(i));
+        }
+        self.reset_page_measurements();
+        self.list_state.remeasure();
+        cx.notify();
     }
 
     pub(super) fn sync_uniform_row_hints(&mut self, cx: &mut Context<Self>) {
@@ -138,18 +157,66 @@ where
         self.viewport_page_size(1.0).unwrap_or(1)
     }
 
-    pub(super) fn should_sync_page_size_to_viewport(&self) -> bool {
+    pub(super) fn reset_page_measurements(&mut self) {
+        self.fill_row_height = None;
+        self.page_row_height = 0.;
+        self.page_width = None;
+    }
+
+    pub(in super::super) fn set_auto_page_size(
+        &mut self,
+        automatic: bool,
+        manual_size: Option<usize>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.is_paged() || self.model.visible_rows.is_some() || self.model.fill_height == automatic {
+            return;
+        }
+        // The content and width are unchanged. Keep the natural measurement so the
+        // manual footer starts at its final position, without the automatic stretch.
+        self.model.fill_height = automatic;
+        self.fill_row_height = None;
+        self.list_state.remeasure();
+        cx.notify();
+        if !automatic && let Some(size) = manual_size {
+            self.set_page_size(size, cx);
+        }
+        self.sync_list_state();
+    }
+
+    pub(in super::super) fn should_sync_page_size_to_viewport(&self) -> bool {
         self.model.fill_height && self.is_paged() && self.model.visible_rows.is_none()
     }
 
     pub(super) fn viewport_page_size(&self, scale_factor: f32) -> Option<usize> {
         let viewport_height = self.list_state.viewport_bounds().size.height.as_f32();
         // Fill-height rows paint dividers as border_t inside `.h(...)`.
-        rows_for_viewport_height_border_box(viewport_height, self.token_row_height(scale_factor))
+        rows_for_viewport_height_border_box(
+            viewport_height,
+            self.token_row_height(scale_factor).max(self.page_row_height),
+        )
     }
 
-    /// When fill-height + paged, match `page_size` to the viewport and stretch rows to fill it.
-    pub(super) fn sync_fill_height_page_size(&mut self, window: &Window, cx: &mut Context<Self>) {
+    /// Measure only the current page. Retain its tallest natural height across page changes
+    /// so visiting a shorter page cannot repeatedly change the page boundaries.
+    pub(super) fn sync_page_layout(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.model.visible_row_height.is_none() && self.model.row_template.is_none() {
+            let width = self.list_state.viewport_bounds().size.width;
+            if self.page_width.is_some_and(|last| last != width) {
+                self.invalidate_measurements(cx);
+                return;
+            }
+            self.page_width = Some(width);
+            let measured = (0..self.list_state.item_count())
+                .filter_map(|i| self.list_state.bounds_for_item(i))
+                .map(|bounds| bounds.size.height.as_f32())
+                .fold(0_f32, f32::max);
+            // Ignore pixel rounding of a stretched row.
+            if measured > self.page_row_height && self.fill_row_height.is_none_or(|h| measured > h + 0.5) {
+                self.page_row_height = measured;
+                cx.notify();
+            }
+        }
         if !self.should_sync_page_size_to_viewport() {
             return;
         }
@@ -174,6 +241,13 @@ where
     }
 
     pub(super) fn is_active_index_in_viewport(&self, index: usize) -> bool {
+        if !self.is_paged() && self.uniform_row_height.is_none() {
+            let viewport = self.list_state.viewport_bounds();
+            return self
+                .list_state
+                .bounds_for_item(index)
+                .is_some_and(|row| row.top() >= viewport.top() && row.bottom() <= viewport.bottom());
+        }
         let scroll_top = self.list_state.logical_scroll_top();
         let visible_rows = self.visible_row_capacity().max(1);
         let first = scroll_top.item_ix;
@@ -189,8 +263,15 @@ where
         direction: Option<TableDirection>,
         cx: &mut Context<Self>,
     ) {
-        let visible_rows = self.visible_row_capacity().max(1);
+        if self.uniform_row_height.is_none() && !self.is_paged() {
+            if !self.is_active_index_in_viewport(index) {
+                self.reveal_row(index);
+                self.emit_scroll_changed_if_needed(cx);
+            }
+            return;
+        }
 
+        let visible_rows = self.visible_row_capacity().max(1);
         if direction == Some(TableDirection::Previous) && index < visible_rows {
             self.list_state.scroll_to(ListOffset { item_ix: 0, offset_in_item: px(0.0) });
             self.emit_scroll_changed_if_needed(cx);
@@ -211,8 +292,11 @@ where
 
     pub(super) fn snap_scroll_position(&mut self) {
         let layout = self.row_layout(1.0);
-        let row_height = self.row_scroll_increment(&layout);
         let offset = self.list_state.logical_scroll_top();
+        let row_height = self
+            .list_state
+            .bounds_for_item(offset.item_ix)
+            .map_or_else(|| self.row_scroll_increment(&layout), |bounds| bounds.size.height.as_f32());
         let mut item_ix = offset.item_ix;
         if row_height > 0.0 && offset.offset_in_item >= px(row_height * 0.5) {
             item_ix += 1;

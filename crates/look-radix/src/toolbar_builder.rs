@@ -9,7 +9,7 @@ use crate::RadixSize;
 use crate::{Button, ButtonSize, Look, ToolbarStyle, toolbar_template_with};
 
 enum Item {
-    Command { id: SharedString, label: SharedString, icon: ControlIcon },
+    Command { id: SharedString, label: xgpui_luma::prelude::Label, icon: ControlIcon },
     Hosted(ToolbarItem),
 }
 
@@ -19,6 +19,7 @@ pub struct Toolbar {
     callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::toolbar::ToolbarEvent>,
 
     id: SharedString,
+    aria_label: Option<xgpui_luma::prelude::UiText>,
     look: Option<Look>,
     items: Vec<Item>,
     style: Option<ToolbarStyle>,
@@ -79,11 +80,18 @@ impl Toolbar {
         })
     }
 
+    /// Name the toolbar for assistive technology.
+    pub fn aria_label(mut self, name: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.aria_label = Some(name.into());
+        self
+    }
+
     pub fn new(id: impl Into<SharedString>) -> Self {
         Self {
             callbacks: Default::default(),
 
             id: id.into(),
+            aria_label: None,
             look: None,
             items: Vec::new(),
             style: None,
@@ -128,7 +136,7 @@ impl Toolbar {
     pub fn command(
         mut self,
         id: impl Into<SharedString>,
-        label: impl Into<SharedString>,
+        label: impl Into<xgpui_luma::prelude::Label>,
         icon: impl Into<ControlIcon>,
     ) -> Self {
         self.items.push(Item::Command { id: id.into(), label: label.into(), icon: icon.into() });
@@ -169,7 +177,11 @@ impl Toolbar {
                     }
                 })
                 .collect::<Vec<_>>();
-            ToolbarBuilder::new(self.id)
+            let mut builder = ToolbarBuilder::new(self.id);
+            if let Some(name) = self.aria_label {
+                builder = builder.aria_label(name);
+            }
+            builder
                 .template(match self.style {
                     Some(style) => toolbar_template_with(&look.with_size(self.size), style),
                     None => crate::toolbar_template(&look.with_size(self.size)),

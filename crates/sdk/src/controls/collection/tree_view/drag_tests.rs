@@ -246,19 +246,32 @@ fn extended_drag_does_not_replace_existing_selection() {
 
 #[test]
 fn grouped_drag_is_opt_in_captures_ordered_keys_and_deduplicates_completion() {
-    for grouped in [false, true] {
+    for (grouped, custom) in [(false, true), (true, true), (true, false)] {
         let mut app = TestAppContext::single();
+        let formatted_count = crate::controls::collection::tests::record_preview_count(&mut app);
         let (pair, cx, captured, _) = setup(&mut app, false);
         let source = cx.update(|_, app| pair.read(app).trees[0].clone());
+        let preview_count = Rc::new(Cell::new(None));
+        let captured_count = preview_count.clone();
         source.update(cx, |tree, cx| {
-            tree.model.drag_drop.as_mut().unwrap().drag_selected = grouped;
+            let mut config = tree.model.drag_drop.take().unwrap().drag_selected(grouped);
+            if custom {
+                config = config.group_label(move |count| {
+                    captured_count.set(Some(count));
+                    format!("عناصر: {count}")
+                });
+            }
+            tree.model.drag_drop = Some(config);
             tree.set_items([TreeNode::new("source", "Source", ()), TreeNode::new("second", "Second", ())], cx);
             tree.set_selection_policy(super::super::TreeViewSelectionPolicy::new(TreeViewSelectionMode::Extended), cx);
             tree.selected_ids = HashSet::from(["second".into(), "source".into()]);
             cx.notify();
         });
         cx.run_until_parked();
+        assert_eq!(preview_count.get(), None);
         begin(cx);
+        assert_eq!(preview_count.get(), (grouped && custom).then_some(2));
+        assert_eq!(formatted_count.get(), (grouped && !custom).then_some(2));
         let proposal = captured.borrow().clone().unwrap();
         let expected: Vec<SharedString> = if grouped {
             vec!["source".into(), "second".into()]
@@ -506,4 +519,27 @@ fn same_tree_commit_animates_visible_keyed_rows_after_ended_event() {
     });
     cx.run_until_parked();
     assert!(cx.debug_bounds("motion-tree/node/a").unwrap().top() > old.top());
+}
+
+#[test]
+fn keyboard_reorder_uses_the_tree_drop_policy_and_sibling_anchor() {
+    let mut app = TestAppContext::single();
+    let (view, cx, captured, drops) = setup(&mut app, false);
+    cx.update(|window, app| {
+        let target = view.read(app).trees[1].clone();
+        target.update(app, |tree, cx| {
+            tree.focus_handle.focus(window, cx);
+            tree.set_active_index(Some(0), false, cx);
+        });
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("alt-shift-down");
+    cx.run_until_parked();
+    assert_eq!(drops.get(), 1);
+    let proposal = captured.borrow();
+    let proposal = proposal.as_ref().unwrap();
+    assert_eq!(proposal.node_ids()[0].as_ref(), "target-0");
+    assert_eq!(proposal.location().anchor_id.as_deref(), Some("target-1"));
+    assert_eq!(proposal.location().position, super::super::TreeDropPosition::After);
+    assert!(!proposal.is_active());
 }

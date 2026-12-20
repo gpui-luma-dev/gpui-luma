@@ -11,11 +11,14 @@ use gpui::{
 
 use crate::controls::button::face::{Face, FaceLook, FaceShape};
 use crate::style::PartRead;
+use crate::style::lss::{InlinePosition, Prop};
+use crate::infra::label::ReadingDirection;
+use crate::infra::popup_placement::LayoutDirection;
 use crate::controls::selector_list::{SelectorPanelClickHandler, SelectorPanelHoverHandler};
 use crate::motion::overlay_presence::OverlayPresence;
 
 use super::behavior::SelectionItem;
-use super::item_template::{SearchSelectorItemRenderModel, SearchSelectorItemTemplate};
+use super::item_template::SearchSelectorItemTemplate;
 use crate::controls::textfield::TextFieldState;
 use crate::theme::LumaTextStyle;
 
@@ -112,7 +115,7 @@ impl SearchSelectorTemplate for DefaultSearchSelectorTemplate {
         model: SearchSelectorRenderModel,
         handlers: SearchSelectorTemplateHandlers,
         _window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) -> Stateful<gpui::Div> {
         let SearchSelectorTemplateHandlers {
             key_down,
@@ -155,9 +158,11 @@ impl SearchSelectorTemplate for DefaultSearchSelectorTemplate {
         let label = div()
             .debug_selector(|| "search-selector-label".into())
             .min_w(px(0.0))
-            .truncate()
+            .flex_1()
+            .flex()
+            .when(ReadingDirection::of(cx) == LayoutDirection::RightToLeft, |label| label.justify_end())
             .text_color(label_color)
-            .child(model.trigger_label)
+            .child(div().min_w(px(0.)).truncate().child(model.trigger_label))
             .into_any_element();
         let icon = div()
             .id("icon")
@@ -175,6 +180,9 @@ impl SearchSelectorTemplate for DefaultSearchSelectorTemplate {
             .into_any_element();
         let trigger = face
             .control(&face_look, label, Some(icon))
+            .when(root.get(Prop::new("search_icon_position")) == Some(InlinePosition::Left), |face| {
+                face.flex_row_reverse()
+            })
             .on_hover(trigger_hover)
             .on_mouse_down(MouseButton::Left, trigger_mouse_down)
             .on_mouse_up(MouseButton::Left, trigger_mouse_up)
@@ -336,94 +344,33 @@ impl SearchSelectorItemsTemplate for DefaultSearchSelectorItemsTemplate {
         cx: &mut App,
     ) -> Stateful<gpui::Div> {
         let SearchSelectorItemsTemplateHandlers { item_hovers, item_clicks } = handlers;
-        let style = crate::controls::floating_menu::MenuStyle::resolve(&model.menu);
-        let colors = style.row_colors();
-        let typography = style.item().typography(14.0, 20.0);
-
-        let mut root = div()
-            .id((model.menu_id.clone(), 0usize))
-            .relative()
-            .flex()
-            .flex_col()
-            .w_full()
-            .p(px(style.panel().number("padding")));
-        let mut clicks = item_clicks.into_iter();
-
-        for (visible_index, (source_index, hover)) in model.visible_indices.iter().copied().zip(item_hovers).enumerate()
-        {
-            let click = clicks.next();
-            let Some(item) = model.items.get(source_index) else {
-                continue;
+        use super::super::filtered_list::{self, FilteredList};
+        let list = FilteredList {
+            id: model.search_selector_id,
+            menu_id: model.menu_id,
+            menu: &model.menu,
+            items: model.items,
+            visible_indices: model.visible_indices,
+            selected_source_index: model.selected_source_index,
+            active_visible_index: model.active_visible_index,
+            enabled: model.enabled,
+            trailing_icon_size: Some(model.trailing_icon_size),
+            open: model.open,
+        };
+        let root = filtered_list::render(list, item_hovers, item_clicks, cx, |row, cx| {
+            let template = model.item_template.as_ref()?;
+            let item = super::item_template::SearchSelectorItemRenderModel {
+                search_selector_id: model.search_selector_id,
+                item: row.item,
+                source_index: row.source_index,
+                visible_index: row.visible_index,
+                selected: row.selected,
+                active: row.active,
+                enabled: row.enabled,
+                open: model.open,
             };
-
-            let enabled_item = model.enabled && item.enabled;
-            let color = if enabled_item {
-                colors.foreground
-            } else {
-                colors.disabled_foreground
-            };
-            let selected = model.selected_source_index == Some(source_index);
-            let active = enabled_item && model.active_visible_index == Some(visible_index);
-            let content = if let Some(item_template) = model.item_template {
-                item_template(
-                    &SearchSelectorItemRenderModel {
-                        search_selector_id: model.search_selector_id,
-                        item,
-                        source_index,
-                        visible_index,
-                        selected,
-                        active,
-                        open: model.open,
-                        enabled: enabled_item,
-                    },
-                    cx,
-                )
-            } else {
-                let mut content = div().flex().items_center().justify_between().flex_1().child(item.label.clone());
-                if let Some(icon) = item.trailing_icon {
-                    content = content.child(crate::infra::icon::lucide_icon(
-                        icon,
-                        style.panel().color("positive"),
-                        model.trailing_icon_size,
-                    ));
-                }
-                content.into_any_element()
-            };
-
-            let mut row = div()
-                .id(("row", visible_index))
-                .flex()
-                .items_center()
-                .min_h(px(style.item().number("height")))
-                .px(px(style.item().number("padding_x")))
-                .rounded(px(style.item_radius()))
-                .text_color(color)
-                .text_size(px(typography.size))
-                .line_height(px(typography.line_height))
-                .font_weight(typography.weight)
-                .child(content);
-
-            if enabled_item {
-                row = row.cursor_pointer().on_hover(hover).hover({
-                    let hover_background = colors.hover_background;
-                    let hover_foreground = colors.hover_foreground;
-                    move |style| style.bg(hover_background).text_color(hover_foreground)
-                });
-
-                if active {
-                    row = row.bg(colors.hover_background).text_color(colors.hover_foreground);
-                }
-
-                if let Some(click) = click {
-                    row = row.on_click(click);
-                }
-            } else {
-                row = crate::style::fade(row, style.disabled_opacity());
-            }
-
-            root = root.child(row);
-        }
-
+            Some(template(&item, cx))
+        });
         self.modifiers.apply(root, model)
     }
 }

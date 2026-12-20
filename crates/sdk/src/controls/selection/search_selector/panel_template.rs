@@ -65,6 +65,9 @@ impl SearchSelectorPanelTemplate for DefaultSearchSelectorPanelTemplate {
 
         let panel_content = div()
             .id("panel-content")
+            .when(!model.open, |panel| {
+                panel.role(gpui::Role::Group).a11y_synthetic_children(|tree| tree.parent_node().set_hidden())
+            })
             .w_full()
             .when_some(model.search_content, |panel, search| {
                 panel

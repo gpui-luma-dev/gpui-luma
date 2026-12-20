@@ -9,6 +9,19 @@ use crate::infra::{
 use crate::theme::InteractionState;
 use super::{SplitButton, SplitButtonEvent, SplitButtonTriggerModel, SplitButtonTemplate, default_split_button_template};
 
+/// Localized accessibility text for the current render of a split trigger.
+#[derive(Clone, Debug, Default)]
+pub struct SplitButtonAccessibility {
+    /// Override for the primary button and group. An absent name follows the visible title.
+    pub primary_label: Option<SharedString>,
+    /// The menu button inherits the primary accessible name when this is absent.
+    pub menu_label: Option<SharedString>,
+    /// Keyboard help for the group when both actions are available.
+    pub description: Option<SharedString>,
+    /// Help for a disabled primary action whose menu is still available.
+    pub primary_disabled_description: Option<SharedString>,
+}
+
 /// Retained feedback for both faces; focus belongs to the composite root.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SplitButtonState {
@@ -159,8 +172,28 @@ impl SplitButtonBuilder {
         self.engine_callbacks = popup.callbacks;
         self
     }
-    pub fn label(self, label: impl Into<SharedString>) -> Self {
+    /// Primary action title and default accessible name for both faces.
+    pub fn label(self, label: impl Into<crate::infra::label::UiText>) -> Self {
         self.map_popup(|popup| popup.label(label))
+    }
+    /// Name the primary action and group without replacing the visible title or presenter.
+    pub fn aria_label(self, label: impl Into<crate::infra::label::UiText>) -> Self {
+        self.map_popup(|popup| popup.aria_label(label))
+    }
+    /// Accessible name for the menu button. Defaults to the primary accessible name.
+    pub fn menu_aria_label(mut self, label: impl Into<crate::infra::label::UiText>) -> Self {
+        self.model.popup.menu_aria_label = Some(label.into());
+        self
+    }
+    /// Optional screen reader instructions for the enabled split button.
+    pub fn aria_description(mut self, description: impl Into<crate::infra::label::UiText>) -> Self {
+        self.model.popup.split_description = Some(description.into());
+        self
+    }
+    /// Optional help when the primary action is disabled and the menu is available.
+    pub fn primary_disabled_description(mut self, description: impl Into<crate::infra::label::UiText>) -> Self {
+        self.model.popup.primary_disabled_description = Some(description.into());
+        self
     }
     pub fn items(self, items: impl IntoIterator<Item = MenuItem>) -> Self {
         self.map_popup(|popup| popup.items(items))

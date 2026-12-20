@@ -1,9 +1,6 @@
 use std::sync::Arc;
 
-use gpui::{
-    AnyElement, App, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement, SharedString,
-    Window, div,
-};
+use gpui::{AnyElement, App, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, SharedString, Window, div};
 
 use super::control::ToolbarControl;
 use super::template::{ToolbarTemplate, default_toolbar_template, modified_toolbar_template};
@@ -11,6 +8,7 @@ use super::theme::ToolbarVariant;
 use crate::controls::button::Button;
 use crate::controls::control_group::{ControlGroupArrowPolicy, ControlGroupFocusStrategy, ControlGroupItemLike};
 use crate::controls::popup_menu::PopupMenu;
+use crate::infra::label::{Label, ResolvedLabel, UiText};
 use crate::infra::presenter::{HostedContent, Presenter};
 use crate::controls::selector::Selector;
 use crate::infra::state::CompositeItemState;
@@ -63,7 +61,7 @@ pub struct ToolbarItem {
     pub(crate) id: SharedString,
     pub(crate) kind: ToolbarItemKind,
     pub(crate) enabled: bool,
-    pub(crate) label: SharedString,
+    pub(crate) label: Option<Label>,
     pub(crate) focus_handle: Option<FocusHandle>,
     pub(crate) arrow_policy: ControlGroupArrowPolicy,
     pub(crate) content: Option<Presenter<ToolbarItemRenderModel>>,
@@ -104,7 +102,7 @@ impl ToolbarItem {
     {
         let id = id.into();
         Self {
-            label: id.clone(),
+            label: None,
             id,
             kind: ToolbarItemKind::Hosted,
             enabled: true,
@@ -123,7 +121,7 @@ impl ToolbarItem {
     pub fn separator(id: impl Into<SharedString>) -> Self {
         let id = id.into();
         Self {
-            label: id.clone(),
+            label: None,
             id,
             kind: ToolbarItemKind::Separator,
             enabled: false,
@@ -187,8 +185,10 @@ impl ToolbarItem {
         self
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
-        self.label = label.into();
+    /// Provide a localized label for the presenter and an accessible name for a hosted control.
+    /// The child keeps its own visible content.
+    pub fn label(mut self, label: impl Into<Label>) -> Self {
+        self.label = Some(label.into());
         self
     }
 
@@ -234,7 +234,15 @@ impl ControlGroupItemLike for ToolbarItem {
     }
 
     fn label(&self) -> &SharedString {
-        &self.label
+        static EMPTY: SharedString = SharedString::new_static("");
+        self.label.as_ref().and_then(Label::literal_title).unwrap_or(&EMPTY)
+    }
+
+    fn resolve_label(&self, cx: &App) -> ResolvedLabel {
+        match &self.label {
+            Some(label) => label.resolve(cx),
+            None => Label::new("").resolve(cx),
+        }
     }
 
     fn is_enabled(&self) -> bool {
@@ -244,6 +252,7 @@ impl ControlGroupItemLike for ToolbarItem {
 
 #[derive(Clone)]
 pub(crate) struct ToolbarModel {
+    pub(crate) aria_label: Option<UiText>,
     pub(crate) id: SharedString,
     pub(crate) items: Vec<ToolbarItem>,
     pub(crate) enabled: bool,
@@ -254,6 +263,8 @@ pub(crate) struct ToolbarModel {
 
 #[derive(Clone)]
 pub struct ToolbarItemRenderModel {
+    /// Resolved title, description and reading direction for custom presenters.
+    pub label: ResolvedLabel,
     pub id: SharedString,
     pub kind: ToolbarItemKind,
     pub index: usize,
@@ -331,6 +342,7 @@ impl ToolbarBuilder {
             callbacks: Default::default(),
 
             model: ToolbarModel {
+                aria_label: None,
                 id: id.into(),
                 items: Vec::new(),
                 enabled: true,
@@ -339,6 +351,12 @@ impl ToolbarBuilder {
                 template: default_toolbar_template(),
             },
         }
+    }
+
+    /// Name the toolbar independently of the commands it hosts.
+    pub fn aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(name.into());
+        self
     }
 
     pub fn item(mut self, item: ToolbarItem) -> Self {
@@ -411,7 +429,7 @@ impl ToolbarBuilder {
 }
 
 pub(crate) fn fallback_item(model: &ToolbarItemRenderModel) -> AnyElement {
-    div().child(model.id.clone()).into_any_element()
+    model.label.block(div(), 0.).into_any_element()
 }
 
 #[cfg(test)]

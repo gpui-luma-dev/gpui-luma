@@ -10,6 +10,7 @@
 //! use xgpui_luma::controls::selector::{Selector, SelectorItem};
 //!
 //! let selector = Selector::new("status")
+//!     .placeholder("Choose status")
 //!     .items([
 //!         SelectorItem::new("todo").label("To Do"),
 //!         SelectorItem::new("doing").label("In Progress"),
@@ -26,11 +27,13 @@
 //! #[derive(Clone)]
 //! struct SwatchItem {
 //!     id: SharedString,
+//!     name: SharedString,
 //!     enabled: bool,
 //! }
 //!
 //! impl SelectorItemLike for SwatchItem {
 //!     fn id(&self) -> &SharedString { &self.id }
+//!     fn label(&self) -> &SharedString { &self.name }
 //!     fn is_enabled(&self) -> bool { self.enabled }
 //! }
 //!

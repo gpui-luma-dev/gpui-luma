@@ -155,6 +155,21 @@ button {
 </ul>
 </section>
 
+
+<section id="direction"><h2>Directional placement</h2>
+<p>Use <code>inline_position</code> when a template needs a physical side. The app’s <a href="localization.html#placement">reading direction</a> selects the <code>ltr</code> or <code>rtl</code> entry. The resolved value is always <code>left</code> or <code>right</code>.</p>
+<div class="codebox"><div class="codebar"><span>App overrides</span><button class="copy" aria-label="Copy App overrides">Copy</button></div><pre><code>checkbox {
+    label_position = { ltr: right, rtl: left }
+}
+selector {
+    chevron_position = left
+}
+floating_menu {
+    checkmark_position = { ltr: right, rtl: left }
+}</code></pre></div>
+<p>The checkbox label and menu checkmark follow reading order. The selector chevron stays on the left in both languages. To declare a new property, include its type, as in <code>label_position: inline_position = right</code>. An override can reuse the declared type.</p>
+<p>When writing a custom template, resolve the style with the current reading direction. Use the result for placement. Keep text alignment, paragraph direction and keyboard behavior separate. Inspect the selected branch by changing Language in <a href="xgpui-lab.html#language">XGPUI Lab</a>.</p>
+</section>
 <section id="rust"><h2>How Rust reads the files</h2>
 <p>A control binds to its style with a <code>StyleBinding</code>: the control name, a theme source and any fixed attributes. A <code>Styled*</code> reader resolves the binding for the current states and turns the values into the structs the control’s template draws:</p>
 <div class="codebox"><div class="codebar"><span>Rust · Binding a Look’s tabs</span><button class="copy" aria-label="Copy binding example">Copy</button></div><pre><code class="language-rust">use std::sync::Arc;
@@ -182,7 +197,7 @@ let item = tabs.item(true, Default::default()); // the active tab at rest</code>
 <p>The full language reference is in <a href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/docs/style-language-design.md">style-language-design.md</a>; the <code>xgpui_luma::style::lss</code> API in <a href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/docs/style-crate-api.md">style-crate-api.md</a>.</p>
 </section>
 <footer data-site-footer></footer></main>
-<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#why">Why a style language</a><a href="#layers">Layers</a><a href="#anatomy">Anatomy of a file</a><a href="#looks">How a Look restyles a control</a><a href="#cascade">How a value is chosen</a><a href="#values">Tokens, functions and lengths</a><a href="#rust">How Rust reads the files</a><a href="#inspect">Inspecting and editing</a><a href="#where">Finding a control’s style</a></nav>
+<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#why">Why a style language</a><a href="#layers">Layers</a><a href="#anatomy">Anatomy of a file</a><a href="#looks">How a Look restyles a control</a><a href="#cascade">How a value is chosen</a><a href="#values">Tokens, functions and lengths</a><a href="#direction">Directional placement</a><a href="#rust">How Rust reads the files</a><a href="#inspect">Inspecting and editing</a><a href="#where">Finding a control’s style</a></nav>
 </div>
 </body>
 </html>

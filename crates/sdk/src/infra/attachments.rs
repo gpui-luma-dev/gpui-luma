@@ -1,6 +1,7 @@
 //! Shared owner storage and entity modifiers for attached behavior.
 use std::sync::Arc;
-use gpui::{App, Bounds, Context, Div, Entity, AppContext, Pixels, SharedString, Stateful, Element, prelude::*};
+use gpui::{App, Bounds, Context, Div, Entity, AppContext, Pixels, Stateful, Element, prelude::*};
+use crate::infra::label::UiText;
 use crate::{
     controls::tooltip::{Attachment, Tooltip, TooltipTheme, default_tooltip_theme},
     theme::InteractionState,
@@ -22,6 +23,7 @@ pub struct AttachmentHost {
     tooltip: Option<Attachment>,
     blocked: bool,
     accessible_role: Option<gpui::Role>,
+    pub(crate) host_label: Option<crate::infra::label::Label>,
     checked: Option<bool>,
     tooltip_theme: Option<Arc<dyn TooltipTheme>>,
 }
@@ -54,7 +56,17 @@ impl AttachmentHost {
     pub fn render<T: AttachmentTarget>(
         &self,
         root: Stateful<Div>,
+        state: InteractionState,
+        cx: &Context<T>,
+    ) -> Stateful<Div> {
+        self.render_with_description(root, state, None, cx)
+    }
+
+    pub(crate) fn render_with_description<T: AttachmentTarget>(
+        &self,
+        root: Stateful<Div>,
         mut state: InteractionState,
+        description: Option<gpui::SharedString>,
         cx: &Context<T>,
     ) -> Stateful<Div> {
         state.disabled |= self.blocked;
@@ -62,6 +74,11 @@ impl AttachmentHost {
             (None, Some(role)) => root.role(role),
             _ => root,
         };
+        // Prefer the control's own description, then include any distinct tooltip.
+        let host = self.host_label.as_ref().map(|label| label.resolve(cx));
+        let description = description.or_else(|| host.as_ref().and_then(|label| label.description.clone()));
+        let root =
+            root.when_some(host.filter(|label| !label.title.is_empty()), |root, label| root.aria_label(label.title));
         let root = match self.checked {
             Some(checked) => root.aria_toggled(if checked {
                 gpui::Toggled::True
@@ -71,19 +88,13 @@ impl AttachmentHost {
             None => root,
         };
         match &self.tooltip {
-            Some(tip) => {
-                let root = match tip.description(cx) {
-                    Some(description) => root.aria_description(description),
-                    None => root,
-                };
-                tip.attach(root, state, cx.weak_entity())
-            }
-            None => root,
+            Some(tip) => tip.attach(root, state, cx.weak_entity(), description, cx),
+            None => root.when_some(description, |root, text| root.aria_description(text)),
         }
     }
 
     #[cfg(all(test, feature = "test-support"))]
-    pub(crate) fn description(&self, cx: &App) -> Option<SharedString> {
+    pub(crate) fn description(&self, cx: &App) -> Option<gpui::SharedString> {
         self.tooltip.as_ref().and_then(|tip| tip.description(cx))
     }
 
@@ -143,13 +154,7 @@ impl TooltipHandle {
     pub fn render(&self, root: Stateful<Div>, state: InteractionState, cx: &App) -> Stateful<Div> {
         let host = self.owner.read(cx).attachments();
         match &host.tooltip {
-            Some(tip) => {
-                let root = match tip.description(cx) {
-                    Some(description) => root.aria_description(description),
-                    None => root,
-                };
-                tip.attach(root, state, self.owner.downgrade())
-            }
+            Some(tip) => tip.attach(root, state, self.owner.downgrade(), None, cx),
             None => root,
         }
     }
@@ -160,7 +165,10 @@ pub trait TooltipEntityExt: Sized {
     /// Bind the default look for subsequent tooltip attachments. Existing attachments
     /// retain their theme; replace them to apply a newly bound theme.
     fn with_tooltip_theme(self, theme: Arc<dyn TooltipTheme>, cx: &mut App) -> Self;
-    fn help(self, text: impl Into<SharedString>, cx: &mut App) -> Self;
+    /// Attach literal or localized help without replacing the control's accessible name.
+    fn help(self, text: impl Into<UiText>, cx: &mut App) -> Self {
+        self.tooltip(Tooltip::new(text), cx)
+    }
     fn tooltip(self, tooltip: Tooltip, cx: &mut App) -> Self;
     /// Cancel pending/visible help. Other control behavior remains intact.
     fn clear_tooltip(self, cx: &mut App) -> Self;
@@ -170,9 +178,6 @@ impl<T: AttachmentTarget> TooltipEntityExt for Entity<T> {
     fn with_tooltip_theme(self, theme: Arc<dyn TooltipTheme>, cx: &mut App) -> Self {
         self.update(cx, |owner, _| owner.attachments_mut().set_tooltip_theme(theme));
         self
-    }
-    fn help(self, text: impl Into<SharedString>, cx: &mut App) -> Self {
-        self.tooltip(Tooltip::new(text), cx)
     }
 
     fn tooltip(self, config: Tooltip, cx: &mut App) -> Self {
@@ -214,9 +219,6 @@ macro_rules! delegate_tooltips {
             ) -> Self {
                 self.read(cx).button.clone().with_tooltip_theme(theme, cx);
                 self
-            }
-            fn help(self, text: impl Into<gpui::SharedString>, cx: &mut gpui::App) -> Self {
-                self.tooltip(crate::controls::tooltip::Tooltip::new(text), cx)
             }
             fn tooltip(self, tooltip: crate::controls::tooltip::Tooltip, cx: &mut gpui::App) -> Self {
                 self.read(cx).button.clone().tooltip(tooltip, cx);
@@ -292,6 +294,14 @@ mod tests {
         button::Button,
         slider::{SliderBuilder, SliderControl},
     };
+
+    struct Translation(&'static str, &'static str);
+    impl gpui::Global for Translation {}
+
+    fn localized_help() -> Tooltip {
+        Tooltip::new(UiText::localized(|cx| cx.global::<Translation>().0.into()))
+            .shortcut(UiText::localized(|cx| cx.global::<Translation>().1.into()))
+    }
 
     #[test]
     fn modifiers_keep_entity_identity_and_share_storage() {
@@ -466,11 +476,22 @@ mod tests {
         }
         let mut app = TestAppContext::single();
         let (page, cx) = app.add_window_view(|_, cx| {
-            let button = Button::new("semantic-target").spawn(cx).help("Additional help", cx);
+            cx.set_global(Translation("Additional help", ""));
+            let button = Button::new("semantic-target").spawn(cx).tooltip(localized_help(), cx);
             button.update(cx, |button, _| button.attachments_mut().set_checked(true));
             Page { button, description: Some("Additional help") }
         });
         cx.run_until_parked();
+        for (text, hint, expected) in
+            [("حفظ", "إدخال", Some("حفظ (إدخال)")), ("  ", "Enter", None), ("Save", "  ", Some("Save"))]
+        {
+            page.update(cx, |page, cx| {
+                cx.set_global(Translation(text, hint));
+                page.description = expected;
+                cx.notify();
+            });
+            cx.run_until_parked();
+        }
         cx.update(|_, app| {
             page.update(app, |page, cx| {
                 page.button.clone().clear_tooltip(cx);
@@ -647,6 +668,65 @@ mod tests {
         cx.executor().advance_clock(Duration::from_millis(500));
         cx.run_until_parked();
         assert_eq!(rendered.load(Ordering::Relaxed), dismissed_count);
+    }
+
+    #[test]
+    fn changing_language_preserves_pending_delay_and_visible_duration() {
+        use std::{sync::Mutex, time::Duration};
+        use gpui::{point, px};
+        use crate::controls::tooltip::bubble;
+        let mut app = TestAppContext::single();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let log = events.clone();
+        let content = Arc::new(Mutex::new(None));
+        let rendered = content.clone();
+        let (button, cx) = app.add_window_view(|window, cx| {
+            window.activate_window();
+            Button::from_builder(Button::new("localized-owner"), cx)
+        });
+        cx.update(|_, app| {
+            app.set_global(Translation("Save", "Enter"));
+            button.tooltip(
+                localized_help()
+                    .delay(Duration::from_millis(100))
+                    .duration(Some(Duration::from_millis(100)))
+                    .on_open_changed(move |open| log.lock().unwrap().push(open))
+                    .template(move |model| {
+                        *rendered.lock().unwrap() = Some((model.text.clone(), model.shortcut.clone()));
+                        bubble(model)
+                    }),
+                app,
+            );
+        });
+        cx.run_until_parked();
+        let advance = |cx: &mut gpui::VisualTestContext| {
+            cx.executor().advance_clock(Duration::from_millis(50));
+            cx.run_until_parked();
+        };
+        let change = |cx: &mut gpui::VisualTestContext, text| {
+            cx.update(|_, app| {
+                app.set_global(text);
+                app.refresh_windows();
+            });
+            cx.run_until_parked();
+        };
+        cx.simulate_mouse_move(point(px(10.), px(10.)), None, gpui::Modifiers::default());
+        cx.run_until_parked();
+        advance(cx);
+        change(cx, Translation("حفظ", "إدخال"));
+        assert!(events.lock().unwrap().is_empty());
+        advance(cx);
+        assert_eq!(*content.lock().unwrap(), Some(("حفظ".into(), Some("إدخال".into()))));
+        advance(cx);
+        change(cx, Translation("Save", ""));
+        assert_eq!(*content.lock().unwrap(), Some(("Save".into(), None)));
+        assert_eq!(*events.lock().unwrap(), [true]);
+        advance(cx);
+        assert_eq!(*events.lock().unwrap(), [true, false]);
+        change(cx, Translation("حفظ", "إدخال"));
+        advance(cx);
+        advance(cx);
+        assert_eq!(*events.lock().unwrap(), [true, false]);
     }
 
     #[test]

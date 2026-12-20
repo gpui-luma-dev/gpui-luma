@@ -59,6 +59,7 @@ pub fn render_slide_panel_overlay(
     content: AnyElement,
     handlers: SlidePanelOverlayHandlers,
     resize: SlidePanelResizeHandlers,
+    cx: &gpui::App,
 ) -> AnyElement {
     xgpui_luma::controls::slide_panel::render_slide_panel_overlay(
         look.resolve_role(SemanticRole::Surface).hsla(),
@@ -68,6 +69,7 @@ pub fn render_slide_panel_overlay(
         content,
         handlers,
         resize,
+        cx,
     )
 }
 /// Render the same SDK drawer chrome inside a bounded local viewport, suitable for templates.
@@ -78,6 +80,7 @@ pub fn render_slide_panel_surface(
     content: AnyElement,
     handlers: SlidePanelOverlayHandlers,
     resize: SlidePanelResizeHandlers,
+    cx: &gpui::App,
 ) -> AnyElement {
     xgpui_luma::controls::slide_panel::render_slide_panel_surface(
         look.resolve_role(SemanticRole::Surface).hsla(),
@@ -87,23 +90,28 @@ pub fn render_slide_panel_surface(
         content,
         handlers,
         resize,
+        cx,
     )
 }
-/// Render an inset right-edge SDK drawer with live Radix colors.
+/// Render an inset side SDK drawer with live Radix colors.
 pub fn render_slide_panel_inset(
     look: &Look,
     state: &SlidePanelState,
+    viewport: Size<Pixels>,
     content: AnyElement,
     handlers: SlidePanelOverlayHandlers,
     resize: SlidePanelResizeHandlers,
+    cx: &gpui::App,
 ) -> AnyElement {
     xgpui_luma::controls::slide_panel::render_slide_panel_inset(
         &slide_panel_style(look),
         state,
+        viewport,
         content,
         look.resolve_role(SemanticRole::Surface).hsla(),
         handlers,
         resize,
+        cx,
     )
 }
 
@@ -215,13 +223,14 @@ mod tests {
             .motion_enabled(false);
             state.open(edge, focus.clone());
             assert_eq!(state.open_progress(), 1.0);
-            state.begin_resize(point(px(100.0), px(100.0)), edge);
+            let viewport = gpui::size(px(500.), px(500.));
+            app.update(|cx| state.begin_resize(point(px(100.0), px(100.0)), viewport, cx));
             let delta = if matches!(edge, SlidePanelEdge::Left | SlidePanelEdge::Top) {
                 200.0
             } else {
                 0.0
             };
-            state.update_resize(point(px(delta), px(delta)), edge);
+            app.update(|cx| state.update_resize(point(px(delta), px(delta)), viewport, cx));
             assert_eq!(state.main_axis_size(0.0), 120.0);
             assert!(state.finish_resize());
             assert!(state.request_close());

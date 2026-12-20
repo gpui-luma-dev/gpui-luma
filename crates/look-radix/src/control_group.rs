@@ -5,6 +5,8 @@ use gpui::{AnyElement, App, SharedString, Window, div, prelude::*, px};
 use xgpui_luma::controls::button::{ButtonRenderModel, ButtonTemplate};
 use xgpui_luma::controls::toggle::ToggleData;
 use xgpui_luma::controls::control_group::*;
+use xgpui_luma::infra::label::{ReadingDirection, ResolvedLabel};
+use xgpui_luma::infra::popup_placement::LayoutDirection;
 use crate::{ButtonVariant, Look, ScaleFamily, SemanticRole};
 
 /// The Radix control-group frame drawn from `.lss` (`style/control_group.lss`); rows are the ghost toggle at
@@ -44,11 +46,15 @@ fn icon_group_shell(look: &Look) -> StyledControlGroupTheme {
     )
 }
 
+fn reverse_row(layout: ControlGroupLayout, cx: &App) -> bool {
+    layout == ControlGroupLayout::Horizontal && ReadingDirection::of(cx) == LayoutDirection::RightToLeft
+}
+
 /// Joined Radix toggle-group shell, composed through the SDK item-layout API. Its fill, edge and corners
 /// are the look's `control_group.lss` (`variant icon_group`).
 pub fn icon_group_template<T: ControlGroupItemLike + 'static>(look: &Look) -> ControlGroupTemplate<T> {
     let shell = icon_group_shell(look);
-    let template = control_group_item_layout_template(move |items, model, _, _| {
+    let template = control_group_item_layout_template(move |items, model, _, cx| {
         let style = shell.resolve_list_style(model.enabled);
         let frame = style.root();
         div()
@@ -56,6 +62,7 @@ pub fn icon_group_template<T: ControlGroupItemLike + 'static>(look: &Look) -> Co
             .flex()
             .items_center()
             .when(model.layout == ControlGroupLayout::Vertical, |shell| shell.flex_col())
+            .when(reverse_row(model.layout, cx), |shell| shell.flex_row_reverse())
             .rounded(px(frame.number("radius")))
             .bg(frame.color("background"))
             .border(px(frame.number("border_width")))
@@ -75,20 +82,33 @@ pub fn icon_group_item_template<T>(
     content: impl Fn(&T) -> AnyElement + Send + Sync + 'static,
 ) -> ControlGroupItemTemplate<T>
 where
-    T: ControlGroupItemLike + Clone + Send + Sync + 'static,
+    T: ControlGroupItemLike + Clone + 'static,
 {
-    joined_item_template(look, size, false, content)
+    joined_item_template(look, size, false, move |item, _| content(item))
 }
 
 /// [`icon_group_item_template`] for items with text (alone or beside an icon): the same joined faces with the
-/// wider side padding of `toggle.lss`'s `text_padding_x`.
+/// wider side padding of `toggle.lss`'s `text_padding_x`. Use [`labeled_group_item_template`] for localized text.
 pub fn text_group_item_template<T>(
     look: &Look,
     size: crate::RadixSize,
     content: impl Fn(&T) -> AnyElement + Send + Sync + 'static,
 ) -> ControlGroupItemTemplate<T>
 where
-    T: ControlGroupItemLike + Clone + Send + Sync + 'static,
+    T: ControlGroupItemLike + Clone + 'static,
+{
+    labeled_group_item_template(look, size, move |item, _| content(item))
+}
+
+/// Joined text or icon-and-text faces. The callback receives the label resolved for this render
+/// so custom content can use its title, description and reading direction.
+pub fn labeled_group_item_template<T>(
+    look: &Look,
+    size: crate::RadixSize,
+    content: impl Fn(&T, &ResolvedLabel) -> AnyElement + Send + Sync + 'static,
+) -> ControlGroupItemTemplate<T>
+where
+    T: ControlGroupItemLike + Clone + 'static,
 {
     joined_item_template(look, size, true, content)
 }
@@ -97,10 +117,10 @@ fn joined_item_template<T>(
     look: &Look,
     size: crate::RadixSize,
     text: bool,
-    content: impl Fn(&T) -> AnyElement + Send + Sync + 'static,
+    content: impl Fn(&T, &ResolvedLabel) -> AnyElement + Send + Sync + 'static,
 ) -> ControlGroupItemTemplate<T>
 where
-    T: ControlGroupItemLike + Clone + Send + Sync + 'static,
+    T: ControlGroupItemLike + Clone + 'static,
 {
     let size = match size {
         crate::RadixSize::One => crate::ButtonSize::One,
@@ -110,16 +130,20 @@ where
     let look = look.clone();
     let content = Arc::new(content);
     make_control_group_item_template(move |item, window, cx| {
-        let template = Arc::new(IconGroupToggleTemplate {
-            look: look.clone(),
-            size,
-            text,
-            first: item.index == 0,
-            last: item.index + 1 == item.sibling_count,
-            layout: item.layout,
-        });
+        // Separators, outer corners and focus rings belong to physical edges.
+        let first = item.index == 0;
+        let last = item.index + 1 == item.sibling_count;
+        let (first, last) = if reverse_row(item.layout, cx) {
+            (last, first)
+        } else {
+            (first, last)
+        };
+        let template =
+            Arc::new(IconGroupToggleTemplate { look: look.clone(), size, text, first, last, layout: item.layout });
         let content = content.clone();
-        animated_toggle_button_item_template(template, false, move |item| content(item))(item, window, cx)
+        // The button presenter owns its content for the frame, beyond the borrowed item model.
+        let label = item.label.clone();
+        animated_toggle_button_item_template(template, false, move |item| content(item, &label))(item, window, cx)
     })
 }
 
@@ -232,6 +256,12 @@ mod tests {
     use xgpui_luma::controls::button_family::ButtonFamilyRole;
     use xgpui_luma::theme::InteractionState;
 
+    fn set_rtl(rtl: bool, cx: &mut App) {
+        if rtl {
+            xgpui_luma::infra::popup_placement::set_layout_direction(LayoutDirection::RightToLeft, cx);
+        }
+    }
+
     /// The icon group shell is a bordered surface from `control_group.lss` (`variant icon_group`): a 1px
     /// gray 6 edge and the medium corner, with no drop shadow.
     #[test]
@@ -339,15 +369,66 @@ mod tests {
     }
 
     #[test]
+    fn localized_joined_items_keep_focus_and_follow_the_displayed_row() {
+        use gpui::Focusable;
+        use xgpui_luma::prelude::UiText;
+
+        let mut app = TestAppContext::single();
+        let (view, cx) = app.add_window_view(|window, cx| {
+            window.activate_window();
+            xgpui_luma::key_handling::bind_default_control_keys(cx);
+            let look = Look::built_in();
+            let title = UiText::localized(|cx| match ReadingDirection::of(cx) {
+                LayoutDirection::LeftToRight => "Left".into(),
+                LayoutDirection::RightToLeft => "يسار".into(),
+            });
+            let template = labeled_group_item_template(&look, crate::RadixSize::Two, |_, label| {
+                let title = label.title.clone();
+                div().debug_selector(move || title.to_string()).child(label.title.clone()).into_any_element()
+            });
+            let group = icon_group_builder(&look, "alignment")
+                .items([
+                    ControlGroupItem::new("a").label(title),
+                    ControlGroupItem::new("b").label("B"),
+                    ControlGroupItem::new("c").label("C"),
+                ])
+                .selected("b")
+                .item_template(template)
+                .spawn(cx);
+            group.read(cx).focus_handle(cx).focus(window, cx);
+            Harness { group, changes: 0 }
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("Left").unwrap().left() < cx.debug_bounds("B").unwrap().left());
+        cx.simulate_keystrokes("home right");
+        cx.run_until_parked();
+        cx.update(|_, app| {
+            assert_eq!(view.read(app).group.read(app).active_id().unwrap(), "b");
+            app.set_global(ReadingDirection(|_| LayoutDirection::RightToLeft));
+            app.refresh_windows();
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("يسار").unwrap().left() > cx.debug_bounds("B").unwrap().left());
+        cx.simulate_keystrokes("right");
+        cx.run_until_parked();
+        cx.update(|_, app| {
+            let group = view.read(app).group.read(app);
+            assert_eq!(group.active_id().unwrap(), "a");
+            assert_eq!(group.selected_id().unwrap(), "b");
+        });
+    }
+
+    #[test]
     fn joined_toggle_faces_support_text_and_icons_without_gaps() {
         for mode in [xgpui_luma::theme::ThemeMode::Light, xgpui_luma::theme::ThemeMode::Dark] {
-            for vertical in [false, true] {
+            for (vertical, rtl) in [(false, false), (false, true), (true, false), (true, true)] {
                 for content_kind in 0..3 {
                     let look = Look::built_in();
                     look.set_mode(mode);
                     let mut app = TestAppContext::single();
                     let paint_look = look.clone();
                     let (_, cx) = app.add_window_view(|_, cx| {
+                        set_rtl(rtl, cx);
                         let template = icon_group_item_template(
                             &paint_look,
                             crate::RadixSize::Two,
@@ -382,12 +463,13 @@ mod tests {
                     let a = cx.debug_bounds("joined-a").unwrap();
                     let b = cx.debug_bounds("joined-b").unwrap();
                     let c = cx.debug_bounds("joined-c").unwrap();
+                    let (first, last) = if rtl && !vertical { (c, a) } else { (a, c) };
                     if vertical {
                         assert_eq!(a.bottom(), b.top());
                         assert_eq!(b.bottom(), c.top());
                     } else {
-                        assert_eq!(a.right(), b.left());
-                        assert_eq!(b.right(), c.left());
+                        assert_eq!(first.right(), b.left());
+                        assert_eq!(b.right(), last.left());
                     }
                     if content_kind != 0 {
                         assert!(a.size.width > a.size.height, "text items can grow beyond square icon targets");
@@ -409,9 +491,10 @@ mod tests {
                                 })
                                 .expect("painted toggle face")
                         };
-                        let first = face(a).corner_radii;
+                        let items = [first, b, last].map(|item| item.scale(window.scale_factor()));
+                        let first = face(first).corner_radii;
                         let middle = face(b).corner_radii;
-                        let last = face(c).corner_radii;
+                        let last = face(last).corner_radii;
                         assert_eq!(first.top_left, radius, "first face owns its outer radius");
                         assert_eq!(last.bottom_right, radius, "last face owns its outer radius");
                         assert_eq!(middle.top_left, px(0.0).scale(window.scale_factor()));
@@ -423,7 +506,6 @@ mod tests {
                         let divider = look.resolve_step(ScaleFamily::Gray, 6).hsla();
                         let mut separator_faces = Vec::new();
                         // Item faces only: the group's outer border may share the divider color.
-                        let items = [a, b, c].map(|item| item.scale(window.scale_factor()));
                         for quad in quads.iter().filter(|quad| {
                             quad.border_color == divider
                                 && items.contains(&quad.bounds)
@@ -439,6 +521,7 @@ mod tests {
                             }
                         }
                         assert_eq!(separator_faces.len(), 2, "only adjacent items have separators");
+                        assert!(!separator_faces.contains(&items[2]), "no divider on the outer edge");
                         let tint = look.resolve_step(ScaleFamily::Color, 3).hsla();
                         assert!(
                             quads.iter().any(|quad| quad.background.as_solid().is_some_and(|color| (color.h - tint.h)
@@ -458,7 +541,7 @@ mod tests {
     #[test]
     fn focus_outlines_follow_first_middle_last_and_single_item_corners() {
         use gpui::Focusable;
-        for vertical in [false, true] {
+        for (vertical, rtl) in [(false, false), (false, true), (true, false), (true, true)] {
             for count in 1..=3 {
                 for index in 0..count {
                     let look = Look::built_in();
@@ -466,6 +549,7 @@ mod tests {
                     let mut app = TestAppContext::single();
                     let (_, cx) = app.add_window_view(|window, cx| {
                         window.activate_window();
+                        set_rtl(rtl, cx);
                         let id = ["a", "b", "c"][index];
                         let mut builder = icon_group_builder(&look, "position")
                             .items(["a", "b", "c"].into_iter().take(count).map(ControlGroupItem::new))
@@ -491,8 +575,9 @@ mod tests {
                         let outer = bounds.dilate(width).scale(window.scale_factor());
                         let radius = (px(crate::RadixRadii::DEFAULT.medium) + width).scale(window.scale_factor());
                         let zero = px(0.0).scale(window.scale_factor());
-                        let first = index == 0;
-                        let last = index + 1 == count;
+                        let position = if rtl && !vertical { count - 1 - index } else { index };
+                        let first = position == 0;
+                        let last = position + 1 == count;
                         let expected = gpui::Corners {
                             top_left: if first { radius } else { zero },
                             top_right: if if vertical { first } else { last } {

@@ -1,9 +1,8 @@
 use crate::infra::template::RootModifiers;
 use crate::infra::template::{ModifiedTemplate, RenderModel};
-use crate::style::PartRead;
 use std::sync::{Arc, OnceLock};
 
-use gpui::{App, SharedString, Stateful, div, prelude::*, px};
+use gpui::{App, SharedString, Stateful};
 
 use super::behavior::SelectionItem;
 use super::item_template::ComboBoxItemTemplate;
@@ -93,86 +92,33 @@ impl ComboBoxItemsTemplate for DefaultComboBoxItemsTemplate {
         cx: &mut App,
     ) -> Stateful<gpui::Div> {
         let ComboBoxItemsTemplateHandlers { item_hovers, item_clicks } = handlers;
-        let style = crate::controls::floating_menu::MenuStyle::resolve(&model.menu);
-        let colors = style.row_colors();
-        let typography = style.item().typography(14.0, 20.0);
-
-        let mut root = div()
-            .id((model.menu_id.clone(), 0usize))
-            .relative()
-            .flex()
-            .flex_col()
-            .w_full()
-            .p(px(style.panel().number("padding")));
-        let mut clicks = item_clicks.into_iter();
-
-        for (visible_index, (source_index, hover)) in model.visible_indices.iter().copied().zip(item_hovers).enumerate()
-        {
-            let click = clicks.next();
-            let Some(item) = model.items.get(source_index) else {
-                continue;
+        use super::super::filtered_list::{self, FilteredList};
+        let list = FilteredList {
+            id: model.combobox_id,
+            menu_id: model.menu_id,
+            menu: &model.menu,
+            items: model.items,
+            visible_indices: model.visible_indices,
+            selected_source_index: model.selected_source_index,
+            active_visible_index: model.active_visible_index,
+            enabled: model.enabled,
+            trailing_icon_size: None,
+            open: model.open,
+        };
+        let root = filtered_list::render(list, item_hovers, item_clicks, cx, |row, cx| {
+            let template = model.item_template.as_ref()?;
+            let item = super::item_template::ComboBoxItemRenderModel {
+                combobox_id: model.combobox_id,
+                item: row.item,
+                source_index: row.source_index,
+                visible_index: row.visible_index,
+                selected: row.selected,
+                active: row.active,
+                enabled: row.enabled,
+                open: model.open,
             };
-
-            let enabled_item = model.enabled && item.enabled;
-            let color = if enabled_item {
-                colors.foreground
-            } else {
-                colors.disabled_foreground
-            };
-            let selected = model.selected_source_index == Some(source_index);
-            let active = enabled_item && model.active_visible_index == Some(visible_index);
-            let content = if let Some(item_template) = model.item_template {
-                item_template(
-                    &super::item_template::ComboBoxItemRenderModel {
-                        combobox_id: model.combobox_id,
-                        item,
-                        source_index,
-                        visible_index,
-                        selected,
-                        active,
-                        open: model.open,
-                        enabled: enabled_item,
-                    },
-                    cx,
-                )
-            } else {
-                div().flex_1().child(item.label.clone()).into_any_element()
-            };
-
-            let mut row = div()
-                .id(("row", visible_index))
-                .flex()
-                .items_center()
-                .min_h(px(style.item().number("height")))
-                .px(px(style.item().number("padding_x")))
-                .rounded(px(style.item_radius()))
-                .text_color(color)
-                .text_size(px(typography.size))
-                .line_height(px(typography.line_height))
-                .font_weight(typography.weight)
-                .child(content);
-
-            if enabled_item {
-                row = row.cursor_pointer().on_hover(hover).hover({
-                    let hover_background = colors.hover_background;
-                    let hover_foreground = colors.hover_foreground;
-                    move |style| style.bg(hover_background).text_color(hover_foreground)
-                });
-
-                if active {
-                    row = row.bg(colors.hover_background).text_color(colors.hover_foreground);
-                }
-
-                if let Some(click) = click {
-                    row = row.on_click(click);
-                }
-            } else {
-                row = crate::style::fade(row, style.disabled_opacity());
-            }
-
-            root = root.child(row);
-        }
-
+            Some(template(&item, cx))
+        });
         self.modifiers.apply(root, model)
     }
 }

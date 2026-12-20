@@ -113,7 +113,7 @@ impl ParleyTextField {
         self.configure(|inner| inner.value(value))
     }
 
-    pub fn placeholder(self, placeholder: impl Into<SharedString>) -> Self {
+    pub fn placeholder(self, placeholder: impl Into<xgpui_luma::prelude::UiText>) -> Self {
         self.configure(|inner| inner.placeholder(placeholder))
     }
 
@@ -161,7 +161,7 @@ impl ParleyTextField {
         self.configure(|inner| inner.allow_tab_character(allow))
     }
 
-    pub fn aria_label(self, label: impl Into<SharedString>) -> Self {
+    pub fn aria_label(self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
         self.configure(|inner| inner.aria_label(label))
     }
 

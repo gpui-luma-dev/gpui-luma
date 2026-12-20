@@ -3,9 +3,7 @@
 use std::sync::Arc;
 use gpui::{Context, SharedString, prelude::*};
 use xgpui_luma::controls::control_group::{ControlGroupItem, ControlGroupItemLike};
-use xgpui_luma::controls::radio_group::{
-    RadioGroupBuilder, RadioGroupLayout, RadioGroupTemplate, radio_group_buttons_template_with,
-};
+use xgpui_luma::controls::radio_group::{RadioGroupBuilder, RadioGroupTemplate, radio_group_buttons_template_with};
 use crate::{Look, Paint, RadioSize, RadioVariant};
 use crate::look::resolve_look;
 
@@ -15,7 +13,6 @@ pub fn radio_group_template<T: ControlGroupItemLike + 'static>(
     variant: RadioVariant,
     paint: Paint,
     size: RadioSize,
-    layout: RadioGroupLayout,
 ) -> RadioGroupTemplate<T> {
     let radio = crate::radio::styled_radio_template(look, variant, paint, size).with_modifier(|element, model| {
         let selector = model.id.to_string();
@@ -24,7 +21,6 @@ pub fn radio_group_template<T: ControlGroupItemLike + 'static>(
     radio_group_buttons_template_with(
         xgpui_luma::style::StyleBinding::new("radio_group", crate::textfield::live_source(look)),
         Arc::new(radio),
-        layout,
     )
 }
 
@@ -36,7 +32,6 @@ pub struct RadioGroup<T: ControlGroupItemLike + 'static = ControlGroupItem> {
     variant: RadioVariant,
     paint: Paint,
     size: RadioSize,
-    layout: RadioGroupLayout,
     builder: RadioGroupBuilder<T>,
 }
 
@@ -161,7 +156,6 @@ impl<T: ControlGroupItemLike + 'static> RadioGroup<T> {
             variant: RadioVariant::default(),
             paint: Paint::accent(),
             size: RadioSize::default(),
-            layout: RadioGroupLayout::Vertical,
             builder: xgpui_luma::controls::radio_group::new(id).selection_follows_active(true),
         }
     }
@@ -182,10 +176,15 @@ impl<T: ControlGroupItemLike + 'static> RadioGroup<T> {
         self
     }
     pub fn horizontal(mut self) -> Self {
-        self.layout = RadioGroupLayout::Horizontal;
         self.builder = self.builder.horizontal();
         self
     }
+    /// Set the accessible name of the group.
+    pub fn aria_label(mut self, name: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.builder = self.builder.aria_label(name);
+        self
+    }
+
     pub fn items(mut self, items: impl IntoIterator<Item = T>) -> Self {
         self.builder = self.builder.items(items);
         self
@@ -205,7 +204,7 @@ impl<T: ControlGroupItemLike + 'static> RadioGroup<T> {
             self.builder
                 .stylesheet(&look.stylesheet_snapshot())
                 .motion_defaults(look.motion_defaults().control_group)
-                .template(radio_group_template(&look, self.variant, self.paint, self.size, self.layout))
+                .template(radio_group_template(&look, self.variant, self.paint, self.size))
                 .spawn(cx)
         };
         callbacks.bind(&control, cx);
@@ -294,7 +293,7 @@ mod tests {
                             div()
                                 .id(item.item.id().clone())
                                 .debug_selector(move || selector.clone())
-                                .child(item.item.label().clone())
+                                .child(item.label.title.clone())
                         },
                     )),
                     cx,

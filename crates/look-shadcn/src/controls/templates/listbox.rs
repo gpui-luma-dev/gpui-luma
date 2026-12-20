@@ -28,7 +28,6 @@ impl ListBoxTemplate for ShadcnListBoxTemplate {
             .render(cx)
             .debug_selector(|| format!("{}-surface", model.id))
             .relative()
-            .aria_label(model.label)
     }
     fn render_row(&self, model: &ListBoxRowRenderModel, _: &mut App) -> Stateful<Div> {
         self.look.listbox_row(model.id.clone(), model.state, model.focus_visible)

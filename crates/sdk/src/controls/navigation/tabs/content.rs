@@ -131,6 +131,14 @@ impl Render for TabsBody {
                         tabs.group.read(cx).focus_handle(cx),
                     )
                 });
+            if content.is_some() {
+                let name = active_id
+                    .as_ref()
+                    .and_then(|id| tabs.read(cx).items().iter().find(|item| item.id() == id))
+                    .map(|item| item.panel_name(cx))
+                    .filter(|name| !name.is_empty());
+                root = root.role(gpui::Role::TabPanel).when_some(name, |panel, name| panel.aria_label(name));
+            }
             // Animation frames invalidate the body slot, never the navigation owner.
             if animating {
                 cx.on_next_frame(window, |_, _, cx| cx.notify());
@@ -450,6 +458,17 @@ mod tests {
             cx.simulate_click(bounds.center(), Default::default());
             cx.run_until_parked();
             assert_eq!(selection_events(), vec![("reactivate", "two".into()), ("activate", "two".into())]);
+            events.borrow_mut().clear();
+            cx.update(|window, cx| {
+                let group = tabs.read(cx).group.clone();
+                group.update(cx, |group, cx| {
+                    for id in ["one", "disabled", "removed"] {
+                        group.accessible_tab_click(&id.into(), window, cx);
+                    }
+                });
+            });
+            cx.run_until_parked();
+            assert_eq!(selection_events(), vec![("change", "one".into()), ("activate", "one".into())]);
             events.borrow_mut().clear();
             // Programmatic selection must also move the keyboard navigation anchor.
             cx.update(|window, cx| {

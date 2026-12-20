@@ -24,6 +24,7 @@ pub struct Checkbox {
     size: CheckboxSize,
     radius: Radius,
     checked: bool,
+    aria_label: Option<xgpui_luma::prelude::UiText>,
     enabled: bool,
     tab_stop: bool,
     compact: bool,
@@ -96,6 +97,7 @@ impl Checkbox {
             size: CheckboxSize::default(),
             radius: Radius::default(),
             checked: false,
+            aria_label: None,
             enabled: true,
             tab_stop: true,
             compact: false,
@@ -172,6 +174,12 @@ impl Checkbox {
         self.with_data(checked)
     }
 
+    /// Name the choice independently of its visible content.
+    pub fn aria_label(mut self, name: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.aria_label = Some(name.into());
+        self
+    }
+
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self
@@ -228,6 +236,9 @@ impl Checkbox {
             .tab_stop(self.tab_stop)
             .motion_enabled(self.motion_enabled)
             .with_callbacks(self.callbacks);
+        if let Some(name) = self.aria_label {
+            builder = builder.aria_label(name);
+        }
         if let Some(transition) = self.transition {
             builder = builder.transition(transition);
         }

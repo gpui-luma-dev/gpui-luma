@@ -1,19 +1,19 @@
-//! The SDK toggle group on the design surface page (issue #409): the SDK control group with SDK toggle faces
-//! (there is no separate SDK toggle group type). The page is about the group: its states are the group's own
-//! (`disabled`, keyboard focus), while hover, press and selection belong to the items and are tried live in Test.
+//! The Toggle Group workspace uses the SDK Icon Group preset with text or icon faces.
+//! Design shows group states. Test exercises hover, press and selection on individual items.
 //! The frame is `control_group.lss`; the faces are `toggle.lss`, in its own inspector.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{AnyElement, AnyView, App, Context, SharedString, Subscription, Window, prelude::*};
+use gpui::{AnyElement, AnyView, App, Context, SharedString, Subscription, Window, div, prelude::*, px};
 use xgpui_luma::controls::button::{ButtonTemplate, StyledButtonTemplate};
 use xgpui_luma::controls::control_group::{
-    self, ControlGroup, ControlGroupEvent, ControlGroupItem, ControlGroupItemState, ControlGroupItemTemplate,
-    ControlGroupLayout, ControlGroupTemplate, ControlSelectionMode, StyledControlGroupTheme,
+    self, ControlGroup, ControlGroupEvent, ControlGroupItem, ControlGroupItemLike, ControlGroupItemState,
+    ControlGroupItemTemplate, ControlGroupLayout, ControlGroupTemplate, ControlSelectionMode, StyledControlGroupTheme,
     ThemedControlGroupTemplate, animated_toggle_button_item_template, resolve_control_group,
 };
+use xgpui_luma::controls::icon_group;
 use xgpui_luma::controls::switch::Switch;
 use xgpui_luma::controls::toggle::{ToggleData, default_toggle_template};
 use xgpui_luma::style::PartRead;
@@ -21,7 +21,9 @@ use xgpui_luma::style::lss::Theme;
 use xgpui_luma::style::{StyleBinding, ThemeSource};
 use xgpui_luma::theme::MetricTokens;
 
-use super::group_surface::{self, StillGroup};
+use super::choice_labels::{language_picker, messages::*};
+use crate::lab_controls::{Choice, labels};
+use super::group_surface::{self, AlignmentContent, StillGroup};
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
 use crate::theme::Look;
@@ -33,22 +35,40 @@ const SELECTED: &str = "center";
 #[derive(Clone)]
 struct Setup {
     icons: bool,
-    vertical: bool,
+    details: bool,
     disabled_item: bool,
     theme: Option<Theme>,
     pinned: Option<StateSet>,
 }
 
 impl Setup {
+    fn items(&self) -> [ControlGroupItem; 3] {
+        let content = if self.icons {
+            AlignmentContent::Icons
+        } else if self.details {
+            AlignmentContent::LabelWithDescription
+        } else {
+            AlignmentContent::Label
+        };
+        group_surface::alignment_items(content, self.disabled_item)
+    }
+
     /// The SDK toggle face from `theme` (the SDK's own until the page binds one), with a label or an icon.
     fn item_template(&self, theme: Option<&Theme>) -> ControlGroupItemTemplate<ControlGroupItem> {
         let face: Arc<dyn ButtonTemplate<ToggleData>> = match theme.cloned() {
             Some(theme) => Arc::new(StyledButtonTemplate::<ToggleData>::live(Arc::new(move || theme.clone()))),
             None => default_toggle_template(),
         };
-        let icons = self.icons;
-        animated_toggle_button_item_template(face, false, move |item: &ControlGroupItem| {
-            group_surface::content(item, icons)
+        if self.icons {
+            return animated_toggle_button_item_template(face, false, group_surface::alignment_icon);
+        }
+        let labeled = control_group::labeled_toggle_button_item_template::<ControlGroupItem>(face);
+        Arc::new(move |item, window, cx| {
+            let id = item.item.id().clone();
+            div()
+                .debug_selector(move || format!("group-item-{id}"))
+                .child(labeled(item, window, cx))
+                .into_any_element()
         })
     }
 }
@@ -96,33 +116,37 @@ pub(super) struct ToggleGroupSurface {
     /// Single · Multiple, Horizontal · Vertical, Text · Icons.
     pickers: [ControlGroup<ControlGroupItem>; 3],
     disabled_item: Switch,
+    language: Choice,
+    details: Choice,
 }
 
 impl ToggleGroupSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let language = language_picker("toggle-group", look, cx);
         let setup = Rc::new(RefCell::new(Setup {
+            details: false,
             icons: false,
-            vertical: false,
             disabled_item: false,
             theme: None,
             pinned: None,
         }));
         let initial = setup.borrow().clone();
-        let group = control_group::new("workshop-sdk-toggle-group")
+        let group = icon_group::new("workshop-sdk-toggle-group")
             .horizontal()
             .item_template(initial.item_template(None))
-            .items(group_surface::items(initial.disabled_item))
+            .aria_label(msg_alignment())
+            .items(initial.items())
             .multiple()
             .independent_toggles(true)
             .selected_ids([SELECTED])
             .spawn(cx);
-        // A change to the setup, put on the live group.
+        // Only content and availability changes replace the group's items.
         let change = {
             let (setup, group) = (setup.clone(), group.clone());
             Rc::new(move |edit: &dyn Fn(&mut Setup), cx: &mut App| {
                 edit(&mut setup.borrow_mut());
                 let setup = setup.borrow().clone();
-                group.update(cx, |group, cx| group.set_items(group_surface::items(setup.disabled_item), cx));
+                group.update(cx, |group, cx| group.set_items(setup.items(), cx));
                 apply(&setup, &group, cx);
             })
         };
@@ -145,7 +169,7 @@ impl ToggleGroupSurface {
             )
         };
         let layout = {
-            let (group, change) = (group.clone(), change.clone());
+            let group = group.clone();
             group_surface::picker(
                 look,
                 "workshop-surface-toggle-group-layout",
@@ -160,7 +184,6 @@ impl ToggleGroupSurface {
                         ControlGroupLayout::Horizontal
                     };
                     group.update(cx, |group, cx| group.set_layout(layout, cx));
-                    change(&|setup| setup.vertical = vertical, cx);
                 },
             )
         };
@@ -178,13 +201,28 @@ impl ToggleGroupSurface {
                 },
             )
         };
+        let details = {
+            let change = change.clone();
+            Choice::new(
+                "toggle-group-details",
+                "Content",
+                look,
+                labels(&["Label", "Label + description"]),
+                0,
+                cx,
+                move |_, index, cx| {
+                    change(&|setup| setup.details = index == 1, cx);
+                    cx.notify();
+                },
+            )
+        };
         let disabled_item = group_surface::disabled_item_switch(
             look,
             "workshop-surface-toggle-group-disabled-item",
             cx,
             move |on, cx| change(&|setup| setup.disabled_item = on, cx),
         );
-        Box::new(Self { group, setup, pickers: [mode, layout, content], disabled_item })
+        Box::new(Self { group, setup, pickers: [mode, layout, content], disabled_item, language, details })
     }
 
     /// The live group, for tests.
@@ -252,24 +290,32 @@ impl SurfaceControl for ToggleGroupSurface {
             id,
             states,
             disabled_item: setup.disabled_item,
-            layout: if setup.vertical {
-                ControlGroupLayout::Vertical
-            } else {
-                ControlGroupLayout::Horizontal
-            },
             live: &self.group,
-            item_template: setup.item_template(Some(theme)),
+            item_template: Some(setup.item_template(Some(theme))),
             template: frame_template(theme, None),
         }
         .draw(window, cx)
     }
 
     fn options(&self) -> Option<AnyElement> {
-        Some(group_surface::options_row(
-            &self.pickers,
-            "workshop-surface-toggle-group-disabled-item",
-            &self.disabled_item,
-        ))
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(10.))
+                .child(self.language.clone())
+                .child(group_surface::options_row(
+                    &self.pickers,
+                    "workshop-surface-toggle-group-disabled-item",
+                    &self.disabled_item,
+                ))
+                .into_any_element(),
+        )
+    }
+
+    fn design_options(&self) -> Option<AnyElement> {
+        (!self.setup.borrow().icons).then(|| self.details.clone().into_any_element())
     }
 
     #[cfg(all(test, feature = "test-support"))]
@@ -286,6 +332,115 @@ mod tests {
     use crate::workshop::surface_page::WorkMode;
     use crate::workshop::tests_support::open_surface;
 
+    fn click(cx: &mut gpui::VisualTestContext, id: &'static str) {
+        let at = cx.debug_bounds(id).unwrap_or_else(|| panic!("{id} is drawn")).center();
+        cx.simulate_click(at, gpui::Modifiers::none());
+        cx.run_until_parked();
+    }
+
+    #[test]
+    fn descriptions_fit_the_horizontal_group_in_both_languages() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "toggle-group");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+        let (language, details) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<ToggleGroupSurface>().unwrap();
+            (surface.language.clone(), surface.details.clone())
+        });
+        cx.update(|_, cx| details.select(1, cx));
+        for locale in [0, 1] {
+            cx.update(|_, cx| language.select(locale, cx));
+            cx.run_until_parked();
+            let [left, center, right] = ["group-item-left", "group-item-center", "group-item-right"]
+                .map(|id| cx.debug_bounds(id).unwrap().size);
+            assert_eq!(left.height, center.height, "{locale}: {left:?}, {center:?}");
+            assert_eq!(right.height, center.height, "{locale}: {right:?}, {center:?}");
+        }
+    }
+
+    #[test]
+    fn language_changes_mirror_the_row_and_preserve_focus_and_selection() {
+        for icons in [false, true] {
+            check_group_navigation(icons);
+        }
+    }
+
+    fn check_group_navigation(icons: bool) {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "toggle-group");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (group, language, details) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<ToggleGroupSurface>().unwrap();
+            (surface.group(), surface.language.clone(), surface.details.clone())
+        });
+        let text_option = "workshop-surface-toggle-group-content-text";
+        let icon_option = "workshop-surface-toggle-group-content-icons";
+        assert!(cx.debug_bounds(text_option).unwrap().left() < cx.debug_bounds(icon_option).unwrap().left());
+        if icons {
+            click(cx, icon_option);
+            cx.update(|_, cx| assert_eq!(group.read(cx).items()[0].accessible_name(cx).as_deref(), Some("Left")));
+        }
+        let left = "group-item-left";
+        let right = "group-item-right";
+        let active = |cx: &mut gpui::VisualTestContext| cx.update(|_, cx| group.read(cx).active_id().unwrap().clone());
+        let focus = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|window, cx| group.read(cx).focus_handle(cx).focus(window, cx));
+            cx.run_until_parked();
+        };
+        assert!(cx.debug_bounds(left).unwrap().left() < cx.debug_bounds(right).unwrap().left());
+        focus(cx);
+        cx.simulate_keystrokes("home right right");
+        cx.run_until_parked();
+        assert_eq!(active(cx), "right");
+        cx.update(|_, cx| language.select(1, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds(left).unwrap().left() > cx.debug_bounds(right).unwrap().left());
+        assert!(cx.debug_bounds(text_option).unwrap().left() > cx.debug_bounds(icon_option).unwrap().left());
+        cx.update(|window, cx| {
+            if icons {
+                let item = &group.read(cx).items()[0];
+                assert_eq!(item.accessible_name(cx).as_deref(), Some("يسار"));
+                assert!(item.resolve_label(cx).title.is_empty());
+            }
+            assert!(group.read(cx).focus_handle(cx).is_focused(window));
+            assert_eq!(group.read(cx).selected_id().unwrap(), SELECTED);
+        });
+        for (key, expected) in
+            [("right", "center"), ("right", "left"), ("left", "center"), ("end", "right"), ("home", "left")]
+        {
+            cx.simulate_keystrokes(key);
+            cx.run_until_parked();
+            assert_eq!(active(cx), expected, "{key}");
+        }
+        click(cx, "workshop-surface-toggle-group-disabled-item");
+        focus(cx);
+        cx.simulate_keystrokes("home right");
+        cx.run_until_parked();
+        assert_eq!(active(cx), "center", "wrap past the disabled item");
+        click(cx, "workshop-surface-toggle-group-layout-vertical");
+        focus(cx);
+        cx.simulate_keystrokes("home down");
+        cx.run_until_parked();
+        assert_eq!(active(cx), "center");
+        cx.simulate_keystrokes("up");
+        cx.run_until_parked();
+        assert_eq!(active(cx), "left");
+        if icons {
+            cx.simulate_keystrokes("space");
+            cx.run_until_parked();
+            cx.update(|_, cx| assert!(group.read(cx).selected_ids().iter().any(|id| id == "left")));
+            return;
+        }
+        side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+        cx.run_until_parked();
+        let title = cx.debug_bounds(left).unwrap();
+        cx.update(|_, cx| details.select(1, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds(left).unwrap().size.height > title.size.height);
+        assert_eq!(cx.debug_bounds(left).unwrap().right(), cx.debug_bounds(right).unwrap().right());
+    }
+
     #[test]
     fn the_toggle_group_page_shows_the_groups_states_and_options() {
         let mut app = TestAppContext::single();
@@ -294,11 +449,6 @@ mod tests {
         assert!(cx.debug_bounds("workshop-surface-stylesheets").is_some(), "a tab per composed stylesheet");
         let group =
             cx.update(|_, cx| side.read(cx).control_as::<ToggleGroupSurface>().expect("a toggle group").group());
-        let click = |cx: &mut gpui::VisualTestContext, id: &'static str| {
-            let at = cx.debug_bounds(id).unwrap_or_else(|| panic!("{id} is drawn")).center();
-            cx.simulate_click(at, gpui::Modifiers::none());
-            cx.run_until_parked();
-        };
 
         // The matrix is the group's states only.
         let (columns, rows) = cx.update(|_, cx| side.read(cx).matrix_labels());

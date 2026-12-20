@@ -7,6 +7,14 @@ listbox {
   /// The insertion marker, and the outline over the surface while a drag can drop there.
   drag_marker: color = palette.focus.ring
 
+  /// Optional label content for rows that use the SDK label layout.
+  description_gap: length = 2
+  part description {
+    font_size = typography.text.caption.size
+    line_height = typography.text.caption.line_height
+    opacity = 0.75
+  }
+
   /// The surface.
   part root {
     background   = palette.form.input.background

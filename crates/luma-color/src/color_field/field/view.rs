@@ -408,9 +408,11 @@ impl RenderOnce for ColorField {
 
         let root = div()
             .id(state.id.clone())
-            .track_focus(&focus_handle)
-            .on_key_down(window.listener_for(&state_entity, ColorFieldState::handle_key_down))
-            .on_key_up(window.listener_for(&state_entity, ColorFieldState::handle_key_up))
+            .when(!layout.disabled, |root| {
+                root.track_focus(&focus_handle)
+                    .on_key_down(window.listener_for(&state_entity, ColorFieldState::handle_key_down))
+                    .on_key_up(window.listener_for(&state_entity, ColorFieldState::handle_key_up))
+            })
             .size_full()
             .relative()
             .when(layout.disabled, |this| this.cursor_not_allowed())
@@ -510,6 +512,7 @@ impl RenderOnce for ColorField {
                 },
             );
 
+        let root = state.accessible_root(root, &state_entity, cx);
         let root = if layout.disabled {
             root
         } else {

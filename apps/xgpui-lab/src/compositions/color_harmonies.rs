@@ -15,6 +15,7 @@ use super::template::{color_caption, composition_screen, control_hero};
 pub struct ColorHarmoniesControlExposition {
     look: Arc<Look>,
     state: Entity<ColorHarmoniesDemo>,
+    language: crate::lab_controls::Choice,
     event_stream: Entity<ControlEventStream>,
     _subscriptions: Vec<Subscription>,
 }
@@ -23,6 +24,7 @@ impl ColorHarmoniesControlExposition {
     pub fn new(cx: &mut Context<Self>, look: Arc<Look>) -> Self {
         xgpui_luma::theme::observe_theme_revision(cx, |this, cx| this.sync_look(this.look.clone(), cx)).detach();
 
+        let language = crate::language::language_picker("color-harmonies", &look, cx);
         let state = cx.new(|cx| ColorHarmoniesDemo::new(look.clone(), cx));
 
         let event_stream = cx.new(|cx| {
@@ -36,7 +38,7 @@ impl ColorHarmoniesControlExposition {
 
         let subscriptions = wire_harmonies_events(&state, &event_stream, cx);
 
-        Self { look, state, event_stream, _subscriptions: subscriptions }
+        Self { look, state, language, event_stream, _subscriptions: subscriptions }
     }
 
     pub fn sync_look(&mut self, look: Arc<Look>, cx: &mut Context<Self>) {
@@ -58,6 +60,7 @@ impl Render for ColorHarmoniesControlExposition {
             &self.event_stream,
             cx,
         )
+        .control(self.language.clone())
         .hero(control_hero(&self.look, ColorHarmoniesDemo::card_width(), self.state.clone()))
         .caption(color_caption(color))
     }
@@ -87,4 +90,51 @@ fn wire_harmonies_events(
             }
         }),
     ]
+}
+
+#[cfg(all(test, feature = "test-support"))]
+mod tests {
+    use super::*;
+    use gpui::{Focusable, TestAppContext, px};
+    use xgpui_luma_l10n::L10nExt;
+    use crate::language::messages::msg_harmony_combination;
+
+    #[test]
+    fn harmonies_wraps_the_caption_and_keeps_the_edited_color_on_language_change() {
+        let mut app = TestAppContext::single();
+        app.update(|cx| {
+            xgpui_luma::init(cx).unwrap();
+            xgpui_luma::key_handling::bind_default_control_keys(cx);
+        });
+        let (page, cx) = app.add_window_view(|window, cx| {
+            window.activate_window();
+            ColorHarmoniesControlExposition::new(cx, Arc::new(Look::built_in()))
+        });
+        cx.run_until_parked();
+        let (language, state) = page.read_with(cx, |p, _| (p.language.clone(), p.state.clone()));
+        let (ring, original) = state.read_with(cx, |demo, _| (demo.lightness_ring(), demo.color()));
+        cx.update(|window, cx| ring.read(cx).focus_handle(cx).focus(window, cx));
+        cx.simulate_keystrokes("right");
+        cx.run_until_parked();
+        let edited = state.read_with(cx, |demo, _| demo.color());
+        assert_ne!(original, edited);
+        for (index, title) in [(0, "Color combination"), (1, "توليفة الألوان"), (0, "Color combination")] {
+            cx.update(|_, cx| language.select(index, cx));
+            cx.run_until_parked();
+            let field = cx.debug_bounds("harmony-base-field").unwrap();
+            let row = cx.debug_bounds("harmony-color-row").unwrap();
+            let swatch = cx.debug_bounds("harmony-base-swatch").unwrap();
+            assert!(
+                row.top() - field.top()
+                    > px(xgpui_luma::theme::LumaTypography::default().text.caption.line_height * 2. - 1.),
+                "{field:?} {row:?}"
+            );
+            assert_eq!(swatch.center().x > row.center().x, index == 1);
+            cx.update(|window, cx| {
+                assert_eq!(cx.tr_message(msg_harmony_combination()).as_ref(), title);
+                assert_eq!(state.read(cx).color(), edited);
+                assert!(ring.read(cx).focus_handle(cx).is_focused(window));
+            });
+        }
+    }
 }

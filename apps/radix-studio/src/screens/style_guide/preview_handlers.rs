@@ -32,6 +32,7 @@ fn noop_textfield_drag(_: &DragMoveEvent<TextFieldDrag>, _: &mut Window, _: &mut
 
 pub fn textfield_handlers() -> TextFieldTemplateHandlers {
     TextFieldTemplateHandlers {
+        editor: None,
         hover: Box::new(noop_hover) as TextFieldHoverHandler,
         mouse_down: Box::new(noop_mouse_down) as TextFieldMouseDownHandler,
         mouse_move: Box::new(noop_mouse_move) as TextFieldMouseMoveHandler,
@@ -45,6 +46,7 @@ pub fn textfield_handlers() -> TextFieldTemplateHandlers {
 
 pub fn textarea_handlers() -> TextAreaTemplateHandlers {
     TextAreaTemplateHandlers {
+        content: None,
         hover: Box::new(noop_hover) as TextAreaHoverHandler,
         mouse_down: Box::new(noop_mouse_down) as TextAreaMouseDownHandler,
         mouse_move: Box::new(noop_mouse_move) as TextAreaMouseMoveHandler,
@@ -123,6 +125,7 @@ pub fn pager_handlers() -> xgpui_luma::controls::pager::PagerTemplateHandlers {
 
 pub fn dock_splitter_handlers() -> xgpui_luma::controls::dock_splitter::DockSplitterTemplateHandlers {
     xgpui_luma::controls::dock_splitter::DockSplitterTemplateHandlers {
+        set_value: std::rc::Rc::new(|_, _, _| {}),
         hover: Box::new(noop_hover),
         mouse_down: Box::new(noop_mouse_down),
         mouse_up: Box::new(noop_mouse_up),
@@ -132,6 +135,8 @@ pub fn dock_splitter_handlers() -> xgpui_luma::controls::dock_splitter::DockSpli
 }
 pub fn split_view_handlers() -> xgpui_luma::controls::split_view::SplitViewTemplateHandlers {
     xgpui_luma::controls::split_view::SplitViewTemplateHandlers {
+        available_width: std::rc::Rc::new(|_, _, _| {}),
+        separator_resize: std::rc::Rc::new(|_, _, _| {}),
         separator_hover: Box::new(noop_hover),
         separator_mouse_down: Box::new(noop_mouse_down),
         separator_click: Box::new(noop_click),

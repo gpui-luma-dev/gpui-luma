@@ -1,5 +1,4 @@
 use xgpui_luma::controls::button;
-use xgpui_luma::prelude::HasPresenter;
 use xgpui_luma::motion::{Transition, Easing};
 use std::time::Duration;
 

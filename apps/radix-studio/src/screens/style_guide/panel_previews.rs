@@ -64,6 +64,7 @@ impl Previews {
                     for variant in 0..kind.rows().len() {
                         grid = grid.child(
                             self.sample(
+                                cx,
                                 &fork,
                                 Cell {
                                     kind,
@@ -103,6 +104,7 @@ impl Previews {
                         };
                         grid = grid.child(
                             self.sample(
+                                cx,
                                 look,
                                 Cell {
                                     kind,
@@ -125,7 +127,7 @@ impl Previews {
         }
         preview_tabbed(tabs, border, grid.into_any_element())
     }
-    fn sample(&self, look: &Look, cell: Cell) -> AnyElement {
+    fn sample(&self, cx: &App, look: &Look, cell: Cell) -> AnyElement {
         let selector = format!("guide-{}-{}", cell.kind.key(), cell.id);
         let id = SharedString::from(selector.clone());
         let fg = look.resolve_role(SemanticRole::Foreground).hsla();
@@ -154,7 +156,7 @@ impl Previews {
             state.open(edge, self.focus.clone());
             state.set_resize_handle_hovered(cell.state.hovered);
             if cell.state.pressed {
-                state.begin_resize(gpui::point(px(0.0), px(0.0)), edge);
+                state.begin_resize(gpui::point(px(0.0), px(0.0)), gpui::size(px(160.), px(96.)), cx);
             }
             let content_selector = format!("{id}-content");
             radix::render_slide_panel_surface(
@@ -173,6 +175,7 @@ impl Previews {
                     .into_any_element(),
                 preview_handlers::slide_panel_handlers(),
                 preview_handlers::slide_panel_resize_handlers(),
+                cx,
             )
         };
         div()
@@ -215,6 +218,8 @@ fn panels(look: &Look, id: &SharedString, cell: &Cell) -> AnyElement {
     let seam = (extent - 2.0 * resolved.number("border_width")) / 2.0;
     let sizes = [seam, seam];
     let model = ResizablePanelsRenderModel {
+        reversed: false,
+        handles: Vec::new(),
         id,
         orientation,
         frame_width: Some(px(160.0)),

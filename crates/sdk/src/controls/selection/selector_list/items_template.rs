@@ -7,10 +7,12 @@ use gpui::{
     prelude::*, px,
 };
 use crate::infra::icon::{IconSource, render_icon_source};
+use super::super::accessibility;
 use super::item_template::{SelectorItemRenderModel, SelectorItemTemplate};
 use super::model::{SelectorItemLike, SelectorPath};
 use crate::infra::state::ControlFocusState;
 use crate::style::PartRead;
+use crate::style::lss::{InlinePosition, Prop};
 use crate::theme::LumaTextStyle;
 
 /// The panel a selector opens: `source`'s `floating_menu.lss`, placed by its `popover.lss` (#397, #433). The menu
@@ -179,32 +181,25 @@ where
         let SelectorItemsTemplateHandlers { item_hovers, item_mouse_downs, item_clicks, scroll_wheel, popup_geometry } =
             handlers;
         let style = crate::controls::floating_menu::MenuStyle::resolve(&model.menu);
-        let (panel, item_part) = (style.panel(), style.item());
+        let panel = style.panel();
         let colors = style.row_colors();
         let (padding, border_width) = (panel.number("padding"), panel.number("border_width"));
-        let item_gap = item_part.number("gap");
+        let check_left = panel.get(Prop::new("checkmark_position")) == Some(InlinePosition::Left);
         let content_max_height = (model.max_height - px((padding + border_width) * 2.0)).max(px(0.0));
         let mut rows = div().relative().flex().flex_col().w_full();
 
         if let Some(report) = popup_geometry {
             let alignment_index =
-                model.selected_index.or_else(|| model.items.iter().position(|item| item.is_enabled()));
+                model.selected_index.or_else(|| model.items.iter().position(|item| item.is_enabled())).unwrap_or(0);
             let inset = px(padding + border_width);
             let scroll = model.scroll_handle.cloned();
             let item_count = model.items.len();
             rows = rows.on_children_prepainted(move |bounds, window, cx| {
                 // GPUI stores child bounds in the handle instead of passing them
                 // to this listener when the viewport tracks a scroll handle.
-                let bounds = if bounds.is_empty() {
-                    scroll
-                        .as_ref()
-                        .map(|handle| (0..item_count).filter_map(|index| handle.bounds_for_item(index)).collect())
-                        .unwrap_or_default()
-                } else {
-                    bounds
-                };
+                let at = |index| bounds.get(index).copied().or_else(|| scroll.as_ref()?.bounds_for_item(index));
                 if let (Some(first), Some(last), Some(row)) =
-                    (bounds.first(), bounds.last(), alignment_index.and_then(|index| bounds.get(index)))
+                    (at(0), at(item_count.saturating_sub(1)), at(alignment_index))
                 {
                     report(
                         &SelectorPopupGeometry {
@@ -219,7 +214,11 @@ where
             });
         }
 
-        let mut rows = rows.id("rows");
+        let active_index = model.active_path.and_then(|SelectorPath::Item(index)| {
+            (model.enabled && model.items.get(index)?.is_enabled()).then_some(index)
+        });
+        let open = model.open;
+        let mut rows = accessibility::listbox(rows.id("rows"), model.items.len(), open, active_index);
 
         if model.scrolling {
             rows = rows.max_h(content_max_height).overflow_y_scroll();
@@ -242,7 +241,8 @@ where
                 colors.disabled_foreground
             };
             let selected = model.selected_index == Some(index);
-            let active = model.active_path.is_some_and(|path| path.is_item(index));
+            let active = active_index == Some(index);
+            let label = item.resolve_label(cx);
             let content = if let Some(item_template) = model.item_template {
                 let item_model = SelectorItemRenderModel {
                     selector_id: model.selector_id,
@@ -255,19 +255,31 @@ where
                 };
                 item_template(&item_model, cx)
             } else {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(item_gap))
-                    .child(div().flex_1().child(item.label().clone()))
-                    .into_any_element()
+                style.selector_label(&label, model.selector_id, index).into_any_element()
             };
 
             let mut row = style
                 .row(div().id((item.id().clone(), 0usize)), color)
                 .flex_shrink_0()
-                .child(div().flex_1().child(content))
-                .child(render_selection_checkmark(selected, color, style.icon_size(), model.selection_icon));
+                .when(check_left, |row| row.flex_row_reverse())
+                .child(div().flex_1().min_w(px(0.)).child(content))
+                .child(
+                    div()
+                        .flex_none()
+                        .debug_selector(|| format!("{}-check-{index}", model.selector_id))
+                        .child(render_selection_checkmark(selected, color, style.icon_size(), model.selection_icon)),
+                );
+
+            if open {
+                row = accessibility::option(
+                    row,
+                    label,
+                    index,
+                    selected,
+                    model.enabled && enabled_item,
+                    active && model.focus.focused,
+                );
+            }
 
             if enabled_item {
                 row = row.cursor_pointer().on_hover(hover).hover({
@@ -286,8 +298,8 @@ where
                     });
                 }
 
-                if let Some(click) = click {
-                    row = row.on_click(click);
+                if let Some(click) = click.filter(|_| model.enabled && open) {
+                    row = accessibility::option_click(row, click);
                 }
             } else {
                 row = crate::style::fade(row, style.disabled_opacity());
@@ -353,7 +365,12 @@ where
     Arc::new(ModifiedTemplate::new(template, Box::new(modifier)))
 }
 
-fn render_selection_checkmark(selected: bool, color: gpui::Hsla, size: f32, icon: &IconSource) -> AnyElement {
+pub(crate) fn render_selection_checkmark(
+    selected: bool,
+    color: gpui::Hsla,
+    size: f32,
+    icon: &IconSource,
+) -> AnyElement {
     if selected {
         render_icon_source(icon, color, size)
     } else {

@@ -5,6 +5,7 @@ use gpui::{AppContext, Entity, SharedString};
 use super::template::template_with_modifier;
 use super::{Scrollbar, ScrollbarTemplate, default_scrollbar_template};
 use crate::theme::InteractionState;
+use crate::infra::label::UiText;
 use crate::infra::value::{ControlRange, normalized_step, value_from_input};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -23,6 +24,9 @@ pub enum ScrollbarStyle {
 
 #[derive(Clone)]
 pub struct ScrollbarModel {
+    pub(crate) aria_label: Option<UiText>,
+    // Viewport offsets can be fractional. Step only controls keyboard and accessibility increments.
+    pub(crate) viewport: bool,
     pub(crate) id: SharedString,
     pub(crate) orientation: ScrollbarOrientation,
     pub(crate) range: ControlRange,
@@ -34,6 +38,17 @@ pub struct ScrollbarModel {
     pub(crate) style: ScrollbarStyle,
     pub(crate) enabled: bool,
     pub(crate) template: Arc<dyn ScrollbarTemplate>,
+}
+
+impl ScrollbarModel {
+    pub(super) fn constrained_value(&self, value: f32) -> f32 {
+        let value = self.range.clamp(value);
+        if self.viewport || value == self.range.end {
+            value
+        } else {
+            self.range.snap(value, self.step)
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -65,8 +80,9 @@ impl ScrollbarViewport {
         ControlRange::new(self.content.start, (self.content.end - visible_span).max(self.content.start))
     }
 
-    pub fn value(self, step: f32) -> f32 {
-        self.scroll_range().snap(self.visible_start, step)
+    /// Exact offset of the visible window. The step argument is retained for source compatibility.
+    pub fn value(self, _step: f32) -> f32 {
+        self.scroll_range().clamp(self.visible_start)
     }
 
     pub fn thumb_fraction(self) -> f32 {
@@ -91,6 +107,7 @@ pub struct ScrollbarRenderModel<'a> {
     pub step: f32,
     pub page_step: f32,
     pub value: f32,
+    /// Physical thumb position from the left or top. The value stays in logical scroll order.
     pub percentage: f32,
     pub thumb_fraction: f32,
     pub length: Option<f32>,
@@ -200,6 +217,8 @@ impl ScrollbarBuilder {
             callbacks: Default::default(),
 
             model: ScrollbarModel {
+                aria_label: None,
+                viewport: false,
                 id: id.into(),
                 orientation: ScrollbarOrientation::Vertical,
                 range: ControlRange::default(),
@@ -213,6 +232,12 @@ impl ScrollbarBuilder {
                 template: default_scrollbar_template(),
             },
         }
+    }
+
+    /// Accessible name of the scrolling region, resolved in the current language.
+    pub fn aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(name.into());
+        self
     }
 
     pub fn orientation(mut self, orientation: ScrollbarOrientation) -> Self {
@@ -231,14 +256,15 @@ impl ScrollbarBuilder {
     }
 
     pub fn range(mut self, range: impl Into<ControlRange>) -> Self {
+        self.model.viewport = false;
         self.model.range = range.into();
-        self.model.value = self.model.range.snap(self.model.value, self.model.step);
+        self.model.value = self.model.constrained_value(self.model.value);
         self
     }
 
     pub fn step(mut self, step: impl Into<f64>) -> Self {
         self.model.step = normalized_step(value_from_input(step));
-        self.model.value = self.model.range.snap(self.model.value, self.model.step);
+        self.model.value = self.model.constrained_value(self.model.value);
         self
     }
 
@@ -248,7 +274,7 @@ impl ScrollbarBuilder {
     }
 
     pub fn value(mut self, value: impl Into<f64>) -> Self {
-        self.model.value = self.model.range.snap(value_from_input(value), self.model.step);
+        self.model.value = self.model.constrained_value(value_from_input(value));
         self
     }
 
@@ -263,6 +289,7 @@ impl ScrollbarBuilder {
         self
     }
 
+    /// Use exact viewport offsets. Arrow keys still use the configured step.
     pub fn viewport(
         mut self,
         content_start: impl Into<f64>,
@@ -276,6 +303,7 @@ impl ScrollbarBuilder {
             value_from_input(visible_start),
             value_from_input(visible_end),
         );
+        self.model.viewport = true;
         self.model.range = viewport.scroll_range();
         self.model.value = viewport.value(self.model.step);
         self.model.thumb_fraction = viewport.thumb_fraction();
@@ -377,6 +405,18 @@ mod tests {
         assert_eq!(viewport.value(1.0), 250.0);
         assert_eq!(viewport.thumb_fraction(), 0.2);
         assert!(viewport.scrollable());
+    }
+
+    #[test]
+    fn exact_viewport_offsets_and_endpoints_are_independent_of_the_keyboard_step() {
+        for value in [0., 7.5, 96., 101.] {
+            let bar = ScrollbarBuilder::new("viewport").viewport(0., 301., value, value + 200.).step(24.);
+            assert_eq!(bar.model.value, value as f32);
+            assert_eq!(bar.model.step, 24.);
+        }
+        let bar = ScrollbarBuilder::new("range").range(0..=101).step(24.);
+        assert_eq!(bar.model.constrained_value(25.), 24.);
+        assert_eq!(bar.model.constrained_value(101.), 101.);
     }
 
     #[test]

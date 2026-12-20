@@ -87,6 +87,8 @@ fn render_tabs_state_sample(
             TabsRenderItem {
                 id: item.id(),
                 label: item.label_text(),
+                aria_label: None,
+                description: None,
                 trigger_kind: item.trigger_kind_value(),
                 leading_accessory: item.leading_accessory_ref(),
                 trailing_accessory: item.trailing_accessory_ref(),

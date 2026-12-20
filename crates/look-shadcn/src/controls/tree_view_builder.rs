@@ -363,6 +363,18 @@ where
         self
     }
 
+    /// Localize mounted rows by node ID and data while preserving source text.
+    pub fn display_label(mut self, label: impl Fn(&str, &T) -> xgpui_luma::prelude::Label + 'static) -> Self {
+        self.builder = self.builder.display_label(label);
+        self
+    }
+
+    /// Accessible name for the tree.
+    pub fn aria_label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.builder = self.builder.aria_label(label);
+        self
+    }
+
     /// Set initial items, retaining previous items if IDs are duplicated.
     /// Use [`Self::try_items`] when validation errors need to be reported.
     pub fn items(mut self, items: impl IntoIterator<Item = TreeNode<T>>) -> Self {

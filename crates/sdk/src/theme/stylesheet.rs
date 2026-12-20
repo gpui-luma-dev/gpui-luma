@@ -112,7 +112,7 @@ impl CommonStylesheet {
         let mut sheet = Self {
             motion: MotionStylesheet::native_default(),
             row_limits: RowLimitsStylesheet(HashMap::from([
-                ("autocomplete".into(), RowLimits { min: Some(7), max: Some(14) }),
+                ("autocomplete".into(), RowLimits { min: Some(1), max: Some(14) }),
                 ("combobox".into(), RowLimits { min: Some(1), max: Some(7) }),
                 ("search_selector".into(), RowLimits { min: Some(1), max: Some(7) }),
                 ("selection_panel".into(), RowLimits { min: Some(1), max: Some(7) }),

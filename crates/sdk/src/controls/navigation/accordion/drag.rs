@@ -1,4 +1,5 @@
 //! Keyed same-Accordion transactions and native header handles.
+use crate::infra::drag_drop::Move;
 use std::rc::Rc;
 use gpui::{Context, Div, EntityId, Focusable, SharedString, Stateful, Window, div, prelude::*, px};
 use crate::infra::drag_drop::{
@@ -36,10 +37,6 @@ impl AccordionDragBindings {
     ) -> gpui::AnyElement {
         super::geometry::measure(bounds.clone(), id, child)
     }
-}
-
-pub(super) fn reorder_help() -> crate::controls::tooltip::Tooltip {
-    crate::controls::tooltip::Tooltip::new("Drag to reorder")
 }
 
 impl AccordionControl {
@@ -161,6 +158,35 @@ impl AccordionControl {
         cx.emit(AccordionEvent::DragDrop(event));
         cx.notify();
     }
+    pub(super) fn move_item(
+        &mut self,
+        id: &SharedString,
+        direction: Move,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.model.reordering || !self.model.enabled || self.active_drag.is_some() {
+            return;
+        }
+        let Some(index) = self.model.items.iter().position(|item| &item.id == id && item.enabled) else {
+            return;
+        };
+        let Some(gap) = direction.gap(index, index, self.model.items.len()) else {
+            return;
+        };
+        let before = self.model.items.get(gap).map(|item| item.id.clone());
+        let scope = cx.entity_id();
+        let Some(drag) = AccordionDrag::new(scope, scope, vec![id.clone()]) else {
+            return;
+        };
+        let Some(event) = drag.start() else { return };
+        self.active_drag = Some(drag.clone());
+        self.drag_event(event, cx);
+        if let Some(proposal) = drag.propose(scope, scope, before) {
+            self.drop_item(proposal, window, cx);
+        }
+    }
+
     fn drop_item(&mut self, proposal: AccordionDropProposal, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(handler) = self.drop_handler.clone() {
             handler(self, &proposal, window, cx);
@@ -177,6 +203,12 @@ impl AccordionControl {
         }
         let scope = cx.entity_id();
         let style = self.model.template.drag_style();
+        // Tooltips retain their text between frames. Replace them only when the message changes.
+        let help = self.model.drag_handle_label.as_ref().map(|text| text.resolve(cx)).filter(|s| !s.is_empty());
+        if self.drag_help != help {
+            self.drag_tooltips.clear();
+            self.drag_help = help;
+        }
         self.drop_layout.configure_transition(&self.model.motion.profile().drop_layout);
         self.drop_layout.set_motion_enabled(self.model.motion_enabled);
         let mut root = div().id(self.model.id.clone()).cancel_drag_on_escape();
@@ -194,13 +226,13 @@ impl AccordionControl {
             .model
             .items
             .iter()
-            .map(|item| {
+            .enumerate()
+            .map(|(index, item)| {
                 if !item.enabled {
                     return None;
                 }
                 let drag = AccordionDrag::new(scope, scope, vec![item.id.clone()])?;
                 let owner = cx.weak_entity();
-                let label = item.trigger.label.clone().unwrap_or_else(|| item.id.clone());
                 let preview_style = style.clone();
                 let focus_id = item.id.clone();
                 let id = item.id.clone();
@@ -208,7 +240,6 @@ impl AccordionControl {
                 let handle = div()
                     .id("drag-handle")
                     .cursor_grab()
-                    .aria_label("Drag to reorder")
                     .on_hover(cx.listener(move |control, hovered: &bool, _, cx| {
                         if *hovered {
                             control.hovered_drag_handle = Some(hover_id.clone());
@@ -228,30 +259,59 @@ impl AccordionControl {
                     )
                     .on_click(|_, _, cx| cx.stop_propagation())
                     .debug_selector(move || format!("accordion-drag-{id}"));
-                let theme = self.model.template.drag_tooltip_theme();
-                let tooltip = self.drag_tooltips.entry(item.id.clone()).or_insert_with(|| {
-                    crate::infra::attachments::TooltipHandle::new_with_theme(reorder_help(), theme, cx)
-                });
-                let handle = tooltip.render(
-                    handle,
-                    crate::theme::InteractionState {
-                        hovered: self.hovered_drag_handle.as_ref() == Some(&item.id),
-                        disabled: self.active_drag.is_some(),
-                        ..Default::default()
+                let handle = if let Some(help) = &self.drag_help {
+                    let tooltip = self.drag_tooltips.entry(item.id.clone()).or_insert_with(|| {
+                        crate::infra::attachments::TooltipHandle::new_with_theme(
+                            crate::controls::tooltip::Tooltip::new(help.clone()),
+                            self.model.template.drag_tooltip_theme(),
+                            cx,
+                        )
+                    });
+                    tooltip.render(
+                        handle.aria_description(help.clone()),
+                        crate::theme::InteractionState {
+                            hovered: self.hovered_drag_handle.as_ref() == Some(&item.id),
+                            disabled: self.active_drag.is_some(),
+                            ..Default::default()
+                        },
+                        cx,
+                    )
+                } else {
+                    handle
+                };
+                let target = cx.weak_entity();
+                let key = item.id.clone();
+                let handle = Move::actions(
+                    handle
+                        .role(gpui::Role::Slider)
+                        // The pointer click guard prevents toggling the trigger behind this handle.
+                        .a11y_synthetic_children(|tree| tree.parent_node().remove_action(gpui::AccessibleAction::Click))
+                        .aria_label(item.trigger.drag_label(cx))
+                        .aria_orientation(gpui::Orientation::Vertical),
+                    index,
+                    self.model.items.len(),
+                    move |direction, window, cx| {
+                        let _ = target.update(cx, |accordion, cx| accordion.move_item(&key, direction, window, cx));
                     },
-                    cx,
                 );
                 Some(
                     bind_drag_source(
                         handle,
                         drag,
                         move |drag, offset, _, cx| {
-                            let _ = owner.update(cx, |control, cx| {
-                                control.active_drag = Some(drag.clone());
-                                cx.notify();
-                            });
+                            let label = owner
+                                .update(cx, |control, cx| {
+                                    control.active_drag = Some(drag.clone());
+                                    cx.notify();
+                                    let key = drag.keys().first()?;
+                                    let item = control.model.items.iter().find(|item| &item.id == key)?;
+                                    Some(item.trigger.drag_label(cx))
+                                })
+                                .ok()
+                                .flatten()
+                                .unwrap_or_default();
                             cx.new(|_| crate::infra::drag_drop::DragPreview {
-                                label: label.clone(),
+                                label,
                                 offset,
                                 style: preview_style.clone(),
                                 selector: "accordion-drag-preview",

@@ -13,6 +13,7 @@ pub struct Toolbar {
     callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::toolbar::ToolbarEvent>,
 
     id: SharedString,
+    aria_label: Option<xgpui_luma::prelude::UiText>,
     look: Option<ShadcnLook>,
     items: Vec<ToolbarItem>,
     enabled: bool,
@@ -74,11 +75,18 @@ impl Toolbar {
         })
     }
 
+    /// Name the toolbar for assistive technology.
+    pub fn aria_label(mut self, name: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.aria_label = Some(name.into());
+        self
+    }
+
     pub fn new(id: impl Into<SharedString>) -> Self {
         Self {
             callbacks: Default::default(),
 
             id: id.into(),
+            aria_label: None,
             look: None,
             items: Vec::new(),
             enabled: true,
@@ -171,6 +179,9 @@ impl Toolbar {
             .enabled(self.enabled)
             .variant(self.variant)
             .focus_strategy(self.focus_strategy);
+        if let Some(name) = self.aria_label {
+            builder = builder.aria_label(name);
+        }
         for modifier in self.modifiers {
             builder = builder.with_template_modifier(move |root, model| (modifier)(root, model));
         }

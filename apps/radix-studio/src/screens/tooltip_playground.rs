@@ -65,12 +65,12 @@ impl TooltipPlayground {
         let text_input = radix::TextField::new("tooltip-text")
             .look(look)
             .value(DEFAULT_TEXT)
-            .with_template_modifier(|root, _| root.flex_none().debug_selector(|| "tooltip-text".into()))
+            .with_template_modifier(|root, _| root.flex_none().debug_selector(|| "tooltip-text-input".into()))
             .spawn(cx);
         let shortcut_input = radix::TextField::new("tooltip-shortcut")
             .look(look)
             .value(DEFAULT_HINT)
-            .with_template_modifier(|root, _| root.flex_none().debug_selector(|| "tooltip-shortcut".into()))
+            .with_template_modifier(|root, _| root.flex_none().debug_selector(|| "tooltip-shortcut-input".into()))
             .spawn(cx);
         let reset_text = reset_button("tooltip-reset-text", "Reset tooltip text", look, cx);
         let reset_shortcut = reset_button("tooltip-reset-shortcut", "Restore sample hint", look, cx);
@@ -599,7 +599,7 @@ mod tests {
                 }));
             })
         });
-        for (selector, value) in [("tooltip-text", "Changed help"), ("tooltip-shortcut", "Ctrl+S")] {
+        for (selector, value) in [("tooltip-text-input", "Changed help"), ("tooltip-shortcut-input", "Ctrl+S")] {
             let bounds = cx.debug_bounds(selector).unwrap();
             cx.simulate_click(bounds.center(), Default::default());
             cx.simulate_keystrokes("secondary-a");
@@ -615,11 +615,16 @@ mod tests {
         };
         hover(cx);
         assert_eq!(painted.lock().unwrap().last(), Some(&("Changed help".into(), Some("Ctrl+S".into()))));
-        let bounds = cx.debug_bounds("tooltip-text").unwrap();
+        let bounds = cx.debug_bounds("tooltip-text-input").unwrap();
         cx.simulate_click(bounds.center(), Default::default());
         cx.simulate_keystrokes("secondary-a backspace");
         cx.run_until_parked();
         let count = painted.lock().unwrap().len();
+        cx.update(|_, app| {
+            let state = playground.read(app);
+            assert!(state.text.is_empty());
+            assert_eq!(state.shortcut, "Ctrl+S");
+        });
         hover(cx);
         assert_eq!(painted.lock().unwrap().len(), count);
         for (selector, expected_shortcut) in [
@@ -652,7 +657,7 @@ mod tests {
             cx.run_until_parked();
             assert_eq!(cx.update(|_, app| playground.read(app).clicks), clicks);
         }
-        for (selector, value) in [("tooltip-text", "Updated help"), ("tooltip-shortcut", "Ctrl+S")] {
+        for (selector, value) in [("tooltip-text-input", "Updated help"), ("tooltip-shortcut-input", "Ctrl+S")] {
             let bounds = cx.debug_bounds(selector).expect("painted text input");
             cx.simulate_click(bounds.center(), Default::default());
             cx.simulate_keystrokes("secondary-a");

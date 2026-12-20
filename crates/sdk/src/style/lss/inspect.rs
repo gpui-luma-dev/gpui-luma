@@ -3,12 +3,14 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use crate::infra::popup_placement::LayoutDirection;
 use crate::style::lss::builtins;
 use crate::style::lss::compile::Stylesheet;
 use crate::style::lss::diag::{Code, Diagnostic, Diagnostics, Severity};
 use crate::style::lss::handles::{AttrId, AttrValue, ControlId, PartId, StateId, StyleKey};
 use crate::style::lss::overrides::Overrides;
 use crate::style::lss::resolve::{Cand, Evaluator, Theme, expr_end, props_of_part, select};
+use crate::style::lss::syntax::PropertyValue;
 use crate::style::lss::value::{Kind, Value};
 
 /// A place in a style file.
@@ -215,7 +217,7 @@ impl Category {
             Kind::Motion => Category::Motion,
             Kind::Font | Kind::Weight | Kind::Text => Category::Typography,
             Kind::Length if prop == "font_size" || prop == "line_height" => Category::Typography,
-            Kind::Length | Kind::Number => Category::Layout,
+            Kind::Length | Kind::Number | Kind::InlinePosition => Category::Layout,
             Kind::Icon => Category::Other,
         }
     }
@@ -392,7 +394,10 @@ impl Theme {
     pub(crate) fn rule_info(&self, c: &Cand<'_>) -> RuleInfo {
         let model = self.inner.model();
         let file = &model.files[c.rule.span.file as usize];
-        let range = (c.rule.expr.span.start, expr_end(&c.rule.expr));
+        let range = match &c.rule.value {
+            PropertyValue::Fixed(expr) => (expr.span.start, expr_end(expr)),
+            PropertyValue::Directional { span, .. } => (span.start, span.end),
+        };
         let expression = file.text.get(range.0 as usize..range.1 as usize).unwrap_or("").trim().to_string();
         RuleInfo {
             source: file.name.clone(),
@@ -473,7 +478,7 @@ impl Theme {
         inspection
     }
 
-    /// Resolve every combination of a control's axes (attribute values × states × modes) and return
+    /// Resolve every combination of a control's axes (attributes × states × modes × directions) and return
     /// the problems found. For tests and for the lab after a live edit.
     pub fn check(&self, control: ControlId) -> Diagnostics {
         /// Up to this many states, every combination is checked; above it, combinations of up to three.
@@ -499,7 +504,8 @@ impl Theme {
                 Err(d) => add(d.0, &mut all),
             }
         }
-        let mut keys = vec![StyleKey::new(control)];
+        let base = StyleKey::new(control);
+        let mut keys = vec![base, base.reading_direction(LayoutDirection::RightToLeft)];
         for (attr, values) in &axes.attributes {
             let mut next = Vec::new();
             for key in &keys {

@@ -21,12 +21,12 @@ impl ParleyTextField {
             );
         }
         let mut overrides = overrides.merge(&self.overrides);
+        let mut binding = self.theme.style();
+        if self.is_multiline() {
+            binding = binding.for_control("textarea");
+        }
         let resolve = |overrides: &Overrides| {
-            crate::controls::text::resolve_text_field(
-                &self.theme.style().with_overrides(overrides),
-                state,
-                self.enabled,
-            )
+            crate::controls::text::resolve_text_field(&binding.clone().with_overrides(overrides), state, self.enabled)
         };
         if self.options.invert_colors {
             use crate::style::PartRead;
@@ -62,64 +62,34 @@ impl ParleyTextField {
     pub(super) fn layout(
         &self,
         viewport: Pixels,
+        cx: &App,
         look: &Face,
         window: &Window,
     ) -> Result<Arc<dyn PlatformParagraphLayout>> {
         let system = window.text_system();
         let font_size = px(look.typography.size);
         let font_id = system.resolve_font(&self.font(look));
-        let runs = |text: &str| {
-            if text.is_empty() {
-                Vec::new()
-            } else {
-                vec![FontRun { len: text.len(), font_id }]
-            }
-        };
-        let width = viewport.max(px(1.0));
-        let options = self.shape_options();
         if self.is_multiline() {
-            // Each hard line is its own paragraph, with its own base direction
-            // unless one is set, wrapped at the control width.
-            let layouts = self
-                .value
-                .split(LINE_SEPARATOR)
-                .map(|line| {
-                    system.layout_paragraph_with_options(
-                        line.to_owned().into(),
-                        font_size,
-                        &runs(line),
-                        &options,
-                        width,
-                    )
-                })
-                .collect::<Result<Vec<_>>>()?;
-            return Ok(Arc::new(StackedLayout::new(self.value.clone(), LINE_SEPARATOR, font_size, layouts)?));
+            return StackedLayout::shape(&self.value, font_id, font_size, viewport, self.direction, window, cx);
         }
-        let runs = runs(&self.value);
-        let text: SharedString = self.value.clone().into();
         let key = (self.revision, font_id, font_size);
-        let content = match self.measured.get() {
-            Some((revision, font, size, content)) if (revision, font, size) == key => content,
-            _ => {
-                let content = system.paragraph_content_widths_with_options(text.clone(), font_size, &runs, &options)?.1;
-                self.measured.set(Some((key.0, key.1, key.2, content)));
-                content
-            }
-        };
-        // GPUI's frame cache keeps this layout while the text and width stay the same.
-        let layout_width = if content <= width {
-            width
-        } else {
-            (content + px(1.0)).ceil()
-        };
-        system.layout_paragraph_with_options(text, font_size, &runs, &options, layout_width)
-    }
-
-    /// Paragraph options for every line: the base direction. The width of a
-    /// one-line field's text is its max-content width
-    /// (`paragraph_content_widths`), from the same cached shape the layout uses.
-    pub(super) fn shape_options(&self) -> ParagraphShapeOptions {
-        ParagraphShapeOptions::default().with_direction(self.direction)
+        let mut measured = self
+            .measured
+            .get()
+            .filter(|&(revision, font, size, _)| (revision, font, size) == key)
+            .map(|(_, _, _, content)| content);
+        let direction = super::super::field::field_direction(self.direction, self.value.is_empty(), cx);
+        let layout = super::super::paragraph::single_line_layout(
+            window,
+            self.value.clone().into(),
+            font_id,
+            font_size,
+            direction,
+            viewport,
+            &mut measured,
+        )?;
+        self.measured.set(measured.map(|content| (key.0, key.1, key.2, content)));
+        Ok(layout)
     }
 
     /// Lay out for this frame, keep the caret visible and record geometry.
@@ -131,7 +101,7 @@ impl ParleyTextField {
         cx: &mut Context<Self>,
     ) -> Option<Geometry> {
         self.honors_direction = window.text_system().paragraph_support().supports_layout();
-        let layout = match self.layout(viewport.size.width, look, window) {
+        let layout = match self.layout(viewport.size.width, cx, look, window) {
             Ok(layout) => {
                 self.layout_error = None;
                 layout
@@ -144,45 +114,19 @@ impl ParleyTextField {
         };
         // A field scrolls sideways, a text area vertically.
         let multiline = self.is_multiline();
-        let (content, visible) = if multiline {
-            (layout.size().height, viewport.size.height)
-        } else {
-            (layout.size().width, viewport.size.width)
-        };
-        let max_scroll = (content - visible).max(px(0.0));
-        self.scroll = self.scroll.clamp(px(0.0), max_scroll);
-        if self.reveal_caret
-            && let Ok(caret) = layout.caret_bounds(self.caret)
-        {
-            let padding = if multiline {
-                px(0.0)
-            } else {
-                px(REVEAL_PADDING).min(visible / 2.0)
-            };
-            let (near, far) = if multiline {
-                (caret.top(), caret.bottom())
-            } else {
-                (caret.left(), caret.right())
-            };
-            let (near, far) = (near - self.scroll, far - self.scroll);
-            if near < padding {
-                self.scroll -= padding - near;
-            } else if far > visible - padding {
-                self.scroll += far - (visible - padding);
-            }
-            self.scroll = self.scroll.clamp(px(0.0), max_scroll);
-        }
+        let (geometry, max_scroll) = Geometry::prepare(
+            layout,
+            viewport,
+            px(look.typography.line_height),
+            &mut self.scroll,
+            self.reveal_caret.then_some(self.caret),
+            multiline,
+        );
         self.reveal_caret = false;
-        let origin = if multiline {
-            point(viewport.left(), viewport.top() - self.scroll)
-        } else {
-            point(viewport.left() - self.scroll, viewport.top() + (viewport.size.height - layout.size().height) / 2.0)
-        };
-        let geometry = Geometry { viewport, origin, layout, line_height: px(look.typography.line_height) };
         self.geometry = Some(geometry.clone());
         self.max_scroll = max_scroll;
         if multiline {
-            self.sync_scrollbar(content, visible, px(look.typography.line_height), cx);
+            self.sync_scrollbar(geometry.layout.size().height, viewport.size.height, geometry.line_height, cx);
         }
         Some(geometry)
     }
@@ -290,57 +234,19 @@ impl ParleyTextField {
         self.schedule_autoscroll(cx);
     }
 
-    /// Logical ends of the visual line holding the caret.
-    ///
-    /// A row is a contiguous logical range, but with mixed directions its visual
-    /// edges need not be its logical ends (in `abc אבג` the right edge is inside
-    /// the text), so the ends are found by binary search over the character
-    /// boundaries for the first and last caret on the row.
     pub(super) fn line_bounds(&self) -> Option<Range<usize>> {
-        let geometry = self.geometry.as_ref()?;
-        let layout = &geometry.layout;
-        let row = layout.caret_bounds(self.caret).ok()?.center().y;
-        let boundaries: Vec<usize> =
-            self.value.char_indices().map(|(index, _)| index).chain([self.value.len()]).collect();
-        let row_of = |byte_index: usize, affinity| {
-            layout
-                .caret_bounds(ParagraphPosition { byte_index, affinity })
-                .map_or(px(f32::MAX), |caret| caret.center().y)
-        };
-        // Rows hold increasing logical ranges, so a caret's row rises with its index.
-        let first = boundaries.partition_point(|index| row_of(*index, TextAffinity::Downstream) < row - px(0.5));
-        let after = boundaries.partition_point(|index| row_of(*index, TextAffinity::Upstream) <= row + px(0.5));
-        let last = boundaries.len() - 1;
-        let start = first.min(last);
-        Some(boundaries[start]..boundaries[after.saturating_sub(1).clamp(start, last)])
+        self.geometry.as_ref()?.line_bounds(self.caret)
     }
 
-    /// Move one visual line up or down, keeping the horizontal position.
     pub(super) fn move_vertical(&mut self, down: bool, extend: bool, cx: &mut Context<Self>) {
-        let Some(layout) = self.geometry.as_ref().map(|geometry| geometry.layout.clone()) else {
-            return;
-        };
-        let Ok(caret) = layout.caret_bounds(self.caret) else {
-            return;
-        };
-        let x = self.preferred_x.unwrap_or(caret.left());
-        let y = if down {
-            caret.bottom() + px(1.0)
-        } else {
-            caret.top() - px(1.0)
-        };
-        let next = if y < px(0.0) {
-            at(0)
-        } else if y >= layout.size().height {
-            at(self.value.len())
-        } else {
-            match layout.hit_test(point(x, y)) {
-                Ok(next) => next,
-                Err(_) => return,
-            }
-        };
-        self.set_caret(next, extend, cx);
-        self.preferred_x = Some(x);
+        if let Some((next, x)) = self
+            .geometry
+            .as_ref()
+            .and_then(|geometry| geometry.vertical_target(self.caret, self.preferred_x, down))
+        {
+            self.set_caret(next, extend, cx);
+            self.preferred_x = Some(x);
+        }
     }
 
     /// The wheel scrolls a text area the way the SDK's does: only when the wheel policy accepts it (a focus-required

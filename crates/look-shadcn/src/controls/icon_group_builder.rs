@@ -17,7 +17,7 @@ enum IconGroupKind {
 /// Builder in the guise of an icon group: Shadcn template plus SDK options, until `.spawn(cx)`.
 pub struct IconGroup<T = IconGroupItem>
 where
-    T: ControlGroupItemLike + Clone + Send + Sync + 'static,
+    T: ControlGroupItemLike + Clone + 'static,
 {
     callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::control_group::ControlGroupEvent>,
 
@@ -29,7 +29,7 @@ where
 
 impl<T> IconGroup<T>
 where
-    T: ControlGroupItemLike + Clone + Send + Sync + 'static,
+    T: ControlGroupItemLike + Clone + 'static,
 {
     xgpui_luma::forward_motion!(xgpui_luma::controls::control_group::ControlGroupMotion, builder builder);
 
@@ -200,6 +200,12 @@ where
         self
     }
 
+    /// Name the group for assistive technology in the active locale.
+    pub fn aria_label(mut self, name: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.builder = self.builder.aria_label(name);
+        self
+    }
+
     pub fn item(mut self, item: T) -> Self {
         self.builder = self.builder.item(item);
         self
@@ -339,7 +345,8 @@ mod tests {
         let look = ShadcnLook::built_in();
         let _builder = IconGroup::toolbar("ok")
             .look(&look)
-            .items([IconGroupItem::new("a").label("A")])
+            .aria_label("Alignment")
+            .items([IconGroupItem::new("a").aria_label("Align left")])
             .selected("a")
             .into_sdk_builder(look.clone());
         let _multiple = IconGroup::toolbar_multiple("ok")

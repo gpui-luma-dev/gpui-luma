@@ -14,6 +14,35 @@ fn activate(control: &Checkbox, cx: &mut App) {
 }
 
 #[test]
+fn checkbox_without_content_has_no_label_slot_until_a_presenter_is_set() {
+    let app = TestAppContext::single();
+    app.update(|cx| {
+        let owner = cx.new(|_| ());
+        let (bare, explicit, title, custom) = owner.update(cx, |_, cx| {
+            (
+                new("internal-id").spawn(cx),
+                new("explicit").indicator_only().label("Name").spawn(cx),
+                new("title").label("Title").spawn(cx),
+                new("custom").label("Replaced").content(|_, _| div()).spawn(cx),
+            )
+        });
+        let face = |control: &Checkbox, cx: &App| {
+            let button = control.read(cx).button.read(cx);
+            (button.model.role, button.label.is_some())
+        };
+        assert_eq!(face(&bare, cx), (ButtonFamilyRole::Icon, false));
+        assert_eq!(face(&explicit, cx), (ButtonFamilyRole::Icon, true));
+        assert_eq!(face(&title, cx), (ButtonFamilyRole::Text, true));
+        assert_eq!(face(&custom, cx), (ButtonFamilyRole::Text, false));
+        for control in [&bare, &explicit] {
+            control.update(cx, |control, cx| control.set_presenter(Arc::new(|_, _| div().into_any_element()), cx));
+        }
+        assert_eq!(face(&bare, cx), (ButtonFamilyRole::Text, false));
+        assert_eq!(face(&explicit, cx), (ButtonFamilyRole::Icon, false));
+    });
+}
+
+#[test]
 fn callbacks_are_additive_and_coexist_with_subscribers() {
     let app = TestAppContext::single();
     let owner = app.update(|cx| {

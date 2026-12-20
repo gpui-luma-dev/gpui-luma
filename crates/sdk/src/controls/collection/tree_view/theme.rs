@@ -56,6 +56,10 @@ pub struct TreeViewPalette {
     pub icon_color: Hsla,
     pub chevron_color: Hsla,
     pub typography: LumaTextStyle,
+    /// Supporting text style, spacing and opacity from the description part.
+    pub description: LumaTextStyle,
+    pub description_gap: f32,
+    pub description_opacity: f32,
     pub font_family: SharedString,
     /// The row's opacity: the resolved `opacity`, which a look sets under `:disabled`.
     pub opacity: f32,

@@ -172,7 +172,12 @@ where
             return true;
         }
 
-        !target.arrow_policy.child_owns_axis(axis)
+        if target.arrow_policy.child_owns_axis(axis) {
+            // GPUI dispatches actions before raw key events. Let the focused editor receive the key.
+            cx.propagate();
+            return false;
+        }
+        true
     }
 
     pub(super) fn set_active_id_from_focus(&mut self, item_id: SharedString, cx: &mut Context<Self>) {
@@ -359,6 +364,20 @@ where
         cx.notify();
     }
 
+    pub(crate) fn accessible_tab_click(&mut self, id: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = enabled_item_index_by_id(&self.model.items, Some(id)) else {
+            return;
+        };
+        if !self.model.enabled {
+            return;
+        }
+        self.release_key(cx);
+        if !self.set_active_index(index, Some(window), cx) {
+            self.focus_item_for_strategy(index, window, cx);
+        }
+        self.commit_toggle_index(index, cx);
+    }
+
     pub(super) fn handle_item_click(&mut self, index: usize, event: &ClickEvent, cx: &mut Context<Self>) {
         if event.is_keyboard() {
             return;
@@ -404,21 +423,33 @@ where
         }
     }
 
+    pub(super) fn move_horizontal(&mut self, right: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.group_handles_arrow_action(ControlGroupArrowAxis::Horizontal, window, cx) {
+            return;
+        }
+        // Follow the actual row. Custom hosts that lay out their own controls without
+        // reporting item bounds keep their existing navigation order.
+        let reversed = self.model.layout == super::super::ControlGroupLayout::Horizontal
+            && matches!(self.item_bounds.as_slice(), [Some(first), Some(second), ..] if first.left() > second.left());
+        let direction = if right != reversed {
+            ControlGroupDirection::Next
+        } else {
+            ControlGroupDirection::Previous
+        };
+        self.move_active(direction, window, cx);
+    }
+
     pub(super) fn handle_select_previous_item(
         &mut self,
         _: &SelectPreviousItem,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.group_handles_arrow_action(ControlGroupArrowAxis::Horizontal, window, cx) {
-            self.move_active(ControlGroupDirection::Previous, window, cx);
-        }
+        self.move_horizontal(false, window, cx);
     }
 
     pub(super) fn handle_select_next_item(&mut self, _: &SelectNextItem, window: &mut Window, cx: &mut Context<Self>) {
-        if self.group_handles_arrow_action(ControlGroupArrowAxis::Horizontal, window, cx) {
-            self.move_active(ControlGroupDirection::Next, window, cx);
-        }
+        self.move_horizontal(true, window, cx);
     }
 
     pub(super) fn handle_select_previous_row(
@@ -458,9 +489,14 @@ where
     pub(super) fn handle_activate_control(
         &mut self,
         activate: &ActivateControl,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // A hosted control handles its own Enter and Space, including text entry.
+        if self.any_item_focus_target_focused(window) {
+            cx.propagate();
+            return;
+        }
         if !self.model.enabled {
             return;
         }

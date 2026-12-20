@@ -7,11 +7,11 @@ use lucide_svg_static::Icon;
 use xgpui_luma::controls::control_group::{
     ControlFocusState, ControlGroup, ControlGroupEvent, ControlGroupFocusStrategy, ControlGroupItem,
     ControlGroupItemLike, ControlGroupItemRenderModel, ControlGroupItemState, ControlGroupItemTemplate,
-    ControlGroupLayout, ControlGroupRenderModel, ControlGroupStateMode, ControlGroupTemplate,
-    ControlGroupTemplateHandlers, ControlSelectionMode,
+    ControlGroupRenderModel, ControlGroupStateMode, ControlGroupTemplate, ControlGroupTemplateHandlers,
 };
 use xgpui_luma::controls::switch::Switch;
-use xgpui_luma::prelude::HasPresenter;
+use xgpui_luma::prelude::{HasPresenter, Label};
+use super::choice_labels::messages::*;
 use xgpui_luma_look_radix::RadixSize;
 
 use super::state_icons::icon_in_text_color;
@@ -19,28 +19,38 @@ use super::surface_control::StateSet;
 use super::surface_page::ControlSide;
 use crate::theme::Look;
 
-/// The items, with ascenders and descenders.
-pub(super) const ITEMS: [(&str, &str); 3] = [("left", "Left"), ("center", "Center"), ("right", "Right")];
-/// The item the "Disabled item" option disables.
 const DISABLED_ITEM: &str = "right";
 
-/// The items, one of them disabled when the option says so.
-pub(super) fn items(disabled_item: bool) -> [ControlGroupItem; 3] {
-    ITEMS.map(|(id, label)| ControlGroupItem::new(id).label(label).enabled(!(disabled_item && id == DISABLED_ITEM)))
+pub(super) enum AlignmentContent {
+    Icons,
+    Label,
+    LabelWithDescription,
 }
 
-/// An item's content: its label, or its alignment icon.
-pub(super) fn content(item: &ControlGroupItem, icons: bool) -> AnyElement {
+/// Toggle Group and Segmented use the same messages and stable alignment IDs.
+pub(super) fn alignment_items(content: AlignmentContent, disabled_item: bool) -> [ControlGroupItem; 3] {
+    [
+        ("left", msg_align_left(), msg_align_left_description()),
+        ("center", msg_align_center(), msg_align_center_description()),
+        ("right", msg_align_right(), msg_align_right_description()),
+    ]
+    .map(|(id, title, description)| {
+        let item = ControlGroupItem::new(id).enabled(!(disabled_item && id == DISABLED_ITEM));
+        match content {
+            AlignmentContent::Icons => item.aria_label(title),
+            AlignmentContent::Label => item.label(title),
+            AlignmentContent::LabelWithDescription => item.label(Label::new(title).description(description)),
+        }
+    })
+}
+
+pub(super) fn alignment_icon(item: &ControlGroupItem) -> AnyElement {
     let id = item.id().clone();
-    let content = if icons {
-        icon_in_text_color(match id.as_ref() {
-            "left" => Icon::TextAlignStart,
-            "center" => Icon::TextAlignCenter,
-            _ => Icon::TextAlignEnd,
-        })
-    } else {
-        div().child(ControlGroupItemLike::label(item).clone()).into_any_element()
-    };
+    let content = icon_in_text_color(match id.as_ref() {
+        "left" => Icon::TextAlignStart,
+        "center" => Icon::TextAlignCenter,
+        _ => Icon::TextAlignEnd,
+    });
     div().debug_selector(move || format!("group-item-{id}")).child(content).into_any_element()
 }
 
@@ -61,7 +71,12 @@ pub(super) fn item_state(
 /// The item the group's focus is on: its active one, else the first that is on, else the first.
 pub(super) fn active_item(group: &ControlGroup<ControlGroupItem>, cx: &App) -> SharedString {
     let group = group.read(cx);
-    group.active_id().or_else(|| group.selected_id()).cloned().unwrap_or_else(|| ITEMS[0].0.into())
+    group
+        .active_id()
+        .or_else(|| group.selected_id())
+        .or_else(|| group.items().first().map(ControlGroupItemLike::id))
+        .cloned()
+        .unwrap_or_default()
 }
 
 /// An option: a small one-of toggle group of `choices` (id, label), starting at `selected`, calling `pick`.
@@ -131,18 +146,37 @@ pub(super) struct StillGroup<'a> {
     pub(super) id: SharedString,
     pub(super) states: &'a StateSet,
     pub(super) disabled_item: bool,
-    pub(super) layout: ControlGroupLayout,
     pub(super) live: &'a ControlGroup<ControlGroupItem>,
-    pub(super) item_template: ControlGroupItemTemplate<ControlGroupItem>,
+    pub(super) item_template: Option<ControlGroupItemTemplate<ControlGroupItem>>,
     pub(super) template: ControlGroupTemplate<ControlGroupItem>,
 }
 
 impl StillGroup<'_> {
     pub(super) fn draw(self, window: &mut Window, cx: &mut App) -> AnyElement {
+        let disabled_item = self.disabled_item;
+        let states = self.states;
         let selected = self.live.read(cx).selected_ids().to_vec();
+        self.draw_with_state(
+            selected,
+            |id, selected, active| item_state(states, id, disabled_item, selected, active),
+            window,
+            cx,
+        )
+    }
+
+    pub(super) fn draw_with_state(
+        self,
+        selected: Vec<SharedString>,
+        state_for: impl Fn(&str, bool, bool) -> ControlGroupItemState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let live = self.live.read(cx);
+        let records = live.items().to_vec();
+        let layout = live.layout();
+        let selection_mode = live.selection_mode();
         let active = active_item(self.live, cx);
         let stylesheet = Default::default();
-        let records = items(self.disabled_item);
         let enabled = !self.states.has("disabled");
         let focused = enabled && self.states.has("focused");
         let drawn = records
@@ -150,12 +184,13 @@ impl StillGroup<'_> {
             .enumerate()
             .map(|(index, item)| {
                 let id = item.id();
-                let state = item_state(self.states, id, self.disabled_item, selected.contains(id), *id == active);
+                let state = state_for(id, selected.contains(id), *id == active);
                 ControlGroupItemRenderModel {
                     group_id: &self.id,
                     stylesheet: &stylesheet,
-                    layout: self.layout,
+                    layout,
                     item,
+                    label: item.resolve_label(cx),
                     index,
                     sibling_count: records.len(),
                     selected: state.selected,
@@ -163,7 +198,7 @@ impl StillGroup<'_> {
                     active: state.active,
                     enabled: !state.disabled,
                     state,
-                    selection_mode: ControlSelectionMode::Multiple,
+                    selection_mode,
                     foreground: None,
                 }
             })
@@ -174,14 +209,14 @@ impl StillGroup<'_> {
             items: drawn,
             selected_ids: &selected,
             active_id: Some(&active),
-            selection_mode: ControlSelectionMode::Multiple,
+            selection_mode,
             state_mode: ControlGroupStateMode::Unmanaged,
             enabled,
-            layout: self.layout,
+            layout,
             scroll_handle: None,
             focus: ControlFocusState { focused, focus_visible: focused },
             focus_strategy: ControlGroupFocusStrategy::ActiveDescendant,
-            item_template: Some(&self.item_template),
+            item_template: self.item_template.as_ref(),
             item_element_template: None,
         };
         (self.template)(&model, still_handlers(records.len()), window, cx).into_any_element()

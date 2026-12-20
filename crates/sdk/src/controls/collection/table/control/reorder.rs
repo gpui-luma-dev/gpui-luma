@@ -196,6 +196,49 @@ impl<T: 'static> TableControl<T> {
         }
     }
 
+    pub(super) fn move_span(&self, index: usize) -> (usize, usize) {
+        if self.model.selected_indices.contains(&index) {
+            let selected = &self.model.selected_indices;
+            (*selected.iter().min().unwrap_or(&index), *selected.iter().max().unwrap_or(&index))
+        } else {
+            (index, index)
+        }
+    }
+
+    pub(super) fn move_row(
+        &mut self,
+        index: usize,
+        direction: crate::infra::drag_drop::Move,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.active_row_drag.is_some() || self.column_resize.is_some() || !self.model.enabled {
+            return;
+        }
+        let scope = cx.entity_id();
+        let Some(drag) = self.row_drag(index, scope) else {
+            return;
+        };
+        let (first, last) = self.move_span(index);
+        let Some(gap) = direction.gap(first, last, self.row_keys.len()) else {
+            return;
+        };
+        let Some(event) = drag.start() else { return };
+        self.active_row_drag = Some(drag.clone());
+        self.drop_layout.cancel();
+        self.handle_row_drag_event(event, cx);
+        if let Some(proposal) = drag.propose(scope, scope, self.row_keys.get(gap).cloned()) {
+            let active = self.model.active_index;
+            self.handle_row_drop(proposal, window, cx);
+            if active == Some(index)
+                && let Some(next) = self.model.active_index
+                && next != index
+            {
+                self.scroll_to_row(next, cx);
+            }
+        }
+    }
+
     pub(super) fn handle_row_drop(&mut self, proposal: TableRowDrop, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(handler) = self.row_drop_handler.clone() {
             handler(self, &proposal, window, cx);

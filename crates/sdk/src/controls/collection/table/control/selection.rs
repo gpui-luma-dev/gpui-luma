@@ -316,6 +316,6 @@ mod tests {
     #[test]
     fn row_label_round_trips() {
         let row = TableLabel::new("alpha");
-        assert_eq!(row.label, SharedString::from("alpha"));
+        assert_eq!(row.label.literal_title().unwrap().as_ref(), "alpha");
     }
 }

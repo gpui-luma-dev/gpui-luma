@@ -3,6 +3,7 @@ use std::sync::{Arc, RwLock};
 use gpui::{AppContext, Entity, Hsla, SharedString};
 
 use xgpui_luma::controls::slider::{SliderBuilder, SliderControl, SliderInputStrategy, new as new_slider};
+use xgpui_luma::infra::label::UiText;
 use xgpui_luma::infra::value::{ControlRange, value_from_input};
 use xgpui_luma::style::StyleBinding;
 
@@ -130,6 +131,19 @@ impl ColorArcBuilder {
         self
     }
 
+    /// Name the channel for assistive technology in the current language.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.slider = self.slider.aria_label(label);
+        self
+    }
+
+    /// Describe the logical channel value in the application's language and units.
+    pub fn value_text<T: Into<UiText>>(mut self, text: impl Fn(f32) -> T + 'static) -> Self {
+        self.slider = self.slider.value_text(text);
+        self
+    }
+
+    /// Reverse the angular direction independently of the reading direction.
     pub fn reversed(mut self, reversed: bool) -> Self {
         self.track_context.reversed = reversed;
         self.slider = self.slider.reversed(reversed);

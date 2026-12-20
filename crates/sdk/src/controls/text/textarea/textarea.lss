@@ -1,4 +1,9 @@
 // SDK textarea. Layer: sdk. A multi-line text field: the same values as the text field.
 
 /// A multi-line text input.
-textarea extends textfield {}
+textarea extends textfield {
+  /// Reserve space for the scrollbar on this side when the content overflows.
+  scrollbar_position: inline_position = { ltr: right, rtl: left }
+  /// Bottom corner used to resize the area vertically.
+  resize_handle_position: inline_position = { ltr: right, rtl: left }
+}

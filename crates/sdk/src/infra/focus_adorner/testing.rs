@@ -107,6 +107,7 @@ pub fn assert_textfield_layout(theme: std::sync::Arc<dyn crate::controls::textfi
                     style: theme.resolve_style(state, enabled),
                 };
                 let handlers = TextFieldTemplateHandlers {
+                    editor: None,
                     hover: Box::new(|_, _, _| {}),
                     mouse_down: Box::new(|_, _, _| {}),
                     mouse_move: Box::new(|_, _, _| {}),
@@ -149,6 +150,7 @@ pub fn assert_textarea_layout(theme: std::sync::Arc<dyn crate::controls::textare
                     line_metrics: Vec::new(),
                 };
                 let handlers = TextAreaTemplateHandlers {
+                    content: None,
                     hover: Box::new(|_, _, _| {}),
                     mouse_down: Box::new(|_, _, _| {}),
                     mouse_move: Box::new(|_, _, _| {}),
@@ -233,6 +235,7 @@ pub fn assert_popup_layout(theme: std::sync::Arc<dyn crate::controls::popup_menu
                     full_width: false,
                     without_elevation: true,
                     split,
+                    split_accessibility: Default::default(),
                     split_state: Default::default(),
                     trigger_radius_override: None,
                     open_submenu: None,
@@ -243,6 +246,7 @@ pub fn assert_popup_layout(theme: std::sync::Arc<dyn crate::controls::popup_menu
                     state,
                 };
                 let handlers = PopupMenuTemplateHandlers {
+                    menu_interaction: None,
                     split_faces: None,
                     trigger_bounds: Box::new(|_, _, _| {}),
                     action_click: Box::new(|_, _, _| {}),

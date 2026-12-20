@@ -9,8 +9,9 @@ use gpui::{
 };
 
 use super::ContextMenuRenderModel;
-use crate::infra::popup_placement::{PopupPlacementRequest, PopupSide, PopupSpace};
-use crate::controls::floating_menu::render_floating_menu_with_submenu_presence_and_transition;
+use crate::infra::label::ReadingDirection;
+use crate::infra::popup_placement::{LayoutDirection, PopupPlacementRequest, PopupSide, PopupSpace};
+use crate::controls::floating_menu::{FloatingMenuRenderModel, FloatingMenuTemplateHandlers, ThemedFloatingMenuTemplate};
 use crate::controls::context_menu::{ContextMenuTheme, default_context_menu_theme};
 
 pub type ContextMenuBoundsHandler = Box<dyn Fn(&Bounds<Pixels>, &mut Window, &mut App) + 'static>;
@@ -20,6 +21,10 @@ pub type ContextMenuMouseDownHandler = Box<dyn Fn(&MouseDownEvent, &mut Window, 
 pub type ContextMenuMouseUpHandler = Box<dyn Fn(&MouseUpEvent, &mut Window, &mut App) + 'static>;
 
 pub struct ContextMenuTemplateHandlers {
+    /// Live pane navigation and accessibility. Static previews use `None`.
+    pub menu_interaction: Option<crate::controls::floating_menu::MenuInteraction>,
+    /// Child hover handlers grouped by parent row, including separators.
+    pub submenu_hovers: Vec<Vec<ContextMenuHoverHandler>>,
     pub target_bounds: ContextMenuBoundsHandler,
     pub target_aux_click: ContextMenuClickHandler,
     pub target_hover: ContextMenuHoverHandler,
@@ -107,6 +112,8 @@ impl ContextMenuTemplate for ThemedContextMenuTemplate {
         cx: &mut App,
     ) -> Stateful<Div> {
         let ContextMenuTemplateHandlers {
+            menu_interaction,
+            submenu_hovers,
             target_bounds,
             target_aux_click,
             target_hover,
@@ -118,14 +125,17 @@ impl ContextMenuTemplate for ThemedContextMenuTemplate {
             item_clicks,
         } = handlers;
         // Drawn straight from the resolved style (#433); the menu is the floating menu's look.
-        let resolved = self.theme.style().resolve_states(StyleStates::new(model.state), 1.0);
+        let direction = ReadingDirection::of(cx);
+        let resolved =
+            self.theme.style().reading_direction(direction).resolve_states(StyleStates::new(model.state), 1.0);
         let style = resolved.root();
-        let menu_style = self.theme.menu();
+        let menu_style = self.theme.menu().reading_direction(direction);
         let window_margin = px(style.number("window_margin"));
         let custom_content = model.target_content.map(|content| content(cx));
         let has_custom_content = custom_content.is_some();
         let mut target = div()
             .id("target")
+            .debug_selector(|| format!("{}-target", model.id))
             .relative()
             .flex()
             .on_hover(target_hover)
@@ -140,6 +150,7 @@ impl ContextMenuTemplate for ThemedContextMenuTemplate {
             let typography = style.typography(14.0, 20.0);
             target = target
                 .cursor_pointer()
+                .when(direction == LayoutDirection::RightToLeft, |target| target.justify_end())
                 .min_w(px(style.number("min_width")))
                 .px(px(style.number("padding_x")))
                 .py(px(style.number("padding_y")))
@@ -151,7 +162,7 @@ impl ContextMenuTemplate for ThemedContextMenuTemplate {
                 .text_size(px(typography.size))
                 .line_height(px(typography.line_height))
                 .font_weight(typography.weight)
-                .child(model.label.clone());
+                .child(div().debug_selector(|| format!("{}-label", model.id)).child(model.label.clone()));
         }
 
         target = crate::style::fade(target, style.opacity());
@@ -170,36 +181,51 @@ impl ContextMenuTemplate for ThemedContextMenuTemplate {
         }
 
         if let Some(position) = model.menu_position {
-            let menu = render_floating_menu_with_submenu_presence_and_transition(
-                model.id,
-                model.items,
-                model.open_submenu,
-                model.active_path,
-                menu_style.clone(),
-                item_hovers,
-                item_clicks,
-                model.submenu_presence.clone(),
-                model.submenu_transition,
+            let open = model.presence.is_logical_open();
+            let item_clicks = if open { item_clicks } else { Vec::new() };
+            let menu = ThemedFloatingMenuTemplate::shared().render_interactive_panes(
+                &FloatingMenuRenderModel {
+                    id: model.id,
+                    items: model.items,
+                    open_submenu: model.open_submenu,
+                    active_path: model.active_path,
+                    highlight: None,
+                    submenu_presence: model.submenu_presence.clone(),
+                    style: menu_style.clone(),
+                    disclosure_icons: &crate::infra::icon::DisclosureIcons::default(),
+                    submenu_transition: model.submenu_transition,
+                },
+                FloatingMenuTemplateHandlers { item_hovers, submenu_hovers, controlled_hover: true, item_clicks },
+                Some(root_mouse_down_out),
+                menu_interaction.as_ref(),
+                window.viewport_size().height,
             );
-            // At the pointer, opening upward when there is more room above (#433).
+            // Align the menu’s reading start to the pointer or keyboard anchor.
             let menu_size = crate::controls::floating_menu::floating_menu_size(&menu_style, model.items);
             let placement = PopupPlacementRequest::new(
                 Bounds::new(position, gpui::Size::default()),
                 PopupSide::Below,
-                PopupSpace::of(window, cx),
+                PopupSpace { viewport: window.viewport_size(), direction },
             )
             .flip(true)
             .content_size(Some(menu_size))
             .window_margin(window_margin)
             .resolve();
+            let menu = menu
+                .when(!open, |pane| {
+                    pane.role(gpui::Role::Menu).a11y_synthetic_children(|tree| tree.parent_node().set_hidden())
+                })
+                .when(placement.scrolling, |pane| pane.max_h(placement.max_size.height).overflow_y_scroll());
             let overlay = anchored()
                 .snap_to_window_with_margin(window_margin)
                 .anchor(placement.anchor)
                 .position(placement.position)
-                // Dismiss relative to the menu surface. Its deferred bounds are
-                // outside the target, so attaching this to the target closes
-                // the menu on mouse-down before a menu item's click can run.
-                .child(div().opacity(model.presence.opacity()).on_mouse_down_out(root_mouse_down_out).child(menu));
+                .child(
+                    div()
+                        .debug_selector(|| format!("{}-panel", model.id))
+                        .opacity(model.presence.opacity())
+                        .child(menu),
+                );
 
             root = root.child(deferred(overlay).with_priority(1));
         }

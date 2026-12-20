@@ -70,19 +70,18 @@ impl RadioGroupControlExposition {
     pub fn new(cx: &mut Context<Self>, look: Arc<ShadcnLook>) -> Self {
         let entry = *catalog_entry("radio-group").expect("radio-group catalog entry");
 
-        let secondary_vertical = look.radio_group_template(ShadcnButtonStyle::Secondary);
-        let secondary_horizontal = look.radio_group_horizontal_template(ShadcnButtonStyle::Secondary);
+        let secondary = look.radio_group_template(ShadcnButtonStyle::Secondary);
         let radio_template = look.radio_button_template(ShadcnButtonStyle::Secondary);
 
         let vertical_group = shadcn::RadioGroup::new("controls-doc-radio-group-vertical")
             .look(look.as_ref())
-            .template(secondary_vertical)
+            .template(secondary.clone())
             .items(density_items())
             .selected(Density::Comfortable.id())
             .spawn(cx);
         let horizontal_group = shadcn::RadioGroup::horizontal("controls-doc-radio-group-horizontal")
             .look(look.as_ref())
-            .template(secondary_horizontal)
+            .template(secondary)
             .items(density_items())
             .selected(Density::Comfortable.id())
             .spawn(cx);

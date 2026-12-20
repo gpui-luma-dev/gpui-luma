@@ -1,5 +1,6 @@
 use crate::infra::focus_report::ReportsFocus as _;
 use crate::infra::attachments::{AttachmentHost, AttachmentTarget};
+mod accessibility;
 mod motion;
 mod pointer;
 mod render;
@@ -82,8 +83,10 @@ impl Render for SliderDrag {
 
 pub struct SliderControl {
     model: SliderModel,
+    accessibility: super::model::SliderAccessibility,
     interaction: ControlInteraction,
     attachments: AttachmentHost,
+    minimum_on_right: bool,
     track_bounds: Option<Bounds<Pixels>>,
     active_thumb_id: Option<ThumbId>,
     /// Where a thumb last reported a context request, so the track does not report it again.
@@ -127,8 +130,10 @@ impl SliderControl {
         observe_theme_revision(cx, |_, cx| cx.notify()).detach();
         Self {
             model,
+            accessibility: builder.accessibility,
             attachments: AttachmentHost::with_accessible_role(gpui::Role::Slider),
             interaction: ControlInteraction::new(enabled, cx),
+            minimum_on_right: false,
             track_bounds: None,
             active_thumb_id,
             thumb_context_at: None,
@@ -139,6 +144,18 @@ impl SliderControl {
             motion_enabled,
             thumb_transitions,
             display_thumbs,
+        }
+    }
+
+    fn reversed(&self) -> bool {
+        self.model.reversed ^ (self.model.strategy == SliderInputStrategy::Horizontal && self.minimum_on_right)
+    }
+
+    /// Flip the resolved track direction without changing values or thumb selection.
+    pub fn set_reversed(&mut self, reversed: bool, cx: &mut Context<Self>) {
+        if self.model.reversed != reversed {
+            self.model.reversed = reversed;
+            cx.notify();
         }
     }
 
@@ -359,7 +376,7 @@ impl AttachmentTarget for SliderControl {
         let Some(thumb) = thumb else {
             return bounds;
         };
-        let position = super::layout::display_position(thumb.position, self.model.reversed);
+        let position = super::layout::display_position(thumb.position, self.reversed());
         match self.model.strategy.orientation() {
             super::model::SliderOrientation::Horizontal => Bounds::new(
                 gpui::point(track.origin.x + track.size.width * position, bounds.origin.y),
@@ -421,8 +438,11 @@ mod attachment_tests {
                 assert_eq!(half.origin.x, px(210.0));
                 slider.display_thumbs[0].position = 0.8;
                 assert_eq!(slider.attachment_anchor(bounds).origin.x, px(270.0));
-                slider.model.reversed = true;
-                assert!((f32::from(slider.attachment_anchor(bounds).origin.x) - 150.0).abs() < 0.01);
+                for (right, reversed, expected) in [(false, true, 150.), (true, false, 150.), (true, true, 270.)] {
+                    slider.minimum_on_right = right;
+                    slider.model.reversed = reversed;
+                    assert!((f32::from(slider.attachment_anchor(bounds).origin.x) - expected).abs() < 0.01);
+                }
                 assert_eq!(half.size.height, bounds.size.height);
             });
         });

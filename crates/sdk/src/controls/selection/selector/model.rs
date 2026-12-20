@@ -16,6 +16,7 @@ pub use crate::controls::selector_list::{
 use crate::controls::selector_list::items_template_with_modifier;
 use crate::motion::overlay_presence::OverlayPresence;
 use crate::infra::icon::IconSource;
+use crate::infra::label::UiText;
 
 /// Trigger chrome aligned with command button variants (read-only select).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -50,7 +51,8 @@ where
 {
     pub(crate) motion: crate::motion::MotionConfig<SelectorMotion>,
     pub(crate) id: SharedString,
-    pub(crate) label: SharedString,
+    pub(crate) placeholder: UiText,
+    pub(crate) aria_label: Option<UiText>,
     pub(crate) items: Vec<T>,
     pub(crate) enabled: bool,
     pub(crate) scroll_interaction: crate::interaction::ScrollInteraction,
@@ -96,6 +98,7 @@ where
     T: SelectorItemLike + 'static,
 {
     pub id: &'a SharedString,
+    /// Selected item text, or the placeholder when no item is selected.
     pub label: &'a SharedString,
     pub selected_index: Option<usize>,
     pub items: &'a [T],
@@ -223,7 +226,8 @@ where
 
             model: SelectorModel {
                 motion: Default::default(),
-                label: id.clone(),
+                placeholder: "".into(),
+                aria_label: None,
                 id,
                 items: Vec::new(),
                 enabled: true,
@@ -246,8 +250,20 @@ where
         }
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
-        self.model.label = label.into();
+    /// Compatibility alias for [`Self::placeholder`].
+    pub fn label(self, label: impl Into<SharedString>) -> Self {
+        self.placeholder(label)
+    }
+
+    /// Text to show only while no item is selected. Defaults to empty.
+    pub fn placeholder(mut self, placeholder: impl Into<UiText>) -> Self {
+        self.model.placeholder = placeholder.into();
+        self
+    }
+
+    /// Name the selector independently of its placeholder and the selected title.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(label.into());
         self
     }
 
@@ -351,6 +367,8 @@ where
         self
     }
 
+    /// Render popup rows. The themed trigger reuses this template for the selected
+    /// value unless [`with_selected_item_template`](super::ThemedSelectorTemplate::with_selected_item_template) is set.
     pub fn with_item_template<F, E>(mut self, template: F) -> Self
     where
         F: for<'a> Fn(&SelectorItemRenderModel<'a, T>, &mut App) -> E + Send + Sync + 'static,

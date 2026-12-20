@@ -84,6 +84,8 @@ where
     list_state: ListState,
     /// Height used to seed offscreen rows; None retains variable-height measurement.
     uniform_row_height: Option<f32>,
+    measure_all_rows: bool,
+    reveal_active_after_measurement: bool,
     uniform_hint_width: Option<gpui::Pixels>,
     focus_handle: gpui::FocusHandle,
     focus_subscriptions: crate::infra::focus_report::FocusSubscriptions,
@@ -95,6 +97,9 @@ where
     wheel_gesture_active: bool,
     /// When fill-height + paged, row height stretched so `page_size` rows fill the viewport.
     fill_row_height: Option<f32>,
+    /// Largest natural row measured on a page at this viewport width, before stretching.
+    page_row_height: f32,
+    page_width: Option<gpui::Pixels>,
     /// Maps each row's drawn state by row index (`set_item_state_override`).
     item_state_override: Option<crate::infra::state::ItemStateOverride<usize>>,
     row_key: Option<keys::RowKeyFn<T>>,
@@ -178,6 +183,8 @@ where
         Self {
             list_state,
             uniform_row_height,
+            measure_all_rows: Self::measure_all_rows(&builder.model),
+            reveal_active_after_measurement: false,
             uniform_hint_width: None,
             focus_handle: cx.focus_handle().tab_stop(builder.model.enabled),
             focus_subscriptions: Default::default(),
@@ -189,6 +196,8 @@ where
             focus_report: Default::default(),
             wheel_gesture_active: false,
             fill_row_height: None,
+            page_row_height: 0.,
+            page_width: None,
             item_state_override: None,
             row_key: None,
             row_keys: Vec::new(),
@@ -275,6 +284,7 @@ where
             self.selection_anchor = None;
         }
         self.model.items = items;
+        self.reset_page_measurements();
         self.clear_pointer_interaction(cx);
         self.current_page = clamp_page(self.current_page, self.model.items.len(), self.page_size().unwrap_or(1));
         self.sync_list_state();
@@ -351,7 +361,7 @@ where
         }
 
         self.model.scroll_mode = scroll_mode;
-        self.fill_row_height = None;
+        self.reset_page_measurements();
         self.current_page = clamp_page(self.current_page, self.model.items.len(), self.page_size().unwrap_or(1));
         self.sync_list_state();
         cx.notify();
@@ -374,6 +384,9 @@ where
 
         self.current_page = next;
         self.sync_list_state();
+        if self.uniform_row_height.is_none() {
+            self.list_state.remeasure();
+        }
         if emit {
             cx.emit(TableEvent::PageChanged { page: next });
         }
@@ -422,15 +435,14 @@ where
         cx.notify();
     }
 
-    /// Row to keep visible across a page-size change: active when selected (or when nothing is
-    /// selected), otherwise the first selected index.
+    /// Prefer the active row on this page, then a selection on this page.
     fn focus_index_for_page_size_change(&self) -> Option<usize> {
-        if let Some(active) = self.model.active_index
-            && (self.model.selected_indices.is_empty() || self.model.selected_indices.contains(&active))
-        {
-            return Some(active);
-        }
-        self.model.selected_indices.first().copied()
+        let size = self.page_size()?;
+        let visible = |index: &usize| *index / size == self.current_page;
+        self.model
+            .active_index
+            .filter(visible)
+            .or_else(|| self.model.selected_indices.iter().copied().find(visible))
     }
 
     pub fn scroll_to_row(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -503,15 +515,13 @@ where
 
     pub fn set_theme(&mut self, theme: std::sync::Arc<dyn TableTheme>, cx: &mut Context<Self>) {
         self.model.theme = theme;
-        self.list_state.remeasure();
-        cx.notify();
+        self.invalidate_measurements(cx);
     }
 
     /// Values set on the theme's style, over its `.lss` (#433).
     pub fn set_style_overrides(&mut self, overrides: Option<crate::style::lss::Overrides>, cx: &mut Context<Self>) {
         self.model.style_overrides = overrides;
-        self.list_state.remeasure();
-        cx.notify();
+        self.invalidate_measurements(cx);
     }
 
     pub fn set_header_template(&mut self, header_template: Option<TableHeaderTemplate>, cx: &mut Context<Self>) {
@@ -550,15 +560,13 @@ where
         E: IntoElement + 'static,
     {
         self.model.row_template = Some(make_table_row_template(template));
-        self.list_state.remeasure();
-        cx.notify();
+        self.invalidate_measurements(cx);
     }
 
     pub fn clear_row_template(&mut self, cx: &mut Context<Self>) {
         if self.model.row_template.is_some() {
             self.model.row_template = None;
-            self.list_state.remeasure();
-            cx.notify();
+            self.invalidate_measurements(cx);
         }
     }
 }

@@ -344,6 +344,7 @@ fn group_sample(look: &Look, id: &SharedString, cell: &Cell, window: &mut Window
                 stylesheet: &sheet,
                 layout,
                 item,
+                label: group::ControlGroupItemLike::resolve_label(item, cx),
                 index,
                 sibling_count: items.len(),
                 selected: selected(index),
@@ -404,6 +405,9 @@ fn splitter_sample(
         .text_xs();
     if cell.kind == Kind::DockSplitter {
         let model = dock_splitter::DockSplitterRenderModel {
+            aria_label: None,
+            pane: None,
+            keyboard_step: 2.,
             id,
             orientation: if cell.variant == 0 {
                 dock_splitter::SplitterOrientation::Vertical
@@ -437,6 +441,11 @@ fn splitter_sample(
     let theme = radix::split_view_theme(&fork);
     let collapsed = cell.variant == 1;
     let model = split_view::SplitViewRenderModel {
+        sidebar_on_right: split_view::SplitViewPosition::Start.is_right(cx),
+        sidebar_min_width: px(0.),
+        sidebar_max_width: px(96.),
+        separator_aria_label: None,
+        separator_focus: None,
         id,
         sidebar_width: px(48.0),
         sidebar_collapsed_width: px(0.0),
@@ -555,6 +564,8 @@ fn pager_sample(look: &Look, id: &SharedString, cell: &Cell, window: &mut Window
         page_size: 20,
         page_size_options: &[10, 20, 50],
         page_size_open: cell.scenario == 3 && !cell.state.disabled,
+        page_size_active: None,
+        focus_visible: false,
         enabled: !cell.state.disabled,
         style: [pager::PagerStyle::Minimal, pager::PagerStyle::MinimalEdge, pager::PagerStyle::Numeric][cell.variant],
         info_text: None,
@@ -614,6 +625,9 @@ fn sidebar_sample(
             tooltip: None,
             id: node_id.clone(),
             kind: sidebar::SidebarNodeKind::Item,
+            badge: None,
+            action_label: None,
+            description: None,
             label: Some(label.to_owned().into()),
             icon: Some(
                 [lucide_svg_static::Icon::House, lucide_svg_static::Icon::Folder, lucide_svg_static::Icon::Settings]

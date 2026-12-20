@@ -122,6 +122,12 @@ where
         self
     }
 
+    /// Give the listbox a literal or localized accessible name independent of its selection.
+    pub fn aria_label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.builder = self.builder.aria_label(label);
+        self
+    }
+
     pub fn panel_id(mut self, panel_id: impl Into<SharedString>) -> Self {
         self.builder = self.builder.panel_id(panel_id);
         self
@@ -333,6 +339,7 @@ fn forwards_independent_wheel_policies_after_look_synthesis() {
     use xgpui_luma::interaction::{WheelScrollPolicy, ScrollBoundaryPolicy, WheelFocusScope};
     let mut app = gpui::TestAppContext::single();
     let control = SelectionPanel::new("policy")
+        .aria_label("Quality")
         .wheel_scroll_policy(WheelScrollPolicy::PassThrough)
         .scroll_boundary_policy(ScrollBoundaryPolicy::Chain)
         .wheel_focus_scope(WheelFocusScope::Owner)

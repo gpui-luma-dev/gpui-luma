@@ -46,10 +46,7 @@ impl PlotVizApp {
                 radio_group::RadioGroupItem::new("dark").label("Dark"),
             ])
             .selected(theme::mode_id(look.mode()))
-            .template(radio_group::radio_group_buttons_template(
-                look.radio_template(),
-                radio_group::RadioGroupLayout::Horizontal,
-            ))
+            .template(radio_group::radio_group_buttons_template(look.radio_template()))
             .spawn(cx);
         let scroll = ScrollContainer::new(
             "plot-viz-scroll",
@@ -185,6 +182,7 @@ impl Render for PlotVizApp {
             .bg(chrome.app_background)
             .child(
                 TitleBar::new()
+                    .window_control_labels("Minimize", "Maximize", "Restore", "Close")
                     .height(crate::app_shell::SHELL_TITLEBAR_HEIGHT)
                     // Keep the title bar dark regardless of the content theme.
                     .background_color(gpui::hsla(0.0, 0.0, 0.22, 1.0))

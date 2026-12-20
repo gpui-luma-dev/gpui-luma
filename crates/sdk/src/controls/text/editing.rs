@@ -39,29 +39,6 @@ pub(crate) struct KeyHandlingResult {
     pub focus_navigation: Option<FocusNavigation>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum CharClass {
-    Word,
-    Whitespace,
-    Other,
-}
-
-impl CharClass {
-    fn from_char(ch: char) -> Self {
-        if is_word_char(ch) {
-            Self::Word
-        } else if ch.is_whitespace() {
-            Self::Whitespace
-        } else {
-            Self::Other
-        }
-    }
-
-    fn is_connectable(self, ch: char) -> bool {
-        Self::from_char(ch) == self
-    }
-}
-
 pub(crate) fn typed_text_from_event(event: &KeyDownEvent) -> Option<&str> {
     let modifiers = &event.keystroke.modifiers;
     // Covers the secondary modifier on every platform (command or control).
@@ -159,26 +136,6 @@ pub(crate) fn delete_right_target(chars: &[char], cursor: usize, modifiers: Modi
     }
 
     (cursor + 1).min(chars.len())
-}
-
-pub(crate) fn word_cluster_range(chars: &[char], offset: usize) -> Option<(usize, usize)> {
-    if chars.is_empty() {
-        return None;
-    }
-
-    let target = offset.min(chars.len().saturating_sub(1));
-    let class = CharClass::from_char(chars[target]);
-    let mut start = target;
-    let mut end = target + 1;
-
-    while start > 0 && class.is_connectable(chars[start - 1]) {
-        start -= 1;
-    }
-    while end < chars.len() && class.is_connectable(chars[end]) {
-        end += 1;
-    }
-
-    Some((start, end))
 }
 
 #[cfg(test)]
@@ -595,16 +552,13 @@ mod tests {
     }
 
     #[test]
-    fn double_click_word_cluster_selects_word() {
-        let chars = "abc 123".chars().collect::<Vec<_>>();
-        assert_eq!(word_cluster_range(&chars, 1), Some((0, 3)));
-        assert_eq!(word_cluster_range(&chars, 4), Some((4, 7)));
-    }
-
-    #[test]
-    fn double_click_word_cluster_selects_whitespace_run() {
-        let chars = "a   b".chars().collect::<Vec<_>>();
-        assert_eq!(word_cluster_range(&chars, 2), Some((1, 4)));
+    fn double_click_selects_unicode_words_and_whitespace_runs() {
+        use crate::controls::text::paragraph::word_at;
+        for (text, offset, expected) in
+            [("abc 123", 1, 0..3), ("abc 123", 4, 4..7), ("a   b", 2, 1..4), ("abc رد", 4, 4..8)]
+        {
+            assert_eq!(word_at(text, offset), expected);
+        }
     }
 
     #[test]

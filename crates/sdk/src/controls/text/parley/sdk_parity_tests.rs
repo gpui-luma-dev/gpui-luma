@@ -7,7 +7,7 @@
 //! does not have yet are listed in #105, not tested here.
 use super::tests::Fixture;
 use super::*;
-use gpui::{Entity, InputHandler, Modifiers, ScrollDelta, TestAppContext, TestDispatcher};
+use gpui::{size, Entity, InputHandler, Modifiers, ScrollDelta, TestAppContext, TestDispatcher};
 
 /// SDK `editing::typed_text_ignores_secondary_shortcuts` and
 /// `typed_text_ignores_tab_control_character`.

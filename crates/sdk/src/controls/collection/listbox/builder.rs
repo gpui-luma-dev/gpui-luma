@@ -1,6 +1,7 @@
 //! Shared borrowed listbox builder over persistent SDK state and bindings.
 
 use std::hash::Hash;
+use crate::infra::label::{Label, UiText};
 
 use gpui::{
     AnyElement, App, Axis, Context, Div, ElementId, Entity, EntityId, Hsla, Render, Stateful, Window, div, prelude::*,
@@ -21,10 +22,20 @@ use crate::style::lss::Resolved;
 type Surface = Stateful<Div>;
 type InputHandler<M, K> = fn(&mut M, ListBoxInput<K>, &mut Window, &mut Context<M>);
 type ItemRenderer<'a, T, K> = Box<dyn Fn(Surface, ListBoxVisibleItem<'_, T, K>, &mut App) -> AnyElement + 'a>;
-type DragRow<'a, M, T, K> = Box<dyn Fn(Surface, &T, &K, &Arc<Resolved>, &mut Context<M>) -> Surface + 'a>;
+type DragRow<'a, M, T, K> =
+    Box<dyn Fn(Surface, &ListBoxVisibleItem<'_, T, K>, &Arc<Resolved>, &mut Context<M>) -> Surface + 'a>;
 type DropTarget<'a, M, K> = Box<dyn Fn(Surface, Option<K>, &mut Context<M>) -> Surface + 'a>;
 
+type MoveItems<M, K> = std::rc::Rc<dyn Fn(&mut M, Vec<K>, Option<K>, &mut Window, &mut Context<M>)>;
+type MoveHandler = Box<dyn Fn(crate::infra::drag_drop::Move, &mut Window, &mut App)>;
+struct MoveCommand {
+    earlier: bool,
+    later: bool,
+    run: MoveHandler,
+}
+
 struct DragDropBindings<'a, M: 'static, T, K> {
+    move_items: MoveItems<M, K>,
     row: DragRow<'a, M, T, K>,
     target: DropTarget<'a, M, K>,
     viewport: Box<dyn Fn(Surface, EntityId, ListBoxAxis) -> Surface + 'a>,
@@ -49,7 +60,8 @@ pub struct ListBoxBuilder<'a, M: 'static, T, K> {
     on_input: InputHandler<M, K>,
     item_id: fn(&K) -> ElementId,
     item: ItemRenderer<'a, T, K>,
-    label: &'static str,
+    label: Option<UiText>,
+    item_label: Option<&'a dyn Fn(&T) -> Label>,
     empty: Option<AnyElement>,
     drag_drop: Option<DragDropBindings<'a, M, T, K>>,
     drop_layout: Option<crate::motion::DropLayoutMotion<K>>,
@@ -95,7 +107,8 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
             content_sized: false,
             virtualization: ListBoxVirtualization::default(),
             layout,
-            label: id,
+            label: None,
+            item_label: None,
             empty: None,
             drag_drop: None,
             drop_layout: None,
@@ -121,11 +134,14 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
         layout: ListBoxLayout,
         item: impl Fn(Surface, ListBoxVisibleItem<'_, T, K>, &mut App) -> E + 'a,
     ) -> Self {
-        Self::new(id, parts.state, parts.binding, parts.scroll, parts.on_input, parts.item_id, layout, item)
-            .virtualization(parts.virtualization)
-            .motion_config(parts.motion_config)
-            .drop_layout_motion(parts.drop_layout)
-            .control_drag_drop(parts.drag_drop, parts.item_label)
+        let mut builder =
+            Self::new(id, parts.state, parts.binding, parts.scroll, parts.on_input, parts.item_id, layout, item)
+                .virtualization(parts.virtualization)
+                .motion_config(parts.motion_config)
+                .drop_layout_motion(parts.drop_layout)
+                .control_drag_drop(parts.drag_drop);
+        builder.item_label = Some(parts.item_label);
+        builder
     }
 
     fn motion_config(
@@ -142,23 +158,24 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
         self
     }
 
-    fn control_drag_drop(
-        mut self,
-        binding: Option<crate::controls::listbox::ListBoxDragDropBinding<M, K>>,
-        label: fn(&T) -> gpui::SharedString,
-    ) -> Self {
+    fn control_drag_drop(mut self, binding: Option<crate::controls::listbox::ListBoxDragDropBinding<M, K>>) -> Self {
         if let Some(binding) = binding {
             let row_binding = binding.clone();
             let target_binding = binding.clone();
             let scroll_binding = binding.clone();
             let state = self.state;
             let scroll = self.scroll;
+            let move_binding = binding.clone();
             self.drag_drop = Some(DragDropBindings {
-                row: Box::new(move |surface, item, key, preview, cx| {
+                move_items: std::rc::Rc::new(move |owner, keys, before, window, cx| {
+                    move_binding.move_items(owner, keys, before, window, cx);
+                }),
+                row: Box::new(move |surface, item, preview, cx| {
+                    let Some(label) = &item.label else { return surface };
                     row_binding.clone().preview_style(preview.clone()).bind_row(
                         surface,
-                        state.drag_keys(key),
-                        label(item),
+                        state.drag_keys(&item.key),
+                        label.title.clone(),
                         cx,
                     )
                 }),
@@ -214,9 +231,9 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
         self
     }
 
-    /// Accessible name of the list surface. Defaults to its ID.
-    pub fn aria_label(mut self, label: &'static str) -> Self {
-        self.label = label;
+    /// Literal or localized accessible name. The list ID is only for identity.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.label = Some(label.into());
         self
     }
 
@@ -247,17 +264,34 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
         let source = list.clone();
         let preview = std::rc::Rc::new(preview);
         let scroll = self.scroll;
+        let move_list = list.clone();
         let target_events = on_event;
         // Read scope and theme at build time so fluent option order is immaterial.
         self.drag_drop = Some(DragDropBindings {
+            move_items: std::rc::Rc::new(move |owner, keys, before, window, cx| {
+                let scope = cx.entity_id();
+                let Some(drag) = KeyedDrag::new(scope, move_list.clone(), keys) else {
+                    return;
+                };
+                let Some(event) = drag.start() else { return };
+                on_event(owner, event, cx);
+                if let Some(proposal) = drag.propose(scope, move_list.clone(), before) {
+                    on_drop(owner, proposal.clone(), window, cx);
+                    if proposal.is_active() {
+                        for event in proposal.rejected("owner did not accept the drop") {
+                            on_event(owner, event, cx);
+                        }
+                    }
+                }
+            }),
             // Host-supplied previews keep their own styling.
-            row: Box::new(move |surface, item, key, _preview, cx| {
+            row: Box::new(move |surface, item, _preview, cx| {
                 let Some(drag) =
-                    state.drag_keys(key).and_then(|keys| KeyedDrag::new(cx.entity_id(), source.clone(), keys))
+                    state.drag_keys(&item.key).and_then(|keys| KeyedDrag::new(cx.entity_id(), source.clone(), keys))
                 else {
                     return surface;
                 };
-                let item = item.clone();
+                let item = item.item.clone();
                 let preview = preview.clone();
                 bind_drag_source(
                     surface.cursor_grab(),
@@ -296,6 +330,41 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
         self
     }
 
+    fn move_command(
+        state: &ListBoxState<T, K>,
+        drag: &Option<DragDropBindings<'_, M, T, K>>,
+        key: &K,
+        cx: &Context<M>,
+    ) -> Option<MoveCommand> {
+        use crate::infra::drag_drop::Move;
+        let handler = drag.as_ref()?.move_items.clone();
+        let keys = state.drag_keys(key)?;
+        let mut positions = keys.iter().filter_map(|key| state.visible_index(key));
+        let first = positions.next()?;
+        let (first, last) = positions.fold((first, first), |(lo, hi), i| (lo.min(i), hi.max(i)));
+        let gap = |direction: Move| {
+            direction
+                .gap(first, last, state.visible_items().len())
+                .map(|gap| state.visible_items().nth(gap).map(|i| i.key))
+        };
+        let earlier = gap(Move::Earlier);
+        let later = gap(Move::Later);
+        let owner = cx.weak_entity();
+        Some(MoveCommand {
+            earlier: earlier.is_some(),
+            later: later.is_some(),
+            run: Box::new(move |direction, window, cx| {
+                let Some(before) = (match direction {
+                    Move::Earlier => &earlier,
+                    Move::Later => &later,
+                }) else {
+                    return;
+                };
+                let _ = owner.update(cx, |owner, cx| handler(owner, keys.clone(), before.clone(), window, cx));
+            }),
+        })
+    }
+
     /// Override focus behavior independently of wheel routing.
     pub fn pointer_focus_policy(self, policy: crate::interaction::PointerFocusPolicy) -> Self {
         self.binding.set_pointer_focus_policy(policy);
@@ -332,6 +401,8 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
     pub fn build(mut self, template: &dyn ListBoxTemplate, window: &mut Window, cx: &mut Context<M>) -> Surface {
         self.scroll.set_wheel_focus_owner(self.binding.focus_handle().clone());
         let content_sized = self.content_sized && self.axis == ListBoxAxis::Vertical;
+        let rtl = self.axis.is_rtl(cx);
+        self.scroll.set_horizontal_rtl(rtl);
         let scope = cx.entity_id();
         let config = self.motion_config.take().unwrap_or(&mut self.raw_motion);
         if let Some(enabled) = self.motion_enabled {
@@ -368,7 +439,7 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
             let mut surface = if content_sized {
                 zone.apply_measured(target)
             } else {
-                zone.apply(target)
+                zone.apply_directional(target, rtl)
             }
             .border_color(gpui::transparent_black());
             if let Some(drag_drop) = &self.drag_drop {
@@ -385,6 +456,9 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
             Some(self.scroll.content_window(self.state, estimate, self.layout.spacing, buffer))
         } else {
             match self.virtualization {
+                ListBoxVirtualization::Eager | ListBoxVirtualization::Measured { .. } if rtl => {
+                    self.scroll.uniform_window(self.state, self.axis, self.item_width, self.layout.spacing, None)
+                }
                 ListBoxVirtualization::Eager | ListBoxVirtualization::Measured { .. } => None,
                 ListBoxVirtualization::Uniform { overscan } => self.scroll.virtual_window(
                     self.state,
@@ -412,7 +486,8 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
         if let Some(extent) = virtual_window.as_ref().and_then(|window| window.leading_space) {
             rows.push(spacer(extent).into_any_element());
         }
-        for item in items {
+        for mut item in items {
+            item.label = self.item_label.map(|label| label(item.item).resolve(cx));
             let key = item.key.clone();
             let visible_index = item.visible_index;
             let surface = template.render_row(
@@ -424,9 +499,31 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
                 },
                 cx,
             );
-            let mut surface = self.binding.bind_row(surface, key.clone(), item.state, cx, self.on_input);
+            // AccessKit positions are zero-based within the entire filtered list.
+            let mut surface = self
+                .binding
+                .bind_row(surface, key.clone(), item.state, cx, self.on_input)
+                .aria_position_in_set(visible_index);
+            if let Some(label) = &item.label {
+                surface = surface
+                    .aria_label(label.title.clone())
+                    .when_some(label.description.clone(), |row, text| row.aria_description(text));
+            }
             if let Some(drag_drop) = &self.drag_drop {
-                surface = (drag_drop.row)(surface, item.item, &key, &preview_style, cx);
+                if let Some(command) = Self::move_command(self.state, &self.drag_drop, &key, cx) {
+                    use crate::infra::drag_drop::Move;
+                    surface = Move::available_actions(
+                        surface,
+                        visible_index,
+                        self.state.visible_items().len(),
+                        |direction| match direction {
+                            Move::Earlier => command.earlier,
+                            Move::Later => command.later,
+                        },
+                        command.run,
+                    );
+                }
+                surface = (drag_drop.row)(surface, &item, &preview_style, cx);
             }
             // Stable keyed wrappers survive window movement; spacers have no bindings.
             let mut row = div()
@@ -436,6 +533,8 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
                 .when(self.axis == ListBoxAxis::Vertical, |row| row.w_full())
                 .when(self.axis == ListBoxAxis::Horizontal, |row| row.w(px(self.item_width)))
                 .min_w(px(0.0))
+                // Auto margin anchors a short RTL list on the right without negative overflow.
+                .when(rtl && visible_index + 1 == self.state.visible_items().len(), |row| row.ml_auto())
                 .when(!content_sized, |row| row.h(px(self.layout.item_height)))
                 .when(content_sized, |row| row.min_h(px(1.0)))
                 .flex_shrink_0()
@@ -463,6 +562,7 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
             .debug_selector(|| format!("{}-viewport", self.id))
             .when(self.axis == ListBoxAxis::Vertical, |viewport| viewport.overflow_y_scroll())
             .when(self.axis == ListBoxAxis::Horizontal, |viewport| viewport.flex_row().overflow_x_scroll())
+            .when(rtl, |viewport| viewport.flex_row_reverse().justify_start())
             .w_full()
             .min_w(px(0.0))
             .h(px(self.layout.viewport_height))
@@ -471,17 +571,19 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
         if let Some(drag_drop) = &self.drag_drop {
             viewport = (drag_drop.viewport)(viewport, scope, self.axis);
         }
+        let label = self.label.map(|text| text.resolve(cx));
         let mut surface = template
             .render(
                 &ListBoxRenderModel {
                     id: self.id,
-                    label: self.label,
+                    label: label.clone(),
                     layout: self.layout,
                     focused: self.state.is_focused(),
                 },
                 cx,
             )
-            .aria_label(self.label);
+            .aria_size_of_set(self.state.visible_items().len())
+            .when_some(label, |surface, label| surface.aria_label(label));
         if let Some(drag_drop) = &self.drag_drop {
             if let Some(color) = drag_look.surface_color {
                 surface = (drag_drop.highlight)(surface, scope, color);
@@ -496,6 +598,25 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
         let surface = match virtual_window {
             Some(rendered) => self.scroll.bind_virtualized(surface, viewport, self.state, rendered),
             None => self.scroll.bind(surface, viewport, self.state),
+        };
+        let surface = if let Some(command) =
+            self.state.active_key().and_then(|key| Self::move_command(self.state, &self.drag_drop, key, cx))
+        {
+            let axis = match self.axis {
+                ListBoxAxis::Horizontal => Axis::Horizontal,
+                ListBoxAxis::Vertical => Axis::Vertical,
+            };
+            let focus = self.binding.focus_handle().clone();
+            surface.on_key_down(move |event, window, cx| {
+                if focus.is_focused(window)
+                    && let Some(direction) = crate::infra::drag_drop::Move::key(event, axis, cx)
+                {
+                    (command.run)(direction, window, cx);
+                    cx.stop_propagation();
+                }
+            })
+        } else {
+            surface
         };
         let surface =
             self.binding.bind_root(surface, self.axis, self.state.selection_mode(), window, cx, self.on_input);

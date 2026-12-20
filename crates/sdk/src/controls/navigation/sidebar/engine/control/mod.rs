@@ -10,7 +10,7 @@ use gpui::{Bounds, Context, EventEmitter, FocusHandle, Pixels, SharedString, Siz
 use super::{NavNode, SidebarPanelEngineBuilder, SidebarPanelEngineModel, RenderedRailSubmenu};
 use crate::controls::scroll_container::ScrollContainer;
 use crate::controls::scrollbar::ScrollbarEvent;
-use crate::infra::state::MenuPath;
+use crate::controls::floating_menu::FloatingMenuState;
 use crate::motion::popup_lifecycle::PopupLifecycle;
 use crate::motion::VisualTransition;
 use crate::theme::observe_theme_revision;
@@ -22,11 +22,11 @@ pub(super) type NavigationFocusTarget = SharedString;
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum SidebarPanelEngineEvent {
-    Activate { node_id: SharedString, label: SharedString },
+    Activate { node_id: SharedString },
     BranchExpandedChanged { node_id: SharedString, expanded: bool },
     CollapsedChanged { collapsed: bool },
     FocusChanged { focused: bool },
-    ItemFocused { node_id: SharedString, label: SharedString },
+    ItemFocused { node_id: SharedString },
     ItemContextRequested { node_id: SharedString, position: gpui::Point<gpui::Pixels> },
     ItemHoverChanged { node_id: SharedString, hovered: bool },
     ItemPressedChanged { node_id: SharedString, pressed: bool, key: Option<SharedString> },
@@ -50,9 +50,12 @@ pub struct SidebarPanelEngine {
     row_focus_handles: HashMap<SharedString, FocusHandle>,
     rail_focus_handles: HashMap<SharedString, FocusHandle>,
     rail_node_bounds: HashMap<SharedString, Bounds<Pixels>>,
+    reveal_row: Option<SharedString>,
     open_rail_submenu: Option<SharedString>,
-    rail_submenu_open_submenu: Option<usize>,
-    rail_submenu_active_path: Option<MenuPath>,
+    reveal_rail_item: bool,
+    rail_scroll: gpui::ScrollHandle,
+    child_scroll: gpui::ScrollHandle,
+    rail_menu: FloatingMenuState,
     rail_submenu_lifecycle: PopupLifecycle,
     rail_submenu_content: Option<RenderedRailSubmenu>,
     rail_submenu_content_size: Option<Size<Pixels>>,
@@ -160,9 +163,12 @@ impl SidebarPanelEngine {
             row_focus_handles: HashMap::new(),
             rail_focus_handles: HashMap::new(),
             rail_node_bounds: HashMap::new(),
+            reveal_row: None,
             open_rail_submenu: None,
-            rail_submenu_open_submenu: None,
-            rail_submenu_active_path: None,
+            reveal_rail_item: false,
+            rail_scroll: gpui::ScrollHandle::new(),
+            child_scroll: gpui::ScrollHandle::new(),
+            rail_menu: FloatingMenuState::default(),
             rail_submenu_lifecycle: PopupLifecycle::with_motion(motion_enabled, motion.popup.clone()),
             rail_submenu_content: None,
             rail_submenu_content_size: None,
@@ -270,7 +276,7 @@ impl SidebarPanelEngine {
         }
     }
 
-    pub fn set_title(&mut self, title: impl Into<SharedString>, cx: &mut Context<Self>) {
+    pub fn set_title(&mut self, title: impl Into<crate::infra::label::UiText>, cx: &mut Context<Self>) {
         self.model.title = Some(title.into());
         cx.notify();
     }
@@ -280,7 +286,7 @@ impl SidebarPanelEngine {
         cx.notify();
     }
 
-    pub fn set_subtitle(&mut self, subtitle: impl Into<SharedString>, cx: &mut Context<Self>) {
+    pub fn set_subtitle(&mut self, subtitle: impl Into<crate::infra::label::UiText>, cx: &mut Context<Self>) {
         self.model.subtitle = Some(subtitle.into());
         cx.notify();
     }

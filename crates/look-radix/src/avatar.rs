@@ -2,7 +2,12 @@
 //! Geometry follows the [Radix Avatar reference](https://www.radix-ui.com/themes/docs/components/avatar).
 
 use std::sync::Arc;
-use gpui::{AnyElement, Div, FontWeight, Hsla, ImageSource, IntoElement, SharedString, div, img, prelude::*, px};
+#[cfg(test)]
+use gpui::{FontWeight, Hsla};
+use gpui::{ElementId, ImageSource, IntoElement, RenderOnce};
+pub use xgpui_luma::controls::avatar::AvatarStyle;
+use xgpui_luma::controls::avatar::{Avatar as SdkAvatar, StyledAvatar};
+use xgpui_luma::infra::label::UiText;
 use xgpui_luma::controls::button::ControlIcon;
 use crate::{Look, Radius, Tone};
 
@@ -67,33 +72,13 @@ impl AvatarSize {
     }
 }
 
-#[derive(Clone)]
-enum Fallback {
-    Text(SharedString),
-    Icon(ControlIcon),
-}
-
-/// Resolved Avatar geometry, typography, and colors in logical pixels.
-#[derive(Clone, Debug)]
-pub struct AvatarStyle {
-    pub diameter: f32,
-    pub radius: f32,
-    pub icon_size: f32,
-    pub font_size: f32,
-    pub line_height: f32,
-    pub font_weight: FontWeight,
-    pub font_family: SharedString,
-    pub background: Hsla,
-    pub foreground: Hsla,
-}
 type StyleOverride = Arc<dyn Fn(&mut AvatarStyle) + Send + Sync>;
 
 /// A display element, not a button. Rebuild it with the owning view when the look changes.
-#[derive(Clone)]
+#[derive(Clone, IntoElement)]
 pub struct Avatar {
     look: Look,
-    image: Option<ImageSource>,
-    fallback: Fallback,
+    avatar: SdkAvatar,
     variant: AvatarVariant,
     tone: Tone,
     high_contrast: bool,
@@ -102,12 +87,12 @@ pub struct Avatar {
     style_override: Option<StyleOverride>,
 }
 impl Avatar {
-    /// Short text is uppercased and limited to two Unicode characters.
-    pub fn new(look: &Look, text: impl Into<SharedString>) -> Self {
+    /// Literal or localized initials are uppercased and limited to two graphemes.
+    #[track_caller]
+    pub fn new(look: &Look, text: impl Into<UiText>) -> Self {
         Self {
             look: look.clone(),
-            image: None,
-            fallback: Fallback::Text(short_text(text.into())),
+            avatar: SdkAvatar::new(text),
             variant: AvatarVariant::Soft,
             tone: Tone::Accent,
             high_contrast: false,
@@ -116,13 +101,23 @@ impl Avatar {
             style_override: None,
         }
     }
+    /// Override the call-site ID for siblings built in a loop.
+    pub fn id(mut self, id: impl Into<ElementId>) -> Self {
+        self.avatar = self.avatar.id(id);
+        self
+    }
+    /// Give the image and all fallback states the same accessible name.
+    pub fn aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.avatar = self.avatar.aria_label(name);
+        self
+    }
     /// Image is cropped to cover the avatar. Text/icon remains its loading/error fallback.
     pub fn image(mut self, image: impl Into<ImageSource>) -> Self {
-        self.image = Some(image.into());
+        self.avatar = self.avatar.image(image);
         self
     }
     pub fn icon(mut self, icon: impl Into<ControlIcon>) -> Self {
-        self.fallback = Fallback::Icon(icon.into());
+        self.avatar = self.avatar.icon(icon);
         self
     }
     pub fn variant(mut self, variant: AvatarVariant) -> Self {
@@ -162,7 +157,7 @@ impl Avatar {
     }
 
     /// The `.lss` avatar (`style/avatar.lss`) for this variant, tone, contrast, size and radius.
-    fn styled(&self) -> std::sync::Arc<xgpui_luma::style::lss::Resolved> {
+    fn styled(&self) -> StyledAvatar {
         let binding = xgpui_luma::style::StyleBinding::new("avatar", crate::textfield::live_source(&self.look));
         let binding = match self.variant {
             AvatarVariant::Soft => binding,
@@ -185,39 +180,13 @@ impl Avatar {
             binding
         };
         let binding = binding.state("high_contrast", self.high_contrast);
-        xgpui_luma::controls::avatar::StyledAvatar::new(binding).resolve()
+        StyledAvatar::new(binding)
     }
 
-    /// Resolve the `.lss` avatar, then apply the local override.
+    /// Inspect the style. Localized initials use the single-letter size until render.
     pub fn resolve_style(&self) -> AvatarStyle {
-        use xgpui_luma::style::PartRead;
-        let resolved = self.styled();
-        let avatar = resolved.root();
-        let two_letters = matches!(&self.fallback, Fallback::Text(text) if text.chars().count() > 1);
-        let font_size = if two_letters {
-            avatar.number("two_letter_font_size")
-        } else {
-            avatar.typography(16.0, 16.0).size
-        };
-        let mut style = AvatarStyle {
-            diameter: avatar.number("height"),
-            // A full radius is a circle whatever the size.
-            radius: if self.radius == Radius::Full {
-                avatar.number("height") / 2.0
-            } else {
-                avatar.number("radius")
-            },
-            icon_size: avatar.number("icon_size"),
-            font_size,
-            line_height: font_size,
-            font_weight: avatar.font_weight(),
-            font_family: avatar.font_family_name(),
-            background: avatar.color("background"),
-            foreground: avatar.color("foreground"),
-        };
-        if let Some(customize) = &self.style_override {
-            customize(&mut style);
-        }
+        let mut style = self.avatar.preview_style(&self.styled());
+        refine(&mut style, self.radius, self.style_override.as_ref());
         style
     }
 
@@ -226,62 +195,23 @@ impl Avatar {
         let style = self.resolve_style();
         (style.background, style.foreground)
     }
+}
 
-    fn fallback_element(&self, style: &AvatarStyle) -> AnyElement {
-        let foreground = style.foreground;
-        let content = match &self.fallback {
-            Fallback::Text(text) => div().child(text.clone()).into_any_element(),
-            Fallback::Icon(ControlIcon::SvgPath(path)) => {
-                gpui::svg().path(path.clone()).size(px(style.icon_size)).text_color(foreground).into_any_element()
-            }
-            Fallback::Icon(ControlIcon::Lucide(icon)) => {
-                xgpui_luma::infra::icon::lucide_icon(*icon, foreground, style.icon_size)
-            }
-        };
-        div()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(style.background)
-            .rounded(px(style.radius))
-            .text_color(foreground)
-            .font_family(style.font_family.clone())
-            .font_weight(style.font_weight)
-            .text_size(px(style.font_size))
-            .line_height(px(style.line_height))
-            .child(content)
-            .into_any_element()
+fn refine(style: &mut AvatarStyle, radius: Radius, customize: Option<&StyleOverride>) {
+    if radius == Radius::Full {
+        style.radius = style.diameter / 2.;
+    }
+    if let Some(customize) = customize {
+        customize(style);
     }
 }
-fn short_text(text: SharedString) -> SharedString {
-    text.trim().chars().flat_map(char::to_uppercase).take(2).collect::<String>().into()
-}
-impl IntoElement for Avatar {
-    type Element = Div;
-    fn into_element(mut self) -> Div {
-        let style = self.resolve_style();
-        let content = if let Some(source) = self.image.take() {
-            let loading = self.clone();
-            let failure = self.clone();
-            let loading_style = style.clone();
-            let failure_style = style.clone();
-            img(source)
-                .size_full()
-                .rounded(px(style.radius))
-                .object_fit(gpui::ObjectFit::Cover)
-                .with_loading(move || loading.fallback_element(&loading_style))
-                .with_fallback(move || failure.fallback_element(&failure_style))
-                .into_any_element()
-        } else {
-            self.fallback_element(&style)
-        };
-        div()
-            .size(px(style.diameter))
-            .flex_none()
-            .rounded(px(style.radius))
-            .overflow_hidden()
-            .child(content)
+
+impl RenderOnce for Avatar {
+    fn render(self, _: &mut gpui::Window, cx: &mut gpui::App) -> impl IntoElement {
+        let styled = self.styled();
+        self.avatar
+            .styled(styled)
+            .render_with_style(cx, |style| refine(style, self.radius, self.style_override.as_ref()))
     }
 }
 
@@ -321,8 +251,9 @@ mod tests {
             assert!(size.corner_radius(Radius::Small) < size.corner_radius(Radius::Medium));
             assert!(size.corner_radius(Radius::Medium) < size.corner_radius(Radius::Large));
         }
-        assert_eq!(short_text("bg-long".into()).as_ref(), "BG");
-        assert_eq!(short_text("éø".into()).as_ref(), "ÉØ");
+        let look = Look::built_in();
+        assert_eq!(Avatar::new(&look, "e\u{301}").resolve_style().font_size, 18.);
+        assert_eq!(Avatar::new(&look, "مُح").resolve_style().font_size, 16.);
     }
     #[test]
     fn colors_follow_mode_tone_and_contrast() {

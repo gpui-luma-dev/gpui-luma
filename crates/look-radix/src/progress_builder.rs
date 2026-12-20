@@ -2,6 +2,7 @@
 use gpui::{Context, Div, SharedString, Stateful};
 use xgpui_luma::controls::progress::{ProgressBuilder, ProgressDirection, ProgressRenderModel};
 use xgpui_luma::infra::value::ControlRange;
+use xgpui_luma::prelude::UiText;
 use crate::look::resolve_look;
 use crate::{Look, Paint, ProgressSize, ProgressVariant, Radius, Tone, progress_template};
 
@@ -71,6 +72,18 @@ impl Progress {
         self.paint.high_contrast = high_contrast;
         self
     }
+    /// A literal or localized name for assistive technology.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.builder = self.builder.aria_label(label);
+        self
+    }
+
+    /// Describe a determinate value in application units.
+    pub fn value_text<T: Into<UiText>>(mut self, text: impl Fn(f32) -> T + 'static) -> Self {
+        self.builder = self.builder.value_text(text);
+        self
+    }
+
     pub fn range(mut self, range: impl Into<ControlRange>) -> Self {
         self.builder = self.builder.range(range);
         self

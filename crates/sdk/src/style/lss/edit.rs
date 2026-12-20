@@ -263,6 +263,7 @@ impl Value {
     pub fn to_lss(&self) -> String {
         match self {
             Value::Number(n) => num(*n),
+            Value::InlinePosition(p) => p.name().into(),
             Value::Color(c) => color(c),
             Value::Shadow(layers) => format!("[{}]", layers.iter().map(shadow).collect::<Vec<_>>().join(", ")),
             Value::Text(t) => format!("text({}, {}, {})", num(t.size), num(t.line_height), num(t.weight)),

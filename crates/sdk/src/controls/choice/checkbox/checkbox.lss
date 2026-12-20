@@ -6,6 +6,9 @@ checkbox {
   /// Minimum row height: the indicator plus 3px above and below (24px at the default size, the
   /// WCAG 2.2 minimum target), not the 36px button and field height, so stacked rows sit close.
   height = indicator_size + 6
+  /// Physical side of the label. Use left or right alone to keep it fixed.
+  label_position: inline_position = { ltr: right, rtl: left }
+
   /// Space between the indicator and the label.
   gap    = metrics.control.gap
   radius = exact(metrics.control.radius)
@@ -51,6 +54,19 @@ checkbox {
   part glyph {
     foreground = palette.app.foreground
     :checked  { foreground = palette.state.selected.foreground }
+    :disabled { foreground = palette.state.disabled.foreground }
+  }
+
+  /// Space between the title and supporting text.
+  description_gap: length = 2
+
+  /// Supporting text below the title.
+  part description {
+    foreground  = palette.app.foreground
+    font_family = typography.font.sans
+    font_size   = 12
+    line_height = 16
+    opacity     = 0.75
     :disabled { foreground = palette.state.disabled.foreground }
   }
 

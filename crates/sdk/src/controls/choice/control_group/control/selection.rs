@@ -354,6 +354,7 @@ mod tests {
             motion: Default::default(),
             stylesheet: crate::theme::ThemeTokens::default().stylesheet,
             id: "density".into(),
+            aria_label: None,
             items: items(),
             default_selected_ids: selected_ids,
             managed_selected_ids: None,

@@ -5,6 +5,8 @@
 
 /// A color channel picked by dragging a thumb along a track.
 color_slider {
+  minimum_position: inline_position = { ltr: left, rtl: right }
+
   /// The track's thickness across the slider, and the thumb's size.
   track_thickness: length = exact(24)
   thumb_size: length = exact(20)

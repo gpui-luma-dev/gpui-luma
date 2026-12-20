@@ -5,7 +5,8 @@ pub(crate) mod theme;
 
 pub use control::{DockSplitter, DockSplitterDrag, DockSplitterEvent};
 pub use model::{
-    DockSplitterBuilder, DockSplitterModel, DockSplitterRenderModel, DockSplitterResizeHandler, SplitterOrientation,
+    DockPaneSize, DockSplitterBuilder, DockSplitterModel, DockSplitterRenderModel, DockSplitterResizeHandler,
+    SplitterOrientation,
 };
 pub use template::{
     DockSplitterTemplate, DockSplitterTemplateHandlers, ThemedDockSplitterTemplate, default_dock_splitter_template,

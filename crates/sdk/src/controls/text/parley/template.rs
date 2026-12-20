@@ -1,15 +1,12 @@
 //! The Parley text field's chrome template (#105): a counterpart of the SDK's `ThemedTextFieldTemplate` that draws the
 //! field's box, placeholder, prefix icon and focus ring, and leaves the text to a **content slot**.
 //!
-//! The SDK template draws the text itself, with a `shape_line` canvas inside its text viewport. The Parley control
-//! lays its own paragraph out, so the template takes the finished text element as `content` and puts it where the
-//! SDK puts its canvas: over the placeholder, which sizes the field, inside the clipped text viewport. The control no
-//! longer repeats the template's padding, icon and focus-gap geometry to place an overlay (the previous design).
+//! Both editors share the clipped text viewport, prompt and prefix icon.
 use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Div, DragMoveEvent, MouseButton, MouseDownEvent, MouseUpEvent, SharedString, Stateful, Window,
-    div, prelude::*, px, svg,
+    div, prelude::*, px,
 };
 use crate::{
     controls::{
@@ -17,10 +14,7 @@ use crate::{
         text::resolve_text_field,
         textfield::{TextFieldState, TextFieldTheme},
     },
-    infra::{
-        focus_adorner::FocusAdorner,
-        icon::{lucide_icon, render_icon_source},
-    },
+    infra::{focus_adorner::FocusAdorner, icon::render_icon_source},
     theme::stylesheet::{CommonStylesheet, IconRole, SharedGeometry},
     style::{
         StyleBinding,
@@ -70,7 +64,7 @@ pub fn static_content(style: &Resolved, text: SharedString) -> AnyElement {
         .size_full()
         .flex()
         .items_center()
-        .text_color(look.foreground)
+        .text_color(look.paint.foreground)
         .text_size(px(look.typography.size))
         .line_height(px(look.typography.line_height))
         .font_family(look.font_family.clone())
@@ -100,6 +94,8 @@ pub struct AreaHandlers {
     pub resize_down: MouseDownHandler,
     pub resize_up: MouseUpHandler,
     pub resize_drag: ResizeDragHandler,
+    /// Apply to the enabled resize grip to expose the row count and resize actions.
+    pub resize_accessibility: Box<dyn FnOnce(Stateful<Div>) -> Stateful<Div>>,
 }
 
 /// What the chrome's root forwards to the control. Pointer input is the control's own (it handles it on a wrapper and
@@ -150,7 +146,7 @@ pub trait ParleyFieldTemplate: Send + Sync {
     ) -> Stateful<Div>;
 
     /// A text area's chrome with `content` in the text slot: the box, the focus ring and, while enabled, the resize
-    /// handle at the bottom-right corner. `scrollbar` is the vertical bar while the text overflows: the box reserves a
+    /// handle at the configured bottom corner. `scrollbar` is the vertical bar while the text overflows: the box reserves a
     /// gutter for it at the right edge.
     fn render_area(
         &self,
@@ -192,33 +188,17 @@ impl ParleyFieldTemplate for ThemedParleyFieldTemplate {
         content: AnyElement,
         handlers: FieldHandlers,
         _window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) -> Stateful<Div> {
         let look = Face::read(&chrome.style);
-        let line_height = px(look.typography.line_height);
-
-        // Keep intrinsic placeholder measurement independent of focus: the content paints over the same viewport
-        // instead of replacing its layout subtree.
-        let mut text_viewport = div()
-            .relative()
-            .min_w(px(0.0))
-            .flex_1()
-            .h(line_height)
-            .overflow_hidden()
-            .text_color(look.placeholder)
-            .child(div().opacity(if chrome.show_placeholder { 1.0 } else { 0.0 }).child(chrome.placeholder.clone()))
-            .child(div().absolute().inset_0().overflow_hidden().child(content));
-
-        if let Some(icon) = chrome.prefix_icon {
-            text_viewport = div()
-                .min_w(px(0.0))
-                .flex_1()
-                .flex()
-                .items_center()
-                .gap(px(look.gap))
-                .child(render_prefix_icon(icon, look.icon, look.icon_size))
-                .child(text_viewport);
-        }
+        let text_viewport = super::super::field::content(
+            &chrome.style,
+            chrome.placeholder,
+            if chrome.show_placeholder { 1. } else { 0. },
+            chrome.prefix_icon,
+            content,
+            cx,
+        );
 
         // Always fill the focus-ring root so a stretched ring cannot leave a content-sized entry box centered inside
         // it (for example fixed-width hosts without full_width).
@@ -283,7 +263,7 @@ impl ParleyFieldTemplate for ThemedParleyFieldTemplate {
         scrollbar: Option<AnyElement>,
         handlers: AreaHandlers,
         _window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) -> Stateful<Div> {
         let look = Face::read(&chrome.style);
         let geometry = SharedGeometry::sdk();
@@ -291,37 +271,22 @@ impl ParleyFieldTemplate for ThemedParleyFieldTemplate {
         let viewport_height = line_height * chrome.rows.max(1) as f32;
         let control_height = viewport_height + px(2.0 * (look.padding_y + look.border_width));
 
-        // The placeholder fills the viewport while the area is empty; the content paints over the same viewport.
-        let text_viewport = div()
-            .relative()
-            .min_w(px(0.0))
-            .flex_1()
-            .w_full()
-            .h(viewport_height)
-            .overflow_hidden()
-            .when(chrome.show_placeholder, |viewport| {
-                viewport.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .flex()
-                        .overflow_hidden()
-                        .text_color(look.placeholder)
-                        .child(chrome.placeholder.clone()),
-                )
-            })
-            .child(div().absolute().inset_0().overflow_hidden().child(content));
-
-        let scrollbar_width = px(geometry.textarea_scrollbar_width);
+        let text_viewport = super::super::field::area_viewport(
+            viewport_height,
+            content,
+            chrome.placeholder,
+            chrome.show_placeholder,
+            look.placeholder,
+            cx,
+        );
+        let placement = super::super::field::AreaPlacement::read(&chrome.style);
         let resize_color = look.border.opacity(geometry.textarea_resize_opacity);
         let resize_handle = div()
             .id("resize-handle")
-            .absolute()
-            .right(px(geometry.textarea_resize_inset))
-            .bottom(px(geometry.textarea_resize_inset))
             .w(px(geometry.textarea_resize_hit_size))
             .h(px(geometry.textarea_resize_hit_size))
             .cursor_pointer()
+            .focus_visible(|grip| grip.border_1().border_color(look.border))
             .on_mouse_down(MouseButton::Left, handlers.resize_down)
             .on_mouse_up(MouseButton::Left, handlers.resize_up)
             .on_drag(AreaResizeDrag { id: chrome.id.clone() }, |drag, _, _, cx| {
@@ -329,6 +294,7 @@ impl ParleyFieldTemplate for ThemedParleyFieldTemplate {
                 cx.new(|_| drag.clone())
             })
             .on_drag_move(handlers.resize_drag)
+            .when(chrome.enabled, handlers.resize_accessibility)
             .child(
                 div()
                     .size(px(geometry.textarea_resize_icon_size))
@@ -352,8 +318,6 @@ impl ParleyFieldTemplate for ThemedParleyFieldTemplate {
             .h(control_height)
             .flex()
             .items_start()
-            .pl(px(look.padding_x))
-            .pr(px(look.padding_x) + if scrollbar.is_some() { scrollbar_width } else { px(0.0) })
             .py(px(look.padding_y))
             .bg(look.background)
             .border(px(look.border_width))
@@ -365,21 +329,8 @@ impl ParleyFieldTemplate for ThemedParleyFieldTemplate {
             .when(chrome.enabled, |control| control.cursor_text())
             .when(!chrome.enabled, |control| control.cursor_not_allowed())
             .when(look.opacity < 1.0, |control| control.opacity(look.opacity))
-            .child(text_viewport)
-            .when_some(scrollbar, |control, bar| {
-                control.child(
-                    div()
-                        .absolute()
-                        .top(px(geometry.textarea_scrollbar_inset))
-                        .right(px(geometry.textarea_scrollbar_inset))
-                        .bottom(px(geometry.textarea_scrollbar_inset))
-                        .w(scrollbar_width)
-                        .flex()
-                        .justify_center()
-                        .child(bar),
-                )
-            })
-            .when(chrome.enabled, |control| control.child(resize_handle));
+            .child(text_viewport);
+        control = placement.decorate(control, look.padding_x, scrollbar, chrome.enabled.then_some(resize_handle));
 
         if chrome.enabled
             && let Some(shadows) = look.shadow.clone().filter(|shadows| !shadows.is_empty())
@@ -418,21 +369,5 @@ impl ParleyFieldTemplate for ThemedParleyFieldTemplate {
             style: chrome.style.clone(),
         };
         self.modifiers.iter().fold(root, |root, modifier| modifier(root, &as_field))
-    }
-}
-
-fn render_prefix_icon(icon: &ControlIcon, color: gpui::Hsla, size: f32) -> AnyElement {
-    match icon {
-        ControlIcon::Lucide(icon) => div()
-            .size(px(size))
-            .flex()
-            .items_center()
-            .justify_center()
-            .text_size(px(size))
-            .line_height(px(size))
-            .text_color(color)
-            .child(lucide_icon(*icon, color, size))
-            .into_any_element(),
-        ControlIcon::SvgPath(path) => svg().size(px(size)).text_color(color).path(path.clone()).into_any_element(),
     }
 }

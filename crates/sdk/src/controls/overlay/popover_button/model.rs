@@ -3,6 +3,7 @@ use std::sync::Arc;
 use gpui::{AnyElement, App, Context, Entity, IntoElement, Pixels, SharedString, Window, div, prelude::*, px};
 
 use super::control::PopoverButton;
+use crate::infra::label::UiText;
 
 pub type PopoverTrigger<D> = Arc<dyn for<'a> Fn(&PopoverRenderModel<'a, D>, &mut App) -> AnyElement + 'static>;
 pub type PopoverContent<D> = Arc<dyn Fn(&PopoverRenderModel<'_, D>, &mut Window, &mut App) -> AnyElement + 'static>;
@@ -27,10 +28,13 @@ pub enum PopoverButtonEvent {
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum PopoverPlacement {
+    /// Align with the reading start of the trigger, flipping above if needed.
     #[default]
     Smart,
+    /// Below, aligned left in LTR and right in RTL.
     BelowStart,
     BelowCenter,
+    /// Above, aligned left in LTR and right in RTL.
     AboveStart,
 }
 
@@ -46,6 +50,8 @@ pub struct PopoverButtonBuilder<D = ()> {
     pub(super) motion: crate::motion::MotionConfig<super::PopoverMotion>,
     pub(super) id: SharedString,
     pub(super) data: D,
+    pub(super) aria_label: Option<UiText>,
+    pub(super) panel_aria_label: Option<UiText>,
     pub(super) trigger: PopoverTrigger<D>,
     pub(super) content: PopoverContent<D>,
     pub(super) placement: PopoverPlacement,
@@ -137,6 +143,8 @@ impl<D: Default + 'static> PopoverButtonBuilder<D> {
 
             id: id.clone(),
             data: D::default(),
+            aria_label: None,
+            panel_aria_label: None,
             trigger: Arc::new(|_, _| div().into_any_element()),
             content: Arc::new(|_, _, _| div().into_any_element()),
             placement: PopoverPlacement::default(),
@@ -158,6 +166,19 @@ impl<D: Default + 'static> PopoverButtonBuilder<D> {
         self.data = data;
         self
     }
+    /// Accessible name for the managed trigger. Resolved in the current language on each render.
+    /// With `TriggerOpenOn::Never`, the app owns the trigger and its accessibility.
+    pub fn aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.aria_label = Some(name.into());
+        self
+    }
+
+    /// Accessible name for the panel. Defaults to the trigger's explicit accessible name.
+    pub fn panel_aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.panel_aria_label = Some(name.into());
+        self
+    }
+
     pub fn trigger<F>(mut self, trigger: F) -> Self
     where
         F: for<'a> Fn(&PopoverRenderModel<'a, D>, &mut App) -> AnyElement + 'static,
