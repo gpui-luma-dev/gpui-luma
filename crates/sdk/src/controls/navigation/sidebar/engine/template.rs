@@ -375,7 +375,7 @@ fn render_title(
                 .font_weight(subtitle_style.weight)
                 .opacity(theme.geometry().subtitle_opacity)
                 .text_align(edge_alignment(&subtitle, rtl, cx))
-                .child(subtitle),
+                .child(gpui::text!(subtitle)),
         );
     }
 
@@ -661,6 +661,19 @@ fn accessible_row(
         .a11y_synthetic_children(move |tree| navigation_state(tree.parent_node(), current, disabled, popup))
 }
 
+fn bind_row_click(row: Stateful<Div>, click: SidebarPanelClickHandler) -> Stateful<Div> {
+    let activate = click.clone();
+    row.on_click(move |event, window, cx| {
+        // Ordinary keyboard input already goes through the navigation bindings.
+        if !event.is_keyboard() {
+            click(event, window, cx);
+        }
+    })
+    .on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
+        activate(&ClickEvent::Keyboard(Default::default()), window, cx);
+    })
+}
+
 fn render_item_row(
     input: RowRenderInput,
     handlers: RowHandlers,
@@ -769,7 +782,7 @@ fn render_item_row(
             row = row.on_mouse_up_out(MouseButton::Left, move |event, window, cx| mouse_up_out(event, window, cx));
         }
         if let Some(click) = click {
-            row = row.on_click(move |event, window, cx| click(event, window, cx));
+            row = bind_row_click(row, click);
         }
     }
 
@@ -892,7 +905,7 @@ fn render_collapsed_rail_node(
             row = row.on_mouse_up_out(MouseButton::Left, move |event, window, cx| mouse_up_out(event, window, cx));
         }
         if let Some(click) = click {
-            row = row.on_click(move |event, window, cx| click(event, window, cx));
+            row = bind_row_click(row, click);
         }
     }
 

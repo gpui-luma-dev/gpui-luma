@@ -96,6 +96,10 @@ pub struct TextFieldControl {
 impl EventEmitter<TextFieldEvent> for TextFieldControl {}
 
 impl crate::controls::text::accessibility::Editor for TextFieldControl {
+    fn text_geometry(&self) -> Option<&crate::controls::text::paragraph::Geometry> {
+        self.geometry()
+    }
+
     fn editable_value(&self) -> Option<&str> {
         self.model.enabled.then_some(&self.model.value)
     }

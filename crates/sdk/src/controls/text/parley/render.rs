@@ -115,6 +115,10 @@ impl Render for ParleyTextField {
 }
 
 impl crate::controls::text::accessibility::Editor for ParleyTextField {
+    fn text_geometry(&self) -> Option<&crate::controls::text::paragraph::Geometry> {
+        self.geometry.as_ref()
+    }
+
     fn editable_value(&self) -> Option<&str> {
         self.enabled.then_some(&self.value)
     }

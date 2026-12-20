@@ -144,10 +144,12 @@ impl<D: Clone + 'static> Button<D> {
         } else {
             self.model.template.render(&model, window, cx)
         };
-        let root = root.when_some(label.as_ref().and_then(|label| label.description.clone()), |root, text| {
-            root.aria_description(text)
-        });
-        let mut root = self.attachments.render(root, self.command.attachment_state(self.model.enabled, window), cx);
+        let mut root = self.attachments.render_with_description(
+            root,
+            self.command.attachment_state(self.model.enabled, window),
+            label.as_ref().and_then(|label| label.description.clone()),
+            cx,
+        );
         if let Some(name) = &self.aria_label {
             root = root.aria_label(name.resolve(cx));
         } else if let Some(label) = &label {
@@ -350,7 +352,9 @@ mod render_tests {
         use crate::infra::attachments::TooltipEntityExt;
         cx.update(|_, app| plain.clone().help(UiText::localized(|_| "Apply now".into()), app));
         let node = inspect(&plain, cx);
-        assert_eq!((node.label(), node.description()), (Some("Confirm"), Some("Apply now")));
+        assert_eq!((node.label(), node.description()), (Some("Confirm"), Some("Save changes\nApply now")));
+        cx.update(|_, app| plain.clone().help("Save changes", app));
+        assert_eq!(inspect(&plain, cx).description(), Some("Save changes"));
         cx.update(|_, app| plain.clone().clear_tooltip(app));
         assert_eq!(inspect(&plain, cx).description(), Some("Save changes"));
         plain.update(cx, |button, cx| button.set_aria_label(None, cx));

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use gpui::{AnyElement, IntoElement, div, prelude::*, px};
 use super::TooltipRenderModel;
-use crate::controls::display::Message;
+use crate::infra::label::Message;
 use crate::style::lss::InlinePosition;
 
 /// Presentation-only renderer; lifecycle and positioning are managed by the SDK.

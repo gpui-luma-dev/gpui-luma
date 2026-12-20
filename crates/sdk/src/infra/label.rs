@@ -176,7 +176,11 @@ pub(crate) struct Message(pub(crate) UiText);
 impl RenderOnce for Message {
     fn render(self, _: &mut gpui::Window, cx: &mut gpui::App) -> impl IntoElement {
         let text = self.0.resolve(cx);
-        let right = ReadingDirection::of(cx) == LayoutDirection::RightToLeft;
-        div().min_w(px(0.)).whitespace_normal().text_align(edge_alignment(&text, right, cx)).child(text)
+        message_block(&text, cx).child(text)
     }
+}
+
+pub(crate) fn message_block(text: &str, cx: &App) -> Div {
+    let right = ReadingDirection::of(cx) == LayoutDirection::RightToLeft;
+    div().min_w(px(0.)).whitespace_normal().text_align(edge_alignment(text, right, cx))
 }

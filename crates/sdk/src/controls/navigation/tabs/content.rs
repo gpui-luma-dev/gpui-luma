@@ -459,6 +459,17 @@ mod tests {
             cx.run_until_parked();
             assert_eq!(selection_events(), vec![("reactivate", "two".into()), ("activate", "two".into())]);
             events.borrow_mut().clear();
+            cx.update(|window, cx| {
+                let group = tabs.read(cx).group.clone();
+                group.update(cx, |group, cx| {
+                    for id in ["one", "disabled", "removed"] {
+                        group.accessible_tab_click(&id.into(), window, cx);
+                    }
+                });
+            });
+            cx.run_until_parked();
+            assert_eq!(selection_events(), vec![("change", "one".into()), ("activate", "one".into())]);
+            events.borrow_mut().clear();
             // Programmatic selection must also move the keyboard navigation anchor.
             cx.update(|window, cx| {
                 tabs.update(cx, |tabs, cx| tabs.set_active("one", cx));

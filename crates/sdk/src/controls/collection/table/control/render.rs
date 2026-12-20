@@ -183,7 +183,14 @@ where
             .when(enabled, |row| {
                 let owner = cx.weak_entity();
                 let key = self.row_keys.get(index).cloned();
-                row.on_a11y_action(gpui::AccessibleAction::ShowContextMenu, move |_, _, cx| {
+                let click_owner = cx.weak_entity();
+                let click_key = key.clone();
+                row.on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
+                    let _ = click_owner.update(cx, |table, cx| {
+                        table.accessible_row_click(index, click_key.as_ref(), window, cx);
+                    });
+                })
+                .on_a11y_action(gpui::AccessibleAction::ShowContextMenu, move |_, _, cx| {
                     let _ = owner.update(cx, |table, cx| {
                         if table.row_keys.get(index) == key.as_ref() {
                             table.request_row_context(index, cx);

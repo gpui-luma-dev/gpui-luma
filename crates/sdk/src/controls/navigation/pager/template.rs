@@ -245,6 +245,12 @@ fn render_info_slot(model: &PagerRenderModel<'_>, window: &mut Window, cx: &mut 
     })
 }
 
+fn page_size_active_descendant(list: &mut gpui::accesskit::Node, active: Option<usize>) {
+    if let Some(id) = active.and_then(|index| list.children().get(index)).copied() {
+        list.set_active_descendant(id);
+    }
+}
+
 fn render_page_size_select(
     model: &PagerRenderModel<'_>,
     look: PartView<'_>,
@@ -312,10 +318,14 @@ fn render_page_size_select(
                     outside(event, window, cx);
                 }
             });
+            // Deferred options have no focused ancestor. Expose the active option
+            // on the list and announce its value without changing the committed size.
+            let active = model.page_size_active;
             let menu = div()
                 .id("page-sizes")
                 .on_any_mouse_down(|_, window, _| window.prevent_default())
                 .role(gpui::Role::ListBox)
+                .a11y_synthetic_children(move |tree| page_size_active_descendant(tree.parent_node(), active))
                 .when_some(label.clone(), |menu, label| menu.aria_label(label))
                 .occlude()
                 .flex()
@@ -339,7 +349,11 @@ fn render_page_size_select(
                         .aria_selected(selected)
                         .aria_position_in_set(index)
                         .aria_size_of_set(model.page_size_options.len())
-                        .when(model.page_size_active == Some(index), |slot| slot.aria_active_descendant())
+                        .when(active == Some(index), |slot| {
+                            slot.aria_value(value.clone()).a11y_synthetic_children(|tree| {
+                                tree.parent_node().set_live(gpui::accesskit::Live::Polite)
+                            })
+                        })
                         .when(rtl, |slot| slot.flex().justify_end())
                         .when(!selected && model.page_size_active == Some(index), |slot| {
                             slot.bg(look.color("hover_background"))
@@ -779,6 +793,17 @@ mod tests {
             assert_eq!(node.label(), Some(name));
             assert_eq!(node.is_disabled(), disabled);
             assert_eq!(node.aria_current(), current.then_some(AriaCurrent::Page));
+        }
+    }
+
+    #[test]
+    fn deferred_page_sizes_reference_the_actual_active_option() {
+        use gpui::accesskit::{Node, NodeId, Role};
+        for (active, expected) in [(None, None), (Some(1), Some(NodeId(42))), (Some(2), None)] {
+            let mut list = Node::new(Role::ListBox);
+            list.set_children(vec![NodeId(9), NodeId(42)]);
+            super::page_size_active_descendant(&mut list, active);
+            assert_eq!(list.active_descendant(), expected);
         }
     }
 

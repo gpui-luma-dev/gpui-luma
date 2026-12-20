@@ -66,6 +66,22 @@ fn pointer_ranges_toggle_and_disabled_rows() {
 }
 
 #[test]
+fn accessible_row_click_follows_the_key_and_rejects_disabled_or_removed_rows() {
+    let mut app = TestAppContext::single();
+    let (table, cx) = setup(&mut app, 100, TableSelectionMode::Extended);
+    cx.update(|window, app| {
+        table.update(app, |table, cx| {
+            table.set_items(rows(99).into_iter().rev(), cx).unwrap();
+            for key in ["1", "3", "99"] {
+                table.accessible_row_click(key.parse().unwrap(), Some(&key.into()), window, cx);
+                assert_eq!(table.selected_indices(), &[97]);
+                assert_eq!(table.active_index(), Some(97));
+            }
+        });
+    });
+}
+
+#[test]
 fn keyboard_ranges_select_all_and_virtualized_navigation() {
     let mut app = TestAppContext::single();
     let (table, cx) = setup(&mut app, 100, TableSelectionMode::Extended);

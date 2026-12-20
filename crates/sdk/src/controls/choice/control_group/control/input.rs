@@ -364,6 +364,20 @@ where
         cx.notify();
     }
 
+    pub(crate) fn accessible_tab_click(&mut self, id: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = enabled_item_index_by_id(&self.model.items, Some(id)) else {
+            return;
+        };
+        if !self.model.enabled {
+            return;
+        }
+        self.release_key(cx);
+        if !self.set_active_index(index, Some(window), cx) {
+            self.focus_item_for_strategy(index, window, cx);
+        }
+        self.commit_toggle_index(index, cx);
+    }
+
     pub(super) fn handle_item_click(&mut self, index: usize, event: &ClickEvent, cx: &mut Context<Self>) {
         if event.is_keyboard() {
             return;

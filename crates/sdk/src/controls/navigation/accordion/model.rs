@@ -106,7 +106,7 @@ impl AccordionContent {
             Content::Text(text) => {
                 let text = text.resolve(cx);
                 let right = ReadingDirection::of(cx) == LayoutDirection::RightToLeft;
-                gpui::div().text_align(edge_alignment(&text, right, cx)).child(text).into_any_element()
+                gpui::div().text_align(edge_alignment(&text, right, cx)).child(gpui::text!(text)).into_any_element()
             }
         }
     }

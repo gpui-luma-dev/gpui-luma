@@ -94,10 +94,15 @@ impl Attachment {
         root: Stateful<Div>,
         interaction: InteractionState,
         owner: WeakEntity<T>,
+        description: Option<gpui::SharedString>,
         cx: &App,
     ) -> Stateful<Div> {
         let help = self.controller.read(cx).config.resolve(cx);
-        let root = root.when_some(help.description(), |root, description| root.aria_description(description));
+        let description = match (description.filter(|text| !text.trim().is_empty()), help.description()) {
+            (Some(text), Some(hint)) if text != hint => Some(format!("{text}\n{hint}").into()),
+            (text, hint) => text.or(hint),
+        };
+        let root = root.when_some(description, |root, text| root.aria_description(text));
         let controller = self.controller.clone();
         let painted_controller = controller.clone();
         root.relative().child(

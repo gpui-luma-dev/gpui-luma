@@ -388,6 +388,13 @@ impl TabsTemplate for ThemedTabsTemplate {
                     } else {
                         item.label.clone()
                     };
+                    let tab = tab.when(item.enabled, |tab| {
+                        let group = tabs.group.downgrade();
+                        let id = item.id.clone();
+                        tab.on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
+                            let _ = group.update(cx, |group, cx| group.accessible_tab_click(&id, window, cx));
+                        })
+                    });
                     let bound = tabs.bind_tab_drag(tab, item.id, title, self.theme.drag_style(), cx);
                     tabs.drop_layout.item(item.id.clone(), bound)
                 }) {

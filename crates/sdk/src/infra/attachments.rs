@@ -56,7 +56,17 @@ impl AttachmentHost {
     pub fn render<T: AttachmentTarget>(
         &self,
         root: Stateful<Div>,
+        state: InteractionState,
+        cx: &Context<T>,
+    ) -> Stateful<Div> {
+        self.render_with_description(root, state, None, cx)
+    }
+
+    pub(crate) fn render_with_description<T: AttachmentTarget>(
+        &self,
+        root: Stateful<Div>,
         mut state: InteractionState,
+        description: Option<gpui::SharedString>,
         cx: &Context<T>,
     ) -> Stateful<Div> {
         state.disabled |= self.blocked;
@@ -64,14 +74,11 @@ impl AttachmentHost {
             (None, Some(role)) => root.role(role),
             _ => root,
         };
-        // Name the existing focusable node. A button's own label and tooltip still take precedence.
-        let root = if let Some(label) = &self.host_label {
-            let label = label.resolve(cx);
-            root.when(!label.title.is_empty(), |root| root.aria_label(label.title))
-                .when_some(label.description, |root, help| root.aria_description(help))
-        } else {
-            root
-        };
+        // Prefer the control's own description, then include any distinct tooltip.
+        let host = self.host_label.as_ref().map(|label| label.resolve(cx));
+        let description = description.or_else(|| host.as_ref().and_then(|label| label.description.clone()));
+        let root =
+            root.when_some(host.filter(|label| !label.title.is_empty()), |root, label| root.aria_label(label.title));
         let root = match self.checked {
             Some(checked) => root.aria_toggled(if checked {
                 gpui::Toggled::True
@@ -81,8 +88,8 @@ impl AttachmentHost {
             None => root,
         };
         match &self.tooltip {
-            Some(tip) => tip.attach(root, state, cx.weak_entity(), cx),
-            None => root,
+            Some(tip) => tip.attach(root, state, cx.weak_entity(), description, cx),
+            None => root.when_some(description, |root, text| root.aria_description(text)),
         }
     }
 
@@ -147,7 +154,7 @@ impl TooltipHandle {
     pub fn render(&self, root: Stateful<Div>, state: InteractionState, cx: &App) -> Stateful<Div> {
         let host = self.owner.read(cx).attachments();
         match &host.tooltip {
-            Some(tip) => tip.attach(root, state, self.owner.downgrade(), cx),
+            Some(tip) => tip.attach(root, state, self.owner.downgrade(), None, cx),
             None => root,
         }
     }

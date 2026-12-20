@@ -12,6 +12,10 @@ use crate::controls::text::field;
 use super::{TextArea, TextAreaResizeDrag};
 
 impl crate::controls::text::accessibility::Editor for TextArea {
+    fn text_geometry(&self) -> Option<&crate::controls::text::paragraph::Geometry> {
+        self.geometry()
+    }
+
     fn editable_value(&self) -> Option<&str> {
         self.model.enabled.then_some(&self.model.value)
     }

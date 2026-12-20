@@ -110,9 +110,9 @@ impl IntoElement for Badge {
 struct BadgeContent(Badge);
 
 impl RenderOnce for BadgeContent {
-    fn render(self, _: &mut gpui::Window, cx: &mut gpui::App) -> impl IntoElement {
+    fn render(self, window: &mut gpui::Window, cx: &mut gpui::App) -> impl IntoElement {
         let Badge { label, icon, placement, styled } = self.0;
-        let label = label.resolve(cx);
+        let label = super::display_text(label.resolve(cx), window, cx);
         let Some(icon) = icon else {
             return label.into_any_element();
         };

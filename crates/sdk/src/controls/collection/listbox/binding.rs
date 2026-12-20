@@ -161,7 +161,20 @@ impl ListBoxBinding {
         if state.active {
             self.active_context.replace(Some(context));
         }
-        row.on_hover(cx.listener(move |owner, hovered: &bool, window, cx| {
+        let target = cx.weak_entity();
+        let accessible_key = key.clone();
+        let accessible_focus = self.focus.clone();
+        row.on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
+            let _ = target.update(cx, |owner, cx| {
+                accessible_focus.focus(window, cx);
+                let input = ListBoxInput::SelectWithModifiers {
+                    key: accessible_key.clone(),
+                    modifiers: selection_modifiers(Default::default()),
+                };
+                on_input(owner, input, window, cx);
+            });
+        })
+        .on_hover(cx.listener(move |owner, hovered: &bool, window, cx| {
             let input = ListBoxInput::Hover { key: hover_key.clone(), hovered: *hovered };
             on_input(owner, input, window, cx);
         }))

@@ -324,15 +324,16 @@ impl SidebarPanelEngine {
         &mut self,
         node_id: SharedString,
         event: &ClickEvent,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if event.is_keyboard() {
-            return;
-        }
-
         if !self.can_interact_with_default_node(&node_id) {
             return;
+        }
+        if event.is_keyboard()
+            && let Some(handle) = self.row_focus_handles.get(&node_id)
+        {
+            handle.focus(window, cx);
         }
 
         if self.find_node(&node_id).is_some_and(|node| node.has_children()) {
@@ -385,11 +386,16 @@ impl SidebarPanelEngine {
         &mut self,
         node_id: SharedString,
         event: &ClickEvent,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if event.is_keyboard() || !self.can_interact_with_rail_node(&node_id) {
+        if !self.can_interact_with_rail_node(&node_id) {
             return;
+        }
+        if event.is_keyboard()
+            && let Some(handle) = self.rail_focus_handles.get(&node_id)
+        {
+            handle.focus(window, cx);
         }
 
         if self.find_rail_node(&node_id).is_some_and(|node| !node.has_children()) {
@@ -1004,6 +1010,42 @@ pub(super) fn next_focus_target(
 
             focus_nodes.get(next_index).cloned()
         }
+    }
+}
+
+#[cfg(all(test, feature = "test-support"))]
+#[test]
+fn accessible_click_opens_the_target_branch_in_both_sidebar_modes() {
+    for collapsed in [false, true] {
+        let mut app = gpui::TestAppContext::single();
+        let (engine, cx) = app.add_window_view(|_, cx| {
+            SidebarPanelEngine::from_builder(
+                super::super::SidebarPanelEngineBuilder::new("accessible-sidebar")
+                    .motion_enabled(false)
+                    .collapsed(collapsed)
+                    .item(
+                        NavNode::new("branch")
+                            .icon(lucide_svg_static::Icon::Search)
+                            .expanded(false)
+                            .child(NavNode::new("child")),
+                    ),
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        cx.update(|window, app| {
+            engine.update(app, |view, cx| {
+                let event = ClickEvent::Keyboard(Default::default());
+                let id = SharedString::from("branch");
+                if collapsed {
+                    view.handle_rail_node_click(id.clone(), &event, window, cx);
+                    assert_eq!(view.open_rail_submenu.as_ref(), Some(&id));
+                } else {
+                    view.handle_node_click(id.clone(), &event, window, cx);
+                    assert!(view.find_node(&id).unwrap().expanded);
+                }
+            });
+        });
     }
 }
 
