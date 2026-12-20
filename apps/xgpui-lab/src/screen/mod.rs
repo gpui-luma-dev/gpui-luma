@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Div, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString, Stateful,
-    StatefulInteractiveElement, Styled, Window, Background, Bounds, Pixels, canvas, div, px,
+    StatefulInteractiveElement, Styled, Window, div,
 };
 use gpui::prelude::FluentBuilder;
 use xgpui_luma::hstack;
@@ -43,9 +43,6 @@ enum Notice {
     Element(AnyElement),
 }
 
-/// Paints behind a page's content; see `LabScreen::backdrop`.
-type BackdropPainter = Box<dyn FnOnce(Bounds<Pixels>, &mut Window)>;
-
 #[derive(IntoElement)]
 pub(crate) struct LabScreen {
     id: &'static str,
@@ -66,8 +63,6 @@ pub(crate) struct LabScreen {
     sections: Vec<Section>,
     note: Option<SharedString>,
     credits: Option<SharedString>,
-    background: Option<Background>,
-    backdrop: Option<BackdropPainter>,
 }
 
 impl LabScreen {
@@ -91,22 +86,7 @@ impl LabScreen {
             sections: Vec::new(),
             note: None,
             credits: None,
-            background: None,
-            backdrop: None,
         }
-    }
-
-    /// Paints behind the page content, over its background: `paint` gets the page's bounds. For
-    /// drawing a gradient gpui has no brush for, or a dot grid.
-    pub fn backdrop(mut self, paint: impl FnOnce(Bounds<Pixels>, &mut Window) + 'static) -> Self {
-        self.backdrop = Some(Box::new(paint));
-        self
-    }
-
-    /// Paints the page with `background` (a gradient, say) instead of the plain content color.
-    pub fn background(mut self, background: impl Into<Background>) -> Self {
-        self.background = Some(background.into());
-        self
     }
 
     /// Use all available page width for wide visuals instead of the standard column cap.
@@ -278,24 +258,13 @@ impl RenderOnce for LabScreen {
         let content = (!content.is_empty())
             .then(|| slot(div().flex().flex_col().gap(metrics.section_gap), "content").children(content));
 
-        page(id, look)
-            .when_some(self.background, |page, background| page.bg(background))
-            .when_some(self.backdrop, |page, paint| {
-                page.child(
-                    canvas(|_, _, _| (), move |bounds, _, window, _| paint(bounds, window))
-                        .absolute()
-                        .top(px(0.))
-                        .left(px(0.))
-                        .size_full(),
-                )
-            })
-            .child(
-                container()
-                    .when(self.full_width, |container| container.max_w_full())
-                    .children(crumb)
-                    .children(header)
-                    .children(content),
-            )
+        page(id, look).child(
+            container()
+                .when(self.full_width, |container| container.max_w_full())
+                .children(crumb)
+                .children(header)
+                .children(content),
+        )
     }
 }
 

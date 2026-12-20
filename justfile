@@ -22,6 +22,10 @@ default:
 app-studio *args:
     {{ app-run }} -p luma-studio "${app_args[@]}"
 
+# Run the standalone Luma app.
+app-luma *args:
+    {{ app-run }} -p app-luma "${app_args[@]}"
+
 # Run Radix Studio.
 app-radix *args:
     {{ app-run }} -p luma-radix-studio "${app_args[@]}"
