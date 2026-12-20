@@ -4,6 +4,8 @@
 
 /// A small non-interactive label.
 badge {
+  /// Side of an optional icon. A fixed side overrides reading order.
+  icon_position: inline_position = { ltr: left, rtl: right }
   /// An icon beside the label.
   icon_size: length = typography.text.label.size
 

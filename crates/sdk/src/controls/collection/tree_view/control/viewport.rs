@@ -173,6 +173,7 @@ impl<T: Clone + Send + Sync + 'static> TreeViewControl<T> {
         div()
             .size_full()
             .flex()
+            .when(is_rtl(cx), |root| root.flex_row_reverse())
             .min_h(px(0.0))
             .child(body)
             .when(reserve_gutter, |root| {

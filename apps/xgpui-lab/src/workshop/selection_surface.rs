@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use gpui::{AnyElement, AnyView, App, Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
-use xgpui_luma::controls::context_menu::MenuItem;
+use super::menu_surface::{MenuOptions, menu_items};
 use xgpui_luma::controls::popup_menu::{PopupMenuTheme, StyledPopupMenuTheme};
 use xgpui_luma::controls::selector::{
     Selector, SelectorBuilder, SelectorEvent, SelectorItem, SelectorTheme, StyledSelectorTheme, ThemedSelectorTemplate,
@@ -25,30 +25,17 @@ use xgpui_luma::controls::split_button::{SplitButton, SplitButtonBuilder, SplitB
 use xgpui_luma::controls::floating_menu::floating_menu_source;
 use xgpui_luma::controls::{autocomplete, combobox, search_selector, selection_panel, selector_list};
 use xgpui_luma::style::{StyleBinding, ThemeSource};
-use xgpui_luma::style::lss::Theme;
+use xgpui_luma::style::lss::{ControlId, Theme};
 use xgpui_luma::theme::MetricTokens;
 
+use super::choice_labels::{language_picker, messages, position_picker, POSITIONS};
+use crate::lab_controls::{Choice, labels};
+use xgpui_luma::prelude::Label;
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
 use super::textfield_surface::{PinnedTextFieldTemplate, STATES as TEXTFIELD_STATES, template as textfield_template};
 use crate::theme::Look;
 use xgpui_luma::controls::textfield::TextFieldTemplate;
-
-/// The options: id, label (with ascenders and descenders) and whether it can be chosen.
-const ITEMS: [(&str, &str, bool); 5] = [
-    ("typography", "Typography", true),
-    ("display", "Display", true),
-    ("legacy", "Legacy", false),
-    ("spacing", "Spacing", true),
-    ("quality", "Quality", true),
-];
-
-fn filter_items() -> Vec<autocomplete::SelectionItem> {
-    ITEMS
-        .iter()
-        .map(|&(id, label, enabled)| autocomplete::SelectionItem::new(id, label).enabled(enabled))
-        .collect()
-}
 
 /// Matrix cells, made with the theme last bound and cleared when the page binds again.
 #[derive(Default)]
@@ -102,20 +89,140 @@ fn selector_template(theme: Theme, pinned: Option<StateSet>) -> Arc<ThemedSelect
     ))
 }
 
-fn selector(id: impl Into<SharedString>) -> SelectorBuilder<SelectorItem> {
+pub(super) fn quality_labels(descriptions: bool) -> [Label; 4] {
+    let label = |title, description| {
+        let label = Label::new(title);
+        if descriptions {
+            label.description(description)
+        } else {
+            label
+        }
+    };
+    [
+        label(messages::msg_quality(), messages::msg_quality_description()),
+        label(messages::msg_standard(), messages::msg_standard_description()),
+        label(messages::msg_original(), messages::msg_original_description()),
+        label(messages::msg_data_saver(), messages::msg_data_saver_description()),
+    ]
+}
+
+fn selector_items(descriptions: bool) -> [SelectorItem; 4] {
+    let [high, standard, original, saver] = quality_labels(descriptions);
+    [
+        SelectorItem::new("high").label(high),
+        SelectorItem::new("standard").label(standard),
+        SelectorItem::new("original").label(original).enabled(false),
+        SelectorItem::new("data-saver").label(saver),
+    ]
+}
+
+fn selector(id: impl Into<SharedString>, descriptions: bool) -> SelectorBuilder<SelectorItem> {
     SelectorBuilder::new(id)
-        .label("Pick a style")
-        .items(ITEMS.iter().map(|&(id, label, enabled)| SelectorItem::new(id).label(label).enabled(enabled)))
+        .aria_label(messages::msg_image_quality())
+        .placeholder(messages::msg_select_quality())
+        .items(selector_items(descriptions))
+        .selected_id("high")
+}
+
+fn content_picker(
+    id: &str,
+    look: &Look,
+    cx: &mut Context<ControlSide>,
+    set_items: impl Fn([SelectorItem; 4], &mut Context<ControlSide>) + 'static,
+) -> Choice {
+    Choice::new(
+        format!("{id}-content"),
+        "Content",
+        look,
+        labels(&["Label only", "Label + description"]),
+        1,
+        cx,
+        move |side, index, cx| {
+            set_items(selector_items(index == 1), cx);
+            side.bind_control(cx);
+            cx.notify();
+        },
+    )
+}
+
+struct SelectorOptions {
+    language: Choice,
+    content: Choice,
+    icon: Choice,
+    checkmark: Choice,
+}
+
+impl SelectorOptions {
+    fn new(
+        id: &str,
+        icon_control: &'static str,
+        icon_label: &str,
+        icon_property: &'static str,
+        look: &Look,
+        cx: &mut Context<ControlSide>,
+        set_items: impl Fn([SelectorItem; 4], &mut Context<ControlSide>) + 'static,
+    ) -> Self {
+        let language = language_picker(id, look, cx);
+        let content = content_picker(id, look, cx, set_items);
+        let icon = position_picker(format!("{id}-icon"), icon_label, look, cx, move |side, value, cx| {
+            side.set_control_root_property(ControlId::new(icon_control), icon_property, value, cx);
+        });
+        let checkmark =
+            position_picker(format!("{id}-checkmark"), "Checkmark position", look, cx, |side, value, cx| {
+                side.set_control_root_property(ControlId::new("floating_menu"), "checkmark_position", value, cx);
+            });
+        Self { language, content, icon, checkmark }
+    }
+
+    fn descriptions(&self, cx: &App) -> bool {
+        self.content.selector.read(cx).selected_id().is_some_and(|id| id.as_ref() == "1")
+    }
+
+    fn design_options(&self, clear: Option<Choice>) -> Option<AnyElement> {
+        Some(
+            div()
+                .flex()
+                .flex_1()
+                .min_w(px(0.))
+                .flex_col()
+                .gap_2()
+                .child(div().flex().flex_wrap().items_center().gap_3().child(self.content.clone()).children(clear))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_3()
+                        .child(self.icon.clone())
+                        .child(self.checkmark.clone()),
+                )
+                .into_any_element(),
+        )
+    }
 }
 
 pub(super) struct SelectorSurface {
     selector: Entity<Selector>,
+    options: SelectorOptions,
     cells: Cells,
 }
 
 impl SelectorSurface {
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        Box::new(Self { selector: selector("workshop-sdk-selector").spawn(cx), cells: Cells::default() })
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let selector = selector("workshop-sdk-selector", true).spawn(cx);
+        let target = selector.clone();
+        let options = SelectorOptions::new(
+            "selector",
+            "selector",
+            "Chevron position",
+            "chevron_position",
+            look,
+            cx,
+            move |items, cx| {
+                target.update(cx, |selector, cx| selector.set_items(items, cx));
+            },
+        );
+        Box::new(Self { selector, options, cells: Cells::default() })
     }
 
     /// The SDK selector, for tests.
@@ -128,6 +235,14 @@ impl SelectorSurface {
 impl SurfaceControl for SelectorSurface {
     fn title(&self) -> &'static str {
         "Selector"
+    }
+
+    fn options(&self) -> Option<AnyElement> {
+        Some(self.options.language.clone().into_any_element())
+    }
+
+    fn design_options(&self) -> Option<AnyElement> {
+        self.options.design_options(None)
     }
 
     fn view(&self) -> AnyView {
@@ -160,7 +275,7 @@ impl SurfaceControl for SelectorSurface {
 
     fn cell(&self, theme: &Theme, id: SharedString, states: &StateSet, _: &mut Window, cx: &mut App) -> AnyElement {
         let cell = self.cells.get(&id, || {
-            selector(id.clone())
+            selector(id.clone(), self.options.descriptions(cx))
                 .template(selector_template(theme.clone(), Some(states.clone())))
                 .spawn(cx)
                 .into()
@@ -215,20 +330,34 @@ fn split_button_template(theme: Theme, pinned: Option<StateSet>) -> Arc<ThemedSp
     Arc::new(ThemedSplitButtonTemplate::new(popup_menu_theme(theme, pinned)))
 }
 
-fn split_button(id: impl Into<SharedString>) -> SplitButtonBuilder {
+fn split_button(id: impl Into<SharedString>, descriptions: bool) -> SplitButtonBuilder {
     SplitButtonBuilder::new(id)
-        .label("Apply styling")
-        .items(ITEMS.iter().map(|&(id, label, enabled)| MenuItem::new(id).label(label).enabled(enabled)))
+        .label(messages::msg_save_page())
+        .menu_aria_label(messages::msg_save_page_menu())
+        .aria_description(messages::msg_save_page_instructions())
+        .primary_disabled_description(messages::msg_save_page_unavailable())
+        .end_icon(lucide_svg_static::Icon::Save)
+        .items(menu_items(descriptions))
 }
 
 pub(super) struct SplitButtonSurface {
     button: Entity<SplitButton>,
     cells: Cells,
+    pub(super) options: MenuOptions,
+    pub(super) chevron: Choice,
 }
 
 impl SplitButtonSurface {
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        Box::new(Self { button: split_button("workshop-sdk-split-button").spawn(cx), cells: Cells::default() })
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let button = split_button("workshop-sdk-split-button", true).spawn(cx);
+        let target = button.clone();
+        let options = MenuOptions::new("split-button", look, cx, move |items, cx| {
+            target.update(cx, |button, cx| button.set_items(items, cx));
+        });
+        let chevron = position_picker("split-button-chevron", "Menu button position", look, cx, |side, value, cx| {
+            side.set_root_property("chevron_position", value, cx);
+        });
+        Box::new(Self { button, cells: Cells::default(), options, chevron })
     }
 
     /// The SDK split button, for tests.
@@ -241,6 +370,14 @@ impl SplitButtonSurface {
 impl SurfaceControl for SplitButtonSurface {
     fn title(&self) -> &'static str {
         "Split Button"
+    }
+
+    fn options(&self) -> Option<AnyElement> {
+        Some(self.options.language.clone().into_any_element())
+    }
+
+    fn design_options(&self) -> Option<AnyElement> {
+        self.options.design_options(Some(self.chevron.clone()))
     }
 
     fn view(&self) -> AnyView {
@@ -274,7 +411,7 @@ impl SurfaceControl for SplitButtonSurface {
 
     fn cell(&self, theme: &Theme, id: SharedString, states: &StateSet, _: &mut Window, cx: &mut App) -> AnyElement {
         let cell = self.cells.get(&id, || {
-            split_button(id.clone())
+            split_button(id.clone(), self.options.descriptions(cx))
                 .template(split_button_template(theme.clone(), Some(states.clone())))
                 .spawn(cx)
                 .into()
@@ -326,6 +463,9 @@ impl autocomplete::AutocompleteTemplate for StatusAside {
 /// text field's (`textfield.lss`, shown beside it). The page binds and pins that field's template.
 pub(super) struct AutocompleteSurface {
     control: Entity<autocomplete::AutocompleteControl>,
+    language: Choice,
+    content: Choice,
+    clear: Choice,
     cells: Cells,
     /// The status text the control would draw above itself, shown on the lower panel instead.
     status: Arc<Mutex<SharedString>>,
@@ -342,22 +482,60 @@ fn autocomplete_theme(theme: Theme) -> Arc<dyn autocomplete::AutocompleteTheme> 
     Arc::new(autocomplete::StyledAutocompleteTheme::new(binding, floating_menu_source(ThemeSource::Fixed(theme))))
 }
 
-impl AutocompleteSurface {
-    const WIDTH: f32 = 260.;
+fn quality_autocomplete(id: impl Into<SharedString>, descriptions: bool) -> autocomplete::AutocompleteBuilder {
+    autocomplete::AutocompleteBuilder::from_selector_items(id, selector_items(descriptions))
+        .aria_label(messages::msg_search_quality())
+        .clear_aria_label(messages::msg_clear_selection())
+        .placeholder(messages::msg_search_quality_hint())
+        .no_matches_text(messages::msg_no_matches())
+}
 
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+impl AutocompleteSurface {
+    const WIDTH: f32 = 320.;
+
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
         let status = Arc::new(Mutex::new(SharedString::default()));
-        let control = autocomplete::AutocompleteBuilder::new("workshop-sdk-autocomplete", filter_items())
+        let control = quality_autocomplete("workshop-sdk-autocomplete", true)
             .template(StatusAside::wrap(status.clone()))
             .debug_status(true)
             .spawn(cx);
-        Box::new(Self { control, cells: Cells::default(), status })
+        let language = language_picker("autocomplete", look, cx);
+        let target = control.clone();
+        let content = content_picker("autocomplete", look, cx, move |items, cx| {
+            target.update(cx, |control, cx| control.set_selector_items(items, cx));
+        });
+        let clear =
+            position_picker("autocomplete-clear-position", "Clear button position", look, cx, |side, value, cx| {
+                side.set_root_property("clear_button_position", value, cx);
+            });
+        Box::new(Self { control, language, content, clear, cells: Cells::default(), status })
     }
 }
 
 impl SurfaceControl for AutocompleteSurface {
     fn title(&self) -> &'static str {
         "Autocomplete TextBox"
+    }
+
+    fn stage_width(&self) -> Option<f32> {
+        Some(Self::WIDTH)
+    }
+
+    fn options(&self) -> Option<AnyElement> {
+        Some(self.language.clone().into_any_element())
+    }
+
+    fn design_options(&self) -> Option<AnyElement> {
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_3()
+                .child(self.content.clone())
+                .child(self.clear.clone())
+                .into_any_element(),
+        )
     }
 
     fn view(&self) -> AnyView {
@@ -404,7 +582,8 @@ impl SurfaceControl for AutocompleteSurface {
     /// An autocomplete of its own, its field drawn in the cell's states.
     fn cell(&self, theme: &Theme, id: SharedString, states: &StateSet, _: &mut Window, cx: &mut App) -> AnyElement {
         let cell = self.cells.get(&id, || {
-            autocomplete::AutocompleteBuilder::new(id.clone(), filter_items())
+            let descriptions = self.content.selector.read(cx).selected_id().is_some_and(|id| id.as_ref() == "1");
+            quality_autocomplete(id.clone(), descriptions)
                 .autocomplete_theme(autocomplete_theme(theme.clone()))
                 .popup_menu(selector_list::selector_items_panel_source(ThemeSource::Fixed(theme.clone())))
                 .textfield_template(autocomplete_field(theme.clone(), Some(states.clone())))
@@ -423,25 +602,61 @@ impl SurfaceControl for AutocompleteSurface {
 
 // --- ComboBox ----------------------------------------------------------------------------------------------
 
-/// ComboBox's own `.lss` has only the open affordance's layout; its states are the hosted text field's
-/// (`textfield.lss`, shown beside it). The page binds and pins that field's template, like Autocomplete's.
 pub(super) struct ComboBoxSurface {
     control: Entity<combobox::ComboBoxControl>,
+    options: SelectorOptions,
+    clear: Choice,
     cells: Cells,
 }
 
-impl ComboBoxSurface {
-    const WIDTH: f32 = 260.;
+fn quality_combo(id: impl Into<SharedString>, descriptions: bool) -> combobox::ComboBoxBuilder {
+    let [high, standard, original, saver] = selector_items(descriptions);
+    combobox::ComboBoxBuilder::from_selector_items(id, [high.selected(true), standard, original, saver])
+        .aria_label(messages::msg_image_quality())
+        .clear_aria_label(messages::msg_clear_selection())
+        .placeholder(messages::msg_select_quality())
+        .no_matches_text(messages::msg_no_matches())
+}
 
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let control = combobox::ComboBoxBuilder::new("workshop-sdk-combobox", filter_items()).spawn(cx);
-        Box::new(Self { control, cells: Cells::default() })
+impl ComboBoxSurface {
+    const WIDTH: f32 = 320.;
+
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let control = quality_combo("workshop-sdk-combobox", true).spawn(cx);
+        let target = control.clone();
+        let options = SelectorOptions::new(
+            "combobox",
+            "combobox",
+            "Arrow position",
+            "arrow_position",
+            look,
+            cx,
+            move |items, cx| {
+                target.update(cx, |control, cx| control.set_selector_items(items, cx));
+            },
+        );
+        let clear = position_picker("combobox-clear-position", "Clear button position", look, cx, |side, value, cx| {
+            side.set_root_property("clear_button_position", value, cx);
+        });
+        Box::new(Self { control, options, clear, cells: Cells::default() })
     }
 }
 
 impl SurfaceControl for ComboBoxSurface {
     fn title(&self) -> &'static str {
         "ComboBox"
+    }
+
+    fn stage_width(&self) -> Option<f32> {
+        Some(Self::WIDTH)
+    }
+
+    fn options(&self) -> Option<AnyElement> {
+        Some(self.options.language.clone().into_any_element())
+    }
+
+    fn design_options(&self) -> Option<AnyElement> {
+        self.options.design_options(Some(self.clear.clone()))
     }
 
     fn view(&self) -> AnyView {
@@ -455,8 +670,12 @@ impl SurfaceControl for ComboBoxSurface {
 
     fn bind(&self, theme: Theme, pinned: Option<&StateSet>, cx: &mut App) {
         self.cells.clear();
-        let field = autocomplete_field(theme, pinned.cloned());
-        self.control.update(cx, |control, cx| control.set_textfield_template(field, cx));
+        let field = autocomplete_field(theme.clone(), pinned.cloned());
+        let menu = selector_list::selector_items_panel_source(ThemeSource::Fixed(theme));
+        self.control.update(cx, |control, cx| {
+            control.set_textfield_template(field, cx);
+            control.set_popup_menu(menu, cx);
+        });
     }
 
     fn set_enabled(&self, enabled: bool, cx: &mut App) {
@@ -480,7 +699,8 @@ impl SurfaceControl for ComboBoxSurface {
     /// A combobox of its own, its field drawn in the cell's states.
     fn cell(&self, theme: &Theme, id: SharedString, states: &StateSet, _: &mut Window, cx: &mut App) -> AnyElement {
         let cell = self.cells.get(&id, || {
-            combobox::ComboBoxBuilder::new(id.clone(), filter_items())
+            quality_combo(id.clone(), self.options.descriptions(cx))
+                .popup_menu(selector_list::selector_items_panel_source(ThemeSource::Fixed(theme.clone())))
                 .textfield_template(autocomplete_field(theme.clone(), Some(states.clone())))
                 .enabled(!states.has("disabled"))
                 .spawn(cx)
@@ -505,6 +725,7 @@ const SEARCH_SELECTOR_STATES: [&str; 5] = ["hover", "pressed", "focused", "inval
 /// binds the search field.
 pub(super) struct SearchSelectorSurface {
     control: Entity<search_selector::SearchSelectorControl>,
+    options: SelectorOptions,
     cells: Cells,
 }
 
@@ -540,13 +761,33 @@ fn search_selector_trigger(theme: Theme, pinned: Option<StateSet>) -> Arc<dyn Se
     Arc::new(PinnedSelectorTheme { base: StyledSelectorTheme::new(ThemeSource::Fixed(theme), panel), pinned })
 }
 
-impl SearchSelectorSurface {
-    const WIDTH: f32 = 260.;
+fn search_quality(id: impl Into<SharedString>, descriptions: bool) -> search_selector::SearchSelectorBuilder {
+    search_selector::SearchSelectorBuilder::from_selector_items(id, selector_items(descriptions))
+        .aria_label(messages::msg_image_quality())
+        .placeholder(messages::msg_select_quality())
+        .search_aria_label(messages::msg_search_quality())
+        .search_placeholder(messages::msg_search_quality_hint())
+        .no_matches_text(messages::msg_no_matches())
+}
 
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let control =
-            search_selector::SearchSelectorBuilder::new("workshop-sdk-search-selector", filter_items()).spawn(cx);
-        Box::new(Self { control, cells: Cells::default() })
+impl SearchSelectorSurface {
+    const WIDTH: f32 = 320.;
+
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let control = search_quality("workshop-sdk-search-selector", true).spawn(cx);
+        let target = control.clone();
+        let options = SelectorOptions::new(
+            "search-selector",
+            "selector",
+            "Search icon position",
+            "search_icon_position",
+            look,
+            cx,
+            move |items, cx| {
+                target.update(cx, |control, cx| control.set_selector_items(items, cx));
+            },
+        );
+        Box::new(Self { control, options, cells: Cells::default() })
     }
 }
 
@@ -555,8 +796,20 @@ impl SurfaceControl for SearchSelectorSurface {
         "SearchSelector"
     }
 
+    fn stage_width(&self) -> Option<f32> {
+        Some(Self::WIDTH)
+    }
+
     fn view(&self) -> AnyView {
         self.control.clone().into()
+    }
+
+    fn options(&self) -> Option<AnyElement> {
+        Some(self.options.language.clone().into_any_element())
+    }
+
+    fn design_options(&self) -> Option<AnyElement> {
+        self.options.design_options(None)
     }
 
     /// The trigger's `selector.lss` draws its states; the popup's search field reads `textfield.lss`.
@@ -600,7 +853,7 @@ impl SurfaceControl for SearchSelectorSurface {
     /// A search selector of its own, its trigger drawn in the cell's states.
     fn cell(&self, theme: &Theme, id: SharedString, states: &StateSet, _: &mut Window, cx: &mut App) -> AnyElement {
         let cell = self.cells.get(&id, || {
-            search_selector::SearchSelectorBuilder::new(id.clone(), filter_items())
+            search_quality(id.clone(), self.options.descriptions(cx))
                 .selector_theme(search_selector_trigger(theme.clone(), Some(states.clone())))
                 .popup_menu(selector_list::selector_items_panel_source(ThemeSource::Fixed(theme.clone())))
                 .template(Arc::new(PinnedSearchSelectorTemplate { pinned: Some(states.clone()) }))
@@ -671,33 +924,88 @@ fn selection_panel_template(
     Arc::new(PinnedSelectionPanelTemplate { base: selection_panel::default_selection_panel_template(), pinned })
 }
 
-fn selection_panel_builder(id: impl Into<SharedString>) -> selection_panel::SelectionPanelBuilder {
-    selection_panel::SelectionPanelBuilder::new(id).items(
-        ITEMS
-            .iter()
-            .map(|&(id, label, enabled)| selection_panel::SelectionPanelItem::new(id).label(label).enabled(enabled)),
-    )
+fn selection_panel_items(descriptions: bool) -> [selection_panel::SelectionPanelItem; 5] {
+    use lucide_svg_static::Icon;
+    use selection_panel::SelectionPanelItem;
+
+    let [high, standard, original, saver] = quality_labels(descriptions);
+    [
+        SelectionPanelItem::new("high").icon(Icon::Image).label(high),
+        SelectionPanelItem::new("automatic").icon(Icon::WandSparkles).label(messages::msg_automatic()),
+        SelectionPanelItem::new("standard").icon(Icon::SlidersHorizontal).label(standard),
+        SelectionPanelItem::new("original").icon(Icon::FileImage).label(original).enabled(false),
+        SelectionPanelItem::new("data-saver").icon(Icon::Gauge).label(saver),
+    ]
+}
+
+pub(super) fn selection_panel_builder(
+    id: impl Into<SharedString>,
+    descriptions: bool,
+) -> selection_panel::SelectionPanelBuilder {
+    selection_panel::SelectionPanelBuilder::new(id)
+        .aria_label(messages::msg_image_quality())
+        .items(selection_panel_items(descriptions))
+        .selected_source_index(Some(0))
+        .visible_row_limits(1, 3)
 }
 
 /// SelectionPanel extends the floating menu (`selection_panel.lss`): the page binds its look to the theme
 /// and pins `:disabled`. Pinning a row's `:hover` is per-item state (#397 item 18).
 pub(super) struct SelectionPanelSurface {
     control: Entity<selection_panel::SelectionPanelControl>,
+    options: SelectorOptions,
     cells: Cells,
 }
 
 impl SelectionPanelSurface {
-    const WIDTH: f32 = 220.;
+    const WIDTH: f32 = 340.;
 
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let control = selection_panel_builder("workshop-sdk-selection-panel").spawn(cx);
-        Box::new(Self { control, cells: Cells::default() })
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let language = language_picker("selection-panel", look, cx);
+        let control = selection_panel_builder("workshop-sdk-selection-panel", true).spawn(cx);
+        let panel = control.clone();
+        let content = Choice::new(
+            "selection-panel-content",
+            "Content",
+            look,
+            labels(&["Label only", "Label + description"]),
+            1,
+            cx,
+            move |side, index, cx| {
+                panel.update(cx, |panel, cx| panel.set_items(selection_panel_items(index == 1), cx));
+                side.bind_control(cx);
+                cx.notify();
+            },
+        );
+        let icon = Choice::new(
+            "selection-panel-icon",
+            "Item icon position",
+            look,
+            labels(&POSITIONS),
+            1,
+            cx,
+            |side, index, cx| side.set_root_property("item_icon_position", POSITIONS[index], cx),
+        );
+        let checkmark =
+            position_picker("selection-panel-checkmark", "Checkmark position", look, cx, |side, value, cx| {
+                side.set_root_property("checkmark_position", value, cx)
+            });
+        let options = SelectorOptions { language, content, icon, checkmark };
+        Box::new(Self { control, options, cells: Cells::default() })
     }
 }
 
 impl SurfaceControl for SelectionPanelSurface {
     fn title(&self) -> &'static str {
         "Selection Panel"
+    }
+
+    fn options(&self) -> Option<AnyElement> {
+        Some(self.options.language.clone().into_any_element())
+    }
+
+    fn design_options(&self) -> Option<AnyElement> {
+        self.options.design_options(None)
     }
 
     fn view(&self) -> AnyView {
@@ -739,7 +1047,7 @@ impl SurfaceControl for SelectionPanelSurface {
     /// A panel of its own in the theme, enabled or disabled as the cell's states are.
     fn cell(&self, theme: &Theme, id: SharedString, states: &StateSet, _: &mut Window, cx: &mut App) -> AnyElement {
         let cell = self.cells.get(&id, || {
-            let control = selection_panel_builder(id.clone())
+            let control = selection_panel_builder(id.clone(), self.options.descriptions(cx))
                 .template(selection_panel_template(Some(states.clone())))
                 .enabled(!states.has("disabled"))
                 .spawn(cx);
@@ -798,6 +1106,114 @@ mod tests {
     }
 
     #[test]
+    fn selector_keeps_the_title_and_translates_the_open_rows() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "popup-selector");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (selector, language) = cx.update(|window, cx| {
+            let surface = side.read(cx).control_as::<SelectorSurface>().unwrap();
+            let selector = surface.selector();
+            let language = surface.options.language.clone();
+            selector.read(cx).focus_handle(cx).focus(window, cx);
+            (selector, language)
+        });
+        cx.run_until_parked();
+        let value = "workshop-sdk-selector-value";
+        let details = "workshop-sdk-selector-description-0";
+        assert!(cx.debug_bounds(details).is_none());
+        let height = cx.debug_bounds(value).unwrap().size.height;
+        // Highlight Standard while High quality remains the committed selection.
+        cx.simulate_keystrokes("space down");
+        cx.run_until_parked();
+        for (locale, left, name) in [(0, false, "Image quality"), (1, true, "جودة الصورة")] {
+            cx.update(|_, cx| language.select(locale, cx));
+            cx.run_until_parked();
+            let title = cx.debug_bounds(value).unwrap();
+            let chevron = cx.debug_bounds("workshop-sdk-selector-chevron").unwrap();
+            let row = cx.debug_bounds("workshop-sdk-selector-label-0").unwrap();
+            let mark = cx.debug_bounds("workshop-sdk-selector-check-0").unwrap();
+            let description = cx.debug_bounds(details).unwrap();
+            assert_eq!(title.size.height, height);
+            assert_eq!(chevron.left() < title.left(), left);
+            assert_eq!(mark.left() < row.left(), left);
+            assert!(description.top() > row.top() && description.bottom() <= row.bottom());
+            assert!(row.size.height > height);
+            cx.update(|window, cx| {
+                use xgpui_luma_l10n::L10nExt;
+                assert_eq!(cx.tr_message(messages::msg_image_quality()).as_ref(), name);
+                assert!(selector.read(cx).focus_handle(cx).is_focused(window));
+                assert_eq!(selector.read(cx).selected_id().unwrap().as_ref(), "high");
+                assert!(!side.read(cx).events_text(cx).contains("SelectionChanged"));
+            });
+        }
+        // Click the description in the last row to catch clipping by single-line height estimates.
+        let last = cx.debug_bounds("workshop-sdk-selector-description-3").unwrap();
+        cx.simulate_click(last.center(), Default::default());
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(selector.read(cx).selected_id().unwrap().as_ref(), "data-saver");
+            let events = side.read(cx).events_text(cx);
+            assert!(events.contains("توفير البيانات"), "{events}");
+            assert!(!events.contains("الجوال"));
+        });
+        assert_eq!(cx.debug_bounds(value).unwrap().size.height, height);
+    }
+
+    #[test]
+    fn selector_design_options_change_content_and_positions_independently() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "popup-selector");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (selector, content, chevron, checkmark, language) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<SelectorSurface>().unwrap();
+            (
+                surface.selector(),
+                surface.options.content.clone(),
+                surface.options.icon.clone(),
+                surface.options.checkmark.clone(),
+                surface.options.language.clone(),
+            )
+        });
+        selector.update(cx, |selector, cx| selector.set_selected_id("standard", cx));
+
+        for (details, arrow, mark, locale, arrow_left, mark_left) in [
+            (false, 2, 3, 0, true, false),
+            (false, 2, 2, 0, true, true),
+            (true, 3, 2, 1, false, true),
+            (false, 0, 1, 1, true, false),
+            (true, 0, 1, 0, false, true),
+        ] {
+            side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("workshop-surface-design-options").is_some());
+            cx.update(|_, cx| {
+                language.select(locale, cx);
+                content.select(usize::from(details), cx);
+                chevron.select(arrow, cx);
+                checkmark.select(mark, cx);
+            });
+            cx.run_until_parked();
+            side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Test, cx));
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("workshop-surface-design-options").is_none());
+            cx.update(|window, cx| {
+                assert_eq!(selector.read(cx).selected_id().unwrap().as_ref(), "standard");
+                selector.read(cx).focus_handle(cx).focus(window, cx);
+            });
+            cx.run_until_parked();
+            cx.simulate_keystrokes("space");
+            cx.run_until_parked();
+            let title = cx.debug_bounds("workshop-sdk-selector-value").unwrap();
+            let row = cx.debug_bounds("workshop-sdk-selector-label-1").unwrap();
+            assert_eq!(cx.debug_bounds("workshop-sdk-selector-description-1").is_some(), details);
+            assert_eq!(cx.debug_bounds("workshop-sdk-selector-chevron").unwrap().left() < title.left(), arrow_left);
+            assert_eq!(cx.debug_bounds("workshop-sdk-selector-check-1").unwrap().left() < row.left(), mark_left);
+            cx.simulate_keystrokes("escape");
+            cx.run_until_parked();
+        }
+    }
+
+    #[test]
     fn the_selector_page_skips_disabled_items_and_pins_its_states() {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "popup-selector");
@@ -807,10 +1223,63 @@ mod tests {
         cx.run_until_parked();
         cx.simulate_keystrokes("space home down down enter");
         cx.run_until_parked();
-        cx.update(|_, cx| assert_eq!(selector.read(cx).selected_id().map(|id| id.as_ref()), Some("spacing")));
+        cx.update(|_, cx| assert_eq!(selector.read(cx).selected_id().map(|id| id.as_ref()), Some("data-saver")));
         let text = cx.update(|_, cx| side.read(cx).events_text(cx));
         assert!(text.contains("Change"), "choosing is logged: {text}");
         pin_and_show_matrix(&side, "hover", cx);
+    }
+
+    #[test]
+    fn split_button_mirrors_the_menu_button_and_keeps_the_end_icon_in_reading_order() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "split-button");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (popup, language, chevron) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<SplitButtonSurface>().unwrap();
+            (surface.button.read(cx).inner_popup(), surface.options.language.clone(), surface.chevron.clone())
+        });
+        popup.update(cx, |popup, cx| popup.set_motion_enabled(false, cx));
+        for (locale, position, left) in [(0, 0, false), (1, 0, true), (1, 3, false), (0, 2, true)] {
+            cx.update(|_, cx| {
+                language.select(locale, cx);
+                chevron.select(position, cx);
+            });
+            cx.run_until_parked();
+            let primary = cx.debug_bounds("workshop-sdk-split-button/primary").unwrap();
+            let menu = cx.debug_bounds("workshop-sdk-split-button/disclosure").unwrap();
+            assert_eq!(menu.left() < primary.left(), left, "locale={locale} position={position}");
+            let icon = cx.debug_bounds("workshop-sdk-split-button/end-icon").unwrap();
+            assert_eq!(icon.center().x < primary.center().x, locale == 1);
+            cx.simulate_click(primary.center(), Default::default());
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("menu-row-export").is_none());
+            cx.simulate_click(menu.center(), Default::default());
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("export-description-0").is_some());
+            cx.simulate_keystrokes(if locale == 1 {
+                "home down left enter"
+            } else {
+                "home down right enter"
+            });
+            cx.run_until_parked();
+            let events = cx.update(|_, cx| side.read(cx).events_text(cx));
+            assert!(events.contains("Activate") && events.contains("pdf"), "{events}");
+            assert!(cx.debug_bounds("menu-row-export").is_none());
+        }
+
+        // Switch language with the second submenu command active.
+        cx.simulate_keystrokes("down home down right down");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("menu-row-png").is_some());
+        cx.update(|_, cx| language.select(1, cx));
+        cx.run_until_parked();
+        let parent = cx.debug_bounds("menu-row-export").unwrap();
+        let png = cx.debug_bounds("menu-row-png").unwrap();
+        assert!(png.center().x < parent.center().x);
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        let events = cx.update(|_, cx| side.read(cx).events_text(cx));
+        assert!(events.contains("png") && events.contains("صورة PNG"), "{events}");
     }
 
     #[test]
@@ -825,8 +1294,138 @@ mod tests {
         cx.simulate_keystrokes("space down end enter");
         cx.run_until_parked();
         let text = cx.update(|_, cx| side.read(cx).events_text(cx));
-        assert!(text.contains("Activate") && text.contains("quality"), "acting and choosing are logged: {text}");
+        assert!(text.contains("Activate") && text.contains("copy"), "acting and choosing are logged: {text}");
+
+        button.update(cx, |button, cx| button.set_primary_enabled(false, cx));
+        cx.run_until_parked();
+        let primary = cx.debug_bounds("workshop-sdk-split-button/primary").unwrap();
+        let disclosure = cx.debug_bounds("workshop-sdk-split-button/disclosure").unwrap();
+        let before = cx.update(|_, cx| side.read(cx).events_text(cx).matches("Activate").count());
+        cx.simulate_click(primary.center(), Default::default());
+        cx.simulate_keystrokes("space");
+        cx.run_until_parked();
+        let after = cx.update(|_, cx| side.read(cx).events_text(cx).matches("Activate").count());
+        assert_eq!(before, after);
+        cx.simulate_click(disclosure.center(), Default::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("menu-row-export").is_some());
+        cx.simulate_keystrokes("home enter");
+        cx.run_until_parked();
+        let events = cx.update(|_, cx| side.read(cx).events_text(cx));
+        assert!(events.contains("duplicate"), "{events}");
+        button.update(cx, |button, cx| button.set_primary_enabled(true, cx));
         pin_and_show_matrix(&side, "pressed", cx);
+    }
+
+    #[test]
+    fn autocomplete_refilters_typed_text_and_translates_accepted_suggestions() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "autocomplete-textfield");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (control, language) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<AutocompleteSurface>().unwrap();
+            (surface.control.clone(), surface.language.clone())
+        });
+        let field = cx.debug_bounds("workshop-surface-control").unwrap();
+        cx.simulate_click(field.center(), Default::default());
+        cx.run_until_parked();
+        cx.simulate_input("a");
+        cx.run_until_parked();
+        // In the app shell Escape is bound to EscapeFocus before raw key handlers run.
+        cx.dispatch_action(xgpui_luma::focus::EscapeFocus);
+        cx.run_until_parked();
+        cx.update(|window, cx| assert!(control.read(cx).focus_handle(cx).is_focused(window)));
+        cx.simulate_keystrokes("home end pageup pagedown");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("autocomplete-popup").is_none());
+        cx.simulate_keystrokes("down");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("autocomplete-popup").is_some());
+        cx.simulate_keystrokes("end");
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let events = side.read(cx).events_text(cx);
+            assert!(events.contains("data-saver"), "{events}");
+            assert!(control.read(cx).selected_id().is_none());
+        });
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input("Standard");
+        cx.run_until_parked();
+        for (locale, matches) in [(0, true), (1, false), (0, true)] {
+            cx.update(|_, cx| language.select(locale, cx));
+            cx.run_until_parked();
+            assert_eq!(cx.debug_bounds("autocomplete-empty").is_none(), matches);
+            if let Some(empty) = cx.debug_bounds("autocomplete-empty") {
+                let popup = cx.debug_bounds("autocomplete-popup").unwrap();
+                assert!(popup.size.height < empty.size.height * 2., "a single empty-results row");
+            }
+            assert_eq!(cx.debug_bounds("autocomplete-menu-description-0").is_some(), matches);
+            let clear = cx.debug_bounds("autocomplete-clear").unwrap();
+            assert_eq!(clear.left() < field.center().x, locale == 1);
+            cx.update(|_, cx| assert!(control.read(cx).selected_id().is_none()));
+        }
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        cx.update(|_, cx| language.select(1, cx));
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(control.read(cx).selected_id().unwrap().as_ref(), "standard");
+            let status = side.read(cx).control_as::<AutocompleteSurface>().unwrap().status().unwrap();
+            assert!(status.contains("selected: قياسية"), "{status}");
+        });
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input("الجوال");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("autocomplete-empty").is_some(), "descriptions are not searchable");
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input("توفير");
+        cx.run_until_parked();
+        let details = cx.debug_bounds("autocomplete-menu-description-0").unwrap();
+        cx.simulate_click(details.center(), Default::default());
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(control.read(cx).selected_id().unwrap().as_ref(), "data-saver");
+            assert!(side.read(cx).events_text(cx).contains("توفير البيانات"));
+        });
+        let clear = cx.debug_bounds("autocomplete-clear").unwrap();
+        cx.simulate_click(clear.center(), Default::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("autocomplete-clear").is_none());
+        cx.update(|_, cx| assert!(control.read(cx).selected_id().is_none()));
+    }
+
+    #[test]
+    fn autocomplete_design_options_control_content_and_clear_button_side() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "autocomplete-textfield");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (content, clear) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<AutocompleteSurface>().unwrap();
+            (surface.content.clone(), surface.clear.clone())
+        });
+        for (described, position) in [(false, 2), (true, 3)] {
+            side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("workshop-surface-design-options").is_some());
+            cx.update(|_, cx| {
+                content.select(usize::from(described), cx);
+                clear.select(position, cx);
+            });
+            cx.run_until_parked();
+            side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Test, cx));
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("workshop-surface-design-options").is_none());
+            let field = cx.debug_bounds("workshop-surface-control").unwrap();
+            cx.simulate_click(field.center(), Default::default());
+            cx.run_until_parked();
+            cx.simulate_keystrokes("secondary-a");
+            cx.simulate_input("sta");
+            cx.run_until_parked();
+            let clear = cx.debug_bounds("autocomplete-clear").unwrap();
+            assert_eq!(clear.left() < field.center().x, position == 2);
+            assert!(cx.debug_bounds("autocomplete-menu-label-0").is_some());
+            assert_eq!(cx.debug_bounds("autocomplete-menu-description-0").is_some(), described);
+        }
     }
 
     #[test]
@@ -908,6 +1507,115 @@ mod tests {
         cx.update(|_, cx| side.read(cx).pinned()).expect("Design draws picked states")
     }
 
+    #[test]
+    fn combobox_preserves_the_open_query_and_matches_only_localized_titles() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "combobox");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (combo, language) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<ComboBoxSurface>().unwrap();
+            (surface.control.clone(), surface.options.language.clone())
+        });
+        let field = cx.debug_bounds("workshop-surface-control").unwrap();
+        cx.simulate_click(field.center(), Default::default());
+        cx.run_until_parked();
+        cx.simulate_keystrokes("down end");
+        cx.run_until_parked();
+        cx.simulate_keystrokes("pageup pagedown");
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let events = side.read(cx).events_text(cx);
+            assert!(events.contains("data-saver"), "{events}");
+            assert!(!events.contains("original"), "{events}");
+        });
+        cx.simulate_keystrokes("escape home end pageup pagedown");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("workshop-sdk-combobox-label-0").is_none());
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input("standard");
+        cx.run_until_parked();
+        for (locale, matches) in [(0, true), (1, false), (0, true)] {
+            cx.update(|_, cx| language.select(locale, cx));
+            cx.run_until_parked();
+            assert_eq!(cx.debug_bounds("combobox-empty").is_none(), matches);
+            assert_eq!(cx.debug_bounds("workshop-sdk-combobox-label-1").is_some(), matches);
+            assert!(cx.debug_bounds("workshop-sdk-combobox-label-0").is_none());
+            let arrow = cx.debug_bounds("combobox-arrow").unwrap();
+            let clear = cx.debug_bounds("combobox-clear").unwrap();
+            assert_eq!(arrow.left() < clear.left(), locale == 1);
+            assert_eq!(clear.left() < field.center().x, locale == 1);
+            cx.update(|_, cx| assert_eq!(combo.read(cx).selected_id().unwrap().as_ref(), "high"));
+        }
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input("sharper");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("combobox-empty").is_some());
+        cx.update(|_, cx| language.select(1, cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input("توفير");
+        cx.run_until_parked();
+        let details = cx.debug_bounds("workshop-sdk-combobox-description-3").unwrap();
+        cx.simulate_click(details.center(), Default::default());
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(combo.read(cx).selected_id().unwrap().as_ref(), "data-saver");
+            let events = side.read(cx).events_text(cx);
+            assert!(events.contains("توفير البيانات"), "{events}");
+            assert!(!events.contains("الجوال"));
+        });
+        let clear = cx.debug_bounds("combobox-clear").unwrap();
+        cx.simulate_click(clear.center(), Default::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("combobox-clear").is_none());
+        cx.update(|_, cx| assert!(combo.read(cx).selected_id().is_none()));
+    }
+
+    #[test]
+    fn combobox_design_overrides_move_each_button_and_checkmark_independently() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "combobox");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (content, arrow, clear, checkmark) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<ComboBoxSurface>().unwrap();
+            let options = &surface.options;
+            (options.content.clone(), options.icon.clone(), surface.clear.clone(), options.checkmark.clone())
+        });
+        for (described, arrow_side, clear_side, check_side) in [(false, 2, 3, 2), (true, 3, 2, 2), (true, 2, 2, 3)] {
+            side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("workshop-surface-design-options").is_some());
+            cx.update(|_, cx| {
+                content.select(usize::from(described), cx);
+                arrow.select(arrow_side, cx);
+                clear.select(clear_side, cx);
+                checkmark.select(check_side, cx);
+            });
+            cx.run_until_parked();
+            side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Test, cx));
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("workshop-surface-design-options").is_none());
+            let field = cx.debug_bounds("workshop-surface-control").unwrap();
+            let arrow = cx.debug_bounds("combobox-arrow").unwrap();
+            let clear = cx.debug_bounds("combobox-clear").unwrap();
+            assert_eq!(arrow.left() < field.center().x, arrow_side == 2);
+            assert_eq!(clear.left() < field.center().x, clear_side == 2);
+            assert!(arrow.right() <= clear.left() || clear.right() <= arrow.left());
+            cx.simulate_click(arrow.center(), Default::default());
+            cx.run_until_parked();
+            let row = cx.debug_bounds("workshop-sdk-combobox-label-0").unwrap_or_else(|| {
+                let events = cx.update(|_, cx| side.read(cx).events_text(cx));
+                panic!("arrow {arrow_side}, clear {clear_side}, mark {check_side}: {events}");
+            });
+            assert!(cx.debug_bounds("workshop-sdk-combobox-label-3").is_some());
+            let mark = cx.debug_bounds("workshop-sdk-combobox-check-0").unwrap();
+            assert_eq!(mark.left() < row.left(), check_side == 2);
+            assert_eq!(cx.debug_bounds("workshop-sdk-combobox-description-0").is_some(), described);
+            cx.simulate_click(row.center(), Default::default());
+            cx.run_until_parked();
+        }
+    }
+
     /// ComboBox offers its field's states; pinning `:invalid` gives the field a different border (#397).
     #[test]
     fn the_combobox_page_pins_its_field_states() {
@@ -932,6 +1640,99 @@ mod tests {
         side.update(cx, |side, cx| side.show_matrix(cx));
         cx.run_until_parked();
         assert!(cx.debug_bounds("workshop-surface-matrix-cell-0-0").is_some(), "matrix cells draw comboboxes");
+    }
+
+    #[test]
+    fn search_selector_refilters_the_open_query_without_changing_the_selection() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "search-selector");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (control, language) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<SearchSelectorSurface>().unwrap();
+            (surface.control.clone(), surface.options.language.clone())
+        });
+        control.update(cx, |control, cx| control.set_selected_id("standard", cx));
+        cx.update(|window, cx| control.read(cx).focus_handle(cx).focus(window, cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("space");
+        cx.run_until_parked();
+        let row = "workshop-sdk-search-selector-label-0";
+        let description = "workshop-sdk-search-selector-description-0";
+        let empty = "search-selector-empty";
+        cx.simulate_input("high");
+        cx.run_until_parked();
+        for (locale, matches) in [(0, true), (1, false), (0, true)] {
+            cx.update(|_, cx| language.select(locale, cx));
+            cx.run_until_parked();
+            assert_eq!(cx.debug_bounds(empty).is_some(), !matches);
+            assert_eq!(cx.debug_bounds(row).is_some(), matches);
+            assert_eq!(cx.debug_bounds(description).is_some(), matches);
+            assert!(cx.debug_bounds("workshop-sdk-search-selector-label-1").is_none());
+            let icon = cx.debug_bounds("search-selector-icon").unwrap();
+            let title = cx.debug_bounds("search-selector-label").unwrap();
+            assert_eq!(icon.left() < title.left(), locale == 1);
+            cx.update(|_, cx| {
+                assert_eq!(control.read(cx).selected_id().unwrap().as_ref(), "standard");
+                assert!(!side.read(cx).events_text(cx).contains("Clear"));
+            });
+        }
+        cx.simulate_keystrokes("secondary-a backspace");
+        cx.simulate_input("sharper");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds(empty).is_some(), "descriptions are not searchable");
+        cx.simulate_keystrokes("secondary-a backspace");
+        cx.update(|_, cx| language.select(1, cx));
+        cx.run_until_parked();
+        cx.simulate_input("جودة");
+        cx.run_until_parked();
+        let mark = cx.debug_bounds("workshop-sdk-search-selector-check-0").unwrap();
+        assert!(mark.left() < cx.debug_bounds(row).unwrap().left());
+        let details = cx.debug_bounds(description).unwrap();
+        cx.simulate_click(details.center(), Default::default());
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(control.read(cx).selected_id().unwrap().as_ref(), "high");
+            let events = side.read(cx).events_text(cx);
+            assert!(events.contains("جودة عالية"), "{events}");
+            assert!(!events.contains("أوضح"));
+        });
+    }
+
+    #[test]
+    fn search_selector_design_overrides_survive_the_return_to_test() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "search-selector");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (content, icon, mark) = cx.update(|_, cx| {
+            let options = &side.read(cx).control_as::<SearchSelectorSurface>().unwrap().options;
+            (options.content.clone(), options.icon.clone(), options.checkmark.clone())
+        });
+        for (details, icon_side, check_side) in [(false, 2, 3), (true, 3, 2)] {
+            side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("workshop-surface-design-options").is_some());
+            cx.update(|_, cx| {
+                content.select(usize::from(details), cx);
+                icon.select(icon_side, cx);
+                mark.select(check_side, cx);
+            });
+            cx.run_until_parked();
+            side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Test, cx));
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("workshop-surface-design-options").is_none());
+            let at = cx.debug_bounds("workshop-surface-control").unwrap().center();
+            cx.simulate_click(at, Default::default());
+            cx.run_until_parked();
+            let icon = cx.debug_bounds("search-selector-icon").unwrap();
+            let title = cx.debug_bounds("search-selector-label").unwrap();
+            assert_eq!(icon.left() < title.left(), icon_side == 2);
+            let row = cx.debug_bounds("workshop-sdk-search-selector-label-3").unwrap();
+            let mark = cx.debug_bounds("workshop-sdk-search-selector-check-3").unwrap();
+            assert_eq!(mark.left() < row.left(), check_side == 2);
+            assert_eq!(cx.debug_bounds("workshop-sdk-search-selector-description-3").is_some(), details);
+            cx.simulate_click(row.center(), Default::default());
+            cx.run_until_parked();
+        }
     }
 
     /// SearchSelector offers its trigger's states; pinning `:hover` gives the trigger a different background
@@ -993,6 +1794,65 @@ mod tests {
         let pinned = pin(&side, "focused", false, cx);
         assert!(pinned.has("focused"), "{pinned:?}");
         assert!(ring_painted(cx), "the pinned focus ring is painted");
+    }
+
+    #[test]
+    fn selection_panel_mirrors_independent_positions_and_activates_the_last_visible_choice() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "selection-panel");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (panel, language, content, icon, check) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<SelectionPanelSurface>().unwrap();
+            let options = &surface.options;
+            (
+                surface.control.clone(),
+                options.language.clone(),
+                options.content.clone(),
+                options.icon.clone(),
+                options.checkmark.clone(),
+            )
+        });
+        for (locale, details, icon_side, mark_side, icon_left, mark_left) in [
+            (0, true, 1, 0, true, false),
+            (1, true, 1, 0, false, true),
+            (1, false, 2, 0, true, true),
+            (1, true, 1, 3, false, false),
+        ] {
+            side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("workshop-surface-design-options").is_some());
+            cx.update(|_, cx| {
+                language.select(locale, cx);
+                content.select(usize::from(details), cx);
+                icon.select(icon_side, cx);
+                check.select(mark_side, cx);
+            });
+            cx.run_until_parked();
+            side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Test, cx));
+            cx.run_until_parked();
+            cx.update(|window, cx| window.simulate_next_frame(cx));
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("workshop-surface-design-options").is_none());
+            let label = cx.debug_bounds("workshop-sdk-selection-panel-label-0").unwrap();
+            let icon = cx.debug_bounds("workshop-sdk-selection-panel-icon-0").unwrap();
+            let check = cx.debug_bounds("workshop-sdk-selection-panel-check-0").unwrap();
+            assert_eq!(cx.debug_bounds("workshop-sdk-selection-panel-description-0").is_some(), details);
+            assert!(cx.debug_bounds("workshop-sdk-selection-panel-description-1").is_none());
+            assert_eq!(icon.left() < label.left(), icon_left);
+            assert_eq!(check.left() < label.left(), mark_left);
+            if icon_left == mark_left {
+                assert_eq!(check.left() < icon.left(), mark_left);
+            }
+        }
+        let bottom = cx.debug_bounds("workshop-sdk-selection-panel-row-2").unwrap().bottom();
+        cx.update(|window, cx| panel.read(cx).focus_handle(cx).focus(window, cx));
+        cx.run_until_parked();
+        // Skip disabled Original and reveal Data Saver in the measured viewport.
+        cx.simulate_keystrokes("home down down down enter");
+        cx.run_until_parked();
+        assert_eq!(cx.debug_bounds("workshop-sdk-selection-panel-row-4").unwrap().bottom(), bottom);
+        let events = cx.update(|_, cx| side.read(cx).events_text(cx));
+        assert!(events.contains("data-saver"), "{events}");
     }
 
     /// Selection Panel offers `:disabled`; pinned or not, the live panel draws enabled or disabled as picked,

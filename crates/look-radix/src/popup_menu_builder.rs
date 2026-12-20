@@ -17,7 +17,7 @@ use crate::tone::Tone;
 
 enum TriggerFace {
     Default,
-    Label(SharedString),
+    Label(xgpui_luma::prelude::UiText),
     Icon(ControlIcon),
     Content(ControlPresenter<PopupMenuTriggerModel>),
 }
@@ -45,6 +45,7 @@ pub struct PopupMenu {
     end_icon: Option<ControlIcon>,
     disclosure_icons: Option<DisclosureIcons>,
     face: TriggerFace,
+    aria_label: Option<xgpui_luma::prelude::UiText>,
     modifiers: Vec<PopupMenuTemplateModifier>,
 }
 
@@ -161,6 +162,7 @@ impl PopupMenu {
             end_icon: None,
             disclosure_icons: None,
             face: TriggerFace::Default,
+            aria_label: None,
             modifiers: Vec::new(),
         }
     }
@@ -210,8 +212,14 @@ impl PopupMenu {
         self
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
         self.face = TriggerFace::Label(label.into());
+        self
+    }
+
+    /// Name an icon-only or custom menu trigger.
+    pub fn aria_label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.aria_label = Some(label.into());
         self
     }
 
@@ -344,6 +352,9 @@ impl PopupMenu {
         }
         if let Some(icons) = self.disclosure_icons {
             builder = builder.disclosure_icons(icons);
+        }
+        if let Some(name) = self.aria_label {
+            builder = builder.aria_label(name);
         }
         match self.face {
             TriggerFace::Default => {}

@@ -103,10 +103,17 @@ pub struct TreeViewDragDrop<T: Clone + Send + Sync + 'static> {
     pub(super) on_drop: DropHandler<T>,
     pub(super) policy: DropPolicy<T>,
     pub(super) drag_selected: bool,
+    pub(super) group_label: Option<Rc<dyn Fn(usize) -> crate::infra::label::UiText>>,
 }
 impl<T: Clone + Send + Sync + 'static> TreeViewDragDrop<T> {
     pub fn new(scope: EntityId, on_drop: impl Fn(TreeDropProposal<T>, &mut Window, &mut App) + 'static) -> Self {
-        Self { scope, on_drop: Rc::new(on_drop), policy: Rc::new(|_, _| true), drag_selected: false }
+        Self {
+            scope,
+            on_drop: Rc::new(on_drop),
+            policy: Rc::new(|_, _| true),
+            drag_selected: false,
+            group_label: None,
+        }
     }
     /// Drag visible selected roots as one group when the pressed row is selected.
     /// Selected descendants of selected ancestors are included only through their
@@ -115,6 +122,13 @@ impl<T: Clone + Send + Sync + 'static> TreeViewDragDrop<T> {
         self.drag_selected = enabled;
         self
     }
+    /// Label a multi-root preview using its normalized root count. By default
+    /// the preview shows just the count. Single roots use the display title.
+    pub fn group_label<U: Into<crate::infra::label::UiText>>(mut self, label: impl Fn(usize) -> U + 'static) -> Self {
+        self.group_label = Some(Rc::new(move |count| label(count).into()));
+        self
+    }
+
     /// Additional host policy, checked for markers, auto-scroll and again on drop.
     pub fn can_drop(mut self, policy: impl Fn(&TreeDropProposal<T>, &App) -> bool + 'static) -> Self {
         self.policy = Rc::new(policy);

@@ -42,4 +42,4 @@ pub use inspect::{
 pub use overrides::{OverrideValue, Overrides};
 pub use resolve::{PartView, Resolved, Theme};
 pub use token::{FunctionSig, NoNativeTokens, TokenCx, TokenSource};
-pub use value::{Easing, Kind, Motion, ShadowLayer, TextStyle, Value};
+pub use value::{Easing, InlinePosition, Kind, Motion, ShadowLayer, TextStyle, Value};

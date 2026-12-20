@@ -149,6 +149,7 @@ fn state_cell(
         full_width: false,
         without_elevation: false,
         split: false,
+        split_accessibility: Default::default(),
         split_state: Default::default(),
         trigger_radius_override: None,
         open_submenu: None,
@@ -181,6 +182,7 @@ fn items() -> [MenuItem; 3] {
 
 pub(super) fn preview_handlers(item_count: usize) -> PopupMenuTemplateHandlers {
     PopupMenuTemplateHandlers {
+        menu_interaction: None,
         split_faces: None,
         trigger_bounds: Box::new(noop_bounds),
         action_click: Box::new(noop_click),

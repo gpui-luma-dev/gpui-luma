@@ -11,6 +11,7 @@ use std::{sync::Arc, rc::Rc};
 pub type TreeViewContent<T> = Rc<dyn Fn(&FlatTreeNode<'_, T>, &mut gpui::Window, &mut gpui::App) -> gpui::AnyElement>;
 
 use gpui::{AppContext, Entity, SharedString};
+use crate::infra::label::{Label, ResolvedLabel, UiText};
 use lucide_svg_static::Icon as LucideIcon;
 
 use super::{TreeViewControl, TreeViewTemplate, default_tree_view_template};
@@ -18,6 +19,8 @@ use super::template::modified_tree_view_template;
 use super::state::TreeIndex;
 use super::TreeViewError;
 use crate::infra::icon::DisclosureIcons;
+
+type DisplayLabel<T> = Rc<dyn Fn(&str, &T) -> Label>;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum TreeViewSelectionMode {
@@ -54,6 +57,7 @@ pub struct TreeNode<T> {
     /// Stable identity, unique across every loaded node in this tree. Keep it
     /// unchanged when moving or renaming a node; do not derive it from its path.
     pub id: SharedString,
+    /// Source text for filtering and sorting. Also the default display title.
     pub label: SharedString,
     pub icon: Option<LucideIcon>,
     pub data: T,
@@ -108,7 +112,10 @@ impl<T> TreeNode<T> {
 /// Read-only view of one flattened row passed to templates.
 pub struct FlatTreeNode<'a, T> {
     pub id: &'a SharedString,
+    /// Resolved display title for existing row templates.
     pub label: &'a SharedString,
+    /// Localized title, supporting text and reading direction of this mounted row.
+    pub display_label: &'a ResolvedLabel,
     pub icon: Option<LucideIcon>,
     pub depth: usize,
     pub has_children: bool,
@@ -131,6 +138,8 @@ where
     pub(crate) motion: crate::motion::MotionConfig<TreeViewMotion>,
     pub(crate) id: SharedString,
     pub(crate) items: Vec<TreeNode<T>>,
+    pub(super) display_label: Option<DisplayLabel<T>>,
+    pub(super) aria_label: Option<UiText>,
     pub(super) index: TreeIndex,
     pub(super) filter: Option<super::projection::Filter<T>>,
     pub(super) sort: Option<super::projection::Sort<T>>,
@@ -494,6 +503,8 @@ where
                 motion: Default::default(),
                 id: id.into(),
                 items: Vec::new(),
+                display_label: None,
+                aria_label: None,
                 index: TreeIndex::default(),
                 filter: None,
                 sort: None,
@@ -514,6 +525,19 @@ where
                 template: default_tree_view_template::<T>(),
             },
         }
+    }
+
+    /// Resolve a mounted row by stable ID and data. Filtering and sorting still see
+    /// the source `TreeNode::label`. Omit this to display that text unchanged.
+    pub fn display_label(mut self, label: impl Fn(&str, &T) -> Label + 'static) -> Self {
+        self.model.display_label = Some(Rc::new(label));
+        self
+    }
+
+    /// Accessible name for the tree itself, resolved in the current locale.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(label.into());
+        self
     }
 
     /// Set initial items. Invalid duplicate IDs leave the previous items intact.

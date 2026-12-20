@@ -1,6 +1,6 @@
 //! The SDK pager on the design surface page (issue #383). Its `.lss` (`pager`) has one state,
 //! `:disabled`; the page buttons inside keep the button's `.lss` and stay live. The pager's style
-//! (Minimal · Edge · Numeric) is the page's one option.
+//! (Minimal · Edge · Numeric) and language can change without recreating the control.
 
 use std::sync::Arc;
 
@@ -17,6 +17,11 @@ use xgpui_luma::style::{StyleBinding, ThemeSource};
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
 use crate::theme::Look;
+use crate::lab_controls::{Choice, labels};
+use super::choice_labels::{language_picker, messages};
+use xgpui_luma::infra::label::{IntegerFormatter, ReadingDirection, UiText};
+use xgpui_luma::infra::popup_placement::LayoutDirection;
+use xgpui_luma_l10n::{L10nExt, Localizer};
 
 const PAGE_COUNT: usize = 12;
 const PAGE_SIZE: usize = 10;
@@ -31,17 +36,60 @@ const STYLES: [(&str, &str, PagerStyle); 3] = [
 
 pub(super) struct PagerSurface {
     pager: Pager,
+    language: Choice,
+    navigation: Choice,
     /// Radix toggle group: Minimal · Edge · Numeric.
     style_picker: ControlGroup<ControlGroupItem>,
 }
 
+fn page_position(page: usize, total: usize) -> UiText {
+    UiText::localized(move |cx| {
+        cx.tr_message(messages::msg_pager_position(
+            IntegerFormatter::format(page, cx).as_ref(),
+            IntegerFormatter::format(total, cx).as_ref(),
+        ))
+    })
+}
+
+pub(super) fn parameters(show_labels: bool) -> PagerTemplateParameters {
+    use messages::*;
+    PagerTemplateParameters::default()
+        .aria_label(msg_pager_navigation())
+        .page_indicator(page_position)
+        .page_size_label(msg_pager_size())
+        .first_label(msg_pager_first())
+        .previous_label(msg_pager_previous())
+        .next_label(msg_pager_next())
+        .last_label(msg_pager_last())
+        // Leave room on the stage for all four navigation labels in either language.
+        .numeric_slot_count(if show_labels { 5 } else { 7 })
+        .show_navigation_labels(show_labels)
+}
+
 impl PagerSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let language = language_picker("pager", look, cx);
         let pager = pager::new("workshop-sdk-pager")
+            .template_parameters(parameters(false))
             .page_count(PAGE_COUNT)
             .page_size(PAGE_SIZE)
             .page_size_options(PAGE_SIZE_OPTIONS)
             .spawn(cx);
+        let target = pager.clone();
+        let navigation = Choice::new(
+            "pager-navigation",
+            "Navigation",
+            look,
+            labels(&["Icon only", "Icon + label"]),
+            0,
+            cx,
+            move |_, index, cx| {
+                target.update(cx, |pager, cx| pager.set_template_parameters(parameters(index == 1), cx));
+                cx.notify();
+            },
+        );
+        let target = pager.clone();
+        cx.observe_global::<Localizer>(move |_, cx| target.update(cx, |_, cx| cx.notify())).detach();
         let current = pager.read(cx).style();
         let selected = STYLES.iter().find(|(_, _, style)| *style == current).map_or("edge", |(id, _, _)| *id);
         let style_picker = crate::lab_controls::toggle_group(
@@ -65,7 +113,7 @@ impl PagerSurface {
             }
         })
         .detach();
-        Box::new(Self { pager, style_picker })
+        Box::new(Self { pager, style_picker, language, navigation })
     }
 
     /// The SDK pager, for tests.
@@ -104,20 +152,7 @@ impl PagerTemplate for PinnedPagerTemplate {
         let Some(enabled) = self.enabled else {
             return self.base.render(model, handlers, window, cx);
         };
-        let pinned = PagerRenderModel {
-            id: model.id,
-            current_page: model.current_page,
-            page_count: model.page_count,
-            page_size: model.page_size,
-            page_size_options: model.page_size_options,
-            page_size_open: model.page_size_open,
-            enabled,
-            style: model.style,
-            info_text: model.info_text,
-            info_slot: model.info_slot,
-            template_parameters: model.template_parameters,
-            icons: model.icons,
-        };
+        let pinned = PagerRenderModel { enabled, ..*model };
         self.base.render(&pinned, handlers, window, cx)
     }
 }
@@ -173,7 +208,11 @@ impl SurfaceControl for PagerSurface {
         cx: &mut App,
     ) -> AnyElement {
         let style = self.pager.read(cx).style();
-        let (parameters, icons) = (PagerTemplateParameters::default(), PagerIcons::default());
+        let parameters = self.pager.read(cx).template_parameters().clone();
+        let mut icons = PagerIcons::default();
+        if ReadingDirection::of(cx) == LayoutDirection::RightToLeft {
+            icons.mirror();
+        }
         let model = PagerRenderModel {
             id: &id,
             current_page: 0,
@@ -181,6 +220,8 @@ impl SurfaceControl for PagerSurface {
             page_size: PAGE_SIZE,
             page_size_options: &PAGE_SIZE_OPTIONS,
             page_size_open: false,
+            page_size_active: None,
+            focus_visible: false,
             enabled: !states.has("disabled"),
             style,
             info_text: None,
@@ -192,7 +233,19 @@ impl SurfaceControl for PagerSurface {
     }
 
     fn options(&self) -> Option<AnyElement> {
-        Some(self.style_picker.clone().into_any_element())
+        Some(
+            gpui::div()
+                .flex()
+                .items_center()
+                .gap(gpui::px(16.))
+                .child(self.language.clone())
+                .child(self.style_picker.clone())
+                .into_any_element(),
+        )
+    }
+
+    fn design_options(&self) -> Option<AnyElement> {
+        Some(self.navigation.clone().into_any_element())
     }
 
     #[cfg(all(test, feature = "test-support"))]
@@ -208,6 +261,98 @@ mod tests {
     use super::*;
     use crate::workshop::surface_page::WorkMode;
     use crate::workshop::tests_support::open_surface;
+
+    #[test]
+    fn pager_mirrors_navigation_and_preserves_page_and_size_across_languages() {
+        use gpui::Focusable;
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "pager");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (pager, language, navigation) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<PagerSurface>().unwrap();
+            (surface.pager(), surface.language.clone(), surface.navigation.clone())
+        });
+        let next = cx.debug_bounds("pager-nav-next-1").unwrap();
+        assert!(next.left() > cx.debug_bounds("pager-nav-prev-0").unwrap().left());
+        cx.simulate_click(next.center(), Default::default());
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            assert_eq!(pager.read(cx).current_page(), 1);
+            assert!(pager.read(cx).focus_handle(cx).is_focused(window));
+        });
+        cx.simulate_keystrokes("right");
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(pager.read(cx).current_page(), 2);
+            language.select(1, cx);
+        });
+        cx.run_until_parked();
+        let next = cx.debug_bounds("pager-nav-next-3").unwrap();
+        assert!(next.left() < cx.debug_bounds("pager-nav-prev-1").unwrap().left());
+        cx.simulate_click(next.center(), Default::default());
+        cx.run_until_parked();
+        cx.update(|_, cx| assert_eq!(pager.read(cx).current_page(), 3));
+        for (keys, index) in [
+            ("left", 4),
+            ("right", 3),
+            ("end", 11),
+            ("left", 11),
+            ("home", 0),
+            ("right", 0),
+            ("pagedown", 1),
+            ("pageup", 0),
+        ] {
+            cx.simulate_keystrokes(keys);
+            cx.run_until_parked();
+            cx.update(|_, cx| assert_eq!(pager.read(cx).current_page(), index, "{keys}"));
+        }
+        cx.simulate_keystrokes("down down escape");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("pager-size-1").is_none());
+        cx.update(|_, cx| assert_eq!(pager.read(cx).page_size(), 10));
+        cx.simulate_keystrokes("space down enter");
+        cx.run_until_parked();
+        cx.update(|_, cx| assert_eq!(pager.read(cx).page_size(), 25));
+        cx.simulate_keystrokes("down");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("pager-size-1").is_some());
+        let size = cx.debug_bounds("pager-size").unwrap();
+        cx.simulate_click(gpui::point(size.right() + gpui::px(12.), size.center().y), Default::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("pager-size-1").is_none());
+        let trigger = cx.debug_bounds("pager-size").unwrap();
+        cx.simulate_click(trigger.center(), Default::default());
+        cx.run_until_parked();
+        let last = cx.debug_bounds("pager-size-2").unwrap();
+        cx.simulate_click(last.center(), Default::default());
+        cx.run_until_parked();
+        cx.update(|_, cx| assert_eq!(pager.read(cx).page_size(), 50));
+
+        pager.update(cx, |pager, cx| pager.set_style(PagerStyle::Numeric, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("pager-page-0").unwrap().left() > cx.debug_bounds("pager-page-1").unwrap().left());
+        let gap = cx.debug_bounds("pager-gap-5").unwrap();
+        cx.simulate_click(gap.center(), Default::default());
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(pager.read(cx).current_page(), 5);
+            language.select(0, cx);
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(pager.read(cx).current_page(), 5);
+            assert_eq!(pager.read(cx).page_size(), 50);
+        });
+        assert!(cx.debug_bounds("pager-page-4").unwrap().left() < cx.debug_bounds("pager-page-5").unwrap().left());
+        pager.update(cx, |pager, cx| pager.set_style(PagerStyle::Minimal, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("pager-nav-first-0").is_none());
+        let icon = cx.debug_bounds("pager-nav-next-6").unwrap();
+        side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+        cx.update(|_, cx| navigation.select(1, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("pager-nav-next-6").unwrap().size.width > icon.size.width);
+    }
 
     #[test]
     fn the_pager_page_pages_and_pins_disabled_and_offers_its_styles() {

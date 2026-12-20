@@ -8,11 +8,20 @@ use gpui::{
 
 use super::super::TextAreaTemplateHandlers;
 use super::{TextArea, TextAreaDrag, TextAreaEvent};
-use crate::controls::text::{EditableTextPolicy, FocusNavigation, handle_key_down, select_all, word_cluster_range};
+use crate::controls::text::{
+    EditableTextPolicy, FocusNavigation, handle_key_down,
+    paragraph::{self, at},
+    stacked::normalize,
+};
 
 impl TextArea {
-    pub(super) fn template_handlers(&self, cx: &mut Context<Self>) -> TextAreaTemplateHandlers {
+    pub(super) fn template_handlers(
+        &self,
+        content: super::super::TextAreaContent,
+        cx: &mut Context<Self>,
+    ) -> TextAreaTemplateHandlers {
         TextAreaTemplateHandlers {
+            content: Some(content),
             hover: Box::new(cx.listener(Self::handle_hover_changed)),
             mouse_down: Box::new(cx.listener(Self::handle_mouse_down)),
             mouse_move: Box::new(cx.listener(Self::handle_mouse_move)),
@@ -37,9 +46,8 @@ impl TextArea {
 
     pub(super) fn update_drag_selection_at(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         let hit_position = self.selection_hit_position(position);
-        let index = self.char_offset_for_point(hit_position).min(self.model.value.chars().count());
-        self.state.set_cursor(index, true);
-        self.state.preferred_column = None;
+        let Some(hit) = self.hit(hit_position) else { return };
+        self.set_position(hit, true);
         self.pause_caret_blink(cx);
         cx.notify();
     }
@@ -107,34 +115,22 @@ impl TextArea {
 
         self.suppress_select_all_on_next_focus = true;
         self.model.pointer_focus.apply(&self.focus_handle, window, cx);
-        let chars = self.model.value.chars().collect::<Vec<_>>();
-        let len = chars.len();
-        let index = self.char_offset_for_point(event.position).min(len);
-
-        if event.click_count >= 3 {
-            select_all(&mut self.state, len);
+        let Some(hit) = self.hit(event.position) else { return };
+        if event.click_count >= 2 {
+            let range = if event.click_count == 2 {
+                paragraph::word_at(&self.model.value, hit.byte_index)
+            } else {
+                0..self.model.value.len()
+            };
+            self.set_position(at(range.start), false);
+            self.set_position(at(range.end), true);
             self.mouse_selecting = false;
             self.stop_selection_autoscroll();
             self.pause_caret_blink(cx);
             cx.notify();
             return;
         }
-
-        if event.click_count == 2 {
-            if let Some((start, end)) = word_cluster_range(&chars, index) {
-                self.state.selection_anchor = Some(start);
-                self.state.cursor = end;
-                self.state.preferred_column = None;
-                self.mouse_selecting = false;
-                self.stop_selection_autoscroll();
-                self.pause_caret_blink(cx);
-                cx.notify();
-            }
-            return;
-        }
-
-        self.state.set_cursor(index, event.modifiers.shift);
-        self.state.preferred_column = None;
+        self.set_position(hit, event.modifiers.shift);
         self.mouse_selecting = true;
         self.selection_drag_position = Some(event.position);
         self.pause_caret_blink(cx);
@@ -197,7 +193,7 @@ impl TextArea {
         let line_height = self
             .layout_cache
             .as_ref()
-            .map(|cache| cache.line_height)
+            .map(|cache| cache.metrics.line_height)
             .unwrap_or_else(|| px(crate::theme::LumaTypography::default().text.body.line_height));
         let Some(delta) = crate::interaction::wheel_delta(event, line_height, false) else {
             return;
@@ -212,6 +208,62 @@ impl TextArea {
         }
     }
 
+    fn navigate(&mut self, event: &KeyDownEvent, word: bool, line: bool) -> Option<()> {
+        use gpui::{ParagraphPosition, TextAffinity, VisualDirection};
+        let modifiers = event.keystroke.modifiers;
+        let key = event.keystroke.key.as_str();
+        let geometry = self.geometry()?;
+        let (anchor, caret) = self.positions();
+        let line_end = |end: bool| {
+            let range = geometry.line_bounds(caret)?;
+            Some(if end {
+                ParagraphPosition { byte_index: range.end, affinity: TextAffinity::Upstream }
+            } else {
+                at(range.start)
+            })
+        };
+        let mut preferred = None;
+        let next = match key {
+            "home" | "homekey" | "end" | "endkey" => line_end(key.starts_with("end"))?,
+            "up" | "down" if line => at(if key == "up" { 0 } else { self.model.value.len() }),
+            "up" | "down" => {
+                let (next, x) = geometry.vertical_target(caret, self.preferred_x, key == "down")?;
+                preferred = Some(x);
+                next
+            }
+            "left" | "right" if line || word => {
+                let rtl = match self.model.direction {
+                    gpui::TextDirection::Auto => {
+                        let start = geometry.layout.caret_bounds(line_end(false)?).ok()?;
+                        let end = geometry.layout.caret_bounds(line_end(true)?).ok()?;
+                        start.left() > end.left()
+                    }
+                    direction => direction == gpui::TextDirection::RightToLeft,
+                };
+                let forward = (key == "right") != rtl;
+                if line {
+                    line_end(forward)?
+                } else if forward {
+                    at(paragraph::next_word(&self.model.value, caret.byte_index))
+                } else {
+                    at(paragraph::previous_word(&self.model.value, caret.byte_index))
+                }
+            }
+            "left" | "right" => {
+                let direction = if key == "left" {
+                    VisualDirection::Left
+                } else {
+                    VisualDirection::Right
+                };
+                paragraph::visual_target(geometry.layout.as_ref(), anchor, caret, direction, modifiers.shift)?
+            }
+            _ => return None,
+        };
+        self.set_position(next, modifiers.shift);
+        self.preferred_x = preferred;
+        Some(())
+    }
+
     pub(super) fn handle_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if !self.focus_handle.is_focused(window) {
             return;
@@ -221,9 +273,44 @@ impl TextArea {
             return;
         }
 
+        if self.marked_range.is_some() {
+            return;
+        }
         let secondary = event.keystroke.modifiers.secondary(cx);
+        let (word, line) = paragraph::key_units(event.keystroke.modifiers, cx.platform_info().is_mac());
+        if self.navigate(event, word, line).is_some() {
+            self.ensure_cursor_visible();
+            self.pause_caret_blink(cx);
+            window.prevent_default();
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        let key = event.keystroke.key.as_str();
+        if matches!(key, "backspace" | "delete") && !self.state.has_selection() {
+            let caret = self.positions().1;
+            let backward = key == "backspace";
+            let boundary = if line {
+                self.geometry()
+                    .and_then(|g| g.line_bounds(caret))
+                    .map_or(caret.byte_index, |range| if backward { range.start } else { range.end })
+            } else {
+                match (backward, word) {
+                    (true, true) => paragraph::previous_word(&self.model.value, caret.byte_index),
+                    (false, true) => paragraph::next_word(&self.model.value, caret.byte_index),
+                    (true, false) => paragraph::previous_grapheme(&self.model.value, caret.byte_index),
+                    (false, false) => paragraph::next_grapheme(&self.model.value, caret.byte_index),
+                }
+            };
+            if boundary == caret.byte_index {
+                window.prevent_default();
+                cx.stop_propagation();
+                return;
+            }
+            self.set_position(at(boundary), true);
+        }
         let clipboard_text = if secondary && event.keystroke.key == "v" {
-            cx.read_from_clipboard().and_then(|item| item.text())
+            cx.read_from_clipboard().and_then(|item| item.text()).map(|text| normalize(&text))
         } else {
             None
         };
@@ -255,6 +342,9 @@ impl TextArea {
         }
 
         if result.handled {
+            if secondary && key == "a" {
+                self.reset_affinity();
+            }
             window.prevent_default();
             cx.stop_propagation();
         }
@@ -322,7 +412,7 @@ impl TextArea {
         let inserted_len = new_text.chars().count();
         if let Some(range_utf16) = selected_range_utf16 {
             let mut rel_start = 0usize;
-            let mut rel_end = inserted_len;
+            let mut rel_end = 0usize;
             let mut utf16_count = 0usize;
             for (ix, ch) in new_text.chars().enumerate() {
                 if utf16_count < range_utf16.start {
@@ -366,13 +456,30 @@ impl EntityInputHandler for TextArea {
         Some(self.model.value.chars().skip(range.start).take(range.end.saturating_sub(range.start)).collect())
     }
 
+    fn text_length_utf16(&mut self, _: &mut Window, _: &mut Context<Self>) -> Option<usize> {
+        Some(self.model.value.encode_utf16().count())
+    }
+
+    fn set_selected_text_range(&mut self, range: Range<usize>, _: &mut Window, cx: &mut Context<Self>) {
+        let range = self.range_from_utf16(&range);
+        self.reset_affinity();
+        self.state.set_cursor(range.start, false);
+        self.state.set_cursor(range.end, true);
+        self.ensure_cursor_visible();
+        self.pause_caret_blink(cx);
+        cx.notify();
+    }
+
     fn selected_text_range(
         &mut self,
         _ignore_disabled_input: bool,
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<UTF16Selection> {
-        Some(UTF16Selection { range: self.range_to_utf16(&self.selected_range()), reversed: false })
+        Some(UTF16Selection {
+            range: self.range_to_utf16(&self.selected_range()),
+            reversed: self.state.selection_anchor.is_some_and(|anchor| anchor > self.state.cursor),
+        })
     }
 
     fn marked_text_range(&self, _window: &mut Window, _cx: &mut Context<Self>) -> Option<Range<usize>> {
@@ -396,7 +503,7 @@ impl EntityInputHandler for TextArea {
             .map(|range| self.range_from_utf16(range))
             .or_else(|| self.marked_range.clone())
             .unwrap_or_else(|| self.selected_range());
-        self.replace_char_range(range, text, None, false, cx);
+        self.replace_char_range(range, &normalize(text), None, false, cx);
     }
 
     fn replace_and_mark_text_in_range(
@@ -412,7 +519,7 @@ impl EntityInputHandler for TextArea {
             .map(|range| self.range_from_utf16(range))
             .or_else(|| self.marked_range.clone())
             .unwrap_or_else(|| self.selected_range());
-        self.replace_char_range(range, new_text, new_selected_range, true, cx);
+        self.replace_char_range(range, &normalize(new_text), new_selected_range, true, cx);
     }
 
     fn bounds_for_range(
@@ -423,12 +530,11 @@ impl EntityInputHandler for TextArea {
         _cx: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
         let range = self.range_from_utf16(&range_utf16);
-        self.layout_cache
-            .as_ref()
-            .and_then(|cache| {
-                Self::range_bounds_from_cache(cache, self.model.value.as_ref(), self.vertical_scroll, range)
-            })
-            .or(Some(element_bounds))
+        let Some(geometry) = self.geometry() else {
+            return Some(element_bounds);
+        };
+        let bytes = self.position(range.start).byte_index..self.position(range.end).byte_index;
+        geometry.bounds_for_range(bytes, self.positions().1)
     }
 
     fn character_index_for_point(
@@ -437,6 +543,7 @@ impl EntityInputHandler for TextArea {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<usize> {
-        Some(self.offset_to_utf16(self.char_offset_for_point(point)))
+        let hit = self.hit(point)?;
+        Some(self.model.value[..hit.byte_index].encode_utf16().count())
     }
 }

@@ -27,9 +27,9 @@ impl EntityInputHandler for ParleyTextField {
     }
 
     fn set_selected_text_range(&mut self, range: Range<usize>, _: &mut Window, cx: &mut Context<Self>) {
-        let range = self.byte_range(range);
-        self.anchor = at(range.start);
-        self.set_caret(at(range.end), true, cx);
+        // Preserve the direction of an accessibility selection.
+        self.anchor = at(self.byte_range(range.start..range.start).start);
+        self.set_caret(at(self.byte_range(range.end..range.end).start), true, cx);
     }
 
     fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
@@ -75,19 +75,7 @@ impl EntityInputHandler for ParleyTextField {
         if geometry.layout.source() != self.value {
             return None;
         }
-        let range = self.byte_range(range);
-        let start = if range.start == self.caret.byte_index {
-            self.caret
-        } else {
-            at(range.start)
-        };
-        let caret = geometry.layout.caret_bounds(start).ok()?;
-        let rect = if range.is_empty() {
-            caret
-        } else {
-            geometry.layout.selection_bounds(start, at(range.end)).ok()?.first().copied().unwrap_or(caret)
-        };
-        Some(Bounds::new(geometry.origin + rect.origin, rect.size))
+        geometry.bounds_for_range(self.byte_range(range), self.caret)
     }
 
     fn character_index_for_point(

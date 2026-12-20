@@ -668,18 +668,23 @@ impl Render for RadixStudioApp {
         let border = self.border();
         let fg = self.fg();
 
-        let title_bar = TitleBar::new().background_color(surface).border_color(border).text_color(fg).child(
-            div()
-                .id("radix-studio-titlebar")
-                .h_full()
-                .w_full()
-                .flex()
-                .flex_row()
-                .items_center()
-                .px_3()
-                .text_color(fg)
-                .child("Radix Studio"),
-        );
+        let title_bar = TitleBar::new()
+            .window_control_labels("Minimize", "Maximize", "Restore", "Close")
+            .background_color(surface)
+            .border_color(border)
+            .text_color(fg)
+            .child(
+                div()
+                    .id("radix-studio-titlebar")
+                    .h_full()
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .px_3()
+                    .text_color(fg)
+                    .child("Radix Studio"),
+            );
 
         dock_panel! {
             top: title_bar,

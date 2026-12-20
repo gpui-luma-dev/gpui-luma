@@ -142,6 +142,7 @@ pub type ColorFieldBackgroundPainter =
 
 pub struct ColorFieldState {
     pub id: SharedString,
+    pub(super) accessibility: super::accessibility::Accessibility,
     pub hsv: Hsv,
     pub thumb_size: f32,
     pub bounds: Bounds<Pixels>,
@@ -196,14 +197,10 @@ impl ColorFieldState {
         domain: Arc<dyn FieldDomain2D>,
         model: Arc<dyn ColorFieldModel2D>,
     ) -> Self {
-        Self {
+        let mut field = Self {
             id: id.into(),
-            hsv: Hsv {
-                h: hsv.h.clamp(0.0, 360.0),
-                s: hsv.s.clamp(0.0, 1.0),
-                v: hsv.v.clamp(0.0, 1.0),
-                a: hsv.a.clamp(0.0, 1.0),
-            },
+            accessibility: Default::default(),
+            hsv,
             thumb_size: 16.0,
             bounds: Bounds::default(),
             domain,
@@ -234,7 +231,9 @@ impl ColorFieldState {
             window_cursor_claimed: false,
             hover_inside_domain: false,
             image_cache: None,
-        }
+        };
+        field.hsv = field.constrained_color(hsv);
+        field
     }
 
     /// Delegate the background without generating a CPU raster image.
@@ -420,12 +419,14 @@ impl ColorFieldState {
     #[allow(dead_code)]
     pub fn with_domain(mut self, domain: Arc<dyn FieldDomain2D>) -> Self {
         self.domain = domain;
+        self.hsv = self.constrained_color(self.hsv);
         self
     }
 
     #[allow(dead_code)]
     pub fn with_model(mut self, model: Arc<dyn ColorFieldModel2D>) -> Self {
         self.model = model;
+        self.hsv = self.constrained_color(self.hsv);
         self
     }
 
@@ -462,13 +463,24 @@ impl ColorFieldState {
         self
     }
 
-    pub fn set_hsv(&mut self, hsv: Hsv, cx: &mut Context<Self>) {
-        let clamped = Hsv {
+    // Use the same projection as the thumb when a supplied color lies outside the field.
+    fn constrained_color(&self, hsv: Hsv) -> Hsv {
+        let mut color = Hsv {
             h: hsv.h.clamp(0.0, 360.0),
             s: hsv.s.clamp(0.0, 1.0),
             v: hsv.v.clamp(0.0, 1.0),
             a: hsv.a.clamp(0.0, 1.0),
         };
+        let uv = self.model.uv_from_hsv(&color);
+        let projected = self.domain.clamp_uv(uv);
+        if (uv.0 - projected.0).abs() > f32::EPSILON || (uv.1 - projected.1).abs() > f32::EPSILON {
+            self.model.apply_uv(&mut color, projected);
+        }
+        color
+    }
+
+    pub fn set_hsv(&mut self, hsv: Hsv, cx: &mut Context<Self>) {
+        let clamped = self.constrained_color(hsv);
         if self.hsv != clamped {
             self.finish_keyboard_adjustment(cx);
             self.hsv = clamped;
@@ -493,6 +505,7 @@ impl ColorFieldState {
     pub fn set_domain(&mut self, domain: Arc<dyn FieldDomain2D>, cx: &mut Context<Self>) {
         self.finish_keyboard_adjustment(cx);
         self.domain = domain;
+        self.hsv = self.constrained_color(self.hsv);
         self.image_cache = None;
         cx.notify();
     }
@@ -501,6 +514,7 @@ impl ColorFieldState {
     pub fn set_model(&mut self, model: Arc<dyn ColorFieldModel2D>, cx: &mut Context<Self>) {
         self.finish_keyboard_adjustment(cx);
         self.model = model;
+        self.hsv = self.constrained_color(self.hsv);
         self.image_cache = None;
         cx.notify();
     }

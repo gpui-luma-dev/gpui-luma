@@ -298,7 +298,7 @@ impl RenderOnce for ColorThumb {
 /// shadowed from the control's `.lss` (#545): the `thumb` part's border, width and shadow (the outer ring), and the
 /// `thumb_inner` part's border.
 pub(crate) fn styled_radial_thumb(
-    id: impl Into<gpui::ElementId>,
+    id: String,
     center: (f32, f32),
     size: f32,
     color: Hsla,
@@ -308,7 +308,8 @@ pub(crate) fn styled_radial_thumb(
     use xgpui_luma::style::lss::PartId;
     let half = size * 0.5;
     div()
-        .id(id)
+        .id(id.clone())
+        .debug_selector(move || id.clone())
         .absolute()
         .left(px(center.0 - half))
         .top(px(center.1 - half))

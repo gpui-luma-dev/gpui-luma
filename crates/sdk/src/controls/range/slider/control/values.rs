@@ -7,6 +7,38 @@ use super::motion::sync_thumb_preview;
 use super::{SliderControl, SliderEvent};
 
 impl SliderControl {
+    pub(super) fn focus_adjacent_thumb(&mut self, delta: isize, cx: &mut Context<Self>) {
+        // Keep insertion order even when thumbs cross or the locale changes.
+        let current = self.active_or_primary_thumb_id();
+        if self.model.enabled
+            && let Some(index) = self.model.thumbs.iter().position(|thumb| Some(thumb.id) == current)
+            && let Some(next) = index.checked_add_signed(delta).and_then(|i| self.model.thumbs.get(i))
+        {
+            self.select_thumb_id(next.id, cx);
+        } else {
+            cx.propagate();
+        }
+    }
+
+    pub(super) fn handle_arrow(
+        &mut self,
+        arrow: &crate::key_handling::SliderArrow,
+        _: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.step_arrow(arrow.horizontal, arrow.positive, 1., cx);
+    }
+
+    fn step_arrow(&mut self, horizontal: bool, positive: bool, steps: f32, cx: &mut Context<Self>) {
+        let along_track = match self.model.strategy {
+            input::SliderInputStrategy::Horizontal => horizontal,
+            input::SliderInputStrategy::Vertical => !horizontal,
+            input::SliderInputStrategy::Angular { .. } => true,
+        };
+        let delta = if positive { steps } else { -steps } * self.model.step;
+        self.adjust_value(layout::oriented_step_delta(delta, along_track && self.reversed()), cx);
+    }
+
     pub(super) fn handle_position_step_key_down(
         &mut self,
         event: &gpui::KeyDownEvent,
@@ -24,12 +56,11 @@ impl SliderControl {
         {
             return;
         }
-        let direction = match event.keystroke.key.as_str() {
-            "right" | "up" => 1.0,
-            "left" | "down" => -1.0,
-            _ => return,
-        };
-        self.adjust_value(direction * self.model.step * 10.0, cx);
+        let key = event.keystroke.key.as_str();
+        if !matches!(key, "left" | "right" | "up" | "down") {
+            return;
+        }
+        self.step_arrow(matches!(key, "left" | "right"), matches!(key, "right" | "up"), 10., cx);
         window.prevent_default();
         cx.stop_propagation();
     }
@@ -55,7 +86,14 @@ impl SliderControl {
         cx: &mut Context<Self>,
     ) -> bool {
         let value = constrain_primary_value(value, &self.model);
-        let position = position_for_value(&self.model, value);
+        let position = if let Some(map) = &self.model.value_map {
+            let Some(thumb) = self.model.thumbs.iter().find(|thumb| thumb.id == thumb_id) else {
+                return false;
+            };
+            map.value_to_position_near(value, self.model.range, thumb.position).clamp(0., 1.)
+        } else {
+            self.model.range.percentage(value)
+        };
         self.set_thumb_position_internal(thumb_id, position, emit, animate, cx)
     }
 
@@ -67,12 +105,13 @@ impl SliderControl {
         animate: bool,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !set_thumb_position(&mut self.model, thumb_id, percentage) {
+        let Some(actual) = set_thumb_position(&mut self.model, thumb_id, percentage) else {
             return false;
-        }
+        };
 
         sync_thumb_preview(&mut self.model, thumb_id);
-        self.apply_thumb_motion(thumb_id, percentage, animate);
+        // Motion and committed values must reflect any spacing constraint between thumbs.
+        self.apply_thumb_motion(thumb_id, actual, animate);
 
         if emit {
             let value = self.thumb_value(thumb_id).unwrap_or(self.model.range.start);
@@ -135,8 +174,7 @@ impl SliderControl {
             let Some(thumb) = self.model.thumbs.iter().find(|thumb| thumb.id == thumb_id) else {
                 return;
             };
-            let next =
-                thumb.position + layout::oriented_step_delta(delta / self.model.step * step, self.model.reversed);
+            let next = thumb.position + delta / self.model.step * step;
             let next = if self.model.wrapping {
                 next.rem_euclid(1.0)
             } else {
@@ -150,28 +188,24 @@ impl SliderControl {
             return;
         }
 
+        self.adjust_numeric_value(thumb_id, delta, cx);
+    }
+
+    pub(super) fn adjust_numeric_value(&mut self, thumb_id: ThumbId, delta: f32, cx: &mut Context<Self>) {
         let current = self.thumb_value(thumb_id).unwrap_or(self.model.range.start);
         let next = if self.model.wrapping
             && self.model.allowed_intervals.is_empty()
             && self.model.value_map.as_ref().is_none_or(|map| map.wraps_value())
         {
-            input::wrap_and_snap(
-                current + layout::oriented_step_delta(delta, self.model.reversed),
-                self.model.range,
-                self.model.step,
-            )
+            input::wrap_and_snap(current + delta, self.model.range, self.model.step)
         } else {
-            step_allowed_value(
-                current,
-                layout::oriented_step_delta(delta, self.model.reversed),
-                &self.model.allowed_intervals,
-                self.model.range,
-                self.model.step,
-            )
+            step_allowed_value(current, delta, &self.model.allowed_intervals, self.model.range, self.model.step)
         };
 
-        if self.set_thumb_value_internal(thumb_id, next, true, true, cx) {
-            cx.emit(SliderEvent::Commit { thumb_id, value: next });
+        // Match angular keyboard steps at the wrap seam.
+        let animate = !(self.model.wrapping && self.model.keyboard_position_step.is_some());
+        if self.set_thumb_value_internal(thumb_id, next, true, animate, cx) {
+            cx.emit(SliderEvent::Commit { thumb_id, value: self.thumb_value(thumb_id).unwrap_or(next) });
         }
     }
 

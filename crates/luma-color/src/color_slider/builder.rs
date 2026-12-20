@@ -3,6 +3,7 @@ use std::sync::{Arc, RwLock};
 use gpui::{AbsoluteLength, AppContext, CornersRefinement, Entity, SharedString};
 
 use xgpui_luma::controls::slider::{SliderBuilder, SliderControl, new as new_slider};
+use xgpui_luma::infra::label::UiText;
 use xgpui_luma::infra::value::{ControlRange, value_from_input};
 
 use super::color_spec::{ColorSpecification, slider_step_for_channel};
@@ -20,7 +21,7 @@ pub struct ColorSliderBuilder {
     template_config: Arc<RwLock<ColorSliderTemplateConfig>>,
     domain_renderer: Arc<ColorSliderDomainRenderer>,
     track_context: ColorSliderTrackContext,
-    initial_value: f32,
+    initial_value: Option<f32>,
 }
 
 impl ColorSliderBuilder {
@@ -51,7 +52,7 @@ impl ColorSliderBuilder {
             template_config,
             domain_renderer,
             track_context,
-            initial_value: value,
+            initial_value: Some(value),
         }
     }
 
@@ -65,6 +66,24 @@ impl ColorSliderBuilder {
         colors: Vec<xgpui_luma::color::ColorValue>,
     ) -> anyhow::Result<Self> {
         Ok(Self::new(id, value, Arc::new(GradientDelegate::from_colors(colors)?)).range(0.0..1.0).step(0.01))
+    }
+
+    /// Accessible channel name, or group name for a multi-stop slider.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.slider = self.slider.aria_label(label);
+        self
+    }
+
+    /// Label each stop by its zero-based index in insertion order.
+    pub fn thumb_label<T: Into<UiText>>(mut self, label: impl Fn(usize) -> T + 'static) -> Self {
+        self.slider = self.slider.thumb_label(label);
+        self
+    }
+
+    /// Describe the current channel value in the application's language and units.
+    pub fn value_text<T: Into<UiText>>(mut self, text: impl Fn(f32) -> T + 'static) -> Self {
+        self.slider = self.slider.value_text(text);
+        self
     }
 
     pub fn multi_stop(mut self) -> Self {
@@ -90,7 +109,9 @@ impl ColorSliderBuilder {
         self
     }
 
+    /// Set all stops, superseding the initial value. A later `value` sets the first stop.
     pub fn thumb_values(mut self, values: impl IntoIterator<Item = (impl Into<f64>, Option<gpui::Hsla>)>) -> Self {
+        self.initial_value = None;
         self.slider = self.slider.thumb_values(values);
         self
     }
@@ -175,7 +196,7 @@ impl ColorSliderBuilder {
     }
 
     pub fn value(mut self, value: impl Into<f64>) -> Self {
-        self.initial_value = value_from_input(value);
+        self.initial_value = Some(value_from_input(value));
         self
     }
 
@@ -276,6 +297,10 @@ impl ColorSliderBuilder {
 
     pub fn spawn(self, cx: &mut impl AppContext) -> Entity<SliderControl> {
         self.domain_renderer.set_context(self.track_context);
-        self.slider.value(self.initial_value).spawn(cx)
+        let slider = match self.initial_value {
+            Some(value) => self.slider.value(value),
+            None => self.slider,
+        };
+        slider.spawn(cx)
     }
 }

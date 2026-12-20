@@ -1,6 +1,11 @@
 use crate::infra::template::RootModifiers;
 use crate::infra::template::{ModifiedTemplate, RenderModel};
 use std::sync::{Arc, OnceLock};
+use std::rc::Rc;
+use gpui::{
+    Pixels,
+    accesskit::{Action, ActionData, Orientation},
+};
 
 use gpui::{App, Div, KeyDownEvent, MouseButton, MouseDownEvent, MouseUpEvent, Stateful, Window, div, px, prelude::*};
 
@@ -13,7 +18,11 @@ pub type DockSplitterMouseDownHandler = Box<dyn Fn(&MouseDownEvent, &mut Window,
 pub type DockSplitterMouseUpHandler = Box<dyn Fn(&MouseUpEvent, &mut Window, &mut App) + 'static>;
 pub type DockSplitterKeyDownHandler = Box<dyn Fn(&KeyDownEvent, &mut Window, &mut App) + 'static>;
 
+pub type SetPaneSizeHandler = Rc<dyn Fn(&Pixels, &mut Window, &mut App)>;
+
 pub struct DockSplitterTemplateHandlers {
+    /// Request an absolute pane size using the normal resize event stream.
+    pub set_value: SetPaneSizeHandler,
     pub hover: DockSplitterHoverHandler,
     pub mouse_down: DockSplitterMouseDownHandler,
     pub mouse_up: DockSplitterMouseUpHandler,
@@ -111,7 +120,7 @@ fn render_splitter(
     handlers: DockSplitterTemplateHandlers,
     show_thumb: bool,
 ) -> Stateful<Div> {
-    let DockSplitterTemplateHandlers { hover, mouse_down, mouse_up, mouse_up_out, key_down } = handlers;
+    let DockSplitterTemplateHandlers { set_value, hover, mouse_down, mouse_up, mouse_up_out, key_down } = handlers;
     let line_color = if model.dragging || model.hovered || model.focused {
         look.color("hover_line")
     } else {
@@ -126,68 +135,39 @@ fn render_splitter(
         SplitterOrientation::Horizontal => root.h(px(look.number("visible_line"))).w_full(),
     };
 
-    let drag_payload = DockSplitterDrag { id: model.id.clone() };
+    let hit = div().id(model.id.clone()).absolute();
+    let line = div().absolute().bg(line_color);
+    let hitbox = px(look.number("hit_target"));
+    let thickness = px(look.number("visible_line"));
     let mut hit_target = match model.orientation {
-        SplitterOrientation::Vertical => div()
-            .id(model.id.clone())
-            .absolute()
+        SplitterOrientation::Vertical => hit
             .left(px(-half_inset))
-            .top(px(0.0))
-            .bottom(px(0.0))
-            .w(px(look.number("hit_target")))
-            .track_focus(model.focus_handle)
-            .tab_index(if model.enabled { 0 } else { -1 })
-            .on_hover(hover)
-            .on_mouse_down(MouseButton::Left, mouse_down)
-            .on_mouse_up(MouseButton::Left, mouse_up)
-            .on_mouse_up_out(MouseButton::Left, mouse_up_out)
-            .on_key_down(key_down)
-            .on_drag(drag_payload.clone(), {
-                let drag = drag_payload.clone();
-                move |_: &DockSplitterDrag, _, _, cx| {
-                    cx.stop_propagation();
-                    cx.new(|_| drag.clone())
-                }
-            })
-            .when(model.enabled, |this| this.cursor_col_resize())
-            .child(
-                div()
-                    .absolute()
-                    .left(px(half_inset))
-                    .top(px(0.0))
-                    .bottom(px(0.0))
-                    .w(px(look.number("visible_line")))
-                    .bg(line_color),
-            ),
-        SplitterOrientation::Horizontal => div()
-            .id(model.id.clone())
-            .absolute()
+            .top_0()
+            .bottom_0()
+            .w(hitbox)
+            .when(model.enabled, |hit| hit.cursor_col_resize())
+            .child(line.left(px(half_inset)).top_0().bottom_0().w(thickness)),
+        SplitterOrientation::Horizontal => hit
             .top(px(-half_inset))
-            .left(px(0.0))
-            .right(px(0.0))
-            .h(px(look.number("hit_target")))
-            .track_focus(model.focus_handle)
-            .tab_index(if model.enabled { 0 } else { -1 })
+            .left_0()
+            .right_0()
+            .h(hitbox)
+            .when(model.enabled, |hit| hit.cursor_row_resize())
+            .child(line.top(px(half_inset)).left_0().right_0().h(thickness)),
+    };
+    hit_target = accessible_hit_target(hit_target, model, set_value);
+    if model.enabled {
+        hit_target = hit_target
             .on_hover(hover)
             .on_mouse_down(MouseButton::Left, mouse_down)
             .on_mouse_up(MouseButton::Left, mouse_up)
             .on_mouse_up_out(MouseButton::Left, mouse_up_out)
             .on_key_down(key_down)
-            .on_drag(drag_payload, |drag: &DockSplitterDrag, _, _, cx| {
+            .on_drag(DockSplitterDrag { id: model.id.clone() }, |drag, _, _, cx| {
                 cx.stop_propagation();
                 cx.new(|_| drag.clone())
-            })
-            .when(model.enabled, |this| this.cursor_row_resize())
-            .child(
-                div()
-                    .absolute()
-                    .top(px(half_inset))
-                    .left(px(0.0))
-                    .right(px(0.0))
-                    .h(px(look.number("visible_line")))
-                    .bg(line_color),
-            ),
-    };
+            });
+    }
 
     if show_thumb && model.orientation == SplitterOrientation::Vertical {
         hit_target = hit_target.child(
@@ -206,4 +186,47 @@ fn render_splitter(
     }
 
     root.child(hit_target)
+}
+
+pub(super) fn accessible_hit_target(
+    mut hit: Stateful<Div>,
+    model: &DockSplitterRenderModel<'_>,
+    set_value: SetPaneSizeHandler,
+) -> Stateful<Div> {
+    hit = hit
+        .role(gpui::Role::Splitter)
+        .aria_orientation(match model.orientation {
+            SplitterOrientation::Horizontal => Orientation::Horizontal,
+            SplitterOrientation::Vertical => Orientation::Vertical,
+        })
+        .when_some(model.aria_label.clone(), |hit, name| hit.aria_label(name));
+    if model.enabled {
+        hit = hit.track_focus(model.focus_handle).tab_index(0);
+    } else {
+        hit = hit.a11y_synthetic_children(|tree| tree.parent_node().set_disabled());
+    }
+    let Some(pane) = model.pane else {
+        return hit;
+    };
+    let step = px(model.keyboard_step);
+    hit = hit
+        .aria_numeric_value(pane.size.as_f32().into())
+        .aria_min_numeric_value(pane.min.as_f32().into())
+        .aria_max_numeric_value(pane.max.as_f32().into())
+        .aria_numeric_value_step(model.keyboard_step.into());
+    if model.enabled {
+        for action in [Action::Increment, Action::Decrement, Action::SetValue] {
+            let set_value = set_value.clone();
+            hit = hit.on_a11y_action(action, move |data, window, cx| {
+                let size = match (action, data) {
+                    (Action::Increment, _) => pane.size + step,
+                    (Action::Decrement, _) => pane.size - step,
+                    (Action::SetValue, Some(ActionData::NumericValue(v))) if v.is_finite() => px(*v as f32),
+                    _ => return,
+                };
+                set_value(&size, window, cx);
+            });
+        }
+    }
+    hit
 }

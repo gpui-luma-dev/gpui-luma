@@ -3,6 +3,8 @@
 
 /// Progress toward completion.
 progress {
+  /// Start of a horizontal bar unless the application forces a direction.
+  minimum_position: inline_position = { ltr: left, rtl: right }
   /// Bar thickness, thumb diameter, ring diameter and ring stroke.
   track_height: length = exact(6)
   thumb_size: length = exact(16)

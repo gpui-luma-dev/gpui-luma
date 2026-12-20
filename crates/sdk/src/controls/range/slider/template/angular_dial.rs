@@ -50,7 +50,8 @@ impl SliderTemplate for ThemedAngularDialTemplate {
         let primary_thumb =
             model.thumbs.iter().find(|thumb| thumb.id == primary_thumb_id).or_else(|| model.thumbs.first());
         let thumb_position = primary_thumb.map(|thumb| thumb.position).unwrap_or(0.0);
-        let display_percentage = display_position(thumb_position, model.reversed);
+        let reversed = model.reversed;
+        let display_percentage = display_position(thumb_position, reversed);
         let angle = angle_for_percentage(min_angle, max_angle, display_percentage);
         let dial_size = look.root().number("dial_size");
         let track_radius = look.root().number("dial_track_radius");
@@ -94,7 +95,8 @@ impl SliderTemplate for ThemedAngularDialTemplate {
                                 track_radius,
                                 min_angle,
                                 max_angle,
-                                display_percentage,
+                                thumb_position,
+                                reversed,
                                 track_background,
                                 fill_background,
                                 arc_thickness,

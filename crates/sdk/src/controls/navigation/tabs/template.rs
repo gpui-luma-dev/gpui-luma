@@ -12,6 +12,9 @@ use super::indicator::TabsIndicatorMotion;
 use super::{TabsItem, TabsItemAccessory, TabsRenderItem, TabsRenderModel, model::TabsWidthMode};
 use crate::controls::button_family::ButtonFamilyRole;
 use crate::infra::ElementExt;
+use crate::infra::label::ReadingDirection;
+use crate::infra::popup_placement::LayoutDirection;
+use crate::controls::control_group::ControlGroupItemLike;
 use crate::infra::popup_placement::{PopupAlign, PopupPlacementRequest, PopupSide, PopupSpace, ResolvedPopupPlacement};
 use crate::infra::lock;
 use crate::controls::button::{ButtonRenderModel, ButtonTemplate, StyledButtonTemplate};
@@ -273,9 +276,27 @@ impl TabsTemplate for ThemedTabsTemplate {
             );
         }
 
+        let rtl = ReadingDirection::of(cx) == LayoutDirection::RightToLeft;
+        let baseline = self.theme.baseline(model.enabled);
         let drop_scope = model.drag_drop.as_ref().and_then(|owner| {
             owner
                 .update(cx, |tabs, _| {
+                    // Reveal on a change of selection or language, without fighting wheel and drag scrolling.
+                    let reveal = model.items.iter().position(|item| item.active).map(|index| {
+                        let item = &model.items[index];
+                        let physical = if rtl { model.items.len() - 1 - index } else { index };
+                        (item.id.clone(), item.label.clone(), physical, rtl)
+                    });
+                    if reveal != tabs.revealed_tab && tabs.active_drag.is_none() {
+                        if let Some((_, _, index, _)) = &reveal {
+                            // These absolute children also occupy scroll-handle indices.
+                            let drop_canvas = 1;
+                            let list_measurement = usize::from(model.indicator_motion.is_some());
+                            let first_tab = drop_canvas + list_measurement + usize::from(baseline.is_some());
+                            tabs.drag_scroll.scroll_to_item(first_tab + index);
+                        }
+                        tabs.revealed_tab = reveal;
+                    }
                     tabs.drop_layout.configure_transition(&tabs.motion_profile().drop_layout);
                     tabs.drop_layout.set_motion_enabled(tabs.motion_enabled);
                     (tabs.drop_layout.clone(), tabs.drag_scroll.clone())
@@ -284,6 +305,10 @@ impl TabsTemplate for ThemedTabsTemplate {
         });
         let mut root = div()
             .id(model.id.clone())
+            .role(gpui::Role::TabList)
+            .aria_orientation(gpui::Orientation::Horizontal)
+            .aria_size_of_set(model.items.len())
+            .when(!model.enabled, |list| list.a11y_synthetic_children(|tree| tree.parent_node().set_disabled()))
             .relative()
             .flex()
             .flex_row()
@@ -310,7 +335,7 @@ impl TabsTemplate for ThemedTabsTemplate {
             root = root.border(px(list.number("border_width"))).border_color(border);
         }
 
-        if let Some(baseline) = self.theme.baseline(model.enabled) {
+        if let Some(baseline) = baseline {
             root = root.child(
                 div()
                     .absolute()
@@ -329,7 +354,10 @@ impl TabsTemplate for ThemedTabsTemplate {
                 return div().id(model.id.clone());
             }
         }
-        for (item, item_handlers) in model.items.iter().zip(handlers.into_item_handlers()) {
+        // Keep handlers and positions in logical order. Lay out the children in physical order
+        // so an overflowing RTL row still uses the scroll handle's ordinary horizontal range.
+        let mut buttons = Vec::with_capacity(model.items.len());
+        for (index, (item, item_handlers)) in model.items.iter().zip(handlers.into_item_handlers()).enumerate() {
             let state = item.state.interaction_state();
             let style = resolve_tab(&self.theme.item_style(item.active, state), item.active, state);
             let mut tab = render_tab_button_with_content_padding(
@@ -341,10 +369,12 @@ impl TabsTemplate for ThemedTabsTemplate {
                 window,
                 cx,
             )
-            .control_group_item_handlers(item_handlers);
+            .flex_none()
+            .aria_position_in_set(index)
+            .control_group_item_bindings(item_handlers, item.enabled);
 
             if let Some(width) = uniform_width {
-                tab = tab.w(px(width)).flex_none();
+                tab = tab.w(px(width));
             }
 
             if !item.state.disabled {
@@ -353,15 +383,31 @@ impl TabsTemplate for ThemedTabsTemplate {
 
             if let Some(owner) = &model.drag_drop {
                 if let Ok(bound) = owner.update(cx, |tabs, cx| {
-                    let bound = tabs.bind_tab_drag(tab, item.id, item.label.clone(), self.theme.drag_style(), cx);
+                    let title = if item.label.is_empty() {
+                        item.aria_label.clone().unwrap_or_default()
+                    } else {
+                        item.label.clone()
+                    };
+                    let tab = tab.when(item.enabled, |tab| {
+                        let group = tabs.group.downgrade();
+                        let id = item.id.clone();
+                        tab.on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
+                            let _ = group.update(cx, |group, cx| group.accessible_tab_click(&id, window, cx));
+                        })
+                    });
+                    let bound = tabs.bind_tab_drag(tab, item.id, title, self.theme.drag_style(), cx);
                     tabs.drop_layout.item(item.id.clone(), bound)
                 }) {
-                    root = root.child(bound);
+                    buttons.push(bound);
                 }
             } else {
-                root = root.child(tab);
+                buttons.push(tab.into_any_element());
             }
         }
+        if rtl {
+            buttons.reverse();
+        }
+        root = root.children(buttons);
 
         if let Some(owner) = &model.drag_drop {
             if let Ok(bound) = owner.update(cx, |tabs, cx| {
@@ -431,13 +477,10 @@ pub fn resolve_tabs_uniform_item_width(
         let accessory_count =
             usize::from(item.leading_accessory.is_some()) + usize::from(item.trailing_accessory.is_some());
         let accessory_width = accessory_count as f32 * root.number("accessory_size")
-            + if accessory_count > 0 {
-                accessory_count as f32 * root.number("accessory_gap")
-            } else {
-                0.0
-            };
+            + (accessory_count + usize::from(!item.label.is_empty())).saturating_sub(1) as f32
+                * root.number("accessory_gap");
         // The label is plain text, so size the tab for the width it is drawn at.
-        let label_width = crate::controls::text::plain_text_width(line.x_for_index(item.label.len()).as_f32());
+        let label_width = crate::controls::text::plain_text_width(line.width.as_f32());
         let width = label_width + part.number("padding_x") * 2.0 + accessory_width;
         max_width = max_width.max(width);
     }
@@ -465,7 +508,8 @@ where
                 if let Some(bounds) = bounds.first() {
                     *lock::mutex(&trigger_bounds) = Some(*bounds);
                 }
-                *lock::mutex(&space) = PopupSpace::of(window, cx);
+                *lock::mutex(&space) =
+                    PopupSpace { viewport: window.viewport_size(), direction: ReadingDirection::of(cx) };
             }
         })
         .id(id)
@@ -618,11 +662,30 @@ fn render_tab_button_with_content_padding(
     window: &mut Window,
     cx: &mut App,
 ) -> Stateful<Div> {
-    tab_button_template().render(
-        &tab_button_model(navigation_id, item, style.style, style.font_family, style.disclosure_icons, content_padding),
-        window,
-        cx,
-    )
+    let rtl = ReadingDirection::of(cx) == LayoutDirection::RightToLeft;
+    let model = tab_button_model(
+        navigation_id,
+        item,
+        style.style,
+        style.font_family,
+        style.disclosure_icons,
+        content_padding,
+        rtl,
+    );
+    tab_accessibility(tab_button_template().render(&model, window, cx), item)
+}
+
+fn tab_accessibility(tab: Stateful<Div>, item: &TabsRenderItem<'_>) -> Stateful<Div> {
+    let name = item.aria_label.as_ref().unwrap_or(item.label);
+    tab.role(gpui::Role::Tab)
+        .aria_selected(item.active)
+        .when(item.state.active, |tab| tab.aria_active_descendant())
+        .when(!name.is_empty(), |tab| tab.aria_label(name.clone()))
+        .when_some(item.description, |tab, text| tab.aria_description(text.clone()))
+        .when_some(item.trailing_accessory.and_then(TabsItemAccessory::is_disclosure_open), |tab, open| {
+            tab.aria_expanded(open)
+        })
+        .when(!item.enabled, |tab| tab.a11y_synthetic_children(|tree| tree.parent_node().set_disabled()))
 }
 
 fn tab_button_model(
@@ -632,6 +695,7 @@ fn tab_button_model(
     font_family: SharedString,
     disclosure_icons: DisclosureIcons,
     content_padding: Option<(f32, f32)>,
+    rtl: bool,
 ) -> ButtonRenderModel<TabsButtonData> {
     let part = style.part(PartId::new("item"));
     let (mut padding_x, mut background, radius) =
@@ -654,7 +718,11 @@ fn tab_button_model(
         data,
         icon: None,
         content: Arc::new(move |model, _| {
-            let mut label_content = div().flex().items_center().gap(px(model.data.accessory_gap()));
+            let mut label_content = div()
+                .flex()
+                .items_center()
+                .gap(px(model.data.accessory_gap()))
+                .when(rtl, |row| row.flex_row_reverse());
             if let Some((x, y, background, radius)) = inner_background {
                 label_content = label_content.px(px(x)).py(px(y)).rounded(px(radius));
                 if let Some(background) = background {
@@ -670,7 +738,9 @@ fn tab_button_model(
                     model.data.accessory_size(),
                 ));
             }
-            label_content = label_content.child(label.clone());
+            if !label.is_empty() {
+                label_content = label_content.child(label.clone());
+            }
             if let Some(accessory) = &trailing_accessory {
                 label_content = label_content.child(render_accessory(
                     accessory,
@@ -758,7 +828,7 @@ pub(crate) fn tabs_control_group_template(
 ) -> ControlGroupTemplate<TabsItem> {
     Arc::new(move |model, handlers, window, cx| {
         let mut tabs_model =
-            tabs_render_model(model, width_mode, &indicator_motion, &disclosure_icons, &disclosure_progress);
+            tabs_render_model(model, width_mode, &indicator_motion, &disclosure_icons, &disclosure_progress, cx);
         tabs_model.drag_drop = Some(owner.clone());
         template.render(&tabs_model, handlers, window, cx)
     })
@@ -770,8 +840,8 @@ fn tabs_render_model<'a>(
     indicator_motion: &'a TabsIndicatorMotion,
     disclosure_icons: &'a crate::infra::icon::DisclosureIcons,
     disclosure_progress: &std::sync::Arc<std::sync::Mutex<std::collections::HashMap<SharedString, f32>>>,
+    cx: &App,
 ) -> TabsRenderModel<'a> {
-    let progress = lock::mutex(disclosure_progress);
     TabsRenderModel {
         drag_drop: None,
         id: model.id,
@@ -781,14 +851,19 @@ fn tabs_render_model<'a>(
             .iter()
             .map(|item| TabsRenderItem {
                 id: item.item.id(),
-                label: item.item.label_text(),
+                label: &item.label.title,
+                aria_label: item.item.accessible_name(cx),
+                description: item.label.description.as_ref(),
                 trigger_kind: item.item.trigger_kind_value(),
                 leading_accessory: item.item.leading_accessory_ref(),
                 trailing_accessory: item.item.trailing_accessory_ref(),
                 active: item.selected,
                 enabled: item.enabled,
                 state: item.state,
-                disclosure_progress: progress.get(item.item.id()).copied().unwrap_or(item.item.disclosure_progress),
+                disclosure_progress: lock::mutex(disclosure_progress)
+                    .get(item.item.id())
+                    .copied()
+                    .unwrap_or(item.item.disclosure_progress),
             })
             .collect(),
         active_id: model.selected_ids.first(),
@@ -805,6 +880,55 @@ mod tests {
     use gpui::{Anchor, Bounds, point, px, size};
 
     use super::*;
+
+    #[cfg(feature = "test-support")]
+    #[test]
+    fn tab_list_exposes_localized_names_selection_and_dropdown_state_without_ids() {
+        use crate::infra::label::{Label, UiText};
+        use gpui::{Element, Role, TestAppContext, accesskit::Node};
+
+        struct Host(gpui::Entity<super::super::Tabs>);
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                self.0.clone()
+            }
+        }
+        let mut app = TestAppContext::single();
+        let (_, cx) = app.add_window_view(|_, cx| {
+            let tabs = super::super::Tabs::new("internal-id")
+                .aria_label(UiText::localized(|_| "الإعدادات".into()))
+                .items([
+                    TabsItem::new("a").label(Label::new(UiText::localized(|_| "العرض".into())).description("خيارات")),
+                    TabsItem::new("b").aria_label(UiText::localized(|_| "قائمة".into())).dropdown_trigger(),
+                    TabsItem::new("private-key"),
+                ])
+                .with_template_modifier(|root, model| {
+                    assert_eq!(root.a11y_role(), Some(Role::TabList));
+                    let mut list = Node::new(Role::TabList);
+                    root.write_a11y_info(&mut list);
+                    assert_eq!(list.orientation(), Some(gpui::Orientation::Horizontal));
+                    assert_eq!(list.size_of_set(), Some(3));
+                    let node = |index| {
+                        let tab = tab_accessibility(div().id("tab"), &model.items[index]);
+                        assert_eq!(tab.a11y_role(), Some(Role::Tab));
+                        let mut node = Node::new(Role::Tab);
+                        tab.write_a11y_info(&mut node);
+                        node
+                    };
+                    assert_eq!(node(0).label(), Some("العرض"));
+                    assert_eq!(node(0).description(), Some("خيارات"));
+                    assert_eq!(node(0).is_selected(), Some(true));
+                    assert_eq!(node(1).label(), Some("قائمة"));
+                    assert_eq!(node(1).is_selected(), Some(false));
+                    assert_eq!(node(1).is_expanded(), Some(false));
+                    assert_eq!(node(2).label(), None);
+                    root
+                })
+                .spawn(cx);
+            Host(tabs)
+        });
+        cx.run_until_parked();
+    }
 
     #[test]
     fn overlay_below_start_anchors_to_trigger_bottom_left() {

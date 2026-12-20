@@ -1,8 +1,12 @@
-//! The callout read from `.lss` (issue #285): `callout.lss`. Looks render the element from [`CalloutLook`].
+//! A passive, localized message with an optional icon aligned to its first line.
 
-use crate::style::PartRead;
-
-use crate::style::StyleBinding;
+use crate::controls::button::ControlIcon;
+use crate::infra::label::{ReadingDirection, UiText};
+use crate::style::{
+    PartRead, StyleBinding,
+    lss::{InlinePosition, Prop},
+};
+use gpui::{Div, IntoElement, RenderOnce, div, prelude::*, px};
 
 /// The callout's `.lss` values for one binding (the `callout` control).
 #[derive(Clone)]
@@ -26,22 +30,21 @@ impl StyledCallout {
     }
 }
 
-/// A callout drawn from `.lss`: a message on a tinted strip, with an optional leading icon aligned to its first
-/// line. Looks keep their own callouts (with tones and variants); this is the SDK's.
+/// A tinted strip with a single, wrapping message.
 pub struct Callout {
-    text: gpui::SharedString,
-    icon: Option<crate::controls::button::ControlIcon>,
+    text: UiText,
+    icon: Option<ControlIcon>,
     styled: StyledCallout,
 }
 
 impl Callout {
-    /// A callout showing `text`, from the SDK's `.lss` alone.
-    pub fn new(text: impl Into<gpui::SharedString>) -> Self {
+    /// Display a literal or localized message, resolved at render time.
+    pub fn new(text: impl Into<UiText>) -> Self {
         Self { text: text.into(), icon: None, styled: StyledCallout::sdk() }
     }
 
-    /// Lead the message with `icon`.
-    pub fn icon(mut self, icon: impl Into<crate::controls::button::ControlIcon>) -> Self {
+    /// Show a decorative icon on the side specified by the stylesheet.
+    pub fn icon(mut self, icon: impl Into<ControlIcon>) -> Self {
         self.icon = Some(icon.into());
         self
     }
@@ -53,39 +56,65 @@ impl Callout {
     }
 }
 
-impl gpui::IntoElement for Callout {
-    type Element = gpui::Div;
+impl IntoElement for Callout {
+    type Element = Div;
 
-    fn into_element(self) -> gpui::Div {
-        use gpui::{div, prelude::*, px};
-        let look = self.styled.resolve();
-        let icon = self.icon.map(|icon| match icon {
-            crate::controls::button::ControlIcon::Lucide(icon) => {
-                crate::infra::icon::lucide_icon(icon, look.root().color("foreground"), look.root().number("icon_size"))
-            }
-            crate::controls::button::ControlIcon::SvgPath(path) => gpui::svg()
-                .path(path)
-                .size(px(look.root().number("icon_size")))
-                .text_color(look.root().color("foreground"))
-                .into_any_element(),
-        });
+    fn into_element(self) -> Div {
+        let resolved = self.styled.resolve();
+        let root = resolved.root();
+        let typography = root.typography(14., 20.);
+        div()
+            .px(px(root.number("padding_x")))
+            .py(px(root.number("padding_y")))
+            .rounded(px(root.number("radius")))
+            .bg(root.color("background"))
+            .text_color(root.color("foreground"))
+            .text_size(px(typography.size))
+            .line_height(px(typography.line_height))
+            .child(CalloutContent(self))
+    }
+}
+
+// Keep the frame a Div for look-specific refinements. The row needs the current app language.
+#[derive(IntoElement)]
+struct CalloutContent(Callout);
+
+impl RenderOnce for CalloutContent {
+    fn render(self, _: &mut gpui::Window, cx: &mut gpui::App) -> impl IntoElement {
+        let Callout { text, icon, styled } = self.0;
+        let direction = ReadingDirection::of(cx);
+        let resolved = styled.binding.reading_direction(direction).resolve(&[], 1.);
+        let root = resolved.root();
+        let icon_right = root.get(Prop::new("icon_position")) == Some(InlinePosition::Right);
+        let message = div().debug_selector(|| "callout-text".into()).min_w(px(0.)).flex_1().child(super::Message(text));
         div()
             .flex()
             .items_start()
-            .gap(px(look.root().number("gap")))
-            .p(px(look.root().number("padding_x")))
-            .rounded(px(look.root().number("radius")))
-            .bg(look.root().color("background"))
-            .text_color(look.root().color("foreground"))
-            .text_size(px(look.root().typography(14.0, 20.0).size))
-            .children(icon.map(|icon| div().flex_none().child(icon)))
-            .child(div().debug_selector(|| "callout-text".into()).min_w(px(0.)).child(self.text))
+            .gap(px(root.number("gap")))
+            .when(icon_right, |row| row.flex_row_reverse())
+            .when_some(icon, |row, icon| {
+                let path = match icon {
+                    ControlIcon::Lucide(icon) => icon.asset_path().into(),
+                    ControlIcon::SvgPath(path) => path,
+                };
+                row.child(
+                    div().flex_none().flex().items_center().min_h(px(root.typography(14., 20.).line_height)).child(
+                        gpui::svg()
+                            .debug_selector(|| "callout-icon".into())
+                            .path(path)
+                            .size(px(root.number("icon_size")))
+                            .text_color(root.color("foreground")),
+                    ),
+                )
+            })
+            .child(message)
     }
 }
 
 #[cfg(all(test, feature = "test-support"))]
 mod element_tests {
-    use gpui::{Context, Render, TestAppContext, Window, div, prelude::*, px};
+    use gpui::{Context, Render, TestAppContext, Window};
+    use crate::infra::popup_placement::LayoutDirection;
 
     use super::*;
 
@@ -102,6 +131,59 @@ mod element_tests {
                 callout
             };
             div().w(px(400.)).child(div().debug_selector(|| "callout".into()).child(callout))
+        }
+    }
+
+    // Measure the short final line against the text box, so a full first line cannot mask misalignment.
+    #[test]
+    fn multiline_message_follows_the_language_even_with_the_icon_fixed_left() {
+        use crate::style::lss::{Overrides, PartId};
+        struct Example;
+        impl Render for Example {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let overrides = Overrides::new().set(PartId::ROOT, Prop::new("icon_position"), InlinePosition::Left);
+                let style = StyledCallout::new(StyleBinding::sdk("callout").overrides(overrides));
+                let message = UiText::localized(|cx| match ReadingDirection::of(cx) {
+                    LayoutDirection::LeftToRight => "Delivery update\nDetails".into(),
+                    LayoutDirection::RightToLeft => "حالة التوصيل\nتفاصيل".into(),
+                });
+                div()
+                    .w(px(320.))
+                    .font(crate::controls::text::parley::test_backend::font())
+                    .underline()
+                    .child(Callout::new(message).icon(lucide_svg_static::Icon::Info).styled(style))
+            }
+        }
+        let backend = crate::controls::text::parley::test_backend::backend();
+        let parley = TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, backend.clone());
+        parley.update(|cx| xgpui_parley::install_text_layout(backend, cx));
+        for mut app in [TestAppContext::single(), parley] {
+            let (_, cx) = app.add_window_view(|_, _| Example);
+            for direction in [LayoutDirection::LeftToRight, LayoutDirection::RightToLeft] {
+                cx.update(|_, cx| {
+                    cx.set_global(direction);
+                    cx.refresh_windows();
+                });
+                cx.run_until_parked();
+                let icon = cx.debug_bounds("callout-icon").unwrap();
+                let text = cx.debug_bounds("callout-text").unwrap();
+                assert!(icon.right() < text.left());
+                assert!(icon.center().y < text.center().y);
+                cx.update(|window, _| {
+                    let bounds = text.scale(window.scale_factor());
+                    let lines = window.painted_underlines();
+                    let last = lines.last().expect("underlined final line").bounds;
+                    assert!(last.top() > bounds.center().y);
+                    let (actual, expected) = match direction {
+                        LayoutDirection::LeftToRight => (last.left(), bounds.left()),
+                        LayoutDirection::RightToLeft => (last.right(), bounds.right()),
+                    };
+                    assert!(
+                        (f64::from(actual) - f64::from(expected)).abs() <= 1.,
+                        "{direction:?}: {last:?} in {bounds:?}"
+                    );
+                });
+            }
         }
     }
 

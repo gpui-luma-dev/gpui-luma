@@ -5,6 +5,9 @@
 
 /// The button that opens a popup menu.
 popup_menu extends trigger_button {
+  /// Side of the chevron on a labeled trigger or the entire menu button on a split trigger.
+  chevron_position: inline_position = { ltr: right, rtl: left }
+
   /// Space between the trigger and its menu.
   menu_offset_y: length = gap / 2
 

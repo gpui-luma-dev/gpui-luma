@@ -199,8 +199,8 @@ impl ColorArcDelegate for HueArcDelegate {
         });
     }
 
-    fn get_color_for_context(&self, context: &ColorArcTrackContext, position: f32) -> Hsla {
-        let logical = logical_position(context.reversed, position);
+    fn get_color_for_context(&self, _context: &ColorArcTrackContext, position: f32) -> Hsla {
+        let logical = position.clamp(0., 1.);
         hsla(logical, self.saturation.clamp(0.0, 1.0), self.lightness.clamp(0.0, 1.0), 1.0)
     }
 }
@@ -220,10 +220,10 @@ impl ColorArcDelegate for SaturationArcDelegate {
         });
     }
 
-    fn get_color_for_context(&self, context: &ColorArcTrackContext, position: f32) -> Hsla {
+    fn get_color_for_context(&self, _context: &ColorArcTrackContext, position: f32) -> Hsla {
         Hsv {
             h: normalize_hue_degrees(self.hue),
-            s: logical_position(context.reversed, position),
+            s: position.clamp(0., 1.),
             v: self.hsv_value.clamp(0.0, 1.0),
             a: 1.0,
         }
@@ -244,12 +244,39 @@ impl ColorArcDelegate for LightnessArcDelegate {
         paint_vector_arc_spectrum(context, bounds, window, segments, |logical| hsla(hue, saturation, logical, 1.0));
     }
 
-    fn get_color_for_context(&self, context: &ColorArcTrackContext, position: f32) -> Hsla {
+    fn get_color_for_context(&self, _context: &ColorArcTrackContext, position: f32) -> Hsla {
         hsla(
             normalize_hue_degrees(self.hue) / 360.0,
             self.saturation.clamp(0.0, 1.0),
-            logical_position(context.reversed, position),
+            position.clamp(0., 1.),
             1.0,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::color_arc::{
+        ColorArcDelegate, ColorArcTrackContext, HueArcDelegate, SaturationArcDelegate, LightnessArcDelegate,
+        RasterArcDelegate,
+    };
+
+    #[test]
+    fn reversal_changes_track_paint_but_never_the_logical_preview() {
+        let delegates: [&dyn ColorArcDelegate; 6] = [
+            &HueArcDelegate { saturation: 1., lightness: 0.5 },
+            &SaturationArcDelegate { hue: 210., hsv_value: 1. },
+            &LightnessArcDelegate { hue: 210., saturation: 1. },
+            &RasterArcDelegate::hue(1., 0.5),
+            &RasterArcDelegate::saturation(210., 1.),
+            &RasterArcDelegate::lightness(210., 1.),
+        ];
+        let normal = ColorArcTrackContext::default();
+        let reversed = ColorArcTrackContext { reversed: true, ..normal.clone() };
+        for delegate in delegates {
+            let preview = delegate.get_color_for_context(&normal, 0.25);
+            assert_ne!(preview, delegate.get_color_for_context(&normal, 0.75));
+            assert_eq!(preview, delegate.get_color_for_context(&reversed, 0.25));
+        }
     }
 }

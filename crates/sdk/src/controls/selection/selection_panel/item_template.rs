@@ -5,9 +5,11 @@ use gpui::{
     Window, div, prelude::*, px,
 };
 
-use crate::infra::icon::lucide_icon;
+use crate::controls::selector_list::render_selection_checkmark;
+use crate::style::lss::{InlinePosition, Prop};
 use crate::infra::icon::{SelectionStatusIcons, render_icon_source};
 use super::model::SelectionPanelItemLike;
+use super::super::accessibility;
 
 #[derive(Clone, Debug)]
 pub struct SelectionPanelItemRenderModel<'a, T>
@@ -39,6 +41,12 @@ where
     E: IntoElement + 'static,
 {
     Arc::new(move |model, cx| template(model, cx).into_any_element())
+}
+
+pub(super) fn default_item_template<T: SelectionPanelItemLike + 'static>() -> SelectionPanelItemTemplate<T> {
+    make_selection_panel_item_template(|model: &SelectionPanelItemRenderModel<T>, cx| {
+        model.item.resolve_label(cx).block(div(), 0.)
+    })
 }
 
 pub type SelectionPanelItemTemplateModifier<T> = Box<
@@ -114,6 +122,7 @@ where
         colors.disabled_foreground
     };
 
+    let label = model.item.resolve_label(cx);
     let content = if let Some(item_template) = model.item_template {
         item_template(
             &SelectionPanelItemRenderModel {
@@ -134,30 +143,42 @@ where
             cx,
         )
     } else {
-        div().flex_1().min_w(px(0.0)).truncate().child(model.item.label().clone()).into_any_element()
+        model.style.selector_label(&label, model.control_id, model.visible_index).into_any_element()
     };
 
-    let mut row = model
+    let id = model.control_id;
+    let index = model.visible_index;
+    let icon = model.item.icon().map(|icon| {
+        div()
+            .flex_none()
+            .debug_selector(|| format!("{id}-icon-{index}"))
+            .child(render_icon_source(icon, color, icon_size))
+    });
+    let check = model.show_selection_marker.then(|| {
+        div().flex_none().debug_selector(|| format!("{id}-check-{index}")).child(render_selection_checkmark(
+            model.selected,
+            color,
+            icon_size,
+            &model.icons.selected,
+        ))
+    });
+    let content = div().flex_1().min_w(px(0.)).child(content);
+    let row = model
         .style
-        .row(div().id((model.panel_id.clone(), model.visible_index)), color)
-        .when_some(model.item.icon(), |row, icon| {
-            if let Some(icon) = icon.lucide() {
-                row.child(lucide_icon(icon, color, icon_size))
-            } else if let Some(path) = icon.svg_path() {
-                row.child(gpui::svg().external_path(path.clone()).size(px(icon_size)).text_color(color))
-            } else {
-                row
-            }
-        })
-        .child(div().flex_1().child(content));
-
-    if model.show_selection_marker {
-        if model.selected {
-            row = row.child(render_icon_source(&model.icons.selected, color, icon_size));
-        } else {
-            row = row.child(div().size(px(icon_size)));
-        }
-    }
+        .row(div().id((model.item.id().clone(), 0usize)), color)
+        .flex_shrink_0()
+        .debug_selector(|| format!("{id}-row-{index}"));
+    let row = accessibility::option(row, label, index, model.selected, model.enabled, model.active && model.focused);
+    let panel = model.style.panel();
+    let icon_right = panel.get(Prop::new("item_icon_position")) == Some(InlinePosition::Right);
+    let check_left = panel.get(Prop::new("checkmark_position")) == Some(InlinePosition::Left);
+    // Keep the selection mark outermost when the two share a side.
+    let mut row = match (icon_right, check_left) {
+        (false, false) => row.children(icon).child(content).children(check),
+        (true, true) => row.children(check).child(content).children(icon),
+        (true, false) => row.child(content).children(icon).children(check),
+        (false, true) => row.children(check).children(icon).child(content),
+    };
 
     if model.enabled {
         row = row.cursor_pointer().on_hover(hover).hover({
@@ -179,7 +200,7 @@ where
             row = row.on_mouse_up_out(MouseButton::Left, mouse_up_out);
         }
         if let Some(click) = click {
-            row = row.on_click(click);
+            row = accessibility::option_click(row, click);
         }
     } else {
         row = crate::style::fade(row, model.style.disabled_opacity());

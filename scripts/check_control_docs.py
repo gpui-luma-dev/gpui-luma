@@ -1,4 +1,4 @@
-"""Compile event callback HTML examples without launching an application."""
+"""Compile HTML examples without launching an application."""
 
 from html.parser import HTMLParser
 import json
@@ -9,6 +9,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = {
+    "accessibility.html": [0, 1],
     "motion.html": [0, 1, 2, 3, 4],
     "drag-drop.html": 0,
     "plot-interaction.html": 0,
@@ -102,15 +103,20 @@ class CodeBlocks(HTMLParser):
             self.current = None
 
 
+def code_blocks(page):
+    parser = CodeBlocks()
+    parser.feed((ROOT / "pages" / page).read_text())
+    return parser.blocks
+
+
 def example_source():
     modules = ["#![allow(unused)]"]
     for page, selection in EXAMPLES.items():
         indices = selection if isinstance(selection, list) else [selection]
-        parser = CodeBlocks()
-        parser.feed((ROOT / "pages" / page).read_text())
-        if any(index >= len(parser.blocks) for index in indices):
+        source = code_blocks(page)
+        if any(index >= len(source) for index in indices):
             raise ValueError(f"Missing code examples {indices} in {page}")
-        blocks = [parser.blocks[index] for index in indices]
+        blocks = [source[index] for index in indices]
         if page in STANDALONE:
             # Each example is a program of its own, with its own imports.
             blocks = [f"mod example_{index} {{\n{block}\n}}" for index, block in zip(indices, blocks)]
@@ -122,6 +128,18 @@ def example_source():
             )
         modules.append(f"mod {page.removesuffix('.html').replace('-', '_')} {{\n{code}\n}}")
     return "\n".join(modules)
+
+
+def localization_example(package):
+    # Exercise the guide's actual Fluent files and build script, including the
+    # generated constructors. The last block is the checkbox stylesheet.
+    _, english, arabic, build, setup, controls, _ = code_blocks("localization.html")
+    locales = package / "locales"
+    locales.mkdir()
+    (locales / "en.ftl").write_text(english + "\n", encoding="utf-8")
+    (locales / "ar.ftl").write_text(arabic + "\n", encoding="utf-8")
+    (package / "build.rs").write_text(build)
+    return f"mod language {{\n{setup}\n{controls}\n}}"
 
 
 def main():
@@ -147,16 +165,20 @@ def main():
                            ("xgpui-luma-color", "luma-color")]:
             manifest.append(f'{name} = {{ path = {json.dumps(str(ROOT / "crates" / path))} }}')
         manifest.append(f'luma-app-common = {{ path = {json.dumps(str(ROOT / "apps/common"))} }}')
+        l10n = json.dumps(str(ROOT / "crates/l10n"))
+        manifest.append(f'xgpui-luma-l10n = {{ path = {l10n}, features = ["sdk", "format-numbers"] }}')
+        manifest.append('[build-dependencies]')
+        manifest.append(f'xgpui-luma-l10n = {{ path = {l10n}, default-features = false, features = ["build-support"] }}')
         (package / "Cargo.toml").write_text("\n".join(manifest) + "\n")
         (package / "src").mkdir()
-        (package / "src/lib.rs").write_text(example_source())
+        (package / "src/lib.rs").write_text(example_source() + "\n" + localization_example(package))
         # Retain the workspace's dependency resolutions. Cargo adds only this
         # temporary package; no repository manifests or lockfiles are modified.
         shutil.copyfile(ROOT / "Cargo.lock", package / "Cargo.lock")
         subprocess.run(["cargo", "check", "--manifest-path", str(package / "Cargo.toml"),
                         "--target-dir", str(ROOT / "target")], check=True, cwd=ROOT)
     count = sum(len(value) if isinstance(value, list) else 1 for value in EXAMPLES.values())
-    print(f"Compiled {count} documentation examples.")
+    print(f"Compiled {count} documentation examples and the Fluent localization guide.")
 
 
 if __name__ == "__main__":

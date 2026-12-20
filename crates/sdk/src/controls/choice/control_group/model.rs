@@ -5,8 +5,8 @@ crate::motion_profile!(ControlGroupMotion => control_group {
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, AppContext, Div, Entity, FocusHandle, Hsla, IntoElement, ParentElement, ScrollHandle,
-    SharedString, Stateful, Window, div,
+    AnyElement, App, AppContext, Div, Entity, FocusHandle, Hsla, IntoElement, ScrollHandle, SharedString, Stateful,
+    Window, div,
 };
 
 use super::control::ControlGroupControl;
@@ -17,13 +17,27 @@ use super::template::{
     make_control_group_item_template, modified_control_group_template,
 };
 use super::theme::{ControlGroupItemVisualContext, ControlGroupTheme};
+use crate::infra::label::{Label, ResolvedLabel, UiText};
 use crate::infra::state::{CompositeItemState, ControlFocusState};
+
+static EMPTY_LABEL: SharedString = SharedString::new_static("");
 
 pub trait ControlGroupItemLike {
     fn id(&self) -> &SharedString;
 
+    /// Legacy literal title. IDs are reserved for selection and events.
     fn label(&self) -> &SharedString {
-        self.id()
+        &EMPTY_LABEL
+    }
+
+    /// Resolve once per render for the item template and accessibility.
+    fn resolve_label(&self, cx: &App) -> ResolvedLabel {
+        Label::new(self.label().clone()).resolve(cx)
+    }
+
+    /// Optional accessible name overriding the visible title.
+    fn accessible_name(&self, _cx: &App) -> Option<SharedString> {
+        None
     }
 
     fn is_enabled(&self) -> bool {
@@ -34,17 +48,24 @@ pub trait ControlGroupItemLike {
 #[derive(Clone, Debug)]
 pub struct ControlGroupItem {
     pub(crate) id: SharedString,
-    pub(crate) label: SharedString,
+    label: Label,
+    aria_label: Option<UiText>,
     pub(crate) enabled: bool,
 }
 
 impl ControlGroupItem {
     pub fn new(id: impl Into<SharedString>) -> Self {
-        let id = id.into();
-        Self { label: id.clone(), id, enabled: true }
+        Self { label: Label::new(""), id: id.into(), aria_label: None, enabled: true }
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    /// Accessible name independent of the item's visible content.
+    pub fn aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.aria_label = Some(name.into());
+        self
+    }
+
+    /// Set a literal, localized message or title with a description.
+    pub fn label(mut self, label: impl Into<Label>) -> Self {
         self.label = label.into();
         self
     }
@@ -61,7 +82,15 @@ impl ControlGroupItemLike for ControlGroupItem {
     }
 
     fn label(&self) -> &SharedString {
-        &self.label
+        self.label.literal_title().unwrap_or(&EMPTY_LABEL)
+    }
+
+    fn resolve_label(&self, cx: &App) -> ResolvedLabel {
+        self.label.resolve(cx)
+    }
+
+    fn accessible_name(&self, cx: &App) -> Option<SharedString> {
+        self.aria_label.as_ref().map(|text| text.resolve(cx))
     }
 
     fn is_enabled(&self) -> bool {
@@ -176,6 +205,7 @@ where
     pub(crate) stylesheet: Arc<crate::theme::stylesheet::CommonStylesheet>,
     pub(crate) id: SharedString,
     pub(crate) items: Vec<T>,
+    pub(crate) aria_label: Option<UiText>,
     pub(crate) default_selected_ids: Vec<SharedString>,
     pub(crate) managed_selected_ids: Option<Vec<SharedString>>,
     pub(crate) active_id: Option<SharedString>,
@@ -231,6 +261,8 @@ where
     pub stylesheet: &'a crate::theme::stylesheet::CommonStylesheet,
     pub layout: ControlGroupLayout,
     pub item: &'a T,
+    /// Current title, description and reading direction. Use this in custom templates.
+    pub label: ResolvedLabel,
     pub index: usize,
     pub sibling_count: usize,
     pub selected: bool,
@@ -409,6 +441,7 @@ where
                 motion: Default::default(),
                 stylesheet: default_group_stylesheet(),
                 id: id.into(),
+                aria_label: None,
                 items: Vec::new(),
                 default_selected_ids: Vec::new(),
                 managed_selected_ids: None,
@@ -439,6 +472,12 @@ where
 
     pub fn layout(mut self, layout: ControlGroupLayout) -> Self {
         self.model.layout = layout;
+        self
+    }
+
+    /// Name the group for assistive technology, independently of its ID.
+    pub fn aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(name.into());
         self
     }
 
@@ -622,7 +661,7 @@ where
     {
         let base = self.model.item_template.take().unwrap_or_else(|| {
             make_control_group_item_template(|item: &ControlGroupItemRenderModel<'_, T>, _, _| {
-                div().child(item.item.label().clone())
+                item.label.block(div(), 0.)
             })
         });
         self.model.item_template = Some(item_template_with_modifier(base, modifier));

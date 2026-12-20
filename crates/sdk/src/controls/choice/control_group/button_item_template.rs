@@ -14,7 +14,7 @@ pub fn button_item_template<T>(
     content_fn: impl Fn(&T) -> AnyElement + Send + Sync + 'static,
 ) -> ControlGroupItemTemplate<T>
 where
-    T: ControlGroupItemLike + Clone + Send + Sync + 'static,
+    T: ControlGroupItemLike + Clone + 'static,
 {
     let content_fn = Arc::new(content_fn);
     let role_fn = Arc::new(role_fn);

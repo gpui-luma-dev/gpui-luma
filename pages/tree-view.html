@@ -102,7 +102,11 @@ impl Example {
             .spawn(cx)
     }
 }
-</code></pre><p>Committed changes also support <a href="drag-drop.html#drop-motion">shared drop-layout motion</a>, including duration settings, reduced motion and documented virtualization/transfer limits.</p></section><section id="style-files"><h2>Style files</h2>
+</code></pre><p>Committed changes also support <a href="drag-drop.html#drop-motion">shared drop-layout motion</a>, including duration settings, reduced motion and documented virtualization/transfer limits.</p></section>
+<section id="language"><h2>Localize the display label</h2>
+<p>Use <code>.display_label()</code> to combine a literal filename with a translated description while keeping the node key stable. Call <code>tree.invalidate_measurements(cx)</code> when translated labels change height. In RTL, Left expands or enters a branch and Right collapses or returns to its parent. See <a href="accessibility.html#keyboard">keyboard checks</a>.</p>
+</section>
+<section id="style-files"><h2>Style files</h2>
 <p>Appearance comes from these <a href="style-language.html"><code>.lss</code></a> controls. A Look’s file changes only what differs from the SDK’s.</p>
 <div class="event-table"><table>
 <thead><tr><th>Style</th><th>Parts</th><th>Files</th></tr></thead>
@@ -111,7 +115,7 @@ impl Example {
 </tbody></table></div>
 </section>
 <section id="source"><h2>Source</h2><p><a class="source-link" href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/sdk/src/controls/collection/tree_view/mod.rs">SDK module</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/look-radix/src/tree_view.rs">Radix adapter</a></p></section><footer data-site-footer></footer></main>
-<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#events">Events</a><a href="#preview">Try it</a><a href="#use">Basic use</a><a href="#sdk">SDK behavior</a><a href="#drag-drop">Drag/drop</a><a href="#style-files">Style files</a><a href="#source">Source</a></nav>
+<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#events">Events</a><a href="#preview">Try it</a><a href="#use">Basic use</a><a href="#sdk">SDK behavior</a><a href="#drag-drop">Drag/drop</a><a href="#language">Localize the display label</a><a href="#style-files">Style files</a><a href="#source">Source</a></nav>
 </div>
 </body>
 </html>

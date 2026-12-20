@@ -23,15 +23,16 @@ use crate::parley_lab::text_field::{
 };
 use crate::theme::Look;
 
-/// The live field's placeholder, with ascenders and descenders.
-const PLACEHOLDER: &str = "Type a quick reply…";
-/// The text each State matrix cell shows, with ascenders and descenders.
-const SAMPLE: &str = "Quickly typed";
+use super::choice_labels::{language_picker, messages::*};
+use crate::lab_controls::Choice;
+use xgpui_luma_l10n::L10nExt;
+use lucide_svg_static::Icon;
 
 /// The `.lss` states the text-field themes read.
 pub(super) const STATES: [&str; 4] = ["hover", "focused", "invalid", "disabled"];
 
 pub(super) struct TextFieldSurface {
+    language: Choice,
     field: TextField,
     /// The lab's Parley field, drawn under the SDK field and bound the same way.
     parley: Entity<ParleyTextField>,
@@ -51,16 +52,11 @@ impl Render for CompareFields {
         div()
             .flex()
             .flex_col()
+            .w(px(290.))
+            .max_w_full()
             .gap(px(14.))
-            .child(div().flex().flex_col().gap(px(4.)).child(caption("SDK · shape_line")).child(self.sdk.clone()))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .child(caption("Parley · paragraph API"))
-                    .child(self.parley.clone()),
-            )
+            .child(div().flex().flex_col().gap(px(4.)).child(caption("SDK · Text Field")).child(self.sdk.clone()))
+            .child(div().flex().flex_col().gap(px(4.)).child(caption("Parley · Text Field")).child(self.parley.clone()))
     }
 }
 
@@ -71,15 +67,24 @@ pub(super) fn no_digits() -> Arc<dyn Fn(&str) -> bool + Send + Sync> {
 
 impl TextFieldSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let field = textfield::new("workshop-sdk-textfield").placeholder(PLACEHOLDER).validator(no_digits()).spawn(cx);
+        let language = language_picker("textfield", look, cx);
+        let field = textfield::new("workshop-sdk-textfield")
+            .full_width(true)
+            .prefix_icon(Icon::MessageSquare)
+            .aria_label(msg_textfield_reply())
+            .placeholder(msg_textfield_prompt())
+            .validator(no_digits())
+            .spawn(cx);
         let parley = xgpui_luma_look_radix::ParleyTextField::new("workshop-parley-textfield")
             .look(look)
-            .full_width(false)
-            .placeholder(PLACEHOLDER)
+            .full_width(true)
+            .prefix_icon(Icon::MessageSquare)
+            .aria_label(msg_textfield_reply())
+            .placeholder(msg_textfield_prompt())
             .validator(no_digits())
             .spawn(cx);
         let stage = cx.new(|_| CompareFields { sdk: field.clone(), parley: parley.clone() });
-        Box::new(Self { field, parley, stage })
+        Box::new(Self { language, field, parley, stage })
     }
 
     /// The SDK text field, for tests.
@@ -237,6 +242,7 @@ impl ParleyFieldTemplate for PinnedParleyTemplate {
 /// Handlers that do nothing, for a State matrix cell.
 fn inert_handlers() -> TextFieldTemplateHandlers {
     TextFieldTemplateHandlers {
+        editor: None,
         hover: Box::new(|_, _, _| {}),
         mouse_down: Box::new(|_, _, _| {}),
         mouse_move: Box::new(|_, _, _| {}),
@@ -251,6 +257,10 @@ fn inert_handlers() -> TextFieldTemplateHandlers {
 impl SurfaceControl for TextFieldSurface {
     fn title(&self) -> &'static str {
         "Text Field"
+    }
+
+    fn options(&self) -> Option<AnyElement> {
+        Some(self.language.clone().into_any_element())
     }
 
     fn view(&self) -> AnyView {
@@ -317,10 +327,17 @@ impl SurfaceControl for TextFieldSurface {
     ) -> AnyElement {
         let template = template(theme.clone());
         let enabled = !states.has("disabled");
-        let state = pinned_state(TextFieldState::default(), states);
+        let state = pinned_state(
+            TextFieldState {
+                reading_direction: xgpui_luma::infra::label::ReadingDirection::of(cx),
+                ..Default::default()
+            },
+            states,
+        );
         let style = template.resolve_style(state, enabled, &xgpui_luma::style::lss::Overrides::new());
         // The placeholder sizes the field; the sample text is drawn over it.
-        let (placeholder, value) = (SharedString::from(SAMPLE), SharedString::from(SAMPLE));
+        let value = cx.tr_message(msg_textfield_sample());
+        let placeholder = value.clone();
         let model = TextFieldRenderModel {
             id: &id,
             placeholder: &placeholder,
@@ -374,6 +391,42 @@ mod tests {
     use super::*;
     use crate::workshop::surface_page::WorkMode;
     use crate::workshop::tests_support::open_surface;
+
+    #[test]
+    fn switching_language_preserves_both_editors_and_the_focused_selection() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "textfield");
+        let (sdk, parley, language) = cx.update(|_, cx| {
+            let side = page.read(cx).side();
+            let surface = side.read(cx).control_as::<TextFieldSurface>().unwrap();
+            (surface.field(), surface.parley.clone(), surface.language.clone())
+        });
+        assert!(cx.debug_bounds("workshop-surface-options").is_some());
+        for (handle, text) in cx.update(|_, cx| {
+            [(parley.read(cx).focus_handle(cx), "مرحبا Luma"), (sdk.read(cx).focus_handle(cx), "Luma مرحبا")]
+        }) {
+            cx.update(|window, cx| handle.focus(window, cx));
+            cx.run_until_parked();
+            cx.simulate_input(text);
+            cx.run_until_parked();
+        }
+        cx.simulate_keystrokes("shift-home");
+        cx.run_until_parked();
+        let before = cx.update(|_, cx| {
+            let before = sdk.read(cx).state().selection_range();
+            assert!(before.is_some());
+            language.select(1, cx);
+            before
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            assert_eq!(cx.tr_message(msg_textfield_prompt()).as_ref(), "اكتب ردًا سريعًا…");
+            assert!(sdk.read(cx).focus_handle(cx).is_focused(window));
+            assert_eq!(sdk.read(cx).state().selection_range(), before);
+            assert_eq!(sdk.read(cx).value(), "Luma مرحبا");
+            assert_eq!(parley.read(cx).value(), "مرحبا Luma");
+        });
+    }
 
     #[test]
     fn the_text_field_page_edits_and_pins_its_states() {

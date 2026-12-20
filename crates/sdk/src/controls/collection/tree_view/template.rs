@@ -7,6 +7,7 @@ use gpui::{
 
 use super::{FlatTreeNode, TreeViewRenderModel, TreeViewTheme, default_tree_view_theme};
 use crate::infra::icon::render_disclosure_icon;
+use crate::infra::label::edge_alignment;
 
 /// Shared callback retained across redraws; use `Rc::new` when supplying a custom handler.
 pub type TreeViewHoverHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
@@ -72,6 +73,7 @@ where
             div()
                 .px(px(scale.preview_padding_x))
                 .py(px(scale.preview_padding_y))
+                .whitespace_nowrap()
                 .child(label)
                 .into_any_element()
         }
@@ -215,6 +217,7 @@ where
             .text_color(palette.foreground)
             .font_family(palette.font_family)
             .text_size(px(palette.typography.size))
+            .whitespace_nowrap()
             .shadow(self.theme.drag_preview_shadow())
             .child(label)
             .into_any_element()
@@ -234,7 +237,7 @@ impl ThemedTreeViewTemplate {
         handlers: TreeViewTemplateHandlers,
         content: Option<AnyElement>,
         window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) -> AnyElement {
         let scale_factor = window.scale_factor();
         let scale = self.theme.resolve_scale(scale_factor);
@@ -242,10 +245,15 @@ impl ThemedTreeViewTemplate {
         let palette = self.theme.resolve_row(node.state.interaction_state(), node.state.selected);
         let icon_size = scale.icon_size;
         let chevron_size = scale.chevron_size;
-        let left_padding = scale.base_padding_x + (node.depth as f32 * scale.indentation_width);
-
+        let indent = scale.base_padding_x + node.depth as f32 * scale.indentation_width;
+        let rtl = node.display_label.direction == crate::infra::popup_placement::LayoutDirection::RightToLeft;
+        let described = content.is_none() && node.display_label.description.is_some();
         let height_factor = node.row_height_factor.clamp(0.0, 1.0);
-        let row_height = scale.row_height * height_factor;
+        let row_height = if described {
+            scale.row_height + palette.description_gap + palette.description.line_height
+        } else {
+            scale.row_height
+        };
 
         let mut row = div()
             .id((node.id.clone(), 1usize))
@@ -253,11 +261,15 @@ impl ThemedTreeViewTemplate {
             .flex()
             .items_center()
             .w_full()
-            .h(px(row_height))
+            // Let ListState measure wrapped descriptions. Only clip to an
+            // explicit height while descendants are opening or closing.
+            .when(described && height_factor == 1., |row| row.min_h(px(row_height)))
+            .when(!described || height_factor < 1., |row| row.h(px(row_height * height_factor)))
             .overflow_hidden()
             .opacity(height_factor.max(0.0) * palette.opacity)
-            .pl(px(left_padding))
-            .pr(px(scale.base_padding_x))
+            .px(px(scale.base_padding_x))
+            .when(rtl, |row| row.flex_row_reverse().pr(px(indent)))
+            .when(!rtl, |row| row.pl(px(indent)))
             .rounded(px(scale.radius))
             .text_color(palette.foreground)
             .text_size(px(palette.typography.size))
@@ -323,7 +335,21 @@ impl ThemedTreeViewTemplate {
         row = row.child(div().w(px(scale.inner_gap)));
         row = row.child(match content {
             Some(content) => div().flex_1().min_w(px(0.0)).child(content),
-            None => div().flex_1().truncate().child(node.label.clone()),
+            None if described => {
+                let detail = div()
+                    .text_size(px(palette.description.size))
+                    .line_height(px(palette.description.line_height))
+                    .font_weight(palette.description.weight)
+                    .opacity(palette.description_opacity);
+                let padding = ((scale.row_height - palette.typography.line_height) / 2.).max(0.);
+                node.display_label.aligned_block(detail, palette.description_gap, rtl, cx).flex_1().py(px(padding))
+            }
+            None => div()
+                .flex_1()
+                .min_w(px(0.))
+                .truncate()
+                .text_align(edge_alignment(&node.label, rtl, cx))
+                .child(node.label.clone()),
         });
 
         if let Some(color) = self.theme.row_outline(node.state.interaction_state()) {

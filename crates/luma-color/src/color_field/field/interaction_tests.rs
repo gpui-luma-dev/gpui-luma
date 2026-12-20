@@ -279,6 +279,33 @@ fn custom_steps_clamp_to_each_domain_and_boundary_does_not_emit_changes() {
 }
 
 #[test]
+fn triangle_projects_the_stored_color_on_creation_and_updates() {
+    let outside = Hsv { s: 0.7, v: 0.85, ..initial() };
+    let check = |field: &ColorFieldState| {
+        let hsv = field.hsv;
+        assert!((hsv.s - 0.6).abs() < 0.00001 && (hsv.v - 0.8).abs() < 0.00001, "{hsv:?}");
+        assert_eq!((hsv.h, hsv.a), (outside.h, outside.a));
+    };
+    let mut app = TestAppContext::single();
+    let (_, cx, field) = setup(&mut app, ColorFieldState::saturation_value_triangle("triangle", outside, 16.));
+    let (log, _sub) = events(&field, cx);
+    field.update(cx, |field, cx| {
+        check(field);
+        field.set_hsv(initial(), cx);
+        assert_eq!(field.hsv, initial());
+        field.set_hsv(outside, cx);
+        check(field);
+        field.set_domain(Arc::new(RectDomain), cx);
+        field.set_hsv(outside, cx);
+        assert_eq!(field.hsv, outside);
+        field.set_domain(Arc::new(TriangleDomain::up()), cx);
+        check(field);
+    });
+    assert_eq!(changes(&log.borrow()), 0);
+    assert_eq!(releases(&log.borrow()), 0);
+}
+
+#[test]
 fn wheel_model_moves_spatially_and_preserves_value_and_alpha() {
     let mut app = TestAppContext::single();
     let (_, cx, field) = setup(

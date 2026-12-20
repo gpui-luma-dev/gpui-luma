@@ -1,6 +1,5 @@
 //! Focused host examples for viewport actions, annotations, log scales and legends.
 use xgpui_luma::controls::button;
-use xgpui_luma::prelude::HasPresenter;
 use gpui::{App, Context, Entity, Render, Window, IntoElement, div, px, prelude::*};
 use xgpui_luma::controls::button::ButtonEventExt;
 use xgpui_luma::{

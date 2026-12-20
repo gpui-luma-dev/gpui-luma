@@ -7,12 +7,12 @@ crate::motion_profile!(PopupMenuMotion => popup_menu {
 
 use std::sync::Arc;
 
-use gpui::{AppContext, Bounds, Entity, Pixels, SharedString, div, prelude::*, px, svg};
+use gpui::{AppContext, Bounds, Entity, Pixels, SharedString};
 use lucide_svg_static::Icon as LucideIcon;
 
 use super::{ControlFocusState, MenuPath, PopupMenu, PopupMenuTemplate, default_popup_menu_template};
 use crate::theme::InteractionState;
-use super::template::modified_popup_menu_template;
+use super::template::{default_trigger_content, icon_content, modified_popup_menu_template};
 use crate::controls::button::ControlIcon;
 use crate::infra::menu_item::MenuItem;
 use crate::controls::floating_menu::FloatingMenuHighlight;
@@ -51,33 +51,12 @@ pub struct PopupMenuTriggerModel {
     pub state: InteractionState,
 }
 
-fn default_trigger_content() -> ControlPresenter<PopupMenuTriggerModel> {
-    Arc::new(|model, _| div().flex_1().min_w(px(0.0)).truncate().child(model.label.clone()).into_any_element())
-}
-
-/// Presenter used by the icon-only face preset ([`PopupMenuBuilder::icon`] / [`PopupMenu::set_icon`](super::PopupMenu::set_icon)).
-pub fn icon_content(icon: impl Into<ControlIcon>) -> ControlPresenter<PopupMenuTriggerModel> {
-    match icon.into() {
-        ControlIcon::Lucide(icon) => Arc::new(move |_, _| {
-            svg()
-                .path(icon.asset_path())
-                .size(px(crate::theme::stylesheet::SharedGeometry::sdk().popup_icon_size))
-                .into_any_element()
-        }),
-        ControlIcon::SvgPath(path) => Arc::new(move |_, _| {
-            svg()
-                .size(px(crate::theme::stylesheet::SharedGeometry::sdk().popup_icon_size))
-                .path(path.clone())
-                .into_any_element()
-        }),
-    }
-}
-
 #[derive(Clone)]
 pub struct PopupMenuModel {
     pub(crate) motion: crate::motion::MotionConfig<PopupMenuMotion>,
     pub(crate) id: SharedString,
-    pub(crate) label: SharedString,
+    pub(crate) label: crate::infra::label::UiText,
+    pub(crate) aria_label: Option<crate::infra::label::UiText>,
     pub(crate) content: ControlPresenter<PopupMenuTriggerModel>,
     pub(crate) items: Vec<MenuItem>,
     pub(crate) enabled: bool,
@@ -97,6 +76,9 @@ pub struct PopupMenuModel {
     pub(crate) full_width: bool,
     pub(crate) without_elevation: bool,
     pub(crate) split: bool,
+    pub(crate) menu_aria_label: Option<crate::infra::label::UiText>,
+    pub(crate) split_description: Option<crate::infra::label::UiText>,
+    pub(crate) primary_disabled_description: Option<crate::infra::label::UiText>,
     pub(crate) primary_enabled: bool,
     pub(crate) template: Arc<dyn PopupMenuTemplate>,
 }
@@ -120,6 +102,8 @@ pub struct PopupMenuRenderModel<'a> {
     pub full_width: bool,
     pub without_elevation: bool,
     pub split: bool,
+    /// Resolved accessibility text for split triggers. Use the default for ordinary popups.
+    pub split_accessibility: crate::controls::split_button::SplitButtonAccessibility,
     /// Independent face feedback for split triggers.
     pub split_state: crate::controls::split_button::SplitButtonState,
     pub trigger_radius_override: Option<f32>,
@@ -129,6 +113,16 @@ pub struct PopupMenuRenderModel<'a> {
     pub enabled: bool,
     pub focus: ControlFocusState,
     pub state: InteractionState,
+}
+
+impl PopupMenuRenderModel<'_> {
+    pub(super) fn primary_name(&self) -> &SharedString {
+        self.split_accessibility.primary_label.as_ref().unwrap_or(self.label)
+    }
+
+    pub(super) fn menu_name(&self) -> &SharedString {
+        self.split_accessibility.menu_label.as_ref().unwrap_or_else(|| self.primary_name())
+    }
 }
 
 pub struct PopupMenuBuilder {
@@ -238,7 +232,8 @@ impl PopupMenuBuilder {
 
             model: PopupMenuModel {
                 motion: Default::default(),
-                label: id.clone(),
+                label: "".into(),
+                aria_label: None,
                 id,
                 content: default_trigger_content(),
                 items: Vec::new(),
@@ -259,17 +254,28 @@ impl PopupMenuBuilder {
                 full_width: false,
                 without_elevation: false,
                 split: false,
+                menu_aria_label: None,
+                split_description: None,
+                primary_disabled_description: None,
                 primary_enabled: true,
                 template: default_popup_menu_template(),
             },
         }
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    /// Set the visible text. Omitted labels are empty, even when the control has an ID.
+    pub fn label(mut self, label: impl Into<crate::infra::label::UiText>) -> Self {
         self.model.label = label.into();
         self.model.content = default_trigger_content();
         self.model.icon_only = false;
         self.model.icon = None;
+        self
+    }
+
+    /// Override the trigger name, for example when using an icon or a custom presenter.
+    /// By default the accessible name follows the localized trigger title.
+    pub fn aria_label(mut self, label: impl Into<crate::infra::label::UiText>) -> Self {
+        self.model.aria_label = Some(label.into());
         self
     }
 

@@ -180,7 +180,7 @@ pub const CONTROL_CATALOG: &[ControlDocEntry] = &[
         title: "Paging Table",
         description: "Grid table with selected-group drag reordering and an embedded pager toolbar. Page size and pager style stay wired to Table page commands for prev/next navigation.",
         category: ControlCategory::Collection,
-        snippet: "let table = paging_table! {\n    table_theme = look.table_theme();\n    id = \"tasks\";\n    items = rows;\n    page_size = 10;\n    selection = TableSelectionMode::Extended;\n    pager = shadcn::Pager::new(\"pager\").look(look.as_ref()).style(PagerStyle::MinimalEdge).into_sdk_builder(cx);\n    grid_view = { /* columns */ };\n}.spawn(cx);\nlet list = table.read(cx).list().clone();\nlist.update(cx, |table, cx| {\n    table.set_row_key(|row| row.id.clone(), cx).expect(\"unique IDs\");\n    table.set_row_reordering(true, cx).expect(\"keyed table\");\n});",
+        snippet: "let table = paging_table! {\n    table_theme = look.table_theme();\n    id = \"tasks\";\n    items = rows;\n    page_size = 10;\n    selection = TableSelectionMode::Extended;\n    pager = shadcn::Pager::new(\"pager\").look(look.as_ref()).style(PagerStyle::MinimalEdge).page_size_label(\"Rows per page\").into_sdk_builder(cx);\n    grid_view = { /* columns */ };\n}.selection_summary(|selected, total| format!(\"{selected} of {total} row(s) selected.\")).spawn(cx);\nlet list = table.read(cx).list().clone();\nlist.update(cx, |table, cx| {\n    table.set_row_key(|row| row.id.clone(), cx).expect(\"unique IDs\");\n    table.set_row_reordering(true, cx).expect(\"keyed table\");\n});",
         section_order: 140,
     },
     ControlDocEntry {
@@ -438,7 +438,7 @@ pub const CONTROL_CATALOG: &[ControlDocEntry] = &[
         title: "Slide Panel",
         description: "Gallery drawer prototype — deferred window overlay with edge-anchored panels, open/close animation, focus trap and restore, Escape and backdrop dismissal, and draggable resize handles.",
         category: ControlCategory::NavigationPanels,
-        snippet: "let mut state = SlidePanelState::new(SlidePanelTopAnchor::BelowTopBar, SlidePanelSizeConfig::new(360.0, 280.0, 720.0));\nstate.open(SlidePanelEdge::Right, opener_focus);\nrender_slide_panel_overlay(slide_panel_background(&look), &slide_panel_panels_look(&look), &state, viewport, content, handlers, resize_handlers);",
+        snippet: "let mut state = SlidePanelState::new(SlidePanelTopAnchor::BelowTopBar, SlidePanelSizeConfig::new(360.0, 280.0, 720.0));\nstate.open(SlidePanelEdge::Right, opener_focus);\nrender_slide_panel_overlay(slide_panel_background(&look), &slide_panel_panels_look(&look), &state, viewport, content, handlers, resize_handlers, cx);",
         section_order: 314,
     },
 ];

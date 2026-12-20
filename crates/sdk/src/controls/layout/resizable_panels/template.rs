@@ -4,7 +4,12 @@ use crate::infra::template::RootModifiers;
 use crate::infra::template::{ModifiedTemplate, RenderModel};
 use std::sync::{Arc, OnceLock};
 
-use gpui::{AnyElement, Context, Div, FocusHandle, Hsla, Pixels, Stateful, Window, div, prelude::*, px};
+use gpui::{
+    accesskit::{Action, ActionData, Orientation},
+    AnyElement, Context, Div, FocusHandle, Hsla, Pixels, Stateful, Window, div,
+    prelude::*,
+    px,
+};
 
 use super::{
     control::{ResizablePanels, ResizablePanelsHandleDrag},
@@ -175,6 +180,8 @@ fn paint_surface(
     let mut panels_row = div().w_full().h_full().flex().items_stretch();
     if model.orientation == ResizablePanelsOrientation::Vertical {
         panels_row = panels_row.flex_col();
+    } else if model.reversed {
+        panels_row = panels_row.flex_row_reverse();
     }
 
     for (index, panel) in model.panels.iter().enumerate() {
@@ -214,7 +221,10 @@ fn render_panel(
     main_size: Pixels,
     provisional_weight_layout: bool,
 ) -> impl IntoElement {
-    let mut panel_node = div().overflow_hidden().child((panel.render.clone())());
+    // A fully collapsed pane must not leave its children in keyboard or screen-reader navigation.
+    let mut panel_node = div()
+        .overflow_hidden()
+        .when(provisional_weight_layout || main_size > px(0.), |node| node.child((panel.render)()));
     if let Some(background) = panel.background {
         panel_node = panel_node.bg(background);
     }
@@ -260,14 +270,50 @@ fn render_overlay_handle(
         ResizablePanelsHandleDrag { id: model.id.clone(), handle_index: index },
         cx,
     );
-    render_resizable_panels_handle(index, model, look, split_px, focused)
-        .track_focus(focus)
-        .tab_index(if model.enabled { 0 } else { -1 })
-        .on_key_down(cx.listener(move |this, event, window, cx| {
-            this.handle_handle_key_down(index, event, window, cx);
-        }))
-        .child(interaction_layer)
-        .into_any_element()
+    let handle = render_resizable_panels_handle(index, model, look, split_px, focused);
+    accessible_handle(handle, index, model, focus, cx).child(interaction_layer).into_any_element()
+}
+
+pub(super) fn accessible_handle(
+    mut handle: Stateful<Div>,
+    index: usize,
+    model: &ResizablePanelsRenderModel<'_>,
+    focus: &FocusHandle,
+    cx: &mut Context<ResizablePanels>,
+) -> Stateful<Div> {
+    let state = &model.handles[index];
+    handle = handle
+        .role(gpui::Role::Splitter)
+        .aria_orientation(match model.orientation {
+            ResizablePanelsOrientation::Horizontal => Orientation::Vertical,
+            ResizablePanelsOrientation::Vertical => Orientation::Horizontal,
+        })
+        .when_some(state.aria_label.clone(), |handle, label| handle.aria_label(label))
+        .when_some(state.expanded, |handle, expanded| handle.aria_expanded(expanded))
+        .aria_min_numeric_value(state.min.into())
+        .aria_max_numeric_value(state.max.into())
+        .aria_numeric_value(state.size.into())
+        .aria_numeric_value_step(state.step.into());
+    if !model.enabled {
+        return handle.a11y_synthetic_children(|tree| tree.parent_node().set_disabled());
+    }
+    handle = handle.track_focus(focus).tab_index(0).on_key_down(cx.listener(move |this, event, window, cx| {
+        this.handle_handle_key_down(index, event, window, cx);
+    }));
+    let toggle = state.expanded.map(|expanded| if expanded { Action::Collapse } else { Action::Expand });
+    for action in [Action::Increment, Action::Decrement, Action::SetValue].into_iter().chain(toggle) {
+        let listener = cx.listener(move |this, value: &Option<f32>, window, cx| {
+            this.handle_action(index, action, *value, window, cx);
+        });
+        handle = handle.on_a11y_action(action, move |data, window, cx| {
+            let value = match data {
+                Some(ActionData::NumericValue(value)) => Some(*value as f32),
+                _ => None,
+            };
+            listener(&value, window, cx);
+        });
+    }
+    handle
 }
 
 fn overlay_handle_lane(index: usize, model: &ResizablePanelsRenderModel<'_>, focused: bool) -> (bool, f32) {
@@ -290,7 +336,7 @@ fn overlay_handle_lane(index: usize, model: &ResizablePanelsRenderModel<'_>, foc
 }
 
 /// Paint SDK separator and grip chrome without input bindings, for composed/static surfaces.
-/// `split_px` is the seam position along the panel group's main axis.
+/// `split_px` is the distance from the start of the strip (the right edge when reversed).
 pub fn render_resizable_panels_handle(
     index: usize,
     model: &ResizablePanelsRenderModel<'_>,
@@ -311,6 +357,10 @@ pub fn render_resizable_panels_handle(
         .when(enabled && orientation == ResizablePanelsOrientation::Horizontal, |this| this.cursor_col_resize());
 
     handle = match orientation {
+        // Anchor the entire hit target to the same edge as the pane row.
+        ResizablePanelsOrientation::Horizontal if model.reversed => {
+            handle.right(px(split_px - (lane_px - divider_local_px))).top_0().bottom_0().w(px(lane_px))
+        }
         ResizablePanelsOrientation::Horizontal => {
             handle.left(px(origin_px)).top(px(0.0)).bottom(px(0.0)).w(px(lane_px))
         }
@@ -394,54 +444,33 @@ fn render_handle_interaction_layer(
     let split_local = split_px - handle_origin_px;
     let hit_inset = split_local - hit_px * 0.5;
 
-    if orientation == ResizablePanelsOrientation::Horizontal {
-        div()
-            .id(hit_id)
-            .absolute()
+    let hit = div().id(hit_id).absolute();
+    let hit = match orientation {
+        ResizablePanelsOrientation::Horizontal => hit
             .left(px(hit_inset))
-            .top(px(0.0))
-            .bottom(px(0.0))
+            .top_0()
+            .bottom_0()
             .w(handle_hit)
-            .when(enabled, |this| this.cursor_col_resize())
-            .on_hover(cx.listener(move |this, hovered, _window, cx| {
-                this.handle_handle_hover(index, hovered, cx);
-            }))
-            .on_mouse_down(
-                gpui::MouseButton::Left,
-                cx.listener(move |this, event, window, cx| {
-                    this.handle_handle_mouse_down(index, event, window, cx);
-                }),
-            )
-            .on_drag(drag_payload.clone(), {
-                let drag = drag_payload.clone();
-                move |_: &ResizablePanelsHandleDrag, _, _, cx| {
-                    cx.stop_propagation();
-                    cx.new(|_| drag.clone())
-                }
-            })
-            .into_any_element()
-    } else {
-        div()
-            .id(hit_id)
-            .absolute()
-            .top(px(hit_inset))
-            .left(px(0.0))
-            .right(px(0.0))
-            .h(handle_hit)
-            .when(enabled, |this| this.cursor_row_resize())
-            .on_hover(cx.listener(move |this, hovered, _window, cx| {
-                this.handle_handle_hover(index, hovered, cx);
-            }))
-            .on_mouse_down(
-                gpui::MouseButton::Left,
-                cx.listener(move |this, event, window, cx| {
-                    this.handle_handle_mouse_down(index, event, window, cx);
-                }),
-            )
-            .on_drag(drag_payload, |drag: &ResizablePanelsHandleDrag, _, _, cx| {
-                cx.stop_propagation();
-                cx.new(|_| drag.clone())
-            })
-            .into_any_element()
+            .when(enabled, |hit| hit.cursor_col_resize()),
+        ResizablePanelsOrientation::Vertical => {
+            hit.top(px(hit_inset)).left_0().right_0().h(handle_hit).when(enabled, |hit| hit.cursor_row_resize())
+        }
+    };
+    if !enabled {
+        return hit.into_any_element();
     }
+    hit.on_hover(cx.listener(move |this, hovered, _window, cx| {
+        this.handle_handle_hover(index, hovered, cx);
+    }))
+    .on_mouse_down(
+        gpui::MouseButton::Left,
+        cx.listener(move |this, event, window, cx| {
+            this.handle_handle_mouse_down(index, event, window, cx);
+        }),
+    )
+    .on_drag(drag_payload, |drag: &ResizablePanelsHandleDrag, _, _, cx| {
+        cx.stop_propagation();
+        cx.new(|_| drag.clone())
+    })
+    .into_any_element()
 }

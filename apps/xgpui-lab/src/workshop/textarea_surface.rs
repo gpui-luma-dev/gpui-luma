@@ -1,7 +1,5 @@
-//! The SDK textarea on the design surface page (issue #383), with the lab's Parley text area beside it (#105). Its
-//! `.lss` (`textarea`, which extends `textfield`) reads hover, focus, invalid and disabled; the areas are invalid
-//! while their text holds a digit. Test mode's key follows hover and focus from either area's events. State matrix
-//! cells show the placeholder only: the template draws text from line measurements only the live control makes.
+//! SDK and Parley text areas share the textarea style and localized prompts.
+//! A digit triggers the invalid state in either editor.
 
 use std::sync::Arc;
 
@@ -16,12 +14,12 @@ use xgpui_luma::style::lss::Theme;
 
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
-use super::textfield_surface::{no_digits, text_theme};
+use super::textfield_surface::{no_digits, PinnedParleyTemplate};
+use super::choice_labels::{language_picker, messages::*};
+use crate::lab_controls::Choice;
+use xgpui_luma_l10n::L10nExt;
 use crate::parley_lab::text_field::{ParleyTextField, ParleyTextFieldEvent, ThemedParleyFieldTemplate};
 use crate::theme::Look;
-
-/// The placeholder, with ascenders and descenders.
-const PLACEHOLDER: &str = "Jot down a few quick thoughts…";
 
 /// The `.lss` states the textarea theme reads.
 const STATES: [&str; 4] = ["hover", "focused", "invalid", "disabled"];
@@ -33,6 +31,7 @@ const STAGE_WIDTH: f32 = 360.;
 const CELL_WIDTH: f32 = 300.;
 
 pub(super) struct TextAreaSurface {
+    language: Choice,
     area: Entity<TextArea>,
     /// The lab's Parley text area, drawn under the SDK one and bound the same way.
     parley: Entity<ParleyTextField>,
@@ -56,35 +55,31 @@ impl Render for CompareAreas {
             .flex()
             .flex_col()
             .gap(px(14.))
-            .child(div().flex().flex_col().gap(px(4.)).child(caption("SDK · shape_line")).child(self.sdk.clone()))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .child(caption("Parley · paragraph API"))
-                    .child(self.parley.clone()),
-            )
+            .child(div().flex().flex_col().gap(px(4.)).child(caption("SDK · Text Area")).child(self.sdk.clone()))
+            .child(div().flex().flex_col().gap(px(4.)).child(caption("Parley · Text Area")).child(self.parley.clone()))
     }
 }
 
 impl TextAreaSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let language = language_picker("textarea", look, cx);
         let area = TextAreaBuilder::new("workshop-sdk-textarea")
-            .placeholder(PLACEHOLDER)
+            .placeholder(msg_textarea_prompt())
+            .aria_label(msg_textarea_notes())
             .rows(ROWS)
             .full_width(true)
             .validator(no_digits())
             .spawn(cx);
         let parley = xgpui_luma_look_radix::ParleyTextField::new("workshop-parley-textarea")
             .look(look)
-            .placeholder(PLACEHOLDER)
+            .placeholder(msg_textarea_prompt())
+            .aria_label(msg_textarea_notes())
             .rows(ROWS)
             .full_width(true)
             .validator(no_digits())
             .spawn(cx);
         let stage = cx.new(|_| CompareAreas { sdk: area.clone(), parley: parley.clone() });
-        Box::new(Self { area, parley, stage })
+        Box::new(Self { language, area, parley, stage })
     }
 
     /// The Parley text area, for tests.
@@ -151,6 +146,10 @@ impl TextAreaTemplate for PinnedTextAreaTemplate {
             vertical_scroll: model.vertical_scroll,
             line_metrics: model.line_metrics.clone(),
         };
+        let mut handlers = handlers;
+        if let Some(content) = handlers.content.as_mut() {
+            content.style = self.theme.resolve_style(pinned.state, pinned.enabled);
+        }
         self.base.render(&pinned, handlers, window, cx)
     }
 }
@@ -158,6 +157,7 @@ impl TextAreaTemplate for PinnedTextAreaTemplate {
 /// Handlers that do nothing, for a State matrix cell.
 fn inert_handlers() -> TextAreaTemplateHandlers {
     TextAreaTemplateHandlers {
+        content: None,
         hover: Box::new(|_, _, _| {}),
         mouse_down: Box::new(|_, _, _| {}),
         mouse_move: Box::new(|_, _, _| {}),
@@ -174,6 +174,10 @@ impl SurfaceControl for TextAreaSurface {
         "Text Area"
     }
 
+    fn options(&self) -> Option<AnyElement> {
+        Some(self.language.clone().into_any_element())
+    }
+
     fn view(&self) -> AnyView {
         self.stage.clone().into()
     }
@@ -184,12 +188,14 @@ impl SurfaceControl for TextAreaSurface {
     }
 
     fn bind(&self, theme: Theme, pinned: Option<&StateSet>, cx: &mut App) {
-        // The Parley area draws its own chrome; it takes the field theme for its text, colours and metrics.
-        let field_template = ThemedParleyFieldTemplate::new(text_theme(theme.clone()));
-        self.parley.update(cx, |area, cx| {
-            area.set_theme_and_template(text_theme(theme.clone()), Arc::new(field_template), cx)
-        });
         let theme = theme_for(theme);
+        let parley_theme = Arc::new(xgpui_luma::controls::text::StyledTextFieldTheme::sdk().with(|_| theme.style()));
+        let field_template = PinnedParleyTemplate {
+            base: ThemedParleyFieldTemplate::new(parley_theme.clone()),
+            pinned: pinned.cloned(),
+        };
+        self.parley
+            .update(cx, |area, cx| area.set_theme_and_template(parley_theme, Arc::new(field_template), cx));
         let template =
             PinnedTextAreaTemplate { base: ThemedTextAreaTemplate::new(theme.clone()), theme, pinned: pinned.cloned() };
         self.area.update(cx, |area, cx| area.set_template(Arc::new(template), cx));
@@ -242,7 +248,7 @@ impl SurfaceControl for TextAreaSurface {
         cx: &mut App,
     ) -> AnyElement {
         let template = ThemedTextAreaTemplate::new(theme_for(theme.clone()));
-        let (placeholder, value) = (SharedString::from(PLACEHOLDER), SharedString::default());
+        let (placeholder, value) = (cx.tr_message(msg_textarea_prompt()), SharedString::default());
         let model = TextAreaRenderModel {
             id: &id,
             placeholder: &placeholder,
@@ -250,7 +256,13 @@ impl SurfaceControl for TextAreaSurface {
             enabled: !states.has("disabled"),
             full_width: true,
             rows: ROWS,
-            state: pinned_state(TextAreaState::default(), states),
+            state: pinned_state(
+                TextAreaState {
+                    reading_direction: xgpui_luma::infra::label::ReadingDirection::of(cx),
+                    ..Default::default()
+                },
+                states,
+            ),
             caret_visible: false,
             vertical_scroll: 0.,
             line_metrics: Vec::new(),
@@ -274,6 +286,42 @@ mod tests {
     use super::*;
     use crate::workshop::surface_page::WorkMode;
     use crate::workshop::tests_support::open_surface;
+
+    #[test]
+    fn changing_language_keeps_multiline_edits_focus_and_selection() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "textarea");
+        let (sdk, parley, language) = cx.update(|_, cx| {
+            let side = page.read(cx).side();
+            let surface = side.read(cx).control_as::<TextAreaSurface>().unwrap();
+            (surface.area(), surface.parley(), surface.language.clone())
+        });
+        assert!(cx.debug_bounds("workshop-surface-options").is_some());
+        for handle in cx.update(|_, cx| [parley.read(cx).focus_handle(cx), sdk.read(cx).focus_handle(cx)]) {
+            cx.update(|window, cx| handle.focus(window, cx));
+            cx.run_until_parked();
+            cx.simulate_input("First");
+            cx.simulate_keystrokes("enter");
+            cx.simulate_input("مرحبا Luma");
+            cx.run_until_parked();
+        }
+        cx.simulate_keystrokes("shift-home");
+        cx.run_until_parked();
+        let before = cx.update(|_, cx| {
+            let range = sdk.read(cx).state().selection_range();
+            assert!(range.is_some());
+            language.select(1, cx);
+            range
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            assert_eq!(cx.tr_message(msg_textarea_notes()).as_ref(), "ملاحظات");
+            assert!(sdk.read(cx).focus_handle(cx).is_focused(window));
+            assert_eq!(sdk.read(cx).state().selection_range(), before);
+            assert_eq!(sdk.read(cx).value(), "First\nمرحبا Luma");
+            assert_eq!(parley.read(cx).value(), sdk.read(cx).value());
+        });
+    }
 
     #[test]
     fn the_text_area_page_edits_and_pins_its_states() {

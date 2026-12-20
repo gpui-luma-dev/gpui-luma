@@ -53,10 +53,24 @@
 //! [`crate::infra::drag_drop::DragDropElementExt::drag_boundary`] so their clicks
 //! and drags do not arm the row. Themes own preview and valid/invalid marker colors.
 
+//! # Localized rows and columns
+//!
+//! Grid headers accept literals or messages. The default column templates and
+//! [`TableBuilder::row_label`] accept a title or a [`crate::prelude::Label`] with a
+//! description. The row label names the accessible row and its drag preview.
+//! Without columns it also supplies the visible content. A group drag shows
+//! the count unless [`TableBuilder::group_label`] supplies a message.
+//!
+//! Column indices follow declaration order in both reading directions. In RTL
+//! the first column is on the right and dragging its divider left grows it.
+//! Standard scrolling rows are measured near the viewport. After changing
+//! language or external label data, call [`TableControl::invalidate_measurements`].
+//! Explicit fixed heights stay fixed and may clip a wrapped description.
+//!
 //! # Manual column resizing
 //!
 //! Opt in with [`TableBuilder::column_resizing`] (also available on the paging
-//! and Shadcn builders). Drag a grid header's right divider to resize that column
+//! and Shadcn builders). Drag a grid header's trailing divider to resize that column
 //! and its neighbor, preserving their combined width. Both must be resizable;
 //! [`TableColumn::resizable`] can lock action columns. Fixed control columns are
 //! locked by default. Dragging cannot shrink a column below 48px, or below its
@@ -67,6 +81,11 @@
 //! restores the original widths. Mouse release commits, including outside the
 //! table. Custom header templates own their interactions and get no handles.
 
+fn is_rtl(cx: &gpui::App) -> bool {
+    crate::infra::label::ReadingDirection::of(cx) == crate::infra::popup_placement::LayoutDirection::RightToLeft
+}
+
+mod accessibility;
 mod styled;
 
 pub use styled::{StyledTable, StyledTableTheme, TableRowLayout};

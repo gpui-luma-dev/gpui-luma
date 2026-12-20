@@ -5,7 +5,11 @@ crate::motion_profile!(ResizablePanelsMotion => resizable_panels {
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{AnyElement, AppContext, Entity, Hsla, IntoElement, Pixels, SharedString};
+use gpui::{AnyElement, App, AppContext, Entity, Hsla, IntoElement, Pixels, RenderOnce, SharedString, Window};
+use crate::infra::{
+    label::{ReadingDirection, UiText},
+    popup_placement::LayoutDirection,
+};
 
 use super::{
     ResizablePanels, ResizablePanelsTemplate, ResizablePanelsTheme, default_resizable_panels_template,
@@ -65,6 +69,10 @@ pub enum PanelHideMode {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ResizeCollapseDirection {
+    /// First horizontal pane in reading order.
+    Start,
+    /// Second horizontal pane in reading order.
+    End,
     Left,
     Right,
     Top,
@@ -152,6 +160,7 @@ impl PanelLayoutState {
 #[derive(Clone)]
 pub struct ResizablePanelSpec {
     pub(crate) panel_id: Option<PanelId>,
+    pub(crate) aria_label: Option<UiText>,
     pub size: PanelSize,
     pub min_px: Option<f32>,
     pub max_px: Option<f32>,
@@ -160,7 +169,30 @@ pub struct ResizablePanelSpec {
     pub render: PanelRender,
 }
 
+// Keep the existing zero-argument PanelRender contract for custom templates.
+// The reusable pane and each frame share the callback until GPUI supplies the App.
+#[derive(IntoElement)]
+struct PaneContent(Rc<dyn Fn(&App) -> AnyElement>);
+
+impl RenderOnce for PaneContent {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        (self.0)(cx)
+    }
+}
+
 impl ResizablePanelSpec {
+    /// Build content using the current app and language on each render.
+    pub fn new_render_with<E: IntoElement>(render: impl Fn(&App) -> E + 'static) -> Self {
+        let render = Rc::new(move |cx: &App| render(cx).into_any_element());
+        Self::new_render(move || PaneContent(render.clone()))
+    }
+
+    /// Name the splitter that controls this pane. Defaults to no accessible name.
+    pub fn aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.aria_label = Some(name.into());
+        self
+    }
+
     pub fn new_render<E, F>(render: F) -> Self
     where
         E: IntoElement,
@@ -168,6 +200,7 @@ impl ResizablePanelSpec {
     {
         Self {
             panel_id: None,
+            aria_label: None,
             size: PanelSize::Weight(1.0),
             min_px: None,
             max_px: None,
@@ -212,6 +245,7 @@ pub struct ResizablePanelsModel {
     pub(crate) motion: crate::motion::MotionConfig<ResizablePanelsMotion>,
     pub(crate) id: SharedString,
     pub(crate) orientation: ResizablePanelsOrientation,
+    pub(crate) layout_direction: Option<LayoutDirection>,
     pub(crate) frame_width: Option<Pixels>,
     pub(crate) frame_height: Option<Pixels>,
     pub(crate) show_border: bool,
@@ -227,7 +261,29 @@ pub struct ResizablePanelsModel {
     pub(crate) theme: Arc<dyn ResizablePanelsTheme>,
 }
 
+impl ResizablePanelsModel {
+    pub(super) fn reversed(&self, cx: &App) -> bool {
+        self.orientation == ResizablePanelsOrientation::Horizontal
+            && self.layout_direction.unwrap_or_else(|| ReadingDirection::of(cx)) == LayoutDirection::RightToLeft
+    }
+}
+
+/// Accessible state of the pane controlled by a divider, in logical pixels.
+#[derive(Clone, Debug)]
+pub struct ResizeHandleState {
+    pub aria_label: Option<SharedString>,
+    pub size: f32,
+    pub min: f32,
+    pub max: f32,
+    pub step: f32,
+    /// Present when the handle can collapse or restore its pane.
+    pub expanded: Option<bool>,
+}
+
 pub struct ResizablePanelsRenderModel<'a> {
+    /// Horizontal panels are arranged from right to left, still indexed in declaration order.
+    pub reversed: bool,
+    pub handles: Vec<ResizeHandleState>,
     pub id: &'a SharedString,
     pub orientation: ResizablePanelsOrientation,
     pub frame_width: Option<Pixels>,
@@ -392,6 +448,7 @@ impl ResizablePanelsBuilder {
                 motion: Default::default(),
                 id: id.into(),
                 orientation,
+                layout_direction: None,
                 frame_width: None,
                 frame_height: None,
                 show_border: true,
@@ -407,6 +464,13 @@ impl ResizablePanelsBuilder {
                 theme: default_resizable_panels_theme(),
             },
         }
+    }
+
+    /// Pin horizontal placement for a physical layout such as window chrome.
+    /// By default it follows the app's reading direction. Vertical order is always top to bottom.
+    pub fn layout_direction(mut self, direction: LayoutDirection) -> Self {
+        self.model.layout_direction = Some(direction);
+        self
     }
 
     pub fn orientation(mut self, orientation: ResizablePanelsOrientation) -> Self {

@@ -1,7 +1,7 @@
 use crate::interaction::{ScrollInteraction, WheelScrollPolicy, ScrollBoundaryPolicy, WheelFocusScope};
 use std::sync::Arc;
 
-use gpui::{App, AppContext, Entity, IntoElement, ParentElement, SharedString, Styled};
+use gpui::{App, AppContext, Entity, IntoElement, SharedString};
 
 use super::control::SelectionPanelControl;
 use super::item_template::{
@@ -10,6 +10,7 @@ use super::item_template::{
 };
 use super::template::{SelectionPanelRenderModel, template_with_modifier};
 use crate::infra::icon::IconSource;
+use crate::infra::label::{Label, ResolvedLabel, UiText};
 use crate::infra::icon::SelectionStatusIcons;
 use crate::controls::scrollbar::{ScrollbarTemplate, default_scrollbar_template};
 use crate::controls::scroll_container::{ScrollbarAutoHideActivate, ScrollbarVisibility};
@@ -17,10 +18,17 @@ use crate::controls::scroll_container::{ScrollbarAutoHideActivate, ScrollbarVisi
 use super::template::{SelectionPanelTemplate, default_selection_panel_template};
 
 pub trait SelectionPanelItemLike {
+    /// Stable key unique within this panel, independent of the displayed label.
     fn id(&self) -> &SharedString;
 
+    /// Plain display text. Custom items without a label default to empty text.
     fn label(&self) -> &SharedString {
-        self.id()
+        &super::super::EMPTY_LABEL
+    }
+
+    /// Resolve display content for the current locale. Plain custom items use their existing label.
+    fn resolve_label(&self, cx: &App) -> ResolvedLabel {
+        Label::new(self.label().clone()).resolve(cx)
     }
 
     fn is_enabled(&self) -> bool {
@@ -38,20 +46,21 @@ pub trait SelectionPanelItemLike {
 
 #[derive(Clone, Debug)]
 pub struct SelectionPanelItem {
-    pub(crate) id: SharedString,
-    pub(crate) label: SharedString,
+    id: SharedString,
+    label: Label,
     pub(crate) icon: Option<IconSource>,
     pub(crate) enabled: bool,
     pub(crate) selected: bool,
 }
 
 impl SelectionPanelItem {
+    /// Create an unlabeled item. Use `label` to supply display text independently of its stable ID.
     pub fn new(id: impl Into<SharedString>) -> Self {
-        let id = id.into();
-        Self { label: id.clone(), id, icon: None, enabled: true, selected: false }
+        Self { id: id.into(), label: Label::new(""), icon: None, enabled: true, selected: false }
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    /// A literal or localized title with an optional description for the panel row.
+    pub fn label(mut self, label: impl Into<Label>) -> Self {
         self.label = label.into();
         self
     }
@@ -71,8 +80,15 @@ impl SelectionPanelItem {
         self
     }
 
+    /// Literal title, or empty for localized messages. Use [`SelectionPanelItemLike::resolve_label`] for display.
     pub fn label_text(&self) -> &SharedString {
-        &self.label
+        self.label.literal_title().unwrap_or(&super::super::EMPTY_LABEL)
+    }
+
+    /// Literal supporting text, when supplied directly.
+    /// Use `SelectionPanelItemLike::resolve_label` for localized source items.
+    pub fn description_text(&self) -> Option<&SharedString> {
+        self.label.literal_description()
     }
 }
 
@@ -82,7 +98,11 @@ impl SelectionPanelItemLike for SelectionPanelItem {
     }
 
     fn label(&self) -> &SharedString {
-        &self.label
+        self.label_text()
+    }
+
+    fn resolve_label(&self, cx: &App) -> ResolvedLabel {
+        self.label.resolve(cx)
     }
 
     fn is_enabled(&self) -> bool {
@@ -130,6 +150,7 @@ where
 {
     pub(crate) id: SharedString,
     pub(crate) panel_id: SharedString,
+    pub(crate) aria_label: Option<UiText>,
     pub(crate) items: Vec<T>,
     pub(crate) visible_indices: Vec<usize>,
     pub(crate) selected_source_index: Option<usize>,
@@ -253,6 +274,12 @@ where
     /// Override hover-to-active independently of role and scrolling.
     pub fn hover_activation_policy(mut self, policy: HoverActivationPolicy) -> Self {
         self.model.hover_activation = Some(policy);
+        self
+    }
+
+    /// Give the listbox a literal or localized accessible name independent of its selection.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(label.into());
         self
     }
 
@@ -411,11 +438,7 @@ where
             + Sync
             + 'static,
     {
-        let base = self.model.item_template.take().unwrap_or_else(|| {
-            make_selection_panel_item_template(|item: &SelectionPanelItemRenderModel<'_, T>, _cx| {
-                gpui::div().min_w(gpui::px(0.0)).truncate().child(item.item.label().clone())
-            })
-        });
+        let base = self.model.item_template.take().unwrap_or_else(super::item_template::default_item_template);
         self.model.item_template = Some(item_template_with_modifier(base, modifier));
         self
     }
@@ -467,6 +490,7 @@ where
 
     SelectionPanelModel {
         panel_id: format!("{}-panel", id).into(),
+        aria_label: None,
         id,
         items: Vec::new(),
         visible_indices: Vec::new(),

@@ -386,6 +386,7 @@ impl StyleStates {
 /// adds its interaction states and resolves.
 #[derive(Clone)]
 pub struct StyleBinding {
+    direction: crate::infra::popup_placement::LayoutDirection,
     source: ThemeSource,
     control: &'static str,
     attrs: Vec<(crate::style::lss::AttrId, crate::style::lss::AttrValue)>,
@@ -404,6 +405,7 @@ impl StyleBinding {
         Self {
             source,
             control,
+            direction: Default::default(),
             attrs: Vec::new(),
             states: Vec::new(),
             overrides: crate::style::lss::Overrides::new(),
@@ -417,6 +419,22 @@ impl StyleBinding {
 
     pub fn theme(&self) -> Theme {
         self.source.theme()
+    }
+
+    pub(crate) fn direction(&self) -> crate::infra::popup_placement::LayoutDirection {
+        self.direction
+    }
+
+    /// Keep look attributes and overrides when a multiline field uses the textarea rules.
+    pub(crate) fn for_control(mut self, control: &'static str) -> Self {
+        self.control = control;
+        self
+    }
+
+    /// Resolve directional properties using the reading direction for this render.
+    pub fn reading_direction(mut self, direction: crate::infra::popup_placement::LayoutDirection) -> Self {
+        self.direction = direction;
+        self
     }
 
     /// Shorthand for `attr("variant", variant)`.
@@ -486,7 +504,9 @@ impl StyleBinding {
     ) -> Arc<crate::style::lss::Resolved> {
         let theme = self.theme();
         let config = theme.stylesheet().config();
-        let key = crate::style::lss::StyleKey::new(crate::style::lss::ControlId::new(self.control)).scale(scale);
+        let key = crate::style::lss::StyleKey::new(crate::style::lss::ControlId::new(self.control))
+            .scale(scale)
+            .reading_direction(self.direction);
         let key = self.states.iter().fold(key, |key, state| key.state(*state));
         let mut key = self.attrs.iter().fold(key, |key, (attr, value)| key.attr(*attr, *value));
         for (name, value) in attrs {

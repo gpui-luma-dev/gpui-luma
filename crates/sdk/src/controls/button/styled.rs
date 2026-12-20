@@ -6,6 +6,9 @@
 //! the face colors with its progress. A model's own `look` override still wins.
 
 use crate::style::PartRead;
+use crate::style::lss::{InlinePosition, PartId, Prop};
+use crate::infra::label::{ReadingDirection, ResolvedLabel};
+use crate::infra::popup_placement::LayoutDirection;
 use std::sync::Arc;
 
 use gpui::{App, Div, Hsla, Stateful, Window, div, prelude::*, px};
@@ -264,20 +267,28 @@ impl<D: ButtonData> StyledButtonTemplate<D> {
     /// The settled face for a button `model` at `scale`, with its template and model overrides applied (#433): for a
     /// custom template that draws the face itself.
     pub fn resolve_model_face(&self, model: &ButtonRenderModel<D>, scale: f32) -> Arc<Resolved> {
-        self.resolve(model, scale).0
+        self.resolve(model, scale, LayoutDirection::LeftToRight).0
     }
 }
 
 impl<D: ButtonData> StyledButtonTemplate<D> {
     /// The face for a render: the settled style, and the colors (blended for on/off data).
-    fn resolve(&self, model: &ButtonRenderModel<D>, scale: f32) -> (Arc<Resolved>, Resolved) {
+    fn resolve(
+        &self,
+        model: &ButtonRenderModel<D>,
+        scale: f32,
+        direction: LayoutDirection,
+    ) -> (Arc<Resolved>, Resolved) {
         let theme = self.theme();
         let overrides = self.overrides.clone().merge(&model.overrides);
         let role_selected = matches!(model.role, ButtonFamilyRole::Toggle { selected: true });
         match model.data.toggle_state() {
             Some((on, progress)) => {
                 let resolve = |selected: bool| {
-                    theme.resolve_with(&self.key(&theme, model.role, model.state, selected, scale), &overrides)
+                    theme.resolve_with(
+                        &self.key(&theme, model.role, model.state, selected, scale).reading_direction(direction),
+                        &overrides,
+                    )
                 };
                 let (off_style, on_style) = (resolve(false), resolve(true));
                 let colors = Resolved::lerp(&off_style, &on_style, progress.clamp(0.0, 1.0));
@@ -287,7 +298,7 @@ impl<D: ButtonData> StyledButtonTemplate<D> {
                 // An open trigger looks hovered (the selector's rule) and sets `open` for looks that style it.
                 let open = model.data.trigger().is_some_and(|trigger| trigger.open);
                 let state = InteractionState { hovered: model.state.hovered || open, ..model.state };
-                let mut key = self.key(&theme, model.role, state, role_selected, scale);
+                let mut key = self.key(&theme, model.role, state, role_selected, scale).reading_direction(direction);
                 if let Some(open_state) = theme.stylesheet().config().state("open") {
                     key = key.state_if(open_state, open);
                 }
@@ -321,14 +332,37 @@ impl<D: ButtonData> ButtonTemplate<D> for StyledButtonTemplate<D> {
     }
 
     fn render(&self, model: &ButtonRenderModel<D>, window: &mut Window, cx: &mut App) -> Stateful<Div> {
-        let (settled, colors) = self.resolve(model, window.scale_factor());
+        self.render_face(model, None, window, cx)
+    }
+
+    fn render_labeled(
+        &self,
+        model: &mut ButtonRenderModel<D>,
+        label: &ResolvedLabel,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Stateful<Div> {
+        self.render_face(model, Some(label), window, cx)
+    }
+}
+
+impl<D: ButtonData> StyledButtonTemplate<D> {
+    fn render_face(
+        &self,
+        model: &ButtonRenderModel<D>,
+        label: Option<&ResolvedLabel>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Stateful<Div> {
+        let direction = label.map_or_else(|| ReadingDirection::of(cx), |label| label.direction);
+        let (settled, colors) = self.resolve(model, window.scale_factor(), direction);
         let root = settled.root();
         let look = look_from(root, colors.root(), model.role);
-        let presenter_model = button_content_context(model, look.content_face());
         let trigger = model.data.trigger();
 
         let toggle = matches!(model.role, ButtonFamilyRole::Toggle { .. });
-        let square_icon_toggle = toggle && !model.round && look.padding_x <= 0.0 && look.padding_y <= 0.0;
+        let square_icon_toggle =
+            label.is_none() && toggle && !model.round && look.padding_x <= 0.0 && look.padding_y <= 0.0;
         let corner_radius = model.radius_override.get().unwrap_or(look.radius);
         let shape = if matches!(model.role, ButtonFamilyRole::Icon) || (toggle && model.round) || square_icon_toggle {
             if model.round {
@@ -357,7 +391,7 @@ impl<D: ButtonData> ButtonTemplate<D> for StyledButtonTemplate<D> {
                 radius
             },
             full_width: trigger.is_some_and(|trigger| trigger.full_width),
-            min_height: false,
+            min_height: shape == FaceShape::Padded && label.is_some_and(|label| label.description.is_some()),
             focused: model.state.focused && !model.state.disabled,
             disabled: model.state.disabled,
             elevation: model.elevation,
@@ -380,8 +414,8 @@ impl<D: ButtonData> ButtonTemplate<D> for StyledButtonTemplate<D> {
             opacity: root.opacity(),
         };
 
-        let content = if let Some(icon) = &model.icon {
-            match icon {
+        let icon = model.icon.as_ref().map(|icon| {
+            let glyph = match icon {
                 super::model::ControlIcon::Lucide(icon) => {
                     crate::infra::icon::lucide_icon(*icon, look.foreground, look.icon_size)
                 }
@@ -390,9 +424,40 @@ impl<D: ButtonData> ButtonTemplate<D> for StyledButtonTemplate<D> {
                     .text_color(look.foreground)
                     .path(path.clone())
                     .into_any_element(),
+            };
+            div().debug_selector(|| format!("{}-icon", model.id)).flex_none().child(glyph).into_any_element()
+        });
+        let content = if let Some(label) = label.filter(|_| !matches!(model.role, ButtonFamilyRole::Icon)) {
+            let mut description = div().debug_selector(|| format!("{}-description", model.id));
+            if label.description.is_some() {
+                let part = settled.part(PartId::new("description"));
+                let typography = part.typography(12., 16.);
+                description = description
+                    .text_size(px(typography.size))
+                    .line_height(px(typography.line_height))
+                    .font_weight(typography.weight)
+                    .opacity(part.opacity());
             }
+            let icon_right = icon.is_some() && root.get(Prop::new("icon_position")) == Some(InlinePosition::Right);
+            let align_right = direction == LayoutDirection::RightToLeft;
+            let block = label
+                .block(description, length(root, "description_gap"))
+                .debug_selector(|| format!("{}-label", model.id));
+            div()
+                .flex()
+                .items_center()
+                .gap(px(look.gap))
+                .min_w(px(0.))
+                .when(face.full_width, |row| row.flex_1())
+                .when(icon_right, |row| row.flex_row_reverse())
+                .when(face.full_width && align_right != icon_right, |row| row.justify_end())
+                .children(icon)
+                .child(block)
+                .into_any_element()
+        } else if let Some(icon) = icon {
+            icon
         } else {
-            (model.content)(&presenter_model, cx)
+            (model.content)(&button_content_context(model, look.content_face()), cx)
         };
         let content = if matches!(model.role, ButtonFamilyRole::Icon) || square_icon_toggle {
             div()
@@ -410,9 +475,16 @@ impl<D: ButtonData> ButtonTemplate<D> for StyledButtonTemplate<D> {
         // A trigger's chevron takes the `icon` color (`trigger_button.lss`), dimmed with its state.
         let trailing = trigger.and_then(|trigger| trigger.chevron.as_ref()).map(|chevron| {
             let color = hsl(colors.root().value("icon").and_then(Value::as_color)).unwrap_or(look.muted_foreground);
-            crate::infra::icon::render_icon_source(chevron, color, look.icon_size)
+            div()
+                .debug_selector(|| format!("{}-chevron", model.id))
+                .child(crate::infra::icon::render_icon_source(chevron, color, look.icon_size))
+                .into_any_element()
         });
-        let mut control = face.control(&face_look, content, trailing);
+        let mut control = face
+            .control(&face_look, content, trailing)
+            .when(trigger.is_some() && root.get(Prop::new("chevron_position")) == Some(InlinePosition::Left), |face| {
+                face.flex_row_reverse()
+            });
         // A two-stop face (Radix classic) paints over the flat fill, even under a model look override.
         let colors_root = colors.root();
         let stop = |name: &str| colors_root.value(name).and_then(Value::as_color).map(Hsla::from);
@@ -503,10 +575,11 @@ mod disabled_opacity_tests {
             let sheet = theme.stylesheet();
             let id = sheet.control(control).expect("declared");
             assert!(sheet.prop::<f32>(id, "disabled_opacity").is_err(), "{control}: no separate fade property");
-            let key = theme.key_named(control, &[], &["disabled"]).expect("key");
-            let resolved = theme.resolve(&key);
-            for part in resolved.parts() {
-                assert_eq!(resolved.part(part).opacity(), 1.0, "{control} {part:?}");
+            let resting = theme.resolve(&theme.key_named(control, &[], &[]).expect("key"));
+            let disabled = theme.resolve(&theme.key_named(control, &[], &["disabled"]).expect("key"));
+            for part in disabled.parts() {
+                // Supporting text is already muted at rest. Disabling must not add a second fade.
+                assert_eq!(disabled.part(part).opacity(), resting.part(part).opacity(), "{control} {part:?}");
             }
         }
     }

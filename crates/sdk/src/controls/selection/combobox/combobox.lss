@@ -3,6 +3,10 @@
 
 /// A text field with a list of choices.
 combobox {
+  /// Physical sides for the dropdown arrow and clear button. The arrow is outermost on a shared side.
+  arrow_position: inline_position = { ltr: right, rtl: left }
+  clear_button_position: inline_position = { ltr: right, rtl: left }
+
   /// The affordance's inset from the trailing edge, width, icon size and gap, and the extra trigger gap.
   affordance_inset: length = exact(10)
   affordance_width: length = exact(18)

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::style::lss::config::Config;
 use crate::style::lss::diag::Span;
-use crate::style::lss::syntax::Expr;
+use crate::style::lss::syntax::{Expr, PropertyValue};
 use crate::style::lss::value::Kind;
 
 pub(crate) struct FileInfo {
@@ -82,7 +82,7 @@ pub(crate) struct Rule {
     pub layer: usize,
     pub order: usize,
     pub owning: bool,
-    pub expr: Arc<Expr>,
+    pub value: PropertyValue,
     pub scope: usize,
     pub span: Span,
 }

@@ -5,11 +5,15 @@ use super::model::{
 };
 use super::{StepState, StepperTemplate};
 use crate::motion::VisualTransition;
-use crate::controls::progress::ProgressDirection;
+use crate::controls::progress::{ProgressDirection, ProgressOrientation};
+use crate::infra::label::{Label, UiText};
+use crate::style::lss::InlinePosition;
+use super::model::{StepperText, default_direction};
 use crate::theme::observe_theme_revision;
 
 pub struct StepperControl {
     model: StepperModel,
+    state_text: Option<Box<dyn Fn(StepState) -> UiText>>,
     step_states: Vec<StepState>,
     visual_step_states: Vec<StepState>,
     from_step: f32,
@@ -35,6 +39,7 @@ impl StepperControl {
         let definition = motion.selection.enabled(builder.model.motion_enabled);
         let mut control = Self {
             model: builder.model,
+            state_text: builder.state_text,
             step_states,
             visual_step_states: Vec::new(),
             from_step: current as f32,
@@ -69,6 +74,7 @@ impl StepperControl {
         self.model.enabled
     }
 
+    /// The physical progression used by the most recent render, or the explicit override.
     pub fn direction(&self) -> ProgressDirection {
         self.model.direction
     }
@@ -121,7 +127,8 @@ impl StepperControl {
         cx.notify();
     }
 
-    pub fn set_labels(&mut self, labels: Vec<impl Into<SharedString>>, cx: &mut Context<Self>) {
+    /// Replace the localized step labels without changing the current step.
+    pub fn set_labels(&mut self, labels: Vec<impl Into<Label>>, cx: &mut Context<Self>) {
         self.model.labels = labels.into_iter().map(Into::into).collect();
         cx.notify();
     }
@@ -135,13 +142,22 @@ impl StepperControl {
         cx.notify();
     }
 
-    pub fn set_direction(&mut self, direction: ProgressDirection, cx: &mut Context<Self>) {
-        if self.model.direction == direction {
-            return;
+    /// Clear a physical override and follow the default progression for this axis.
+    pub fn set_orientation(&mut self, orientation: ProgressOrientation, cx: &mut Context<Self>) {
+        if !self.model.automatic_direction || self.model.direction.orientation() != orientation {
+            self.model.automatic_direction = true;
+            self.model.direction = default_direction(orientation);
+            cx.notify();
         }
+    }
 
-        self.model.direction = direction;
-        cx.notify();
+    /// Force a direction, even when it matches the current automatic layout.
+    pub fn set_direction(&mut self, direction: ProgressDirection, cx: &mut Context<Self>) {
+        if self.model.automatic_direction || self.model.direction != direction {
+            self.model.automatic_direction = false;
+            self.model.direction = direction;
+            cx.notify();
+        }
     }
 
     pub fn set_label_placement(&mut self, placement: StepperLabelPlacement, cx: &mut Context<Self>) {
@@ -194,7 +210,33 @@ impl StepperControl {
             .collect();
     }
 
-    fn render_model(&self) -> StepperRenderModel<'_> {
+    fn resolve_text(&self, cx: &gpui::App) -> (Vec<SharedString>, StepperText) {
+        let (titles, descriptions) = self
+            .model
+            .labels
+            .iter()
+            .map(|label| {
+                let label = label.resolve(cx);
+                (label.title, label.description)
+            })
+            .unzip();
+        let state_text = self
+            .state_text
+            .as_ref()
+            .map(|text| self.step_states.iter().map(|&state| text(state).resolve(cx)).collect())
+            .unwrap_or_default();
+        (
+            titles,
+            StepperText {
+                aria_label: self.model.aria_label.as_ref().map(|name| name.resolve(cx)),
+                descriptions,
+                state_text,
+                complete: self.model.workflow_complete,
+            },
+        )
+    }
+
+    fn render_model<'a>(&'a self, labels: &'a [SharedString]) -> StepperRenderModel<'a> {
         StepperRenderModel {
             id: &self.model.id,
             step_count: self.model.step_count,
@@ -208,7 +250,7 @@ impl StepperControl {
             from_step: self.from_step,
             to_step: self.to_step,
             step_states: &self.visual_step_states,
-            labels: &self.model.labels,
+            labels,
             label_placement: self.model.label_placement,
             direction: self.model.direction,
             enabled: self.model.enabled,
@@ -224,13 +266,84 @@ impl Render for StepperControl {
         let was_animating = self.transition.is_animating();
         let _ = self.transition.sync();
         self.refresh_visual_step_states();
-        let model = self.render_model();
+        if self.model.automatic_direction && self.direction().orientation() == ProgressOrientation::Horizontal {
+            self.model.direction = match self.model.template.first_step_position(self.model.enabled, cx) {
+                InlinePosition::Left => ProgressDirection::LeftToRight,
+                InlinePosition::Right => ProgressDirection::RightToLeft,
+            };
+        }
+        let (labels, text) = self.resolve_text(cx);
+        let model = self.render_model(&labels);
 
         self.transition.schedule_frame(window, cx);
         if was_animating || self.transition.is_animating() {
             cx.notify();
         }
 
-        div().child(self.model.template.render(&model, window, cx)).into_any_element()
+        div()
+            .when(model.direction.orientation() == ProgressOrientation::Vertical, |root| root.h_full())
+            .child(self.model.template.render_labeled(&model, &text, window, cx))
+            .into_any_element()
+    }
+}
+
+#[cfg(all(test, feature = "test-support"))]
+mod tests {
+    use super::*;
+    use crate::infra::popup_placement::{LayoutDirection, layout_direction, set_layout_direction};
+    use gpui::TestAppContext;
+
+    #[test]
+    fn locale_changes_keep_identity_and_status_tracks_the_target_during_motion() {
+        let mut app = TestAppContext::single();
+        let localized = |en: &'static str, ar: &'static str| {
+            UiText::localized(move |cx| match layout_direction(cx) {
+                LayoutDirection::LeftToRight => en.into(),
+                LayoutDirection::RightToLeft => ar.into(),
+            })
+        };
+        let (stepper, cx) = app.add_window_view(|_, cx| {
+            StepperControl::from_builder(
+                StepperBuilder::new("test", 2)
+                    .aria_label(localized("Order", "الطلب"))
+                    .labels(vec![
+                        Label::new("A"),
+                        Label::new(localized("B", "ب")).description(localized("Details", "التفاصيل")),
+                    ])
+                    .step_state(0, StepState::Incomplete)
+                    .state_text(|state| match state {
+                        StepState::Complete => "done",
+                        StepState::InProgress => "current",
+                        StepState::Incomplete => "pending",
+                    })
+                    .with_template_modifier(|root, _| root),
+                cx,
+            )
+        });
+        stepper.update(cx, |stepper, cx| {
+            stepper.set_current_step(1, cx);
+            let (_, text) = stepper.resolve_text(cx);
+            assert_eq!(text.state_text[1].as_ref(), "current");
+            assert_eq!(stepper.visual_step_states[1], StepState::Incomplete);
+            stepper.set_direction(ProgressDirection::LeftToRight, cx);
+            set_layout_direction(LayoutDirection::RightToLeft, cx);
+        });
+        cx.run_until_parked();
+        stepper.update(cx, |stepper, cx| {
+            assert_eq!(stepper.direction(), ProgressDirection::LeftToRight);
+            assert_eq!(stepper.current_step(), 1);
+            let (titles, text) = stepper.resolve_text(cx);
+            assert_eq!(titles[1].as_ref(), "ب");
+            assert_eq!(text.aria_label.as_deref(), Some("الطلب"));
+            assert_eq!(text.descriptions[1].as_deref(), Some("التفاصيل"));
+            stepper.set_orientation(ProgressOrientation::Horizontal, cx);
+            stepper.complete(cx);
+            let (_, text) = stepper.resolve_text(cx);
+            assert!(text.complete);
+            assert!(text.state_text.iter().all(|s| s == "done"));
+            assert_eq!(stepper.visual_step_states, [StepState::Complete; 2]);
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| assert_eq!(stepper.read(cx).direction(), ProgressDirection::RightToLeft));
     }
 }

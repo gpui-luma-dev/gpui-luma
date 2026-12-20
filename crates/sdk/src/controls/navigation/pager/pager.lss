@@ -22,7 +22,10 @@ pager {
   selected_foreground: color = palette.state.selected.foreground
   hover_background: color = palette.state.hover.background
 
+  /// Inset keyboard focus ring for the navigation group.
+  focus_width: length = exact(metrics.focus.width)
   part root {
+    focus_border = palette.focus.ring
     background   = palette.surface.panel.background
     foreground   = palette.app.foreground
     border       = palette.form.input.border

@@ -19,6 +19,7 @@ use xgpui_luma::controls::resizable_panels::{ResizablePanelSpec, ResizablePanels
 use xgpui_luma::controls::slider::Slider;
 use xgpui_luma::controls::button::ButtonContentContext;
 use xgpui_luma::controls::switch::{Switch, SwitchData};
+use xgpui_luma::infra::popup_placement::LayoutDirection;
 use xgpui_luma::prelude::HasPresenter;
 use xgpui_luma::style::lss::{ControlId, Source, StateId, StyleKey, Stylesheet, Theme};
 
@@ -293,11 +294,11 @@ impl InspectorColumn {
             let ids = files.clone();
             xgpui_luma_look_radix::Tabs::new("workshop-surface-stylesheets")
                 .look(look.as_ref())
-                .items(
-                    files
-                        .iter()
-                        .map(|file| xgpui_luma::controls::tabs::TabsItem::new(file.clone()).label(file.clone())),
-                )
+                .items(files.iter().map(|file| {
+                    // Keep the source path as the ID. Three full paths obscure SearchSelector's inspector.
+                    let name = file.rsplit('/').next().unwrap_or(file).trim_end_matches(".lss");
+                    xgpui_luma::controls::tabs::TabsItem::new(file.clone()).label(name.to_owned())
+                }))
                 .active(files[0].clone())
                 .on_selection_changed(cx, move |this: &mut Self, id, _, cx| {
                     this.active = ids.iter().position(|file| *file == *id).unwrap_or(0);
@@ -360,6 +361,8 @@ impl SurfacePage {
         let column = cx.new(|cx| InspectorColumn::new(&look, (primary, inspector.clone()), composed, cx));
         let side_view = side.clone();
         let split = xgpui_luma_look_radix::resizable_panels_builder(&look, "workshop-surface-split")
+            // Keep the inspector on the right when the specimen switches languages.
+            .layout_direction(xgpui_luma::infra::popup_placement::LayoutDirection::LeftToRight)
             .show_border(false)
             .panel(ResizablePanelSpec::new_render(move || side_view.clone()).weight(2.).min(px(MIN_SIDE_WIDTH)))
             .panel(ResizablePanelSpec::new_render(move || column.clone()).weight(1.).min(px(MIN_INSPECTOR_WIDTH)))
@@ -656,18 +659,18 @@ impl ControlSide {
             // Each item: its state's icon (the default icon for none), then its label (`:` and the state as
             // the control names it), on the Radix toggle face.
             let group = xgpui_luma_look_radix::icon_group_builder(look.as_ref(), "workshop-surface-interaction")
-                .item_template(xgpui_luma_look_radix::text_group_item_template(
+                .item_template(xgpui_luma_look_radix::labeled_group_item_template(
                     look.as_ref(),
                     xgpui_luma_look_radix::RadixSize::One,
-                    |item: &ControlGroupItem| {
-                        let state = (item.id().as_ref() != NO_INTERACTION)
-                            .then(|| item.label().as_ref().trim_start_matches(':'));
+                    |item: &ControlGroupItem, label| {
+                        let state = (item.id().as_ref() != NO_INTERACTION).then_some(item.id().as_ref());
                         div()
                             .flex()
                             .items_center()
                             .gap(px(4.))
+                            .when(label.direction == LayoutDirection::RightToLeft, |row| row.flex_row_reverse())
                             .children(state_icon_in_text_color(state))
-                            .child(item.label().clone())
+                            .child(label.title.clone())
                             .into_any_element()
                     },
                 ))
@@ -776,6 +779,35 @@ impl ControlSide {
         let Ok(theme) = self.theme.with_mode(mode) else {
             return;
         };
+        self.set_surface_theme(theme, cx);
+    }
+
+    /// Preview an in-memory LSS edit on the control, matrix and inspector together.
+    pub(super) fn set_root_property(&mut self, property: &str, expression: &str, cx: &mut Context<Self>) {
+        self.set_control_root_property(self.control, property, expression, cx);
+    }
+
+    pub(super) fn set_control_root_property(
+        &mut self,
+        control: ControlId,
+        property: &str,
+        expression: &str,
+        cx: &mut Context<Self>,
+    ) {
+        use xgpui_luma::style::lss::{Edit, PartId};
+        let Some(rule) = self.theme.explain(&StyleKey::new(control), PartId::ROOT, property).winner else {
+            return;
+        };
+        let Ok((sheet, _)) = self.theme.stylesheet().apply(&[Edit::replace(&rule, expression)]) else {
+            return;
+        };
+        if let Ok(theme) = self.theme.with_stylesheet(&sheet) {
+            self.set_surface_theme(theme, cx);
+        }
+    }
+
+    fn set_surface_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
+        let mode = theme.mode();
         for inspector in &self.composed_inspectors {
             inspector.update(cx, |inspector, cx| inspector.set_theme(theme.clone(), cx));
         }
@@ -928,7 +960,7 @@ impl ControlSide {
 
     /// Give the live control `theme` scaled by the zoom, drawing the pinned states if any. Only the
     /// template changes; the control and its data are untouched.
-    fn bind_control(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn bind_control(&mut self, cx: &mut Context<Self>) {
         let theme = self.theme.with_length_scale(self.zoom).unwrap_or_else(|_| self.theme.clone());
         self.surface.bind(theme, self.pinned.as_ref(), cx);
     }
@@ -976,9 +1008,15 @@ impl ControlSide {
                 group.update(cx, |group, cx| group.set_selected_ids(ids, cx));
             }
         }
-        self.inspector.update(cx, |inspector, cx| inspector.set_key(key, cx));
+        self.refresh_inspector_key(cx);
         self.sync_pinned(cx);
         cx.notify();
+    }
+
+    /// The inspector follows the same reading direction as the live template, even with pinned states.
+    pub(super) fn refresh_inspector_key(&mut self, cx: &mut Context<Self>) {
+        self.key = self.key.reading_direction(xgpui_luma::infra::label::ReadingDirection::of(cx));
+        self.inspector.update(cx, |inspector, cx| inspector.set_key(self.key, cx));
     }
 
     /// The interaction picker's lit items: the key's interaction states, or none.
@@ -1962,7 +2000,7 @@ fn stage_text(theme: &Theme, probe: &Stylesheet) -> Option<StageText> {
 #[cfg(all(test, feature = "test-support"))]
 mod tests {
     use super::*;
-    use gpui::{Bounds, Focusable, Pixels, TestAppContext, VisualTestContext, point};
+    use gpui::{App, Bounds, Focusable, Pixels, TestAppContext, VisualTestContext, point};
     use crate::workshop::{Sample, Workshop};
 
     fn open(app: &mut TestAppContext) -> (Entity<Workshop>, Entity<SurfacePage>, &mut VisualTestContext) {
@@ -1990,6 +2028,157 @@ mod tests {
             let row = part.rows.iter().find(|r| r.property == property).expect("row");
             row.explanation.winner.as_ref().map(|w| w.states.clone()).unwrap_or_default()
         })
+    }
+
+    #[test]
+    fn choice_labels_follow_language_and_lss_without_resetting_the_control() {
+        use crate::workshop::{
+            checkbox_surface::CheckboxSurface, choice_labels::ChoiceExamples, radio_button_surface::RadioButtonSurface,
+            switch_surface::SwitchSurface,
+        };
+        use crate::lab_controls::Choice;
+        use xgpui_luma::style::lss::PartId;
+        use xgpui_luma_l10n::L10nExt;
+
+        fn options<C: Focusable + 'static>(
+            examples: &ChoiceExamples<C>,
+            cx: &App,
+        ) -> (Choice, Choice, Choice, gpui::FocusHandle) {
+            (
+                examples.language.clone(),
+                examples.position.clone(),
+                examples.content.clone(),
+                examples.current().read(cx).focus_handle(cx),
+            )
+        }
+
+        let mut app = TestAppContext::single();
+        let (workshop, _, cx) = open(&mut app);
+        let mut pickers = Vec::new();
+        for (id, state, label_id, description, indicator_id) in [
+            (
+                "checkbox",
+                "checked",
+                "workshop-sdk-checkbox-label",
+                "workshop-sdk-checkbox-description",
+                "workshop-sdk-checkbox-indicator",
+            ),
+            (
+                "radio-button",
+                "selected",
+                "workshop-sdk-radio-button-label",
+                "workshop-sdk-radio-button-description",
+                "workshop-sdk-radio-button-indicator",
+            ),
+            (
+                "switch",
+                "checked",
+                "workshop-sdk-switch-label",
+                "workshop-sdk-switch-description",
+                "workshop-sdk-switch-indicator",
+            ),
+        ] {
+            workshop.update(cx, |workshop, cx| workshop.select(id, cx));
+            cx.run_until_parked();
+            let pane = cx.update(|_, cx| match &workshop.read(cx).samples[id] {
+                Sample::Surface(v) => v.clone(),
+                _ => panic!("missing {id} pane"),
+            });
+            let side = cx.update(|_, cx| pane.read(cx).side());
+            let (language, position, content, focus) = cx.update(|_, cx| {
+                let side = side.read(cx);
+                match id {
+                    "checkbox" => options(&side.control_as::<CheckboxSurface>().unwrap().examples, cx),
+                    "radio-button" => options(&side.control_as::<RadioButtonSurface>().unwrap().examples, cx),
+                    _ => options(&side.control_as::<SwitchSurface>().unwrap().examples, cx),
+                }
+            });
+            pickers.push(language.clone());
+            let is_on = |cx: &App| side.read(cx).surface.lasting_states(cx).contains(&(state, true));
+            let at = cx.debug_bounds(description).unwrap().center();
+            cx.simulate_click(at, Default::default());
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                assert!(is_on(cx));
+                focus.focus(window, cx);
+            });
+            assert!(cx.debug_bounds("workshop-surface-design-options").is_none());
+            side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("workshop-surface-design-options").is_some());
+            for (index, name, left_in_english, left_in_arabic) in [
+                (0, "{ ltr: right, rtl: left }", false, true),
+                (1, "{ ltr: left, rtl: right }", true, false),
+                (2, "left", true, true),
+                (3, "right", false, false),
+            ] {
+                cx.update(|_, cx| position.select(index, cx));
+                cx.run_until_parked();
+                for (lang, tag, left) in [(0, "en", left_in_english), (1, "ar", left_in_arabic)] {
+                    cx.update(|_, cx| language.select(lang, cx));
+                    cx.run_until_parked();
+                    let label = cx.debug_bounds(label_id).unwrap();
+                    let indicator = cx.debug_bounds(indicator_id).unwrap();
+                    assert_eq!(label.left() < indicator.left(), left, "{id} {tag} {name}");
+                    assert!(cx.debug_bounds(description).unwrap().top() > label.top());
+                    cx.update(|window, cx| {
+                        assert_eq!(cx.locale().unwrap().language_tag(), tag);
+                        for picker in &pickers {
+                            assert_eq!(picker.selector.read(cx).selected_id().unwrap().as_ref(), lang.to_string());
+                        }
+                        assert!(focus.is_focused(window));
+                        assert!(is_on(cx));
+                        let inspection = pane.read(cx).inspector().read(cx).inspection();
+                        let root = inspection.parts.iter().find(|part| part.part == PartId::ROOT).unwrap();
+                        let row = root.rows.iter().find(|row| row.property == "label_position").unwrap();
+                        assert_eq!(row.explanation.winner.as_ref().unwrap().expression, name);
+                        assert_eq!(
+                            row.explanation.value.as_ref().unwrap().to_lss(),
+                            if left { "left" } else { "right" }
+                        );
+                    });
+                }
+            }
+            let indicator_width = cx.debug_bounds(indicator_id).unwrap().size.width;
+            for (index, title, details) in [(0, false, false), (1, true, false), (2, true, true)] {
+                cx.update(|_, cx| content.select(index, cx));
+                cx.run_until_parked();
+                assert_eq!(cx.debug_bounds(label_id).is_some(), title);
+                assert_eq!(cx.debug_bounds(description).is_some(), details);
+                side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Test, cx));
+                cx.run_until_parked();
+                assert!(cx.debug_bounds("workshop-surface-design-options").is_none());
+                assert_eq!(cx.debug_bounds(label_id).is_some(), title);
+                assert_eq!(cx.debug_bounds(description).is_some(), details);
+                assert!(cx.update(|_, cx| is_on(cx)));
+                if !title {
+                    let bounds = cx.debug_bounds("workshop-surface-control").unwrap();
+                    assert!(bounds.size.width <= indicator_width + px(2.), "{id} reserves label space: {bounds:?}");
+                    for checked in [false, true] {
+                        cx.simulate_click(bounds.center(), Default::default());
+                        cx.run_until_parked();
+                        assert_eq!(cx.update(|_, cx| is_on(cx)), checked);
+                        assert_eq!(cx.update(|_, cx| side.read(cx).state_on(state)), checked);
+                    }
+                }
+                side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
+                cx.run_until_parked();
+            }
+
+            // Matrix cells render the template directly. They should match the Arabic live control.
+            cx.update(|_, cx| position.select(0, cx));
+            side.update(cx, |side, cx| side.show_matrix(cx));
+            cx.run_until_parked();
+            let label = cx.debug_bounds("workshop-surface-matrix-0-0-label").unwrap();
+            let indicator = cx.debug_bounds("workshop-surface-matrix-0-0-indicator").unwrap();
+            assert!(label.left() < indicator.left());
+            assert!(cx.debug_bounds("workshop-surface-matrix-0-0-description").is_some());
+            assert_matrix_controls_apart(cx);
+            cx.update(|_, cx| content.select(0, cx));
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("workshop-surface-matrix-0-0-label").is_none());
+            assert!(cx.debug_bounds("workshop-surface-matrix-0-0-description").is_none());
+        }
     }
 
     #[test]
@@ -2642,10 +2831,13 @@ mod tests {
         assert!((base.right() - longest.right()).abs() <= px(1.), "right-aligned: {base:?} vs {longest:?}");
         // Rows a checkbox tall plus a little room, with a 2px gap; columns a cell wide with a 12px gap.
         let (a, b, c) = (cell(0, 0, cx), cell(1, 0, cx), cell(0, 1, cx));
-        let checkbox = cx.debug_bounds("workshop-surface-matrix-control-0-0").expect("a drawn checkbox").size.height;
-        let row = checkbox.max(px(MATRIX_ROW_HEIGHT - MATRIX_CELL_ROOM_Y)) + px(MATRIX_CELL_ROOM_Y + MATRIX_GAP_Y);
+        let checkbox = cx.debug_bounds("workshop-surface-matrix-control-0-0").expect("a drawn checkbox").size;
+        let row = (checkbox.height + px(MATRIX_CELL_ROOM_Y)).max(px(MATRIX_ROW_HEIGHT)) + px(MATRIX_GAP_Y);
         assert_eq!(b.top() - a.top(), row, "row stride");
-        assert!(c.left() - a.left() <= px(150.), "column stride is tight: {:?}", c.left() - a.left());
+        // The localized description is wider than the column headings. Only the cell room and gap
+        // should separate adjacent checkboxes, regardless of the translation's width.
+        let column = checkbox.width + px(MATRIX_CELL_ROOM_X + MATRIX_GAP_X);
+        assert_eq!(c.left() - a.left(), column, "column stride");
     }
 
     #[gpui::test]

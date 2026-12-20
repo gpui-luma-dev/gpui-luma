@@ -2,6 +2,8 @@ use crate::controls::text::TextSelectionState;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TextFieldState {
+    /// UI direction for resolving field chrome. The text has its own paragraph direction.
+    pub reading_direction: crate::infra::popup_placement::LayoutDirection,
     pub hovered: bool,
     pub focused: bool,
     pub focus_visible: bool,

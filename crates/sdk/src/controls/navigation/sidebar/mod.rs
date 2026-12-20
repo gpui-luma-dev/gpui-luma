@@ -48,7 +48,10 @@ pub fn sidebar_menu(id: impl Into<SharedString>) -> SidebarMenuBuilder {
     SidebarMenuBuilder::new(id)
 }
 
-pub fn sidebar_menu_item(id: impl Into<SharedString>, label: impl Into<SharedString>) -> SidebarMenuItemBuilder {
+pub fn sidebar_menu_item(
+    id: impl Into<SharedString>,
+    label: impl Into<crate::infra::label::Label>,
+) -> SidebarMenuItemBuilder {
     SidebarMenuItemBuilder::new(id, label)
 }
 

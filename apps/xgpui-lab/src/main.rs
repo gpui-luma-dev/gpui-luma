@@ -12,6 +12,7 @@ mod workshop;
 mod gamut_reveal;
 mod color_gamut_page;
 mod lab_controls;
+mod language;
 mod cli;
 mod launch;
 mod screen;

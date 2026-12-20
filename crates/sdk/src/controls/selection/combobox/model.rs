@@ -4,10 +4,13 @@ crate::motion_profile!(ComboBoxMotion => combobox {
 
 use std::sync::Arc;
 
-use gpui::{App, AppContext, Entity, IntoElement, ParentElement, SharedString, Styled};
+use gpui::{App, AppContext, Entity, IntoElement, SharedString};
 
 use super::behavior::SelectionItem;
+use super::super::item::SelectionItems;
 use super::control::ComboBoxControl;
+use crate::controls::selector::SelectorItem;
+use crate::infra::label::UiText;
 use crate::controls::autocomplete::{AutocompleteTheme, default_autocomplete_theme};
 use super::item_template::{
     ComboBoxItemRenderModel, ComboBoxItemTemplate, item_template_with_modifier, make_combobox_item_template,
@@ -33,8 +36,10 @@ pub struct ComboBoxModel {
     pub(crate) motion: crate::motion::MotionConfig<ComboBoxMotion>,
     pub(crate) geometry: crate::theme::stylesheet::ComboBoxGeometry,
     pub(crate) id: SharedString,
-    pub(crate) items: Vec<SelectionItem>,
-    pub(crate) placeholder: SharedString,
+    pub(crate) items: SelectionItems,
+    pub(crate) clear_aria_label: Option<UiText>,
+    pub(crate) placeholder: UiText,
+    pub(crate) no_matches_text: UiText,
     pub(crate) enabled: bool,
     /// Build the diagnostic status line (search status, selection, last event and key); off by default.
     pub(crate) debug_status: bool,
@@ -63,6 +68,7 @@ pub struct ComboBoxModel {
 pub struct ComboBoxBuilder {
     callbacks: crate::infra::callbacks::EventCallbacks<crate::controls::combobox::ComboBoxEvent>,
 
+    pub(crate) aria_label: Option<UiText>,
     pub(crate) model: ComboBoxModel,
 }
 
@@ -198,17 +204,27 @@ impl ComboBoxBuilder {
         })
     }
 
+    /// Use Selector's localized choices. Filtering and completion use the current title only.
+    pub fn from_selector_items(id: impl Into<SharedString>, items: impl IntoIterator<Item = SelectorItem>) -> Self {
+        let mut builder = Self::new(id, []);
+        builder.model.items = SelectionItems::from_selector_items(items);
+        builder
+    }
+
     pub fn new(id: impl Into<SharedString>, items: impl IntoIterator<Item = SelectionItem>) -> Self {
         Self {
             callbacks: Default::default(),
 
+            aria_label: None,
             model: ComboBoxModel {
                 motion: Default::default(),
                 icons: crate::theme::stylesheet::CommonStylesheet::sdk_default().icons.clone(),
                 geometry: crate::theme::stylesheet::ComboBoxGeometry::sdk(),
                 id: id.into(),
-                items: items.into_iter().collect(),
-                placeholder: SharedString::from("Select…"),
+                items: SelectionItems::plain(items),
+                clear_aria_label: None,
+                placeholder: "".into(),
+                no_matches_text: "".into(),
                 enabled: true,
                 debug_status: false,
                 scroll_interaction: crate::interaction::ScrollInteraction::VIEWPORT,
@@ -256,12 +272,31 @@ impl ComboBoxBuilder {
     }
 
     pub fn items(mut self, items: impl IntoIterator<Item = SelectionItem>) -> Self {
-        self.model.items = items.into_iter().collect();
+        self.model.items = SelectionItems::plain(items);
         self
     }
 
-    pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    /// Name the editable field independently of its value and placeholder.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.aria_label = Some(label.into());
+        self
+    }
+
+    /// Name the clear button when it is visible.
+    pub fn clear_aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.model.clear_aria_label = Some(label.into());
+        self
+    }
+
+    /// Hint for the empty input. Defaults to empty.
+    pub fn placeholder(mut self, placeholder: impl Into<UiText>) -> Self {
         self.model.placeholder = placeholder.into();
+        self
+    }
+
+    /// Text shown when the query matches no titles. Defaults to empty.
+    pub fn no_matches_text(mut self, text: impl Into<UiText>) -> Self {
+        self.model.no_matches_text = text.into();
         self
     }
 
@@ -403,11 +438,7 @@ impl ComboBoxBuilder {
             + Sync
             + 'static,
     {
-        let base = self.model.item_template.take().unwrap_or_else(|| {
-            make_combobox_item_template(|item: &ComboBoxItemRenderModel<'_, SelectionItem>, _cx| {
-                gpui::div().flex_1().child(item.item.label.clone())
-            })
-        });
+        let base = self.model.item_template.take().unwrap_or_else(super::item_template::default_item_template);
         self.model.item_template = Some(item_template_with_modifier(base, modifier));
         self
     }

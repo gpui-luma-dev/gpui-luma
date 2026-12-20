@@ -121,6 +121,7 @@ impl DashboardPanel {
         }
         .fill_height()
         .column_resizing(true)
+        .selection_summary(|selected, total| format!("{selected} of {total} row(s) selected."))
         .spawn(cx);
 
         let list = table.read(cx).list().clone();

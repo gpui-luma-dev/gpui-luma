@@ -336,6 +336,12 @@ impl Sidebar {
         self
     }
 
+    /// Localized name of the navigation region.
+    pub fn aria_label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.builder = self.builder.aria_label(label);
+        self
+    }
+
     pub fn selected_id(mut self, selected_id: impl Into<SharedString>) -> Self {
         self.builder = self.builder.selected_id(selected_id);
         self
@@ -410,7 +416,10 @@ impl Sidebar {
         xgpui_luma::controls::sidebar::sidebar_menu(id)
     }
 
-    pub fn menu_item(id: impl Into<SharedString>, label: impl Into<SharedString>) -> SidebarMenuItemBuilder {
+    pub fn menu_item(
+        id: impl Into<SharedString>,
+        label: impl Into<xgpui_luma::prelude::Label>,
+    ) -> SidebarMenuItemBuilder {
         xgpui_luma::controls::sidebar::sidebar_menu_item(id, label)
     }
 

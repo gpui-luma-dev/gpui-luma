@@ -66,6 +66,22 @@ fn pointer_ranges_toggle_and_disabled_rows() {
 }
 
 #[test]
+fn accessible_row_click_follows_the_key_and_rejects_disabled_or_removed_rows() {
+    let mut app = TestAppContext::single();
+    let (table, cx) = setup(&mut app, 100, TableSelectionMode::Extended);
+    cx.update(|window, app| {
+        table.update(app, |table, cx| {
+            table.set_items(rows(99).into_iter().rev(), cx).unwrap();
+            for key in ["1", "3", "99"] {
+                table.accessible_row_click(key.parse().unwrap(), Some(&key.into()), window, cx);
+                assert_eq!(table.selected_indices(), &[97]);
+                assert_eq!(table.active_index(), Some(97));
+            }
+        });
+    });
+}
+
+#[test]
 fn keyboard_ranges_select_all_and_virtualized_navigation() {
     let mut app = TestAppContext::single();
     let (table, cx) = setup(&mut app, 100, TableSelectionMode::Extended);
@@ -287,6 +303,7 @@ fn drop_at(cx: &mut VisualTestContext, y: f32) {
 fn native_group_drag_preserves_identity_focus_anchor_and_emits_once() {
     use crate::infra::drag_drop::{DragDropEvent, DragEndReason};
     let mut app = TestAppContext::single();
+    let preview_count = crate::controls::collection::tests::record_preview_count(&mut app);
     let (table, cx) = setup(&mut app, 8, TableSelectionMode::Extended);
     table.update(cx, |table, cx| {
         table.set_row_reordering(true, cx).unwrap();
@@ -300,7 +317,9 @@ fn native_group_drag_preserves_identity_focus_anchor_and_emits_once() {
         app.subscribe(&table, move |_, event: &TableEvent, _| events.borrow_mut().push(event.clone()))
             .detach();
     });
+    assert_eq!(preview_count.get(), None);
     start_drag(cx, 45.0);
+    assert_eq!(preview_count.get(), Some(2));
     cx.update(|_, app| {
         assert_eq!(table.read(app).items().iter().map(|row| row.id).collect::<Vec<_>>(), (0..8).collect::<Vec<_>>())
     });
@@ -998,4 +1017,67 @@ fn a_row_press_takes_keyboard_focus_unless_the_policy_preserves_it() {
     let (focused, selected) = press_row_while_unfocused(PointerFocusPolicy::Preserve);
     assert!(!focused, "a preserving table does not take keyboard focus");
     assert_eq!(selected, [1], "but the press still selected the row");
+}
+
+#[test]
+fn keyboard_reorder_preserves_paged_table_selection() {
+    let mut app = TestAppContext::single();
+    let (table, cx) = resizable_grid(&mut app, true, false);
+    cx.simulate_keystrokes("alt-shift-down");
+    cx.run_until_parked();
+    cx.update(|_, app| {
+        let grid = table.read(app);
+        assert_eq!(grid.active_index(), Some(2));
+        assert_eq!(grid.selected_keys(), [SharedString::from("1")]);
+        assert_eq!(grid.items()[2].id, 1);
+    });
+    for _ in 0..3 {
+        cx.simulate_keystrokes("alt-shift-down");
+        cx.run_until_parked();
+    }
+    cx.update(|_, cx| {
+        let grid = table.read(cx);
+        assert_eq!(grid.current_page(), 1);
+        assert_eq!(grid.active_index(), Some(5));
+        assert_eq!(grid.items()[5].id, 1);
+    });
+}
+#[test]
+fn accessible_column_adjustment_preserves_the_pair_and_clamps_width() {
+    use gpui::{
+        Element, Role,
+        accesskit::{Action, Node},
+    };
+    let mut app = TestAppContext::single();
+    let (table, cx) = resizable_grid(&mut app, true, false);
+    table.update(cx, |table, cx| {
+        let handle = table.resize_handle(0, false, cx);
+        assert_eq!(handle.a11y_role(), Some(Role::Splitter));
+        let mut node = Node::new(Role::Splitter);
+        handle.write_a11y_info(&mut node);
+        assert_eq!(node.label(), Some("ID"));
+        assert_eq!(node.numeric_value(), Some(120.));
+        for action in [Action::Focus, Action::Increment, Action::Decrement, Action::SetValue] {
+            assert!(node.supports_action(action));
+        }
+        table.adjust_column(0, -1000., cx);
+    });
+    cx.run_until_parked();
+    assert_grid_alignment(cx, 0);
+    cx.update(|_, cx| assert_eq!(table.read(cx).measured_column_widths[0], 48.));
+}
+
+#[test]
+fn keyboard_column_resize_follows_the_physical_divider_in_both_directions() {
+    use crate::infra::popup_placement::LayoutDirection;
+    for (dir, key) in [(LayoutDirection::LeftToRight, "right"), (LayoutDirection::RightToLeft, "left")] {
+        let mut app = TestAppContext::single();
+        app.update(|cx| cx.set_global(dir));
+        let (table, cx) = resizable_grid(&mut app, true, false);
+        cx.update(|window, app| window.focus_next(app));
+        cx.run_until_parked();
+        cx.simulate_keystrokes(key);
+        cx.run_until_parked();
+        cx.update(|_, cx| assert_eq!(table.read(cx).measured_column_widths[0], 128.));
+    }
 }

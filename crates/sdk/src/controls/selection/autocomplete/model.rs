@@ -7,6 +7,9 @@ use std::sync::Arc;
 use gpui::{AppContext, Entity, SharedString};
 
 use super::behavior::SelectionItem;
+use super::super::item::SelectionItems;
+use crate::controls::selector::SelectorItem;
+use crate::infra::label::UiText;
 use super::control::AutocompleteControl;
 use super::theme::{AutocompleteTheme, default_autocomplete_theme};
 use super::template::{
@@ -23,8 +26,10 @@ pub struct AutocompleteModel {
     pub(crate) motion: crate::motion::MotionConfig<AutocompleteMotion>,
     pub(crate) geometry: crate::theme::stylesheet::AutocompleteGeometry,
     pub(crate) id: SharedString,
-    pub(crate) items: Vec<SelectionItem>,
-    pub(crate) placeholder: SharedString,
+    pub(crate) items: SelectionItems,
+    pub(crate) clear_aria_label: Option<UiText>,
+    pub(crate) placeholder: UiText,
+    pub(crate) no_matches_text: UiText,
     pub(crate) enabled: bool,
     /// Build the diagnostic status line (search status, selection, last event and key); off by default.
     pub(crate) debug_status: bool,
@@ -44,6 +49,7 @@ pub struct AutocompleteModel {
 pub struct AutocompleteBuilder {
     callbacks: crate::infra::callbacks::EventCallbacks<crate::controls::autocomplete::AutocompleteEvent>,
 
+    pub(crate) aria_label: Option<UiText>,
     pub(crate) model: AutocompleteModel,
 }
 
@@ -179,10 +185,18 @@ impl AutocompleteBuilder {
         })
     }
 
+    /// Suggest localized titles with optional descriptions in the popup.
+    pub fn from_selector_items(id: impl Into<SharedString>, items: impl IntoIterator<Item = SelectorItem>) -> Self {
+        let mut builder = Self::new(id, []);
+        builder.model.items = SelectionItems::from_selector_items(items);
+        builder
+    }
+
     pub fn new(id: impl Into<SharedString>, items: impl IntoIterator<Item = SelectionItem>) -> Self {
         Self {
             callbacks: Default::default(),
 
+            aria_label: None,
             model: AutocompleteModel {
                 motion: Default::default(),
                 row_limits: crate::theme::stylesheet::CommonStylesheet::sdk_default()
@@ -191,8 +205,10 @@ impl AutocompleteBuilder {
                 icons: crate::theme::stylesheet::CommonStylesheet::sdk_default().icons.clone(),
                 geometry: crate::theme::stylesheet::AutocompleteGeometry::sdk(),
                 id: id.into(),
-                items: items.into_iter().collect(),
-                placeholder: SharedString::from("Type to filter…"),
+                items: SelectionItems::plain(items),
+                clear_aria_label: None,
+                placeholder: "".into(),
+                no_matches_text: "".into(),
                 enabled: true,
                 debug_status: false,
                 scroll_interaction: crate::interaction::ScrollInteraction::VIEWPORT,
@@ -219,12 +235,31 @@ impl AutocompleteBuilder {
     }
 
     pub fn items(mut self, items: impl IntoIterator<Item = SelectionItem>) -> Self {
-        self.model.items = items.into_iter().collect();
+        self.model.items = SelectionItems::plain(items);
         self
     }
 
-    pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    /// Name the editable field independently of its value and placeholder.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.aria_label = Some(label.into());
+        self
+    }
+
+    /// Name the clear button when it is visible.
+    pub fn clear_aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.model.clear_aria_label = Some(label.into());
+        self
+    }
+
+    /// Hint for the empty input. Defaults to empty.
+    pub fn placeholder(mut self, placeholder: impl Into<UiText>) -> Self {
         self.model.placeholder = placeholder.into();
+        self
+    }
+
+    /// Show this message for an unmatched query. Omit it to hide the popup when there are no matches.
+    pub fn no_matches_text(mut self, text: impl Into<UiText>) -> Self {
+        self.model.no_matches_text = text.into();
         self
     }
 

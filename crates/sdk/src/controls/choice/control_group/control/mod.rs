@@ -126,6 +126,16 @@ where
             item_state_override: None,
         }
     }
+    /// Current item records in logical order, independent of the displayed direction.
+    pub fn items(&self) -> &[T] {
+        &self.model.items
+    }
+
+    /// Current orientation, including updates made after the group was created.
+    pub fn layout(&self) -> super::model::ControlGroupLayout {
+        self.model.layout
+    }
+
     pub fn selected_ids(&self) -> &[SharedString] {
         self.model.effective_selected_ids()
     }

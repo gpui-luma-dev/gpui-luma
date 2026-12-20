@@ -5,8 +5,7 @@
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, Context, Entity, FontWeight, Hsla, Render, Subscription, Window, div, hsla, prelude::*, px, rgb,
-    transparent_black,
+    AnyElement, Context, Entity, Hsla, Render, Subscription, Window, div, hsla, prelude::*, px, rgb, transparent_black,
 };
 use xgpui_luma_color::color_field::{CircleDomain, ColorFieldEvent, ColorFieldState, HslWheelModel};
 use xgpui_luma_color::color_ring::{
@@ -17,19 +16,20 @@ use xgpui_luma_color::composition::ColorCompositionSync;
 use xgpui_luma::controls::selector::{Selector, SelectorEvent, SelectorItem};
 use xgpui_luma::controls::slider::SliderControl;
 use xgpui_luma::controls::textfield::{TextField, TextFieldEvent};
-use xgpui_luma::vstack;
+use xgpui_luma::{form_field, vstack};
+use xgpui_luma::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
+use xgpui_luma_l10n::Message;
 use xgpui_luma_look_radix as radix;
-use crate::theme::{Look, ColorVizLookExt, TypographyExt, TextSize};
+use crate::language::messages::*;
+use crate::theme::{Look, ColorVizLookExt};
 
 use super::super::color_exposition_common::{composition_demo_card_width, format_hsl_label};
 
 const COMPONENT_GAP_PX: f32 = 20.0;
 const ROW_GAP_PX: f32 = 12.0;
 const COLOR_SWATCH_SIZE: f32 = 48.0;
-const MIN_COLOR_INPUT_WIDTH: f32 = 152.0;
-const MIN_SELECTOR_WIDTH: f32 = 158.0;
-const COLOR_LABEL_RESERVE: f32 = 40.0;
-const COMBINATION_LABEL_RESERVE: f32 = 88.0;
+// Keep the existing wheel and palette width independent of translated caption lengths.
+const FORM_WIDTH: f32 = 264.0;
 
 pub struct ColorHarmoniesDemo {
     look: Arc<Look>,
@@ -58,15 +58,9 @@ struct ColorHarmoniesMetrics {
 }
 
 impl ColorHarmoniesMetrics {
-    fn form_content_width() -> f32 {
-        let color_row_width = COLOR_LABEL_RESERVE + ROW_GAP_PX + COLOR_SWATCH_SIZE + ROW_GAP_PX + MIN_COLOR_INPUT_WIDTH;
-        let combination_row_width = COMBINATION_LABEL_RESERVE + ROW_GAP_PX + MIN_SELECTOR_WIDTH;
-        color_row_width.max(combination_row_width)
-    }
-
     fn new() -> Self {
         let mut metrics = Self::proportional();
-        let content_width = Self::form_content_width();
+        let content_width = FORM_WIDTH;
         let wheel_block = metrics.ring_size + metrics.ring_canvas_padding;
         if wheel_block < content_width {
             metrics.ring_size += content_width - wheel_block;
@@ -101,7 +95,7 @@ impl ColorHarmoniesMetrics {
     }
 
     fn content_width(self) -> f32 {
-        (self.ring_size + self.ring_canvas_padding).max(Self::form_content_width())
+        (self.ring_size + self.ring_canvas_padding).max(FORM_WIDTH)
     }
 
     fn palette_swatch_diameter(self, swatch_count: usize) -> f32 {
@@ -156,15 +150,16 @@ impl ColorHarmoniesDemo {
         let lightness_ring = lightness_builder.spawn(cx);
         let harmony_menu = radix::Selector::new("controls-doc-color-harmonies-harmony")
             .look(look.as_ref())
-            .label("Combination")
             .size(radix::ButtonSize::Two)
+            .aria_label(msg_harmony_combination())
             .items(color_combination_items())
             .selected_id(ColorCombination::Tetradic.id())
             .spawn(cx);
         let color_input = radix::TextField::new("controls-doc-color-harmonies-input")
             .look(look.as_ref())
             .value(format_hsl_input(color))
-            .placeholder("hsl(120 50% 40%) or #006081")
+            .aria_label(msg_harmony_base())
+            .placeholder(msg_harmony_example())
             .size(radix::TextFieldSize::Two)
             .full_width(true)
             .spawn(cx);
@@ -288,26 +283,18 @@ impl ColorHarmoniesDemo {
 }
 
 impl Render for ColorHarmoniesDemo {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl gpui::IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
         let color = self.color;
         let swatches = self.selected_combination.palette(color);
         let harmony_points = harmony_points_from_swatches(&swatches);
-        let look = &self.look;
-        let title_text = look.chrome().title_text;
-        let border = look.chrome().border;
-        let metrics = self.metrics;
-        let label_text_size = TextSize::Base;
-
         render_combinations_body(
-            look,
-            title_text,
-            border,
-            label_text_size,
+            self.look.chrome(),
+            ReadingDirection::of(cx),
+            self.metrics,
             self.lightness_ring.clone(),
             self.wheel.clone(),
             self.color_input.clone(),
             self.harmony_menu.clone(),
-            metrics,
             color,
             harmony_points,
             swatches,
@@ -354,15 +341,15 @@ impl ColorCombination {
         }
     }
 
-    fn label(self) -> &'static str {
+    fn label(self) -> Message<'static> {
         match self {
-            Self::Monochromatic => "Monochromatic",
-            Self::Complementary => "Complementary",
-            Self::Analogous => "Analogous",
-            Self::Triadic => "Triadic",
-            Self::Tetradic => "Tetradic",
-            Self::Pentadic => "Pentadic",
-            Self::Hexadic => "Hexadic",
+            Self::Monochromatic => msg_harmony_monochromatic(),
+            Self::Complementary => msg_harmony_complementary(),
+            Self::Analogous => msg_harmony_analogous(),
+            Self::Triadic => msg_harmony_triadic(),
+            Self::Tetradic => msg_harmony_tetradic(),
+            Self::Pentadic => msg_harmony_pentadic(),
+            Self::Hexadic => msg_harmony_hexadic(),
         }
     }
 
@@ -520,19 +507,36 @@ fn render_combo_wheel_layer(
 }
 
 fn render_combinations_body(
-    look: &Look,
-    title_text: Hsla,
-    border: Hsla,
-    label_text_size: TextSize,
+    chrome: xgpui_luma::theme::LumaChrome,
+    direction: LayoutDirection,
+    metrics: ColorHarmoniesMetrics,
     lightness_ring: Entity<SliderControl>,
     wheel: Entity<ColorFieldState>,
     color_input: TextField,
     harmony_menu: Entity<Selector>,
-    metrics: ColorHarmoniesMetrics,
     color: Hsla,
     harmony_points: Vec<CombinationSwatch>,
     swatches: Vec<CombinationSwatch>,
 ) -> AnyElement {
+    let border = chrome.border;
+    let color_row = div()
+        .debug_selector(|| "harmony-color-row".into())
+        .w_full()
+        .flex()
+        .when(direction == LayoutDirection::RightToLeft, |row| row.flex_row_reverse())
+        .items_center()
+        .gap(px(ROW_GAP_PX))
+        .child(
+            div()
+                .debug_selector(|| "harmony-base-swatch".into())
+                .flex_shrink_0()
+                .size(px(COLOR_SWATCH_SIZE))
+                .rounded_full()
+                .border_1()
+                .border_color(border)
+                .bg(color),
+        )
+        .child(div().flex_1().min_w(px(0.)).child(color_input));
     vstack! {
         gap=COMPONENT_GAP_PX align=start;
         div()
@@ -561,8 +565,8 @@ fn render_combinations_body(
                             .child(render_combo_wheel_layer(wheel, harmony_points, metrics, border)),
                     ),
             ),
-        render_color_field_row(look, title_text, label_text_size, border, color, color_input),
-        render_combination_field_row(look, title_text, label_text_size, harmony_menu),
+        form_field!(msg_harmony_base(), chrome; color_row).w_full().debug_selector(|| "harmony-base-field".into()),
+        form_field!(msg_harmony_combination(), chrome; harmony_menu).w_full(),
         render_palette_swatches(border, metrics, swatches),
     }
     .w_full()
@@ -594,59 +598,6 @@ fn render_palette_swatches(
                 .into_any_element()
         }))
         .into_any_element()
-}
-
-fn render_color_field_row(
-    look: &Look,
-    title_text: Hsla,
-    label_text_size: TextSize,
-    border: Hsla,
-    color: Hsla,
-    color_input: TextField,
-) -> AnyElement {
-    div()
-        .w_full()
-        .flex()
-        .items_center()
-        .gap(px(ROW_GAP_PX))
-        .child(field_label(look, "Color", title_text, label_text_size))
-        .child(
-            div()
-                .flex_shrink_0()
-                .size(px(COLOR_SWATCH_SIZE))
-                .rounded_full()
-                .border_1()
-                .border_color(border)
-                .bg(color),
-        )
-        .child(div().w(px(MIN_COLOR_INPUT_WIDTH)).child(color_input))
-        .into_any_element()
-}
-
-fn render_combination_field_row(
-    look: &Look,
-    title_text: Hsla,
-    label_text_size: TextSize,
-    harmony_menu: Entity<Selector>,
-) -> AnyElement {
-    div()
-        .w_full()
-        .flex()
-        .items_center()
-        .gap(px(ROW_GAP_PX))
-        .child(field_label(look, "Combination", title_text, label_text_size))
-        .child(div().w(px(MIN_SELECTOR_WIDTH)).child(harmony_menu))
-        .into_any_element()
-}
-
-fn field_label(look: &Look, label: &'static str, color: Hsla, text_size: TextSize) -> gpui::Div {
-    div()
-        .flex_shrink_0()
-        .typography_style(look.typography_scale(text_size))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(color)
-        .whitespace_nowrap()
-        .child(label)
 }
 
 fn parse_color_input(value: &str) -> Option<Hsla> {

@@ -112,6 +112,21 @@ python3 apps/xgpui-lab/scripts/lab_snapshots.py compare target/lab-snapshots/bef
 </table></div>
 <p>The inspector is read-only and has no per-control code: it is built from what the style resolver reports.</p>
 </section>
+
+<section id="language"><h2>Language and accessibility</h2>
+<p>Run <code>just app-lab</code>. In <strong>Control Workshop</strong>, change <strong>Language</strong> between English and <span dir="rtl" lang="ar">العربية</span>. Use <strong>Design</strong> for content and placement options and <strong>Test</strong> for interaction. The language picker updates the examples across workspaces.</p>
+<div class="event-table"><table>
+<thead><tr><th scope="col">Workspace</th><th scope="col">Try this</th><th scope="col">Check</th></tr></thead>
+<tbody>
+<tr><th scope="row">Checkbox</th><td>Choose Label + description. Compare a direction map and a fixed side. Then try No label.</td><td>The title and description move together. The checked value survives a language change. No label still has an accessible name.</td></tr>
+<tr><th scope="row">Selector</th><td>Set the chevron and checkmark independently. Select an option with a description.</td><td>The popup shows both lines. The trigger shows the selected title in the current language.</td></tr>
+<tr><th scope="row">Popup Menu</th><td>Focus a submenu parent and use Right in English or Left in Arabic.</td><td>The opposite arrow returns to the parent. Escape closes the submenu first.</td></tr>
+<tr><th scope="row">Text Field and Text Area</th><td>Enter <bdi>Order 42 — مرحبا — café</bdi> in the SDK and Parley editors. Change language and select across scripts.</td><td>The prompt and name update. Your text remains editable. Use the default Parley backend for full bidi layout.</td></tr>
+<tr><th scope="row">Paging Table</th><td>Compare Automatic and Manual page sizing. Toggle Selection summary.</td><td>The page fits the viewport in Automatic. Manual restores the page-size picker. The summary reports selection across pages.</td></tr>
+<tr><th scope="row">Dialog</th><td>Switch languages inside an open modal or modeless dialog. Compare Start and Left.</td><td>Start follows reading direction. Left remains physical. The panel fits the translated content.</td></tr>
+</tbody></table></div>
+<p>Continue with the <a href="localization.html">Fluent example</a> or the <a href="accessibility.html#test">native screen reader checklist</a>. To compare platform text layout, launch <code>just app-lab-nativetext</code>.</p>
+</section>
 <section id="other"><h2>Other modes</h2>
 <div class="event-table"><table>
 <thead><tr><th>Option</th><th>Effect</th></tr></thead>
@@ -136,7 +151,7 @@ python3 apps/xgpui-lab/scripts/lab_snapshots.py compare target/lab-snapshots/bef
 </tbody></table></div>
 </section>
 <footer data-site-footer></footer></main>
-<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#what">What it does</a><a href="#run">Run it</a><a href="#open">Start on a page</a><a href="#capture">Capture a page</a><a href="#snapshots">Regression snapshots</a><a href="#workshop">Control Workshop</a><a href="#other">Other modes</a><a href="#source">Where things live</a></nav>
+<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#what">What it does</a><a href="#run">Run it</a><a href="#open">Start on a page</a><a href="#capture">Capture a page</a><a href="#snapshots">Regression snapshots</a><a href="#workshop">Control Workshop</a><a href="#language">Language and accessibility</a><a href="#other">Other modes</a><a href="#source">Where things live</a></nav>
 </div>
 </body>
 </html>

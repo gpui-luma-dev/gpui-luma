@@ -10,8 +10,8 @@ use gpui::{
 
 use crate::controls::scrollbar::{Scrollbar, ScrollbarTemplate};
 
-use super::model::{ScrollbarAutoHideActivate, ScrollbarPlacement, ScrollbarVisibility};
-use super::template::{notify_host, scrollbar_chrome_visible, viewport_right_inset, wake_on_move};
+use super::model::{ScrollbarAutoHideActivate, ScrollbarPlacement, ScrollbarSide, ScrollbarVisibility};
+use super::template::{notify_host, scrollbar_chrome_visible, viewport_inset, wake_on_move};
 
 type ScrollWheelHandler = Box<dyn Fn(&ScrollEvent, &mut Window, &mut App) + 'static>;
 
@@ -26,6 +26,7 @@ pub struct ScrollContainer {
     pending_smooth: Rc<Cell<Option<f32>>>,
     scrollbar: Entity<Scrollbar>,
     scrollbar_width: Pixels,
+    side: ScrollbarSide,
     placement: ScrollbarPlacement,
     visibility: ScrollbarVisibility,
     auto_hide_activate: ScrollbarAutoHideActivate,
@@ -55,6 +56,7 @@ impl ScrollContainer {
             pending_smooth: Rc::default(),
             scrollbar,
             scrollbar_width: px(crate::theme::stylesheet::SharedGeometry::sdk().scrollbar_width),
+            side: ScrollbarSide::default(),
             placement: ScrollbarPlacement::Inset,
             visibility: ScrollbarVisibility::AlwaysVisible,
             auto_hide_activate: ScrollbarAutoHideActivate::HoverOrMove,
@@ -133,6 +135,12 @@ impl ScrollContainer {
         let mut current = self.policy.get();
         current.focus_scope = policy;
         self.policy.set(current);
+    }
+
+    /// Place the bar and any reserved gutter together. Defaults to reading end.
+    pub fn scrollbar_side(mut self, side: ScrollbarSide) -> Self {
+        self.side = side;
+        self
     }
 
     pub fn placement(mut self, placement: ScrollbarPlacement) -> Self {
@@ -297,7 +305,7 @@ impl ScrollContainer {
         accepts_wheel: bool,
     ) -> Stateful<gpui::Div> {
         let scrollable = self.scroll_handle.max_offset().y.as_f32() > 0.5;
-        let viewport_right = viewport_right_inset(scrollable, self.placement, self.visibility, self.scrollbar_width);
+        let inset = viewport_inset(scrollable, self.placement, self.visibility, self.scrollbar_width);
         let scroll_handle = self.scroll_handle.clone();
         let last_max_scroll = self.last_max_scroll.clone();
         let host_view = self.host_view.clone();
@@ -349,8 +357,6 @@ impl ScrollContainer {
             .absolute()
             .top(px(0.0))
             .bottom(px(0.0))
-            .left(px(0.0))
-            .right(viewport_right)
             .overflow_hidden()
             .scrollbar_width(px(0.0))
             .track_scroll(&self.scroll_handle)
@@ -436,19 +442,42 @@ impl ScrollContainer {
             });
         }
 
-        root.child(viewport).when(show_scrollbar, |root| {
-            root.child(
-                div()
-                    .absolute()
-                    .top(px(0.0))
-                    .right(px(0.0))
-                    .bottom(px(0.0))
-                    .w(self.scrollbar_width)
-                    .flex()
-                    .justify_center()
-                    .child(self.scrollbar.clone()),
-            )
+        root.child(ScrollLayout {
+            side: self.side,
+            viewport,
+            inset,
+            width: self.scrollbar_width,
+            scrollbar: show_scrollbar.then(|| self.scrollbar.clone()),
         })
+    }
+}
+
+// The public render helpers build a Div without an App. Resolve the current
+// language at layout time, sharing one edge between the viewport and bar.
+#[derive(IntoElement)]
+struct ScrollLayout {
+    side: ScrollbarSide,
+    viewport: Stateful<gpui::Div>,
+    inset: Pixels,
+    width: Pixels,
+    scrollbar: Option<Entity<Scrollbar>>,
+}
+
+impl gpui::RenderOnce for ScrollLayout {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let left = self.side.on_left(cx);
+        let (start, end) = if left {
+            (self.inset, px(0.))
+        } else {
+            (px(0.), self.inset)
+        };
+        div().relative().size_full().child(self.viewport.left(start).right(end)).when_some(
+            self.scrollbar,
+            |root, bar| {
+                let track = div().absolute().top_0().bottom_0().w(self.width).flex().justify_center().child(bar);
+                root.child(if left { track.left_0() } else { track.right_0() })
+            },
+        )
     }
 }
 

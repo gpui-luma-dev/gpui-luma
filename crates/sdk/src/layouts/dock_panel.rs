@@ -1,4 +1,38 @@
-use gpui::{AnyElement, Div, IntoElement, div, px, prelude::*};
+use gpui::{AnyElement, App, Div, IntoElement, RenderOnce, Window, div, px, prelude::*};
+use crate::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
+
+/// A logical or physical docking edge.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DockSide {
+    /// Left in LTR, right in RTL.
+    Start,
+    /// Right in LTR, left in RTL.
+    End,
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+impl DockSide {
+    /// Resolve the physical edge for the current language.
+    pub fn resolve(self, cx: &App) -> Self {
+        match (self, ReadingDirection::of(cx)) {
+            (Self::Start, LayoutDirection::LeftToRight) | (Self::End, LayoutDirection::RightToLeft) => Self::Left,
+            (Self::Start, LayoutDirection::RightToLeft) | (Self::End, LayoutDirection::LeftToRight) => Self::Right,
+            _ => self,
+        }
+    }
+
+    /// Convert a physical splitter displacement to a change in this pane's width or height.
+    pub fn resize_delta(self, total_delta: f32, cx: &App) -> f32 {
+        if matches!(self.resolve(cx), Self::Right | Self::Bottom) {
+            -total_delta
+        } else {
+            total_delta
+        }
+    }
+}
 
 /// A lightweight edge-docked layout primitive inspired by WPF's `DockPanel`.
 ///
@@ -10,14 +44,6 @@ use gpui::{AnyElement, Div, IntoElement, div, px, prelude::*};
 /// The resulting layout fills its parent (`size_full`) and applies the
 /// `min_w(0)` / `min_h(0)` constraints needed for scrollable or clipped
 /// remainder content inside flex containers.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum DockSide {
-    Top,
-    Bottom,
-    Left,
-    Right,
-}
-
 pub struct DockPanel {
     children: Vec<(Option<DockSide>, AnyElement)>,
     last_child_fill: bool,
@@ -40,6 +66,18 @@ impl DockPanel {
 
     pub fn bottom(mut self, element: impl IntoElement) -> Self {
         self.children.push((Some(DockSide::Bottom), element.into_any_element()));
+        self
+    }
+
+    /// Dock at reading start, following live language changes.
+    pub fn start(mut self, element: impl IntoElement) -> Self {
+        self.children.push((Some(DockSide::Start), element.into_any_element()));
+        self
+    }
+
+    /// Dock at reading end, following live language changes.
+    pub fn end(mut self, element: impl IntoElement) -> Self {
+        self.children.push((Some(DockSide::End), element.into_any_element()));
         self
     }
 
@@ -102,8 +140,33 @@ impl IntoElement for DockPanel {
     }
 }
 
+// DockPanel::build and IntoElement have no App. Defer logical rows until GPUI
+// supplies it, keeping the same child order and identities on either side.
+#[derive(IntoElement)]
+struct LogicalRow {
+    side: DockSide,
+    pane: AnyElement,
+    rest: AnyElement,
+}
+
+impl RenderOnce for LogicalRow {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        div()
+            .size_full()
+            .min_w_0()
+            .min_h_0()
+            .flex()
+            .when(self.side.resolve(cx) == DockSide::Right, |row| row.flex_row_reverse())
+            .child(self.pane)
+            .child(remainder(self.rest))
+    }
+}
+
 fn dock_child(side: DockSide, element: AnyElement, remainder_content: AnyElement) -> Div {
     match side {
+        DockSide::Start | DockSide::End => {
+            stretch(LogicalRow { side, pane: element, rest: remainder_content }.into_any_element())
+        }
         DockSide::Top => div()
             .size_full()
             .min_w(px(0.0))
@@ -187,5 +250,44 @@ mod tests {
     #[test]
     fn dock_panel_can_disable_last_child_fill() {
         assert!(!DockPanel::new().last_child_fill(false).last_child_fill);
+    }
+    #[cfg(feature = "test-support")]
+    #[test]
+    fn logical_docks_swap_in_place_and_physical_docks_and_fill_stay_put() {
+        use crate::infra::popup_placement::{set_layout_direction, LayoutDirection::*};
+        use gpui::{Context, Render, TestAppContext, Window, prelude::*, px};
+        struct Host;
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let pane =
+                    |id: &'static str, width| div().debug_selector(move || id.into()).w(px(width)).h_full().flex_none();
+                div().w(px(500.)).h(px(120.)).child(crate::dock_panel! {
+                    left:pane("left",20.),
+                    right:pane("right",30.),
+                    start:pane("start",80.),
+                    end:pane("end",80.),
+                    fill:div().debug_selector(||"fill".into()).size_full(),
+                })
+            }
+        }
+        let mut app = TestAppContext::single();
+        let (host, cx) = app.add_window_view(|_, _| Host);
+        for (dir, start, end) in [(LeftToRight, 20., 390.), (RightToLeft, 390., 20.)] {
+            host.update(cx, |_, cx| {
+                set_layout_direction(dir, cx);
+                cx.notify();
+            });
+            cx.run_until_parked();
+            for (id, left, width) in [
+                ("left", 0., 20.),
+                ("right", 470., 30.),
+                ("start", start, 80.),
+                ("end", end, 80.),
+                ("fill", 100., 290.),
+            ] {
+                let bounds = cx.debug_bounds(id).unwrap();
+                assert_eq!((bounds.left(), bounds.size.width), (px(left), px(width)), "{id} {dir:?}");
+            }
+        }
     }
 }

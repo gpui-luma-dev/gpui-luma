@@ -52,6 +52,26 @@ fn record(tree: &Entity<TreeViewControl<()>>, cx: &mut VisualTestContext) -> Rc<
 }
 
 #[test]
+fn accessible_selection_resolves_the_row_by_id_and_rejects_disabled_or_removed_rows() {
+    let mut app = TestAppContext::single();
+    let (tree, cx) = setup(&mut app);
+    cx.run_until_parked();
+    cx.update(|window, app| {
+        tree.update(app, |tree, cx| {
+            tree.select_accessible_row(&"a".into(), window, cx);
+            assert_eq!(tree.active_node_id().map(|id| id.as_ref()), Some("a"));
+            assert!(tree.focus_handle.is_focused(window));
+            for id in ["disabled", "missing"] {
+                tree.select_accessible_row(&id.into(), window, cx);
+            }
+            tree.set_enabled(false, cx);
+            tree.select_accessible_row(&"b".into(), window, cx);
+        })
+    });
+    selected(&tree, cx, &["a"]);
+}
+
+#[test]
 fn row_lookup_tracks_sort_filter_expansion_and_replacement() {
     let mut app = TestAppContext::single();
     let (tree, cx) = setup(&mut app);

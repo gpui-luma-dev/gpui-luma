@@ -47,6 +47,15 @@ pub fn default_linear_progress_template() -> Arc<dyn ProgressTemplate> {
 }
 
 impl ProgressTemplate for LinearProgressTemplate {
+    fn minimum_position(&self, enabled: bool, cx: &App) -> crate::style::lss::InlinePosition {
+        use crate::style::lss::{InlinePosition, Prop};
+        let binding = self.theme.style().reading_direction(crate::infra::label::ReadingDirection::of(cx));
+        super::super::resolve_progress(&binding, enabled)
+            .root()
+            .get(Prop::new("minimum_position"))
+            .unwrap_or(InlinePosition::Left)
+    }
+
     fn render(&self, model: &ProgressRenderModel<'_>, _window: &mut Window, _cx: &mut App) -> Stateful<Div> {
         let look = super::super::resolve_progress(&self.theme.style(), model.enabled);
         let geometry = crate::theme::stylesheet::ProgressGeometry::from_resolved(&look);
@@ -122,7 +131,7 @@ impl ProgressTemplate for LinearProgressTemplate {
                     .w_full()
                     .h(px(cross_extent))
                     .child(track_node)
-                    .child(fill_node)
+                    .child(fill_node.debug_selector(|| "progress-fill".into()))
                     .child(outline_node);
 
                 if model.show_thumb && !model.indeterminate {
@@ -136,7 +145,7 @@ impl ProgressTemplate for LinearProgressTemplate {
                         ProgressDirection::RightToLeft => thumb_node.right(relative(percentage)).mr(px(thumb_offset)),
                         _ => thumb_node,
                     };
-                    root = root.child(thumb_node);
+                    root = root.child(thumb_node.debug_selector(|| "progress-thumb".into()));
                 }
 
                 root
@@ -192,7 +201,7 @@ impl ProgressTemplate for LinearProgressTemplate {
                     .w(px(cross_extent))
                     .h_full()
                     .child(track_node)
-                    .child(fill_node)
+                    .child(fill_node.debug_selector(|| "progress-fill".into()))
                     .child(outline_node);
 
                 if model.show_thumb && !model.indeterminate {
@@ -206,14 +215,18 @@ impl ProgressTemplate for LinearProgressTemplate {
                         ProgressDirection::TopToBottom => thumb_node.top(relative(percentage)).mt(px(thumb_offset)),
                         _ => thumb_node,
                     };
-                    root = root.child(thumb_node);
+                    root = root.child(thumb_node.debug_selector(|| "progress-thumb".into()));
                 }
 
                 root
             }
         };
 
-        apply_template_modifiers(&self.modifiers, root, model)
+        let orientation = match model.direction.orientation() {
+            ProgressOrientation::Horizontal => gpui::Orientation::Horizontal,
+            ProgressOrientation::Vertical => gpui::Orientation::Vertical,
+        };
+        apply_template_modifiers(&self.modifiers, root.aria_orientation(orientation), model)
     }
 }
 
@@ -261,7 +274,7 @@ fn render_horizontal_shimmer(
         .top(px(track_inset))
         .h(px(track_height))
         .overflow_hidden()
-        .child(band(start, fraction, soft))
+        .child(band(start, fraction, soft).debug_selector(|| "progress-shimmer".into()))
         .child(band(start + fraction * geometry.shimmer_mid_offset, fraction * geometry.shimmer_mid_width, mid))
         .child(band(start + fraction * geometry.shimmer_core_offset, fraction * geometry.shimmer_core_width, color))
 }
@@ -301,7 +314,7 @@ fn render_vertical_shimmer(
         .left(px(track_inset))
         .w(px(track_height))
         .overflow_hidden()
-        .child(band(start, fraction, soft))
+        .child(band(start, fraction, soft).debug_selector(|| "progress-shimmer".into()))
         .child(band(start + fraction * geometry.shimmer_mid_offset, fraction * geometry.shimmer_mid_width, mid))
         .child(band(start + fraction * geometry.shimmer_core_offset, fraction * geometry.shimmer_core_width, color))
 }
@@ -317,4 +330,60 @@ fn track_outline(look: &crate::style::lss::Resolved, radius: gpui::Pixels) -> Di
                 .border_color(look.part(crate::style::lss::PartId::new("track")).color("border"))
         },
     )
+}
+
+#[cfg(all(test, feature = "test-support"))]
+mod tests {
+    use super::*;
+    use gpui::{Context, Render, TestAppContext};
+
+    struct Sweep {
+        direction: ProgressDirection,
+        phase: f32,
+    }
+
+    impl Render for Sweep {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let model = ProgressRenderModel {
+                id: &"sweep".into(),
+                range: Default::default(),
+                value: 0.,
+                percentage: 0.,
+                enabled: true,
+                direction: self.direction,
+                show_thumb: true,
+                indeterminate: true,
+                phase: self.phase,
+            };
+            div().size(px(200.)).child(default_linear_progress_template().render(&model, window, cx))
+        }
+    }
+
+    #[test]
+    fn the_shimmer_travels_from_the_minimum_and_hides_the_thumb() {
+        use ProgressDirection::*;
+        for direction in [LeftToRight, RightToLeft, BottomToTop, TopToBottom] {
+            let mut app = TestAppContext::single();
+            let (sweep, cx) = app.add_window_view(|_, _| Sweep { direction, phase: 0.35 });
+            let position = |cx: &mut gpui::VisualTestContext| {
+                cx.run_until_parked();
+                assert!(cx.debug_bounds("progress-thumb").is_none());
+                let band = cx.debug_bounds("progress-shimmer").unwrap();
+                let track = cx.debug_bounds("progress-fill").unwrap();
+                let center = band.center() - track.center();
+                match direction {
+                    LeftToRight => center.x,
+                    RightToLeft => -center.x,
+                    BottomToTop => -center.y,
+                    TopToBottom => center.y,
+                }
+            };
+            assert!(position(cx) < px(0.), "{direction:?}");
+            sweep.update(cx, |sweep, cx| {
+                sweep.phase = 0.65;
+                cx.notify();
+            });
+            assert!(position(cx) > px(0.), "{direction:?}");
+        }
+    }
 }

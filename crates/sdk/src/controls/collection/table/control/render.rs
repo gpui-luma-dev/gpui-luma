@@ -8,6 +8,7 @@ use super::super::row::render_table_row;
 use super::super::styled::{StyledTable, TableRowLayout};
 use crate::style::PartRead;
 use super::TableControl;
+use super::super::accessibility;
 use crate::infra::state::ControlFocusState;
 use crate::theme::{InteractionState, ListRowScale};
 
@@ -48,7 +49,7 @@ where
         let has_header = self.model.grid_header || self.model.header_template.is_some();
         let visible_rows =
             effective_visible_rows(self.model.visible_rows, self.model.scroll_mode, self.model.fill_height);
-        let row_height = visible_row_height(&row_layout, self.model.visible_row_height);
+        let row_height = visible_row_height(&row_layout, self.model.visible_row_height).max(self.page_row_height);
         let body_rows_height = visible_rows
             .map(|count| layout_body_rows_height(count, row_height, row_style.root().number("row_divider_width")));
         let shell_height = visible_rows.map(|count| compute_shell_height(count, row_height, &style, has_header));
@@ -87,7 +88,7 @@ where
 
         let focus = ControlFocusState::from_focus_handle(self.model.enabled, &self.focus_handle, window);
         let enabled = self.model.enabled && self.model.row_is_enabled(item);
-        let selected = self.model.selected_indices.binary_search(&index).is_ok();
+        let is_selected = self.model.selected_indices.binary_search(&index).is_ok();
         let active = self.model.active_index == Some(index);
         let hovered = enabled && self.rows_pointer.is_hovered(&index);
         let pressed = enabled && self.rows_pointer.is_pressed(&index);
@@ -96,7 +97,7 @@ where
             hovered,
             pressed,
             disabled: !enabled && !keyboard_active,
-            selected,
+            selected: is_selected,
             active: keyboard_active,
             focus_visible: keyboard_active && focus.focus_visible,
         };
@@ -132,10 +133,16 @@ where
             layout,
         };
 
+        let label = self.model.label_for_row(item, cx);
+        let row_index = index + usize::from(self.model.grid_header);
         let cells = if !self.model.columns.is_empty() {
-            render_grid_view_cells(&row_model, &self.model.columns, window, cx)
+            render_grid_view_cells(&row_model, &self.model.columns, row_index, window, cx)
         } else {
-            div().flex_1().min_w(px(0.0)).truncate().child(self.model.label_for_row(item)).into_any_element()
+            accessibility::cell(div().w_full(), row_index, 0)
+                .when_some(label.as_ref(), |cell, label| {
+                    cell.child(super::super::column_template::label_content(label, &style, false, cx))
+                })
+                .into_any_element()
         };
 
         let is_custom = self.model.row_template.is_some();
@@ -145,7 +152,12 @@ where
             cells
         };
 
-        let row_height = self.fill_row_height.or(self.model.visible_row_height);
+        // Standard rows can grow past the distributed minimum for descriptions.
+        let row_height = if is_custom || self.model.visible_row_height.is_some() {
+            self.fill_row_height.or(self.model.visible_row_height)
+        } else {
+            None
+        };
         let row = render_table_row(
             self.row_keys
                 .get(index)
@@ -158,20 +170,39 @@ where
             local_index > 0,
             is_custom,
             row_height,
-        )
-        .on_hover(cx.listener(move |this, hovered, _window, cx| {
-            this.handle_item_hover(index, *hovered, cx);
-        }))
-        .on_any_mouse_down(cx.listener(move |this, event, window, cx| {
-            this.handle_item_mouse_down(index, event, window, cx);
-        }))
-        .on_mouse_up(MouseButton::Left, cx.listener(Self::handle_item_mouse_up))
-        .on_mouse_up_out(MouseButton::Left, cx.listener(Self::handle_item_mouse_up))
-        .on_click(cx.listener(move |this, event, _window, cx| {
-            this.handle_item_click(index, event, cx);
-        }));
+        );
+        let row = accessibility::row(row, row_index, is_selected, active, enabled, label.as_ref())
+            .on_hover(cx.listener(move |this, hovered, _window, cx| {
+                this.handle_item_hover(index, *hovered, cx);
+            }))
+            .on_any_mouse_down(cx.listener(move |this, event, window, cx| {
+                this.handle_item_mouse_down(index, event, window, cx);
+            }))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::handle_item_mouse_up))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::handle_item_mouse_up))
+            .when(enabled, |row| {
+                let owner = cx.weak_entity();
+                let key = self.row_keys.get(index).cloned();
+                let click_owner = cx.weak_entity();
+                let click_key = key.clone();
+                row.on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
+                    let _ = click_owner.update(cx, |table, cx| {
+                        table.accessible_row_click(index, click_key.as_ref(), window, cx);
+                    });
+                })
+                .on_a11y_action(gpui::AccessibleAction::ShowContextMenu, move |_, _, cx| {
+                    let _ = owner.update(cx, |table, cx| {
+                        if table.row_keys.get(index) == key.as_ref() {
+                            table.request_row_context(index, cx);
+                        }
+                    });
+                })
+                .on_click(cx.listener(move |this, event, _window, cx| {
+                    this.handle_item_click(index, event, cx);
+                }))
+            });
 
-        let row = self.bind_row_drag(row, index, cx);
+        let row = self.bind_row_drag(row, index, label.map(|label| label.title), cx);
         if let Some(key) = self.row_keys.get(index) {
             #[cfg(any(test, feature = "test-support"))]
             let row = {
@@ -190,6 +221,9 @@ where
     T: 'static,
 {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.column_resize.as_ref().is_some_and(|resize| resize.rtl != super::super::is_rtl(cx)) {
+            self.cancel_column_resize(cx);
+        }
         self.sync_row_measurement_policy();
         if !self.model.enabled && self.focus_handle.contains_focused(window, cx) {
             window.blur(cx);
@@ -240,11 +274,9 @@ where
             .child(list_element)
             .into_any_element();
 
-        let shell = self
-            .model
-            .template
-            .render(&render_model, header, body, window, cx)
-            .track_focus(&self.focus_handle)
+        let shell = self.model.template.render(&render_model, header, body, window, cx);
+        let shell = accessibility::table(shell, &self.model, cx)
+            .when(self.model.enabled, |root| root.track_focus(&self.focus_handle))
             // A preserving table claims the press before GPUI focuses it; see `PointerFocusPolicy::claim_press`.
             .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, window, _| {
                 this.model.pointer_focus.claim_press(window);
@@ -305,19 +337,28 @@ where
                 }
             }));
 
-        let sync_page_size = self.should_sync_page_size_to_viewport();
+        let sync_page_size = self.is_paged() && self.uniform_row_height.is_none();
         let entity = cx.entity();
         let mut root = div().w_full();
         if render_model.shell_height.is_none() {
             root = root.h_full();
         }
-        if sync_page_size || self.uniform_row_height.is_some() {
+        if sync_page_size || self.uniform_row_height.is_some() || self.reveal_active_after_measurement {
             root = root.on_children_prepainted(move |_child_bounds, window, cx| {
                 entity.update(cx, |this, cx| {
                     if sync_page_size {
-                        this.sync_fill_height_page_size(window, cx);
+                        this.sync_page_layout(window, cx);
                     }
                     this.sync_uniform_row_hints(cx);
+                    if std::mem::take(&mut this.reveal_active_after_measurement)
+                        && !this.is_paged()
+                        && let Some(index) = this.model.active_index
+                        && !this.is_active_index_in_viewport(index)
+                    {
+                        this.reveal_row(index);
+                        this.emit_scroll_changed_if_needed(cx);
+                        cx.notify();
+                    }
                 });
             });
         }

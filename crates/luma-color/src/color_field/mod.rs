@@ -8,7 +8,8 @@
 //! without pointer drag events. Focus emits `FocusChanged`; the field's look comes from
 //! `color_field.lss` (#545), where `:focused` rings the thumb in the focus color.
 //! `ColorFieldState::rotation` turns a field's whole picture about its box's center (see `FieldRotation`).
-//! Screen-reader semantics remain a separate follow-up.
+//! A field exposes one accessible group with two adjustable channels. Use `aria_label`,
+//! `axis_labels` and `value_text` to supply localized names and a description of the color.
 
 mod callback;
 pub use callback::ColorFieldEventExt;

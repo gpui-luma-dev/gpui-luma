@@ -5,6 +5,7 @@
 //!
 //! Without a theme the control draws with the SDK's default text field theme.
 use std::sync::Arc;
+use crate::infra::label::UiText;
 
 use gpui::{App, AppContext, Context, Div, Entity, Font, SharedString, Stateful, TextDirection};
 use crate::{
@@ -34,14 +35,14 @@ pub struct ParleyTextFieldBuilder {
     pub(super) rows: Option<usize>,
     pub(super) direction: TextDirection,
     pub(super) value: String,
-    pub(super) placeholder: SharedString,
+    pub(super) placeholder: UiText,
     pub(super) enabled: bool,
     pub(super) overrides: crate::style::lss::Overrides,
     pub(super) options: Options,
     pub(super) scroll_interaction: ScrollInteraction,
     pub(super) pointer_focus: PointerFocusPolicy,
     pub(super) validator: Option<Validator>,
-    pub(super) aria_label: Option<SharedString>,
+    pub(super) aria_label: Option<UiText>,
     modifiers: Vec<TemplateModifier>,
 }
 
@@ -55,7 +56,7 @@ impl ParleyTextFieldBuilder {
             rows: None,
             direction: TextDirection::Auto,
             value: String::new(),
-            placeholder: SharedString::default(),
+            placeholder: UiText::from(""),
             enabled: true,
             overrides: crate::style::lss::Overrides::new(),
             options: Options::default(),
@@ -142,7 +143,7 @@ impl ParleyTextFieldBuilder {
         self
     }
 
-    pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    pub fn placeholder(mut self, placeholder: impl Into<UiText>) -> Self {
         self.placeholder = placeholder.into();
         self
     }
@@ -213,8 +214,7 @@ impl ParleyTextFieldBuilder {
     }
 
     /// The name assistive technology announces for the control (its label).
-    /// Not in the SDK text field yet, which exposes only its role.
-    pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
         self.aria_label = Some(label.into());
         self
     }
@@ -231,11 +231,9 @@ impl ParleyTextFieldBuilder {
         self
     }
 
-    /// Base direction of every line, as `dir` on an HTML input. `Auto` (the
-    /// default) takes each line's first strong character, so an empty or
-    /// digits-only right-to-left field needs `RightToLeft` to start at the
-    /// right. Parley also reorders mixed text by it; the native fallback uses it
-    /// for each line's start edge. Not in the SDK text field.
+    /// Paragraph base direction. Auto follows the first strong character. An empty
+    /// single-line field follows the UI direction. Set an explicit direction for
+    /// neutral content such as digits. Mixed runs require a bidirectional backend.
     pub fn direction(mut self, direction: TextDirection) -> Self {
         self.direction = direction;
         self

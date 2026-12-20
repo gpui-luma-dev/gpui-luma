@@ -18,6 +18,8 @@ pub enum Kind {
     Weight,
     Icon,
     Motion,
+    /// A physical side along a horizontal row.
+    InlinePosition,
 }
 
 impl Kind {
@@ -32,6 +34,7 @@ impl Kind {
             "weight" => Self::Weight,
             "icon" => Self::Icon,
             "motion" => Self::Motion,
+            "inline_position" => Self::InlinePosition,
             _ => return None,
         })
     }
@@ -47,6 +50,7 @@ impl Kind {
             Self::Weight => "weight",
             Self::Icon => "icon",
             Self::Motion => "motion",
+            Self::InlinePosition => "inline_position",
         }
     }
 
@@ -132,6 +136,32 @@ pub enum Motion {
     Spring { stiffness: f32, damping: f32 },
 }
 
+/// A resolved physical side along a horizontal row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InlinePosition {
+    Left,
+    Right,
+}
+
+impl InlinePosition {
+    /// Read the bare names accepted by an `inline_position` property.
+    pub fn parse(name: &str) -> Option<Self> {
+        Some(match name {
+            "left" => Self::Left,
+            "right" => Self::Right,
+            _ => return None,
+        })
+    }
+
+    /// The spelling used in a stylesheet.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Right => "right",
+        }
+    }
+}
+
 /// A resolved value.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
@@ -144,6 +174,7 @@ pub enum Value {
     Str(Arc<str>),
     Icon(Arc<str>),
     Motion(Motion),
+    InlinePosition(InlinePosition),
     /// A bare name passed to a function, such as `hover` in `layer(css.accent, hover)`.
     Symbol(Arc<str>),
     List(Arc<[Value]>),
@@ -161,6 +192,7 @@ impl Value {
             Value::Str(_) => Kind::Font,
             Value::Icon(_) => Kind::Icon,
             Value::Motion(_) => Kind::Motion,
+            Value::InlinePosition(_) => Kind::InlinePosition,
             Value::List(items) if items.iter().all(|v| matches!(v, Value::Shadow(_))) => Kind::Shadow,
             Value::Symbol(_) | Value::List(_) | Value::None => return None,
         })
@@ -175,6 +207,7 @@ impl Value {
             Value::Str(_) => "a string",
             Value::Icon(_) => "an icon",
             Value::Motion(_) => "a motion",
+            Value::InlinePosition(_) => "an inline position",
             Value::Symbol(_) => "a bare name",
             Value::List(_) => "a list",
             Value::None => "none",
@@ -238,6 +271,7 @@ impl Value {
             (Kind::Icon, v @ Value::Icon(_)) => Ok(v),
             (Kind::Icon, Value::Str(s)) => Ok(Value::Icon(s)),
             (Kind::Motion, v @ Value::Motion(_)) => Ok(v),
+            (Kind::InlinePosition, v @ Value::InlinePosition(_)) => Ok(v),
             (_, other) => Err(other),
         }
     }
@@ -281,6 +315,12 @@ impl From<f32> for Value {
 impl From<Color> for Value {
     fn from(c: Color) -> Self {
         Value::Color(c)
+    }
+}
+
+impl From<InlinePosition> for Value {
+    fn from(position: InlinePosition) -> Self {
+        Self::InlinePosition(position)
     }
 }
 

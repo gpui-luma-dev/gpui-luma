@@ -7,10 +7,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{AnyElement, AnyView, App, Context, SharedString, Subscription, Window};
+use gpui::{AnyElement, AnyView, App, Context, SharedString, Subscription, Window, div, prelude::*, px};
 use xgpui_luma::controls::control_group::{
     ControlGroup, ControlGroupItem, ControlGroupItemRenderModel, ControlGroupItemState, ControlGroupItemTemplate,
-    ControlGroupLayout, ControlGroupTemplate, make_control_group_item_template,
+    ControlGroupTemplate, make_control_group_item_template,
 };
 use xgpui_luma::controls::radio_group::{self, RadioGroup, RadioGroupEvent};
 use xgpui_luma::controls::segmented::{StyledSegmented, segmented_template};
@@ -18,7 +18,9 @@ use xgpui_luma::controls::switch::Switch;
 use xgpui_luma::style::lss::Theme;
 use xgpui_luma::style::{StyleBinding, ThemeSource};
 
-use super::group_surface::{self, StillGroup};
+use super::choice_labels::{language_picker, messages::msg_alignment};
+use super::group_surface::{self, AlignmentContent, StillGroup};
+use crate::lab_controls::Choice;
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
 use crate::theme::Look;
@@ -35,11 +37,21 @@ struct Setup {
 }
 
 impl Setup {
-    /// A segment's content; the template draws the segment around it.
-    fn item_template(&self) -> ControlGroupItemTemplate<ControlGroupItem> {
-        let icons = self.icons;
-        make_control_group_item_template(move |item: &ControlGroupItemRenderModel<'_, ControlGroupItem>, _, _| {
-            group_surface::content(item.item, icons)
+    fn items(&self) -> [ControlGroupItem; 3] {
+        let content = if self.icons {
+            AlignmentContent::Icons
+        } else {
+            AlignmentContent::LabelWithDescription
+        };
+        group_surface::alignment_items(content, self.disabled_item)
+    }
+
+    /// Text uses the SDK's default segment. Only icons need custom content.
+    fn item_template(&self) -> Option<ControlGroupItemTemplate<ControlGroupItem>> {
+        self.icons.then(|| {
+            make_control_group_item_template(|item: &ControlGroupItemRenderModel<'_, ControlGroupItem>, _, _| {
+                group_surface::alignment_icon(item.item)
+            })
         })
     }
 }
@@ -62,7 +74,7 @@ fn apply(setup: &Setup, group: &ControlGroup<ControlGroupItem>, cx: &mut App) {
         if let Some(theme) = &setup.theme {
             group.set_template(track_template(theme), cx);
         }
-        group.set_item_template(Some(setup.item_template()), cx);
+        group.set_item_template(setup.item_template(), cx);
         group.set_item_state_override(state_override, cx);
     });
 }
@@ -73,17 +85,19 @@ pub(super) struct SegmentedSurface {
     /// Text · Icons.
     pickers: [ControlGroup<ControlGroupItem>; 1],
     disabled_item: Switch,
+    language: Choice,
 }
 
 impl SegmentedSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let language = language_picker("segmented", look, cx);
         let setup = Rc::new(RefCell::new(Setup::default()));
         let group = radio_group::horizontal("workshop-sdk-segmented")
             .single_required()
-            .items(group_surface::items(false))
+            .aria_label(msg_alignment())
+            .items(setup.borrow().items())
             .selected(SELECTED)
             .template(segmented_template(StyledSegmented::sdk()))
-            .item_template(setup.borrow().item_template())
             .spawn(cx);
         let inner = group.read(cx).inner_group();
         // A change to the setup, put on the live group.
@@ -92,7 +106,7 @@ impl SegmentedSurface {
             Rc::new(move |edit: &dyn Fn(&mut Setup), cx: &mut App| {
                 edit(&mut setup.borrow_mut());
                 let setup = setup.borrow().clone();
-                inner.update(cx, |group, cx| group.set_items(group_surface::items(setup.disabled_item), cx));
+                inner.update(cx, |group, cx| group.set_items(setup.items(), cx));
                 apply(&setup, &inner, cx);
             })
         };
@@ -114,7 +128,7 @@ impl SegmentedSurface {
             group_surface::disabled_item_switch(look, "workshop-surface-segmented-disabled-item", cx, move |on, cx| {
                 change(&|setup| setup.disabled_item = on, cx)
             });
-        Box::new(Self { group, setup, pickers: [content], disabled_item })
+        Box::new(Self { group, setup, pickers: [content], disabled_item, language })
     }
 
     /// The live group, for tests.
@@ -183,7 +197,6 @@ impl SurfaceControl for SegmentedSurface {
             id,
             states,
             disabled_item: setup.disabled_item,
-            layout: ControlGroupLayout::Horizontal,
             live: &live,
             item_template: setup.item_template(),
             template: track_template(theme),
@@ -192,11 +205,20 @@ impl SurfaceControl for SegmentedSurface {
     }
 
     fn options(&self) -> Option<AnyElement> {
-        Some(group_surface::options_row(
-            &self.pickers,
-            "workshop-surface-segmented-disabled-item",
-            &self.disabled_item,
-        ))
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(10.))
+                .child(self.language.clone())
+                .child(group_surface::options_row(
+                    &self.pickers,
+                    "workshop-surface-segmented-disabled-item",
+                    &self.disabled_item,
+                ))
+                .into_any_element(),
+        )
     }
 
     #[cfg(all(test, feature = "test-support"))]
@@ -213,24 +235,96 @@ mod tests {
     use crate::workshop::surface_page::WorkMode;
     use crate::workshop::tests_support::open_surface;
 
+    fn click(cx: &mut gpui::VisualTestContext, id: &'static str) {
+        let at = cx.debug_bounds(id).unwrap_or_else(|| panic!("{id} is drawn")).center();
+        cx.simulate_click(at, gpui::Modifiers::none());
+        cx.run_until_parked();
+    }
+
+    #[test]
+    fn localized_segments_keep_equal_widths_and_follow_visual_navigation() {
+        use xgpui_luma::controls::control_group::ControlGroupItemLike;
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "segmented");
+        let side = cx.update(|_, cx| page.read(cx).side());
+        let (group, language) = cx.update(|_, cx| {
+            let surface = side.read(cx).control_as::<SegmentedSurface>().unwrap();
+            (surface.group(), surface.language.clone())
+        });
+        let segments = |cx: &mut gpui::VisualTestContext| {
+            ["workshop-sdk-segmented-left", "workshop-sdk-segmented-center", "workshop-sdk-segmented-right"]
+                .map(|id| cx.debug_bounds(id).unwrap())
+        };
+        let focus = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|window, cx| group.read(cx).focus_handle(cx).focus(window, cx));
+            cx.run_until_parked();
+        };
+        let [left, center, right] = segments(cx);
+        assert!(left.left() < center.left() && center.left() < right.left());
+        focus(cx);
+        cx.simulate_keystrokes("home right right");
+        cx.run_until_parked();
+        cx.update(|_, cx| language.select(1, cx));
+        cx.run_until_parked();
+        let [rtl_left, rtl_center, rtl_right] = segments(cx);
+        assert!(rtl_left.left() > rtl_center.left() && rtl_center.left() > rtl_right.left());
+        for row in [[left, center, right], [rtl_left, rtl_center, rtl_right]] {
+            for cell in row {
+                assert!(f32::from(cell.size.width - row[1].size.width).abs() <= 1.);
+                assert_eq!(cell.size.height, center.size.height);
+            }
+        }
+        cx.update(|window, cx| {
+            let group = group.read(cx);
+            assert!(group.focus_handle(cx).is_focused(window));
+            assert_eq!(group.active_id(cx).as_deref(), Some("right"));
+            assert_eq!(group.selected_id(cx).as_deref(), Some("center"));
+            let item = &group.inner_group().read(cx).items()[0];
+            let label = item.resolve_label(cx);
+            assert_eq!(label.title, "يسار");
+            assert_eq!(label.description.as_deref(), Some("محاذاة النص إلى اليسار"));
+        });
+        for (key, expected) in [("right", "center"), ("left", "right"), ("home", "left"), ("end", "right")] {
+            cx.simulate_keystrokes(key);
+            cx.run_until_parked();
+            cx.update(|_, cx| assert_eq!(group.read(cx).active_id(cx).as_deref(), Some(expected)));
+        }
+        cx.simulate_keystrokes("home space");
+        cx.run_until_parked();
+        click(cx, "workshop-surface-segmented-content-icons");
+        click(cx, "workshop-surface-segmented-disabled-item");
+        focus(cx);
+        cx.simulate_keystrokes("home right");
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let group = group.read(cx);
+            assert_eq!(group.active_id(cx).as_deref(), Some("center"), "wrap past disabled right");
+            assert_eq!(group.selected_id(cx).as_deref(), Some("left"));
+            assert_eq!(group.inner_group().read(cx).items()[0].accessible_name(cx).as_deref(), Some("يسار"));
+        });
+        cx.update(|_, cx| language.select(0, cx));
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let group = group.read(cx);
+            assert_eq!(group.inner_group().read(cx).items()[0].accessible_name(cx).as_deref(), Some("Left"));
+            assert_eq!(group.selected_id(cx).as_deref(), Some("left"));
+        });
+        assert!(segments(cx)[0].left() < segments(cx)[2].left());
+    }
+
     #[test]
     fn the_segmented_page_shows_the_groups_states_and_options() {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "segmented");
         let side = cx.update(|_, cx| page.read(cx).side());
         let group = cx.update(|_, cx| side.read(cx).control_as::<SegmentedSurface>().expect("segmented").group());
-        let click = |cx: &mut gpui::VisualTestContext, id: &'static str| {
-            let at = cx.debug_bounds(id).unwrap_or_else(|| panic!("{id} is drawn")).center();
-            cx.simulate_click(at, gpui::Modifiers::none());
-            cx.run_until_parked();
-        };
 
         // The matrix is the group's states only, though the file also styles single segments.
         let (columns, rows) = cx.update(|_, cx| side.read(cx).matrix_labels());
         assert_eq!(columns, ["—", ":disabled"]);
         assert_eq!(rows.len(), 2, "unfocused and focused: {rows:?}");
 
-        click(cx, "group-item-left");
+        click(cx, "workshop-sdk-segmented-left");
         cx.update(|_, cx| assert_eq!(group.read(cx).selected_id(cx).as_deref(), Some("left")));
         cx.update(|window, cx| group.read(cx).focus_handle(cx).focus(window, cx));
         cx.run_until_parked();

@@ -391,6 +391,7 @@ fn radio_group_layout_comes_from_the_look_lss() {
 /// Radix draws gray `:disabled` colors and does not fade, so they are never see-through (#413).
 #[test]
 fn disabled_controls_draw_colors_without_fading() {
+    use xgpui_luma::style::lss::props::OPACITY;
     let theme = Look::built_in().style_theme();
     for control in [
         "button",
@@ -410,6 +411,7 @@ fn disabled_controls_draw_colors_without_fading() {
         "context_menu",
         "radio_group",
         "floating_menu",
+        "listbox",
         "tree_view",
         "accordion",
         "table",
@@ -419,8 +421,14 @@ fn disabled_controls_draw_colors_without_fading() {
         let key = theme.key_named(control, &[], &["disabled"]).expect("key");
         let resolved = theme.resolve(&key);
         for part in resolved.parts() {
-            let opacity = resolved.part(part).get(xgpui_luma::style::lss::props::OPACITY);
-            assert!(opacity.is_none_or(|value| value >= 1.0), "{control} {part:?}: {opacity:?}");
+            let opacity = resolved.part(part).get(OPACITY);
+            if part == PartId::new("description") {
+                // Supporting text is muted at rest. Disabling it must not add another fade.
+                let rest = theme.resolve(&theme.key_named(control, &[], &[]).expect("resting key"));
+                assert_eq!(opacity, rest.part(part).get(OPACITY), "{control} description");
+            } else {
+                assert!(opacity.is_none_or(|value| value >= 1.0), "{control} {part:?}: {opacity:?}");
+            }
         }
     }
 }

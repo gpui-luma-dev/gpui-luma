@@ -59,9 +59,13 @@ impl ComboBoxPanelTemplate for DefaultComboBoxPanelTemplate {
     fn render(&self, model: ComboBoxPanelRenderModel<'_>, _cx: &mut App) -> AnyElement {
         let style = crate::controls::floating_menu::MenuStyle::resolve(&model.popup_menu);
         let window_margin = crate::controls::selector_list::selector_panel_placement(&model.popup_menu).window_margin;
+        let surface = |id| {
+            style.surface(div().id((model.id.clone(), id))).when(!model.open, |panel| {
+                panel.role(gpui::Role::Group).a11y_synthetic_children(|tree| tree.parent_node().set_hidden())
+            })
+        };
         if let (Some(bounds), Some(placement)) = (model.popup_bounds, model.popup_placement) {
-            let panel = style
-                .surface(div().id((model.id.clone(), 1usize)))
+            let panel = surface(1usize)
                 .w(bounds.size.width)
                 .overflow_hidden()
                 .block_mouse_except_scroll()
@@ -69,8 +73,7 @@ impl ComboBoxPanelTemplate for DefaultComboBoxPanelTemplate {
             return anchored_popup(&placement, px(window_margin), panel).into_any_element();
         }
 
-        style
-            .surface(div().id((model.id.clone(), 0usize)))
+        surface(0usize)
             .w_full()
             .overflow_hidden()
             .block_mouse_except_scroll()

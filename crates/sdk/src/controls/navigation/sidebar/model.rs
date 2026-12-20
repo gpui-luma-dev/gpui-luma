@@ -4,6 +4,7 @@ crate::motion_profile!(SidebarMotion => sidebar {
     popup: crate::motion::PresenceMotion,
 });
 
+use crate::infra::label::{Label, UiText};
 use std::sync::Arc;
 
 use gpui::{AppContext, Entity, SharedString};
@@ -19,11 +20,11 @@ use crate::controls::scrollbar::{ScrollbarTemplate, default_scrollbar_template};
 #[derive(Clone)]
 pub struct SidebarMenuItemModel {
     pub(crate) id: SharedString,
-    pub(crate) label: SharedString,
+    pub(crate) label: Label,
     pub(crate) tooltip: Option<crate::controls::tooltip::Tooltip>,
     pub(crate) icon: Option<LucideIcon>,
-    pub(crate) badge: Option<SharedString>,
-    pub(crate) action_label: Option<SharedString>,
+    pub(crate) badge: Option<UiText>,
+    pub(crate) action_label: Option<UiText>,
     pub(crate) active: bool,
     pub(crate) disabled: bool,
     pub(crate) draggable: bool,
@@ -42,15 +43,15 @@ pub struct SidebarMenuModel {
 #[derive(Clone)]
 pub struct SidebarGroupModel {
     pub(crate) id: Option<SharedString>,
-    pub(crate) label: Option<SharedString>,
-    pub(crate) action_label: Option<SharedString>,
+    pub(crate) label: Option<UiText>,
+    pub(crate) action_label: Option<UiText>,
     pub(crate) menu: Option<SidebarMenuModel>,
 }
 
 #[derive(Clone)]
 pub struct SidebarHeaderModel {
-    pub(crate) title: Option<SharedString>,
-    pub(crate) subtitle: Option<SharedString>,
+    pub(crate) title: Option<UiText>,
+    pub(crate) subtitle: Option<UiText>,
 }
 
 #[derive(Clone)]
@@ -81,6 +82,7 @@ pub struct SidebarControlModel {
     pub(crate) enabled: bool,
     pub(crate) motion_enabled: bool,
     pub(crate) rail_dismiss: crate::infra::popup_dismiss::PopupDismiss,
+    pub(crate) aria_label: Option<UiText>,
     pub(crate) selected_id: Option<SharedString>,
     pub(crate) drag_drop: Option<super::SidebarDragDrop>,
     pub(crate) sidebar: Option<SidebarPanelModel>,
@@ -107,7 +109,7 @@ pub struct SidebarMenuItemBuilder {
 }
 
 impl SidebarMenuItemBuilder {
-    pub fn new(id: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
+    pub fn new(id: impl Into<SharedString>, label: impl Into<Label>) -> Self {
         let id = id.into();
         Self {
             model: SidebarMenuItemModel {
@@ -128,7 +130,7 @@ impl SidebarMenuItemBuilder {
     }
 
     /// Attach help to this navigation item in either sidebar presentation.
-    pub fn help(self, text: impl Into<SharedString>) -> Self {
+    pub fn help(self, text: impl Into<crate::infra::label::UiText>) -> Self {
         self.tooltip(crate::controls::tooltip::Tooltip::new(text))
     }
 
@@ -143,12 +145,14 @@ impl SidebarMenuItemBuilder {
         self
     }
 
-    pub fn badge(mut self, badge: impl Into<SharedString>) -> Self {
+    /// Retain literal or localized badge text for the panel template.
+    pub fn badge(mut self, badge: impl Into<UiText>) -> Self {
         self.model.badge = Some(badge.into());
         self
     }
 
-    pub fn action(mut self, label: impl Into<SharedString>) -> Self {
+    /// Retain a literal or localized action label for the panel template.
+    pub fn action(mut self, label: impl Into<UiText>) -> Self {
         self.model.action_label = Some(label.into());
         self
     }
@@ -245,12 +249,13 @@ impl SidebarGroupBuilder {
         Self { model: SidebarGroupModel { id: None, label: None, action_label: None, menu: None } }
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn label(mut self, label: impl Into<UiText>) -> Self {
         self.model.label = Some(label.into());
         self
     }
 
-    pub fn action(mut self, label: impl Into<SharedString>) -> Self {
+    /// Retain a literal or localized action label for the panel template.
+    pub fn action(mut self, label: impl Into<UiText>) -> Self {
         self.model.action_label = Some(label.into());
         self
     }
@@ -280,12 +285,12 @@ impl SidebarHeaderBuilder {
         Self { model: SidebarHeaderModel { title: None, subtitle: None } }
     }
 
-    pub fn title(mut self, title: impl Into<SharedString>) -> Self {
+    pub fn title(mut self, title: impl Into<UiText>) -> Self {
         self.model.title = Some(title.into());
         self
     }
 
-    pub fn subtitle(mut self, subtitle: impl Into<SharedString>) -> Self {
+    pub fn subtitle(mut self, subtitle: impl Into<UiText>) -> Self {
         self.model.subtitle = Some(subtitle.into());
         self
     }
@@ -683,6 +688,7 @@ impl SidebarControlBuilder {
                 enabled: true,
                 motion_enabled: true,
                 rail_dismiss: crate::infra::popup_dismiss::PopupDismiss::CLICK_OUTSIDE,
+                aria_label: None,
                 selected_id: None,
                 drag_drop: None,
                 sidebar: None,
@@ -721,6 +727,12 @@ impl SidebarControlBuilder {
 
     pub fn motion_enabled(mut self, motion_enabled: bool) -> Self {
         self.model.motion_enabled = motion_enabled;
+        self
+    }
+
+    /// Localized name of the navigation region. Defaults to the header title.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(label.into());
         self
     }
 
@@ -836,7 +848,9 @@ pub(crate) fn panel_to_nav_nodes(panel: &SidebarPanelModel) -> (Vec<NavNode>, Ve
             if let Some(label) = &group.label {
                 let section_id =
                     group.id.clone().unwrap_or_else(|| SharedString::from(format!("{}-group-{group_index}", panel.id)));
-                main_nodes.push(NavNode::section(section_id, label.clone()));
+                let mut section = NavNode::section(section_id, label.clone());
+                section.action_label = group.action_label.clone();
+                main_nodes.push(section);
             }
             if let Some(menu) = &group.menu {
                 main_nodes.extend(menu.items.iter().map(menu_item_to_nav_node));
@@ -858,6 +872,8 @@ fn menu_item_to_nav_node(item: &SidebarMenuItemModel) -> NavNode {
 
     node.branch = item.branch;
     node.tooltip = item.tooltip.clone();
+    node.badge = item.badge.clone();
+    node.action_label = item.action_label.clone();
     if let Some(icon) = item.icon {
         node = node.icon(icon);
     }

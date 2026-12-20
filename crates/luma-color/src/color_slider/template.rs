@@ -3,7 +3,8 @@ use std::sync::{Arc, OnceLock, RwLock};
 use gpui::{App, Corners, CornersRefinement, Div, Pixels, Stateful, Window, div, px, relative, prelude::*};
 
 use crate::style::{StyledExt, color_control_style};
-use xgpui_luma::style::lss::{PartId, Resolved};
+use xgpui_luma::infra::label::ReadingDirection;
+use xgpui_luma::style::lss::{InlinePosition, PartId, Prop, Resolved};
 use xgpui_luma::style::{PartRead, StyleBinding, StyleStates};
 use xgpui_luma::theme::InteractionState;
 use xgpui_luma::controls::slider::{
@@ -77,6 +78,15 @@ impl ColorSliderTemplate {
 }
 
 impl SliderTemplate for ColorSliderTemplate {
+    fn minimum_position(&self, state: InteractionState, cx: &App) -> InlinePosition {
+        self.binding()
+            .reading_direction(ReadingDirection::of(cx))
+            .resolve_states(StyleStates::new(state), 1.0)
+            .root()
+            .get(Prop::new("minimum_position"))
+            .unwrap_or(InlinePosition::Left)
+    }
+
     fn resolve_style(&self, state: InteractionState) -> Arc<Resolved> {
         self.binding().resolve_states(StyleStates::new(state), 1.0)
     }

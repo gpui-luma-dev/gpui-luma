@@ -18,6 +18,7 @@ impl ParleyTextField {
         let modifiers = event.keystroke.modifiers;
         let secondary = modifiers.secondary(cx);
         let key = event.keystroke.key.as_str();
+        let (word, line) = key_units(modifiers, cx.platform_info().is_mac());
         let handled = match key {
             "z" if secondary && modifiers.shift => {
                 self.redo(cx);
@@ -49,11 +50,11 @@ impl ParleyTextField {
                 true
             }
             "backspace" => {
-                self.delete(true, modifiers.alt, secondary, cx);
+                self.delete(true, word, line, cx);
                 true
             }
             "delete" => {
-                self.delete(false, modifiers.alt, secondary, cx);
+                self.delete(false, word, line, cx);
                 true
             }
             "left" => {
@@ -64,11 +65,11 @@ impl ParleyTextField {
                 self.move_horizontal(VisualDirection::Right, event, cx);
                 true
             }
-            "up" | "down" if self.is_multiline() && !secondary => {
+            "up" | "down" if self.is_multiline() && !line => {
                 self.move_vertical(key == "down", modifiers.shift, cx);
                 true
             }
-            // Cmd/Ctrl-Up/Down, and Up/Down in a field: the text's ends.
+            // Cmd-Up/Down, and Up/Down in a field: the text's ends.
             "up" | "down" => {
                 self.set_caret(at(if key == "down" { self.value.len() } else { 0 }), modifiers.shift, cx);
                 true
@@ -177,7 +178,8 @@ impl ParleyTextField {
     }
 
     /// A press on the resize handle starts a resize and takes the press from the text selection under it.
-    pub(super) fn resize_down(&mut self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn resize_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        window.prevent_default(); // A press on the grip leaves focus where it is.
         if self.enabled {
             self.end_drag(cx);
             self.resize = Some((event.position.y.as_f32(), self.rows.unwrap_or(1)));
@@ -222,7 +224,11 @@ impl ParleyTextField {
     ) {
         let delta = ((y - start_y) / line_height.max(1.0)).round() as isize;
         let rows = (start_rows as isize + delta).clamp(1, 40) as usize;
-        if self.rows.is_some() && self.rows != Some(rows) {
+        self.resize_rows(rows, cx);
+    }
+
+    pub(super) fn resize_rows(&mut self, rows: usize, cx: &mut Context<Self>) {
+        if self.enabled && self.rows.is_some() && self.rows != Some(rows) {
             self.rows = Some(rows);
             self.reveal_caret = true;
             cx.notify();

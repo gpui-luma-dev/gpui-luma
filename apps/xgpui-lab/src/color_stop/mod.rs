@@ -26,10 +26,11 @@ use gpui::{
 use lucide_svg_static::Icon as LucideIcon;
 use xgpui_luma::color::ColorValue;
 use xgpui_luma::controls::button::{Button, ButtonEvent};
-use xgpui_luma::prelude::HasPresenter;
+use xgpui_luma::infra::label::UiText;
 use xgpui_luma::controls::tooltip::Tooltip;
 use xgpui_luma::infra::attachments::TooltipEntityExt;
-use xgpui_luma_color::ColorSwatch;
+use xgpui_luma_color::{ColorSwatchButtonTemplate, ColorSwatchData};
+use crate::language::messages::{msg_swatch_close, msg_swatch_color, msg_swatch_edit, msg_swatch_invalid};
 use xgpui_luma_look_radix as radix;
 
 use crate::theme::Look;
@@ -124,7 +125,7 @@ pub(crate) struct ColorStop {
     open: bool,
     focus_handle: FocusHandle,
     /// Luma button around the color swatch; toggles the editor and carries its tooltip.
-    swatch_button: Entity<Button>,
+    swatch_button: Entity<Button<ColorSwatchData>>,
     /// The current open came from the press that focused the swatch, so its click keeps it open.
     opened_by_swatch_press: bool,
     /// Focus in/out and swatch-click listeners; registered on first render (they need a window).
@@ -164,41 +165,31 @@ impl ColorStop {
             button
         });
 
-        let swatch_button = {
-            let owner = cx.weak_entity();
-            let selector = format!("{id}-swatch");
-            radix::Button::new(format!("{id}-swatch"))
-                .look(look.as_ref())
-                .content_only()
-                .content(move |_, cx| match owner.upgrade() {
-                    Some(stop) => div()
-                        .w(px(template::SWATCH_SIZE))
-                        .child(
-                            ColorSwatch::new(stop.read(cx).color)
-                                .checkerboard(true)
-                                .height(px(template::SWATCH_SIZE))
-                                .rounded(px(6.0)),
-                        )
-                        .into_any_element(),
-                    None => div().into_any_element(),
-                })
-                .with_template_modifier(move |row, _| {
-                    let selector = selector.clone();
-                    row.w(px(template::SWATCH_SIZE))
-                        .h(px(template::SWATCH_SIZE))
-                        .flex_shrink_0()
-                        .p_0()
-                        .debug_selector(move || selector.clone())
-                })
-                .spawn(cx)
-                .tooltip(Tooltip::new(SWATCH_TOOLTIPS[0]), cx)
-        };
+        crate::language::install_messages(cx).expect("validated lab messages");
+        let selector = format!("{id}-swatch");
+        let swatch_button = Button::new(selector.clone())
+            .typed(ColorSwatchData {
+                color: builder.color,
+                size: template::SWATCH_SIZE,
+                radius: 6.,
+                open: false,
+                checkerboard: true,
+            })
+            .aria_label(swatch_name(builder.color))
+            .template(Arc::new(ColorSwatchButtonTemplate))
+            .with_template_modifier(move |row, _| {
+                let selector = selector.clone();
+                row.flex_shrink_0().debug_selector(move || selector.clone())
+            })
+            .spawn(cx)
+            .with_tooltip_theme(radix::tooltip_theme(&look), cx)
+            .tooltip(Tooltip::new(msg_swatch_edit()), cx);
         let picker =
             InlineColorPicker::spawn(format!("{id}-picker"), look.as_ref(), builder.color, builder.edit_gamut, cx);
         subscriptions.push(cx.subscribe(&picker, |this, _, event: &InlineColorPickerEvent, cx| {
             let InlineColorPickerEvent::Change(color) = *event;
             if this.color != color {
-                this.color = color;
+                this.update_color(color, cx);
                 cx.emit(ColorStopEvent::ColorChanged(color));
                 cx.notify();
             }
@@ -256,9 +247,17 @@ impl ColorStop {
         self.height
     }
 
+    fn update_color(&mut self, color: ColorValue, cx: &mut Context<Self>) {
+        self.color = color;
+        self.swatch_button.update(cx, |button, cx| {
+            button.set_data(ColorSwatchData { color, ..button.data().clone() }, cx);
+            button.set_aria_label(Some(swatch_name(color)), cx);
+        });
+    }
+
     pub fn set_color(&mut self, color: ColorValue, cx: &mut Context<Self>) {
         if self.color != color {
-            self.color = color;
+            self.update_color(color, cx);
             self.picker.update(cx, |picker, cx| picker.set_color(color, cx));
             cx.notify();
         }
@@ -290,11 +289,7 @@ impl ColorStop {
     pub fn set_open(&mut self, open: bool, cx: &mut Context<Self>) {
         if self.open != open {
             self.open = open;
-            let expanded = self.open || self.focus_within;
-            if self.expanded != expanded {
-                self.swatch_button.clone().tooltip(Tooltip::new(SWATCH_TOOLTIPS[usize::from(expanded)]), cx);
-            }
-            self.expanded = expanded;
+            self.sync_expanded(cx);
             cx.notify();
         }
     }
@@ -353,13 +348,24 @@ impl ColorStop {
 
     fn set_focus_within(&mut self, focus_within: bool, cx: &mut Context<Self>) {
         self.focus_within = focus_within;
-        let expanded = self.open || focus_within;
-        if self.expanded != expanded {
-            self.expanded = expanded;
-            self.swatch_button.clone().tooltip(Tooltip::new(SWATCH_TOOLTIPS[usize::from(expanded)]), cx);
-            cx.emit(ColorStopEvent::ExpandedChanged(expanded));
+        if self.sync_expanded(cx) {
+            cx.emit(ColorStopEvent::ExpandedChanged(self.expanded));
             cx.notify();
         }
+    }
+
+    fn sync_expanded(&mut self, cx: &mut Context<Self>) -> bool {
+        let open = self.open || self.focus_within;
+        if self.expanded == open {
+            return false;
+        }
+        self.expanded = open;
+        self.swatch_button.update(cx, |button, cx| {
+            button.set_data(ColorSwatchData { open, ..button.data().clone() }, cx);
+        });
+        let help = if open { msg_swatch_close() } else { msg_swatch_edit() };
+        self.swatch_button.clone().tooltip(Tooltip::new(help), cx);
+        true
     }
 
     fn ensure_focus_listeners(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -371,7 +377,7 @@ impl ColorStop {
             this.set_focus_within(true, cx);
             // The press that focused the swatch also opens the editor; its click must not close it again.
             this.opened_by_swatch_press =
-                !was_expanded && this.expanded && this.swatch_button.read(cx).focus_handle(cx).is_focused(window);
+                !was_expanded && this.expanded && this.swatch_button.read(cx).render_model(window).state.pressed;
         });
         let focus_out = cx.on_focus_out(&self.focus_handle, window, |this, _, _, cx| {
             this.opened_by_swatch_press = false;
@@ -469,8 +475,19 @@ impl Focusable for ColorStop {
     }
 }
 
-/// Swatch help for the closed and open states.
-const SWATCH_TOOLTIPS: [&str; 2] = ["Edit color", "Close color editor"];
+fn source_hsl(color: ColorValue) -> Option<([f64; 3], f32)> {
+    let (rgb, alpha) = color.to_encoded(RgbSpace::Srgb).ok()?;
+    Some((rgb.to_hsl().ok()?.components(), alpha))
+}
+
+/// Describe the source color in the same units as the visible HSL readout.
+pub(crate) fn swatch_name(color: ColorValue) -> UiText {
+    let Some(([h, s, l], a)) = source_hsl(color) else {
+        return msg_swatch_invalid().into();
+    };
+    let percent = |value: f64| (value * 100.).round();
+    msg_swatch_color(percent(a.into()), h.round(), percent(l), percent(s)).into()
+}
 
 /// CSS `hsl()` text with alpha, e.g. `hsl(312 48% 44% / 100%)`.
 ///
@@ -478,13 +495,11 @@ const SWATCH_TOOLTIPS: [&str; 2] = ["Edit color", "Close color editor"];
 /// out-of-range saturation/lightness rather than being silently clipped, so a
 /// later out-of-gamut indicator can build on it.
 pub(crate) fn stop_label(color: ColorValue) -> String {
-    color
-        .to_encoded(RgbSpace::Srgb)
-        .and_then(|(rgb, alpha)| Ok((rgb.to_hsl()?.components(), alpha)))
+    source_hsl(color)
         .map(|([hue, saturation, lightness], alpha)| {
             format!("hsl({:.0} {:.0}% {:.0}% / {:.0}%)", hue, saturation * 100.0, lightness * 100.0, alpha * 100.0)
         })
-        .unwrap_or_else(|_| "Invalid color".into())
+        .unwrap_or_else(|| "Invalid color".into())
 }
 
 /// Smallest standard gamut containing a stop's color, for the out-of-gamut
@@ -565,13 +580,19 @@ mod tests {
         let green = ColorValue::srgb(0.0, 1.0, 0.0, 1.0);
         picker.update(&mut app, |_, cx| cx.emit(InlineColorPickerEvent::Change(green)));
         assert_eq!(*events.borrow(), vec![ColorStopEvent::ColorChanged(green)]);
-        assert_eq!(stop.read_with(&app, |stop, _| stop.color()), green);
+        stop.read_with(&app, |stop, cx| {
+            assert_eq!(stop.color(), green);
+            assert_eq!(stop.swatch_button.read(cx).data().color, green);
+        });
     }
 
     #[test]
     fn focus_inside_the_stop_shows_the_picker() {
         let mut app = TestAppContext::single();
-        app.update(|cx| xgpui_luma::init(cx).expect("initialize SDK"));
+        app.update(|cx| {
+            xgpui_luma::init(cx).expect("initialize SDK");
+            xgpui_luma::key_handling::bind_default_control_keys(cx);
+        });
         let gray = ColorValue::srgb(0.5, 0.5, 0.5, 1.0);
         let look = crate::theme::default_look();
         let (stop, cx) = app.add_window_view(|_, cx| ColorStop::new(ColorStopBuilder::new("t", gray).look(look), cx));
@@ -583,18 +604,24 @@ mod tests {
         // Focus listeners only fire in an active window.
         cx.update(|window, _| window.activate_window());
         cx.run_until_parked();
-        assert!(!stop.read_with(cx, |stop, _| stop.expanded()));
+        let expanded = |cx: &gpui::VisualTestContext| {
+            stop.read_with(cx, |stop, cx| {
+                assert_eq!(stop.swatch_button.read(cx).data().open, stop.expanded());
+                stop.expanded()
+            })
+        };
+        assert!(!expanded(cx));
 
         let swatch = cx.debug_bounds("t-swatch").expect("swatch");
         cx.simulate_click(swatch.center(), Default::default());
         cx.run_until_parked();
-        assert!(stop.read_with(cx, |stop, _| stop.expanded()));
+        assert!(expanded(cx));
 
         cx.update(|window, cx| window.blur(cx));
         // Focus listeners only fire in an active window.
         cx.update(|window, _| window.activate_window());
         cx.run_until_parked();
-        assert!(!stop.read_with(cx, |stop, _| stop.expanded()));
+        assert!(!expanded(cx));
         assert_eq!(
             *events.borrow(),
             vec![ColorStopEvent::ExpandedChanged(true), ColorStopEvent::ExpandedChanged(false)]
@@ -604,14 +631,15 @@ mod tests {
         events.borrow_mut().clear();
         cx.simulate_click(swatch.center(), Default::default());
         cx.run_until_parked();
-        assert!(stop.read_with(cx, |stop, _| stop.expanded()));
+        assert!(expanded(cx));
         cx.simulate_click(swatch.center(), Default::default());
         cx.run_until_parked();
-        assert!(!stop.read_with(cx, |stop, _| stop.expanded()));
+        assert!(!expanded(cx));
         stop.update(cx, |stop, cx| stop.set_open(true, cx));
+        assert!(expanded(cx));
         cx.simulate_click(swatch.center(), Default::default());
         cx.run_until_parked();
-        assert!(!stop.read_with(cx, |stop, _| stop.expanded()), "a swatch press releases a host hold");
+        assert!(!expanded(cx), "a swatch press releases a host hold");
         assert_eq!(
             *events.borrow(),
             vec![
@@ -620,6 +648,14 @@ mod tests {
                 ColorStopEvent::ExpandedChanged(false),
             ]
         );
+
+        // Focusing the button opens the editor. The next keyboard activation must close it.
+        cx.update(|window, cx| stop.read(cx).swatch_button.read(cx).focus_handle(cx).focus(window, cx));
+        cx.run_until_parked();
+        assert!(expanded(cx));
+        cx.simulate_keystrokes("space");
+        cx.run_until_parked();
+        assert!(!expanded(cx), "the first keyboard activation closes the open editor");
     }
 
     #[test]
@@ -671,7 +707,10 @@ mod tests {
         let green = ColorValue::display_p3(0.0, 1.0, 0.0, 0.5);
         stop.update(&mut app, |stop, cx| stop.set_color(green, cx));
         assert_eq!(picker.read_with(&app, |picker, _| picker.color()), green);
-        assert_eq!(stop.read_with(&app, |stop, _| stop.color()), green);
+        stop.read_with(&app, |stop, cx| {
+            assert_eq!(stop.color(), green);
+            assert_eq!(stop.swatch_button.read(cx).data().color, green);
+        });
         assert!(events.borrow().is_empty());
     }
 }

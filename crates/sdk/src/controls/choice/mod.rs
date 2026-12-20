@@ -9,3 +9,40 @@ pub mod styled;
 pub mod switch;
 pub mod toggle;
 pub mod toolbar;
+
+use gpui::{Context, Entity, Role};
+use crate::controls::button::{Button, ButtonBuilder, ButtonContentContext};
+use crate::controls::button_family::ButtonFamilyRole;
+use crate::infra::attachments::AttachmentTarget;
+use crate::infra::label::Label;
+use crate::infra::presenter::{ControlPresenter, HasPresenter};
+
+/// A choice has a single content slot. Empty choices render only their indicator.
+enum ChoiceContent<D> {
+    Empty,
+    Label(Box<Label>),
+    Custom(ControlPresenter<ButtonContentContext<D>>),
+}
+
+impl<D: Clone + 'static> ChoiceContent<D> {
+    fn spawn<M: 'static>(
+        self,
+        mut builder: ButtonBuilder<D>,
+        role: Role,
+        checked: bool,
+        cx: &mut Context<M>,
+    ) -> Entity<Button<D>> {
+        match self {
+            Self::Empty => builder = builder.role(ButtonFamilyRole::Icon),
+            Self::Label(label) => builder = builder.label(*label),
+            Self::Custom(presenter) => builder.set_presenter(presenter),
+        }
+        let button = builder.spawn(cx);
+        button.update(cx, |button, _| {
+            let host = button.attachments_mut();
+            host.set_accessible_role(role);
+            host.set_checked(checked);
+        });
+        button
+    }
+}

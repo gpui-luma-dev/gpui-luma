@@ -7,6 +7,8 @@ use gpui::{AnyElement, App, IntoElement};
 pub struct ListBoxItemRenderModel<'a, T> {
     /// Domain item in the current snapshot.
     pub item: &'a T,
+    /// The label resolved for this row by the control, if supplied.
+    pub label: Option<&'a crate::infra::label::ResolvedLabel>,
     /// Whether this item is selected.
     pub selected: bool,
     /// Whether this is the active navigation item.

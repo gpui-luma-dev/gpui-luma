@@ -29,6 +29,28 @@ fn replacing_a_rule_value_keeps_the_rest_of_the_file() {
 }
 
 #[test]
+fn directional_properties_keep_expressions_and_only_evaluate_the_selected_branch() {
+    use xgpui_luma::infra::popup_placement::LayoutDirection::RightToLeft;
+    use xgpui_luma::style::lss::Code;
+    let theme = sdk_theme();
+    let k = key(&theme, "checkbox", &[], &[]);
+    let rule = theme.explain(&k, PartId::ROOT, "gap").winner.unwrap();
+    let expression = "{ ltr: exact(2.25), rtl: 3 + 1 }";
+    let (sheet, _) = theme.stylesheet().apply(&[Edit::replace(&rule, expression)]).unwrap();
+    let theme = theme.with_stylesheet(&sheet).unwrap();
+    let rtl = k.reading_direction(RightToLeft);
+    assert_eq!(theme.resolve(&k).root().gap(), Some(2.25));
+    assert_eq!(theme.resolve(&rtl).root().gap(), Some(4.0));
+    let winner = theme.explain(&rtl, PartId::ROOT, "gap").winner.unwrap();
+    assert_eq!(winner.expression, expression);
+    let (sheet, _) = sheet.apply(&[Edit::replace(&winner, "{ ltr: 5, rtl: gap }")]).unwrap();
+    let theme = theme.with_stylesheet(&sheet).unwrap();
+    assert_eq!(theme.resolve(&k).root().gap(), Some(5.0));
+    assert!(theme.diagnostics().is_empty());
+    assert!(theme.check(k.control()).has_code(Code::Cycle), "the RTL branch contains a cycle");
+}
+
+#[test]
 fn a_bad_edit_returns_diagnostics_and_changes_nothing() {
     let theme = radix_theme("light");
     let k = key(&theme, "checkbox", &[], &["checked", "hover"]);

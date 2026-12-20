@@ -21,26 +21,28 @@ use xgpui_luma::style::{StyleBinding, ThemeSource};
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
 use crate::theme::Look;
+use crate::lab_controls::{Choice, labels};
+use super::choice_labels::{language_picker, messages::*};
+use xgpui_luma::controls::sidebar::{SidebarDragDrop, SidebarPresentation};
+use xgpui_luma::prelude::Label;
+use xgpui_luma_l10n::L10nExt;
+use lucide_svg_static::Icon;
 
 /// The current page at the start.
 const SELECTED: &str = "typography";
-/// The group's section label.
-const SECTION: &str = "Workspace";
 /// The `.lss` states a row reads.
 const STATES: [&str; 5] = ["hover", "pressed", "focused", "selected", "disabled"];
-/// A matrix cell's rows: id and label.
-const CELL_ROWS: [(&str, &str); 2] = [("typography", "Typography"), ("spacing", "Spacing")];
-
 /// Gives the sidebar, which fills its parent, a size on the stage.
 struct SidebarHost {
     sidebar: Entity<SidebarControl>,
 }
 
 impl Render for SidebarHost {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let rail = self.sidebar.read(cx).presentation() == SidebarPresentation::Icons;
         div()
             .debug_selector(|| "workshop-sidebar-viewport".into())
-            .w(gpui::px(260.))
+            .w(gpui::px(if rail { 48. } else { 260. }))
             .h(gpui::px(280.))
             .child(self.sidebar.clone())
     }
@@ -49,31 +51,68 @@ impl Render for SidebarHost {
 pub(super) struct SidebarSurface {
     sidebar: Entity<SidebarControl>,
     host: Entity<SidebarHost>,
+    language: Choice,
+    presentation: Choice,
     /// Each matrix cell's scroll region, kept across redraws.
     cell_scrolls: RefCell<HashMap<SharedString, ScrollContainer>>,
 }
 
 impl SidebarSurface {
-    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        let language = language_picker("sidebar", look, cx);
+        let library = sidebar::sidebar_menu_sub()
+            .item(sidebar::sidebar_menu_item("symbols", msg_sidebar_symbols()).icon(Icon::Star))
+            .item(sidebar::sidebar_menu_item("patterns", msg_sidebar_patterns()).icon(Icon::Image));
+        let projects = sidebar::sidebar_menu_sub()
+            .item(sidebar::sidebar_menu_item("playground", msg_sidebar_playground()).icon(Icon::Paintbrush))
+            .item(sidebar::sidebar_menu_item("library", msg_sidebar_library()).icon(Icon::Folder).sub(library));
         let menu = sidebar::sidebar_menu("destinations")
-            .item(sidebar::sidebar_menu_item("typography", "Typography"))
             .item(
-                sidebar::sidebar_menu_item("projects", "Projects").sub(
-                    sidebar::sidebar_menu_sub()
-                        .item(sidebar::sidebar_menu_item("playground", "Playground"))
-                        .item(sidebar::sidebar_menu_item("library", "Library")),
-                ),
+                sidebar::sidebar_menu_item(
+                    SELECTED,
+                    Label::new(msg_sidebar_typography()).description(msg_sidebar_details()),
+                )
+                .icon(Icon::FileText)
+                .help(msg_sidebar_typography()),
             )
-            .item(sidebar::sidebar_menu_item("legacy", "Legacy").disabled(true))
-            .item(sidebar::sidebar_menu_item("settings", "Settings"));
+            .item(sidebar::sidebar_menu_item("projects", msg_sidebar_projects()).icon(Icon::Folder).sub(projects))
+            .item(sidebar::sidebar_menu_item("legacy", msg_sidebar_legacy()).icon(Icon::Archive).disabled(true))
+            .item(sidebar::sidebar_menu_item("spacing", msg_sidebar_spacing()).icon(Icon::Ruler));
         let panel = sidebar::sidebar("workshop-sidebar-panel")
-            .content(sidebar::sidebar_content().group(sidebar::sidebar_group().label(SECTION).menu(menu)));
+            .header(sidebar::sidebar_header().title(msg_sidebar_title()).subtitle(msg_sidebar_subtitle()))
+            .content(sidebar::sidebar_content().group(sidebar::sidebar_group().label(msg_sidebar_section()).menu(menu)))
+            .footer(
+                sidebar::sidebar_footer()
+                    .child(sidebar::sidebar_menu_item("settings", msg_sidebar_settings()).icon(Icon::Settings)),
+            );
         let sidebar = sidebar::SidebarControlBuilder::new("workshop-sdk-sidebar")
+            .aria_label(msg_sidebar_nav())
             .selected_id(SELECTED)
+            .drag_drop(SidebarDragDrop::new())
             .sidebar(panel)
             .spawn(cx);
         let host = cx.new(|_| SidebarHost { sidebar: sidebar.clone() });
-        Box::new(Self { sidebar, host, cell_scrolls: RefCell::default() })
+        let target = host.clone();
+        let presentation = Choice::new(
+            "sidebar-presentation",
+            "View",
+            look,
+            labels(&["Expanded", "Icon rail"]),
+            0,
+            cx,
+            move |_, index, cx| {
+                let mode = if index == 0 {
+                    SidebarPresentation::Expanded
+                } else {
+                    SidebarPresentation::Icons
+                };
+                target.update(cx, |host, cx| {
+                    host.sidebar.update(cx, |sidebar, cx| sidebar.set_presentation(mode, cx));
+                    cx.notify();
+                });
+            },
+        );
+        Box::new(Self { sidebar, host, language, presentation, cell_scrolls: RefCell::default() })
     }
 
     /// The SDK sidebar, for tests.
@@ -132,19 +171,22 @@ fn pinned_model(mut model: SidebarPanelRenderModel, states: &StateSet) -> Sideba
 /// A matrix cell's node: a section label or a row.
 fn cell_node(id: &str, kind: SidebarNodeKind, label: &str, index: usize, selected: bool) -> SidebarRenderedNode {
     SidebarRenderedNode {
+        description: None,
         drop_layout: None,
         drag_drop: None,
         tooltip: None,
         id: id.to_string().into(),
         kind,
         label: Some(label.to_string().into()),
+        badge: None,
+        action_label: None,
         icon: None,
         state: SidebarNodeState {
             id: id.to_string().into(),
             depth: 0,
             sidebar_collapsed: false,
             index,
-            sibling_count: CELL_ROWS.len() + 1,
+            sibling_count: 3,
             selected,
             hovered: false,
             pressed: false,
@@ -169,6 +211,18 @@ impl SurfaceControl for SidebarSurface {
 
     fn view(&self) -> AnyView {
         self.host.clone().into()
+    }
+
+    fn options(&self) -> Option<AnyElement> {
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .child(self.language.clone())
+                .child(self.presentation.clone())
+                .into_any_element(),
+        )
     }
 
     fn bind(&self, theme: Theme, pinned: Option<&StateSet>, cx: &mut App) {
@@ -221,13 +275,11 @@ impl SurfaceControl for SidebarSurface {
             .entry(id.clone())
             .or_insert_with(|| ScrollContainer::new(format!("{id}-scroll"), default_scrollbar_template(), cx))
             .clone();
-        let mut nodes = vec![cell_node("section", SidebarNodeKind::Section, SECTION, 0, false)];
-        nodes.extend(
-            CELL_ROWS
-                .iter()
-                .enumerate()
-                .map(|(index, (row, label))| cell_node(row, SidebarNodeKind::Item, label, index + 1, *row == SELECTED)),
-        );
+        let nodes = vec![
+            cell_node("section", SidebarNodeKind::Section, &cx.tr_message(msg_sidebar_section()), 0, false),
+            cell_node(SELECTED, SidebarNodeKind::Item, &cx.tr_message(msg_sidebar_typography()), 1, true),
+            cell_node("spacing", SidebarNodeKind::Item, &cx.tr_message(msg_sidebar_spacing()), 2, false),
+        ];
         let model = SidebarPanelRenderModel {
             id: id.clone(),
             title: None,
@@ -262,6 +314,103 @@ mod tests {
     use crate::workshop::tests_support::open_surface;
 
     #[test]
+    fn sidebar_switches_language_with_open_branches_and_navigates_the_icon_rail() {
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "sidebar");
+        let (sidebar, language, presentation) = cx.update(|_, cx| {
+            let side = page.read(cx).side();
+            let surface = side.read(cx).control_as::<SidebarSurface>().unwrap();
+            (surface.sidebar(), surface.language.clone(), surface.presentation.clone())
+        });
+        sidebar.update(cx, |sidebar, cx| sidebar.set_motion_enabled(false, cx));
+        let select = |choice: &Choice, index, cx: &mut gpui::VisualTestContext| {
+            cx.update(|_, cx| choice.select(index, cx));
+            cx.run_until_parked();
+        };
+        let selected =
+            |cx: &mut gpui::VisualTestContext| cx.update(|_, cx| sidebar.read(cx).selected_id().cloned().unwrap());
+        let projects = cx.debug_bounds("sidebar-row-projects").unwrap();
+        cx.simulate_click(projects.center(), Default::default());
+        cx.run_until_parked();
+        let child = cx.debug_bounds("sidebar-label-playground").unwrap();
+        assert!(child.left() > cx.debug_bounds("sidebar-label-projects").unwrap().left());
+        select(&language, 1, cx);
+        let child = cx.debug_bounds("sidebar-label-playground").unwrap();
+        assert!(child.right() < cx.debug_bounds("sidebar-label-projects").unwrap().right());
+        cx.simulate_keystrokes("left enter");
+        cx.run_until_parked();
+        assert_eq!(selected(cx).as_ref(), "playground");
+        // Skip the disabled row and reveal the measured row below the expanded subtree.
+        cx.simulate_keystrokes("down left down down down");
+        cx.run_until_parked();
+        assert_eq!(selected(cx).as_ref(), "spacing");
+        let last = cx.debug_bounds("sidebar-row-spacing").unwrap();
+        assert!(last.bottom() <= cx.debug_bounds("sidebar-row-settings").unwrap().top());
+        cx.simulate_keystrokes("home down left enter right right");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("sidebar-row-playground").is_none());
+        select(&presentation, 1, cx);
+        assert_eq!(selected(cx).as_ref(), "playground");
+        let rail = cx.debug_bounds("sidebar-row-projects").unwrap();
+        cx.simulate_click(rail.center(), Default::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("sidebar-rail-menu").unwrap().right() <= rail.left());
+        cx.simulate_keystrokes("end left");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("menu-row-symbols").is_some());
+        select(&language, 0, cx);
+        assert!(cx.debug_bounds("sidebar-rail-menu").unwrap().left() >= rail.right());
+        cx.simulate_keystrokes("left right end enter");
+        cx.run_until_parked();
+        assert_eq!(selected(cx).as_ref(), "patterns");
+        assert!(cx.debug_bounds("sidebar-rail-menu").is_none());
+        cx.simulate_click(rail.center(), Default::default());
+        cx.run_until_parked();
+        let branch = cx.debug_bounds("menu-row-library").unwrap().center();
+        cx.simulate_mouse_move(branch, None, Default::default());
+        cx.run_until_parked();
+        let symbol = cx.debug_bounds("menu-row-symbols").unwrap().center();
+        cx.simulate_click(symbol, Default::default());
+        cx.run_until_parked();
+        assert_eq!(selected(cx).as_ref(), "symbols");
+        let footer = cx.debug_bounds("sidebar-row-settings").unwrap();
+        cx.simulate_click(footer.center(), Default::default());
+        cx.run_until_parked();
+        assert_eq!(selected(cx).as_ref(), "settings");
+    }
+
+    #[test]
+    fn localized_drag_moves_the_selected_item_by_id() {
+        use gpui::MouseButton;
+        let mut app = TestAppContext::single();
+        let (page, cx) = open_surface(&mut app, "sidebar");
+        let sidebar = cx.update(|_, cx| {
+            let side = page.read(cx).side();
+            let surface = side.read(cx).control_as::<SidebarSurface>().unwrap();
+            let sidebar = surface.sidebar();
+            let language = surface.language.clone();
+            language.select(1, cx);
+            sidebar
+        });
+        cx.run_until_parked();
+        let start = cx.debug_bounds("sidebar-row-typography").unwrap().center();
+        let end = cx.debug_bounds("sidebar-row-projects").unwrap().center();
+        cx.simulate_mouse_down(start, MouseButton::Left, Default::default());
+        cx.simulate_mouse_move(point(start.x - px(12.), start.y), MouseButton::Left, Default::default());
+        cx.run_until_parked();
+        cx.simulate_mouse_move(end, MouseButton::Left, Default::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("sidebar-drag-preview").is_some());
+        cx.simulate_mouse_up(end, MouseButton::Left, Default::default());
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let sidebar = sidebar.read(cx);
+            assert_eq!(sidebar.selected_id().map(|s| s.as_ref()), Some(SELECTED));
+            assert_eq!(sidebar.item_location(SELECTED).unwrap().parent_id.as_deref(), Some("projects"));
+        });
+    }
+
+    #[test]
     fn the_sidebar_page_expands_skips_disabled_rows_and_pins_its_states() {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "sidebar");
@@ -269,8 +418,8 @@ mod tests {
         let sidebar = cx.update(|_, cx| side.read(cx).control_as::<SidebarSurface>().expect("a sidebar").sidebar());
         assert!(cx.update(|_, cx| side.read(cx).state_on("selected")), "a row starts current");
 
-        let viewport = cx.debug_bounds("workshop-sidebar-viewport").expect("sidebar viewport");
-        cx.simulate_click(point(viewport.left() + px(40.), viewport.top() + px(40.)), Default::default());
+        let row = cx.debug_bounds("sidebar-row-typography").expect("first row");
+        cx.simulate_click(row.center(), Default::default());
         cx.simulate_keystrokes("home down right down enter");
         cx.run_until_parked();
         cx.update(|_, cx| assert_eq!(sidebar.read(cx).selected_id().map(|id| id.as_ref()), Some("playground")));

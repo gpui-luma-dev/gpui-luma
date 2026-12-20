@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use crate::infra::popup_placement::LayoutDirection;
 use crate::style::lss::builtins;
 use crate::style::lss::color::Color;
 use crate::style::lss::compile::Stylesheet;
@@ -15,7 +16,7 @@ use crate::style::lss::inspect::{Location, Reference, ReferenceKind};
 use crate::style::lss::model::{Model, Rule};
 use crate::style::lss::names::{self, Ctx, Target};
 use crate::style::lss::overrides::{OverrideValue, Overrides};
-use crate::style::lss::syntax::{BinOp, Expr, ExprKind};
+use crate::style::lss::syntax::{BinOp, Expr, ExprKind, PropertyValue};
 use crate::style::lss::token::{TokenCx, TokenSource};
 use crate::style::lss::value::{Kind, Motion, ShadowLayer, TextStyle, Value};
 
@@ -364,7 +365,7 @@ impl Theme {
             };
             scoped.push((intern(&model.config.attributes[index]), intern(value)));
         }
-        let key = KeyData { control: 0, attrs: scoped, states: 0, scale: 1.0 };
+        let key = KeyData { control: 0, attrs: scoped, states: 0, scale: 1.0, direction: LayoutDirection::LeftToRight };
         match Evaluator::new(&self.inner, 0, None, false).token(&def.expr, path, &key) {
             Ok((value, _)) => Ok(value),
             Err(EvalErr::Absent(path)) => {
@@ -461,7 +462,13 @@ impl Theme {
             .enumerate()
             .filter_map(|(i, v)| v.map(|v| (intern(&model.config.attributes[i]), v.name())))
             .collect();
-        Some(KeyData { control, attrs, states: model.config.normalize(key.states.0), scale: key.scale_factor() })
+        Some(KeyData {
+            control,
+            attrs,
+            states: model.config.normalize(key.states.0),
+            scale: key.scale_factor(),
+            direction: key.direction,
+        })
     }
 
     fn compute(&self, key: &StyleKey, overrides: Option<&Overrides>) -> Resolved {
@@ -597,6 +604,7 @@ pub(crate) struct KeyData {
     pub attrs: Vec<(&'static str, &'static str)>,
     pub states: u32,
     pub scale: f32,
+    pub direction: LayoutDirection,
 }
 
 /// A matching rule with how it was reached.
@@ -902,16 +910,23 @@ impl<'t> Evaluator<'t> {
         };
         self.enter(label, winner.rule.span)?;
         let ctx = Ctx::Prop { control, part, scope: winner.rule.scope };
-        let result = self.eval(&winner.rule.expr, ctx, key, false);
+        let expr = match &winner.rule.value {
+            PropertyValue::Fixed(expr) => expr,
+            PropertyValue::Directional { ltr, rtl, .. } => match key.direction {
+                LayoutDirection::LeftToRight => ltr,
+                LayoutDirection::RightToLeft => rtl,
+            },
+        };
+        let result = self.eval(expr, ctx, key, false);
         self.leave();
         let value = result?;
         let kind = kind.unwrap_or(winner.rule.kind);
-        let (at, exact) = (Some(winner.rule.span), winner.rule.expr.is_exact());
+        let (at, exact) = (Some(winner.rule.span), expr.is_exact());
         match value.coerce(kind) {
             Ok(Value::None) => Ok(PropValue { value: None, at, exact }),
             Ok(v) => Ok(PropValue { value: Some(v), at, exact }),
             Err(v) => Err(EvalErr::Error(
-                winner.rule.expr.span,
+                expr.span,
                 Code::KindMismatch,
                 format!("{prop} expects {kind}, found {}", v.describe()),
             )),
@@ -968,6 +983,7 @@ impl<'t> Evaluator<'t> {
     fn eval(&self, expr: &Expr, ctx: Ctx<'_>, key: &KeyData, as_arg: bool) -> Result<Value, EvalErr> {
         let err = |code: Code, message: String| EvalErr::Error(expr.span, code, message);
         match &expr.kind {
+            ExprKind::InlinePosition(position) => Ok(Value::InlinePosition(*position)),
             ExprKind::Number(n) => Ok(Value::Number(*n)),
             ExprKind::Hex(h) => {
                 Color::parse_hex(h).map(Value::Color).ok_or_else(|| err(Code::Syntax, format!("invalid color {h}")))
@@ -1111,7 +1127,8 @@ impl<'t> Evaluator<'t> {
                 value.unwrap_or(Value::None)
             }
             Target::OtherControl { control, scope_value, prop } => {
-                let mut other = KeyData { control, attrs: Vec::new(), states: 0, scale: key.scale };
+                let mut other =
+                    KeyData { control, attrs: Vec::new(), states: 0, scale: key.scale, direction: key.direction };
                 if let Some(v) = scope_value {
                     let attr = model.scope_attribute(control, &v).map_err(|_| {
                         EvalErr::Error(expr.span, Code::UnknownName, format!("no single scope \"{v}\" in this control"))

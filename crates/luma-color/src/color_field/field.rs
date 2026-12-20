@@ -3,6 +3,7 @@ mod paint_vector;
 mod state;
 mod view;
 mod keyboard;
+mod accessibility;
 
 #[cfg(all(test, feature = "test-support"))]
 mod interaction_tests;

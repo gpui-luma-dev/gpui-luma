@@ -306,3 +306,22 @@ fn a_state_override_draws_one_row_hovered_without_changing_state() {
     tree.update(cx, |tree, cx| tree.set_item_state_override(None, cx));
     assert_eq!(hovered_rows(cx), before, "cleared");
 }
+
+#[test]
+fn accessible_disclosure_is_idempotent_and_checks_current_eligibility() {
+    let mut app = TestAppContext::single();
+    let (tree, cx) = setup(&mut app, TreeViewSelectionMode::Single);
+    cx.run_until_parked();
+    tree.update(cx, |tree, cx| {
+        let key = "a".into();
+        tree.request_disclosure(&key, false, cx);
+        tree.request_disclosure(&key, false, cx);
+        assert!(!tree.is_expanded(&key));
+        tree.set_enabled(false, cx);
+        tree.request_disclosure(&key, true, cx);
+        assert!(!tree.is_expanded(&key));
+        tree.set_enabled(true, cx);
+        tree.request_disclosure(&key, true, cx);
+        assert!(tree.is_expanded(&key));
+    });
+}

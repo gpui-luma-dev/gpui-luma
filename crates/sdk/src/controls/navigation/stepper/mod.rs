@@ -8,7 +8,7 @@ pub(crate) mod theme;
 
 pub use model::{
     StepState, StepperBuilder, StepperContentRenderer, StepperItem, StepperLabelPlacement, StepperModel,
-    StepperRenderModel,
+    StepperRenderModel, StepperText,
 };
 pub use template::{StepperTemplate, ThemedStepperTemplate, default_stepper_template};
 

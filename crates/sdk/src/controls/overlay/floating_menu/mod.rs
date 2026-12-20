@@ -7,6 +7,8 @@
 //! Prefer those spawnable controls for app composition; import this module only when
 //! building a look template or a derived menu surface.
 
+mod accessibility;
+pub use accessibility::MenuInteraction;
 mod model;
 mod styled;
 

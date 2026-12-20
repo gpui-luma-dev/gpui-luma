@@ -1,4 +1,5 @@
 use crate::infra::popup_dismiss::PopupDismiss;
+use crate::infra::label::UiText;
 use std::sync::Arc;
 
 use gpui::{AnyElement, App, AppContext, Context, Entity, IntoElement, SharedString, Window, point, px};
@@ -22,7 +23,13 @@ pub enum OverlayWindowPosition {
     Center,
     Top,
     Bottom,
+    /// The start edge in the current reading direction.
+    Start,
+    /// The end edge in the current reading direction.
+    End,
+    /// The physical left edge in every language.
     Left,
+    /// The physical right edge in every language.
     Right,
     TopLeft,
     TopRight,
@@ -45,6 +52,8 @@ pub enum OverlayWindowEvent {
 pub struct OverlayWindowModel {
     pub(crate) id: SharedString,
     pub(crate) content: OverlayWindowElementRenderer,
+    pub(crate) aria_label: Option<UiText>,
+    pub(crate) aria_description: Option<UiText>,
     pub(crate) open: bool,
     pub(crate) mode: OverlayWindowMode,
     pub(crate) position: OverlayWindowPosition,
@@ -146,6 +155,8 @@ impl OverlayWindowBuilder {
             model: OverlayWindowModel {
                 id: id.into(),
                 content: Arc::new(|_, _, _| gpui::div().into_any_element()),
+                aria_label: None,
+                aria_description: None,
                 open: false,
                 mode: OverlayWindowMode::Modal,
                 position: OverlayWindowPosition::Center,
@@ -175,6 +186,18 @@ impl OverlayWindowBuilder {
         for entity in entities {
             self.theme_children.push(ThemeInvalidator::from_entity(entity));
         }
+        self
+    }
+
+    /// Name the dialog for assistive technology. Messages resolve on each render.
+    pub fn aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(name.into());
+        self
+    }
+
+    /// Provide an optional description of the dialog in the active language.
+    pub fn aria_description(mut self, description: impl Into<UiText>) -> Self {
+        self.model.aria_description = Some(description.into());
         self
     }
 

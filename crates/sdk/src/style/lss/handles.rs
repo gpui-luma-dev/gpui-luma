@@ -9,6 +9,7 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::sync::{Arc, Mutex, OnceLock};
 
+use crate::infra::popup_placement::LayoutDirection;
 use crate::style::lss::color::Color;
 use crate::style::lss::value::{Kind, Motion, ShadowLayer, TextStyle, Value};
 
@@ -127,7 +128,7 @@ impl FromIterator<StateId> for StateSet {
     }
 }
 
-/// What one render asks for: a control, its attribute values, its active states and the display scale.
+/// What one render asks for: a control, its attribute values, states, reading direction and display scale.
 /// Small and `Copy`; building one allocates nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct StyleKey {
@@ -135,11 +136,18 @@ pub struct StyleKey {
     pub(crate) states: StateSet,
     pub(crate) attrs: [Option<AttrValue>; MAX_ATTRIBUTES],
     pub(crate) scale_bits: u32,
+    pub(crate) direction: LayoutDirection,
 }
 
 impl StyleKey {
     pub fn new(control: ControlId) -> Self {
-        Self { control, states: StateSet::EMPTY, attrs: [None; MAX_ATTRIBUTES], scale_bits: 1.0f32.to_bits() }
+        Self {
+            control,
+            states: StateSet::EMPTY,
+            attrs: [None; MAX_ATTRIBUTES],
+            scale_bits: 1.0f32.to_bits(),
+            direction: LayoutDirection::LeftToRight,
+        }
     }
 
     pub fn state(mut self, state: StateId) -> Self {
@@ -174,6 +182,13 @@ impl StyleKey {
 
     pub fn attr_opt(mut self, attr: AttrId, value: Option<AttrValue>) -> Self {
         self.attrs[attr.0 as usize] = value;
+        self
+    }
+
+    /// Select the branch of `{ ltr: …, rtl: … }` properties. Defaults to left-to-right.
+    /// A fixed value is used unchanged in both directions.
+    pub fn reading_direction(mut self, direction: LayoutDirection) -> Self {
+        self.direction = direction;
         self
     }
 
@@ -247,6 +262,17 @@ impl FromValue for Color {
     const KINDS: &'static [Kind] = &[Kind::Color];
     fn from_value(value: &Value) -> Option<Self> {
         value.as_color()
+    }
+}
+
+impl FromValue for super::InlinePosition {
+    const KINDS: &'static [Kind] = &[Kind::InlinePosition];
+
+    fn from_value(value: &Value) -> Option<Self> {
+        match value {
+            Value::InlinePosition(position) => Some(*position),
+            _ => None,
+        }
     }
 }
 

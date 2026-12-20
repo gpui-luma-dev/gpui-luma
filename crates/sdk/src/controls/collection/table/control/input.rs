@@ -21,6 +21,21 @@ where
         if !self.model.enabled || !self.focus_handle.is_focused(window) {
             return;
         }
+        if crate::key_handling::context_key(event)
+            && let Some(index) = self.model.active_index
+        {
+            self.request_row_context(index, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if self.row_reordering
+            && let Some(direction) = crate::infra::drag_drop::Move::key(event, gpui::Axis::Vertical, cx)
+            && let Some(index) = self.model.active_index
+        {
+            self.move_row(index, direction, window, cx);
+            cx.stop_propagation();
+            return;
+        }
         if event.keystroke.key == "escape" && self.column_resize.is_some() {
             self.cancel_column_resize(cx);
             cx.stop_active_drag(window);
@@ -118,6 +133,17 @@ where
         self.emit_row_changes(changes, cx);
     }
 
+    pub(super) fn request_row_context(&self, index: usize, cx: &mut Context<Self>) {
+        if self.can_use_item(index)
+            && let Some(local) = index.checked_sub(self.local_to_global_index(0))
+            && local < self.list_state.item_count()
+            && let Some(bounds) = self.list_state.bounds_for_item(local)
+        {
+            let item_key = self.row_keys.get(index).cloned();
+            cx.emit(TableEvent::ItemContextRequested { index, item_key, position: bounds.center() });
+        }
+    }
+
     pub(super) fn handle_item_mouse_down(
         &mut self,
         index: usize,
@@ -141,6 +167,29 @@ where
         self.emit_row_changes(changes, cx);
     }
 
+    pub(super) fn accessible_row_click(
+        &mut self,
+        index: usize,
+        key: Option<&gpui::SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let index = match key {
+            Some(key) => {
+                let Some(index) = self.row_keys.iter().position(|candidate| candidate == key) else {
+                    return;
+                };
+                index
+            }
+            None if self.row_keys.is_empty() => index,
+            None => return,
+        };
+        if self.can_use_item(index) {
+            self.focus_handle.focus(window, cx);
+            self.click_row(index, gpui::Modifiers::default(), cx);
+        }
+    }
+
     pub(super) fn handle_item_click(&mut self, index: usize, event: &ClickEvent, cx: &mut Context<Self>) {
         if event.is_keyboard() {
             return;
@@ -149,14 +198,17 @@ where
         if !self.can_use_item(index) {
             return;
         }
+        self.click_row(index, event.modifiers(), cx);
+        if event.click_count() == 2 {
+            self.emit_activate(index, cx);
+        }
+    }
+
+    fn click_row(&mut self, index: usize, modifiers: gpui::Modifiers, cx: &mut Context<Self>) {
         if self.model.select_on_row_click {
-            let modifiers = event.modifiers();
             self.select_index(index, modifiers.platform || modifiers.control, modifiers.shift, cx);
         } else {
             self.set_active_index_internal(Some(index), None, cx);
-        }
-        if event.click_count() == 2 {
-            self.emit_activate(index, cx);
         }
     }
 

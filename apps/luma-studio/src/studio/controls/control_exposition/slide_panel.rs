@@ -25,6 +25,17 @@ use super::event_stream::ControlEventStream;
 use super::model::{ControlExpositionLayout};
 use super::template::render_control_exposition_card;
 
+fn edge_copy(edge: SlidePanelEdge) -> (&'static str, &'static str) {
+    match edge {
+        SlidePanelEdge::Left => ("Left", "Navigation drawer pinned to the left edge."),
+        SlidePanelEdge::Right => ("Right", "Detail panel suited for inspectors and settings."),
+        SlidePanelEdge::Top => ("Top", "Command sheet for short-lived announcements or filters."),
+        SlidePanelEdge::Bottom => ("Bottom", "Mobile-style tray for actions and summaries."),
+        SlidePanelEdge::Start => ("Start", "Drawer at the start of the reading direction."),
+        SlidePanelEdge::End => ("End", "Drawer at the end of the reading direction."),
+    }
+}
+
 const SIDE_PANEL_DEFAULT_WIDTH: f32 = 360.0;
 const SIDE_PANEL_MIN_WIDTH: f32 = 280.0;
 const SIDE_PANEL_MAX_WIDTH: f32 = 720.0;
@@ -313,9 +324,11 @@ impl SlidePanelDemo {
 
     fn wire_trigger(&self, button: &Entity<Button>, edge: SlidePanelEdge, cx: &mut Context<Self>) {
         let event_stream = self.event_stream.clone();
+        let opener = button.read(cx).focus_handle(cx);
         button.clone().on_activate(cx, move |this, cx| {
-            this.open_from_trigger(edge, cx);
-            this.set_action(&format!("Opened the {} slide panel.", edge.label()), &event_stream, cx);
+            this.configure_size_for_edge(edge);
+            this.state.open(edge, opener.clone());
+            this.set_action(&format!("Opened the {} slide panel.", edge_copy(edge).0), &event_stream, cx);
         });
     }
 
@@ -342,20 +355,9 @@ impl SlidePanelDemo {
         cx.notify();
     }
 
-    fn open_from_trigger(&mut self, edge: SlidePanelEdge, cx: &mut Context<Self>) {
-        let opener = match edge {
-            SlidePanelEdge::Left => self.trigger_left.read(cx).focus_handle(cx),
-            SlidePanelEdge::Right => self.trigger_right.read(cx).focus_handle(cx),
-            SlidePanelEdge::Top => self.trigger_top.read(cx).focus_handle(cx),
-            SlidePanelEdge::Bottom => self.trigger_bottom.read(cx).focus_handle(cx),
-        };
-        self.configure_size_for_edge(edge);
-        self.state.open(edge, opener);
-    }
-
     fn configure_size_for_edge(&mut self, edge: SlidePanelEdge) {
         let config = match edge {
-            SlidePanelEdge::Left | SlidePanelEdge::Right => {
+            SlidePanelEdge::Left | SlidePanelEdge::Right | SlidePanelEdge::Start | SlidePanelEdge::End => {
                 SlidePanelSizeConfig::new(SIDE_PANEL_DEFAULT_WIDTH, SIDE_PANEL_MIN_WIDTH, SIDE_PANEL_MAX_WIDTH)
             }
             SlidePanelEdge::Top | SlidePanelEdge::Bottom => {
@@ -405,11 +407,7 @@ impl SlidePanelDemo {
     }
 
     fn handle_resize_mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(edge) = self.state.active_edge() else {
-            return;
-        };
-
-        if self.state.begin_resize(event.position, edge) {
+        if self.state.begin_resize(event.position, window.viewport_size(), cx) {
             window.prevent_default();
             cx.stop_propagation();
             cx.notify();
@@ -419,14 +417,10 @@ impl SlidePanelDemo {
     fn handle_resize_drag_move(
         &mut self,
         event: &gpui::DragMoveEvent<SlidePanelResizeDrag>,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(edge) = self.state.active_edge() else {
-            return;
-        };
-
-        if self.state.update_resize(event.event.position, edge) {
+        if self.state.update_resize(event.event.position, window.viewport_size(), cx) {
             cx.notify();
         }
     }
@@ -453,7 +447,9 @@ impl SlidePanelDemo {
         let muted = look.token_color("muted-foreground").unwrap_or(chrome.muted_text);
         let border = look.token_color("border").unwrap_or(chrome.border);
         let content_padding_top = px(match edge {
-            SlidePanelEdge::Left | SlidePanelEdge::Right => PANEL_SIDE_TOP_PADDING,
+            SlidePanelEdge::Left | SlidePanelEdge::Right | SlidePanelEdge::Start | SlidePanelEdge::End => {
+                PANEL_SIDE_TOP_PADDING
+            }
             SlidePanelEdge::Top | SlidePanelEdge::Bottom => PANEL_VERTICAL_TOP_PADDING,
         });
 
@@ -568,6 +564,7 @@ impl Render for SlidePanelDemo {
                 self.render_panel_content(edge, &self.look),
                 handlers,
                 resize_handlers,
+                cx,
             );
             root = root.child(gpui::deferred(overlay).with_priority(10));
         }
@@ -606,7 +603,7 @@ fn render_status_card(
                 "Open progress: {:>3.0}%{}",
                 open_progress * PROGRESS_PERCENT_SCALE,
                 active_edge
-                    .map(|edge| format!(" | active edge: {}", edge.label()))
+                    .map(|edge| format!(" | active edge: {}", edge_copy(edge).0))
                     .unwrap_or_else(|| " | panel closed".to_string())
             )),
     }
@@ -629,7 +626,7 @@ fn render_panel_header(edge: SlidePanelEdge, close_button: AnyElement, foregroun
                 .line_height(px(LABEL_LINE_HEIGHT))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(muted)
-                .child(format!("{} Edge", edge.label())),
+                .child(format!("{} Edge", edge_copy(edge).0)),
             div()
                 .text_size(px(PANEL_TITLE_TEXT_SIZE))
                 .line_height(px(PANEL_TITLE_LINE_HEIGHT))
@@ -640,7 +637,7 @@ fn render_panel_header(edge: SlidePanelEdge, close_button: AnyElement, foregroun
                 .text_size(px(DETAIL_TEXT_SIZE))
                 .line_height(px(DETAIL_LINE_HEIGHT))
                 .text_color(muted)
-                .child(edge.description()),
+                .child(edge_copy(edge).1),
         },
         close_button,
     }
@@ -657,7 +654,7 @@ fn render_panel_stats_card(
 ) -> AnyElement {
     vstack! {
         gap=PANEL_ACTION_GAP;
-        render_stat_row("Edge", edge.label(), foreground, muted),
+        render_stat_row("Edge", edge_copy(edge).0, foreground, muted),
         render_stat_row(
             "Backdrop click",
             if backdrop_click_closes { "Enabled" } else { "Disabled" },

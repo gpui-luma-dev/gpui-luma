@@ -4,6 +4,9 @@
 
 /// A track with a sliding thumb, and a label.
 switch {
+  /// Physical side of the label. Use left or right alone to keep it fixed.
+  label_position: inline_position = { ltr: right, rtl: left }
+
   /// Space between the track and the label.
   gap = metrics.control.gap
   border_width = exact(metrics.border_width)
@@ -49,6 +52,19 @@ switch {
     shadow     = none
     :checked  { background = palette.state.selected.foreground  border = background }
     :disabled { background = palette.state.disabled.foreground  border = palette.state.disabled.background }
+  }
+
+  /// Space between the title and supporting text.
+  description_gap: length = 2
+
+  /// Supporting text below the title.
+  part description {
+    foreground  = palette.app.foreground
+    font_family = typography.font.sans
+    font_size   = 12
+    line_height = 16
+    opacity     = 0.75
+    :disabled { foreground = palette.state.disabled.foreground }
   }
 
   /// The label text.

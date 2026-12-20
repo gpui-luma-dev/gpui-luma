@@ -6,9 +6,14 @@ textfield {
   height       = metrics.control.control_height
   padding_x    = metrics.control.padding_x
   padding_y    = metrics.control.padding_y
+  /// Extra space inside the field for buttons supplied by its host.
+  content_inset_left: length = 0
+  content_inset_right: length = 0
   gap          = metrics.control.gap
   radius       = exact(metrics.control.radius)
   border_width = exact(metrics.border_width)
+  /// The app's reading direction positions the prefix independently of the typed text.
+  prefix_icon_position: inline_position = { ltr: left, rtl: right }
   /// Leading and trailing icon size.
   icon_size: length = metrics.control.icon_size
   /// Painted caret width, and its extra height over the line.
@@ -20,6 +25,8 @@ textfield {
   focus_offset: length = exact(metrics.focus.offset)
   /// Placeholder text, icons, the selection highlight and its text, and the caret.
   placeholder: color = palette.form.input.placeholder
+  /// Empty fields hide their hint on focus unless the host keeps it visible.
+  focused_placeholder_opacity: number = 0
   icon: color = palette.form.input.placeholder
   selection_background: color = palette.state.selected.background
   selection_foreground: color = palette.state.selected.foreground

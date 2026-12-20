@@ -123,6 +123,12 @@ impl Scrollbar {
         self
     }
 
+    /// Name the scrolling region for assistive technology.
+    pub fn aria_label(mut self, name: impl Into<xgpui_luma::infra::label::UiText>) -> Self {
+        self.builder = self.builder.aria_label(name);
+        self
+    }
+
     pub fn orientation(mut self, orientation: ScrollbarOrientation) -> Self {
         self.builder = self.builder.orientation(orientation);
         self

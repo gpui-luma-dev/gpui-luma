@@ -13,8 +13,11 @@ use gpui::{
 };
 
 use crate::motion::{Transition, VisualTransition};
+use crate::controls::button_family::ButtonFamilyRole;
 use crate::controls::button::{Button, ButtonBuilder, ButtonContentContext, ButtonEvent, ButtonTemplate};
 use crate::infra::presenter::{ControlPresenter, HasPresenter};
+use crate::infra::label::{Label, UiText};
+use super::ChoiceContent;
 
 pub type Switch = Entity<SwitchControl>;
 
@@ -68,6 +71,8 @@ pub struct SwitchControl {
     /// The button's template, kept here so transitions resolve without reading the button.
     template: Arc<dyn ButtonTemplate<SwitchData>>,
     button: Entity<Button<SwitchData>>,
+    // Restore the configured role if a bare control later receives a presenter.
+    content_role: ButtonFamilyRole,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -101,12 +106,8 @@ impl SwitchControl {
 
         let mut button_builder = builder.button;
         button_builder.model.data = SwitchData { checked: on, progress };
-        let button = button_builder.spawn(cx);
-        button.update(cx, |button, _| {
-            let host = crate::infra::attachments::AttachmentTarget::attachments_mut(button);
-            host.set_accessible_role(gpui::Role::Switch);
-            host.set_checked(on);
-        });
+        let content_role = button_builder.model.role;
+        let button = builder.content.spawn(button_builder, gpui::Role::Switch, on, cx);
         let subscription = cx.subscribe(&button, Self::handle_button_event);
 
         Self {
@@ -116,6 +117,7 @@ impl SwitchControl {
             transition_override,
             template,
             button,
+            content_role,
             _subscriptions: vec![subscription],
         }
     }
@@ -171,7 +173,10 @@ impl SwitchControl {
         content: ControlPresenter<ButtonContentContext<SwitchData>>,
         cx: &mut Context<Self>,
     ) {
-        self.button.update(cx, |button, cx| button.set_presenter(content, cx));
+        self.button.update(cx, |button, cx| {
+            button.model.role = self.content_role;
+            button.set_presenter(content, cx);
+        });
         cx.notify();
     }
 
@@ -276,11 +281,18 @@ pub enum SwitchOrientation {
 pub struct SwitchBuilder {
     callbacks: SwitchCallbacks,
     button: ButtonBuilder<SwitchData>,
+    content: ChoiceContent<SwitchData>,
     motion_enabled: bool,
     transition: Option<Transition>,
 }
 
 impl SwitchBuilder {
+    /// A literal, localized message or title with supporting text. The last label or content wins.
+    pub fn label(mut self, label: impl Into<Label>) -> Self {
+        self.content = ChoiceContent::Label(Box::new(label.into()));
+        self
+    }
+
     /// Animate changes with `transition` instead of the template's `transition` (`.lss`).
     pub fn transition(mut self, transition: Transition) -> Self {
         self.transition = Some(transition);
@@ -351,6 +363,11 @@ impl SwitchBuilder {
 
     pub fn with_data(self, checked: bool) -> Self {
         Self { button: self.button.with_data(SwitchData::new(checked)), ..self }
+    }
+
+    /// Name an indicator-only or custom choice, or override its visible title.
+    pub fn aria_label(self, name: impl Into<UiText>) -> Self {
+        Self { button: self.button.aria_label(name), ..self }
     }
 
     pub fn enabled(self, enabled: bool) -> Self {
@@ -447,7 +464,11 @@ impl SwitchBuilder {
 
 impl HasPresenter<ButtonContentContext<SwitchData>> for SwitchBuilder {
     fn set_presenter(&mut self, content: ControlPresenter<ButtonContentContext<SwitchData>>) {
-        self.button.set_presenter(content);
+        self.content = ChoiceContent::Custom(content);
+    }
+
+    fn label(self, text: impl Into<SharedString>) -> Self {
+        Self::label(self, text)
     }
 }
 
@@ -485,9 +506,11 @@ impl Button<SwitchData> {
     }
 }
 
+/// With no label or custom content the control draws only its track.
 pub fn new(id: impl Into<SharedString>) -> SwitchBuilder {
     SwitchBuilder {
         callbacks: SwitchCallbacks::default(),
+        content: ChoiceContent::Empty,
         button: ButtonBuilder::new(id).typed(SwitchData::default()).template(default_switch_template()),
         motion_enabled: true,
         transition: None,

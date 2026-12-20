@@ -23,6 +23,14 @@ tree_view {
   /// An inset outline drawn without changing the row; transparent draws none.
   outline: color = transparent
 
+  /// Supporting text below the title of a default row.
+  description_gap: length = 2
+  part description {
+    font_size = typography.text.caption.size
+    line_height = typography.text.caption.line_height
+    opacity = 0.75
+  }
+
   /// A row.
   part root {
     background  = transparent

@@ -247,7 +247,7 @@ pub use table::{table_builder, table_template, table_theme, paging_table_builder
 pub use accordion::{accordion_builder, accordion_template, accordion_theme};
 pub use control_group::{
     control_group_template, control_group_theme, icon_group_builder, icon_group_template, text_group_item_template,
-    icon_group_item_template,
+    icon_group_item_template, labeled_group_item_template,
 };
 pub use navigation::{stepper_builder, stepper_template, stepper_theme};
 pub use pager::{pager_builder, pager_template, pager_theme};

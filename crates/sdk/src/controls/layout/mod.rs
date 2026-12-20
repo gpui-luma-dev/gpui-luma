@@ -9,4 +9,4 @@ pub mod scrollbar;
 pub mod split_view;
 mod styled;
 
-pub use scroll_container::{ScrollbarAutoHideActivate, ScrollbarPlacement, ScrollbarVisibility};
+pub use scroll_container::{ScrollbarAutoHideActivate, ScrollbarPlacement, ScrollbarSide, ScrollbarVisibility};

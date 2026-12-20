@@ -3,7 +3,7 @@ use std::sync::Arc;
 use xgpui_luma::controls::button::ButtonTemplate;
 use xgpui_luma::controls::control_group::{ControlGroupItemLike, ControlGroupTemplate};
 use xgpui_luma::controls::radio_button::{RadioButtonData, StyledRadioButtonTemplate};
-use xgpui_luma::controls::radio_group::{RadioGroupLayout, radio_group_buttons_template_with};
+use xgpui_luma::controls::radio_group::{radio_group_buttons_template_with};
 
 use crate::controls::button::ShadcnButtonStyle;
 use crate::look::ShadcnLook;
@@ -27,15 +27,11 @@ pub fn styled_radio_button_template(theme: ShadcnLook, style: ShadcnButtonStyle)
     template
 }
 
-pub fn radio_group_template<T>(
-    theme: ShadcnLook,
-    style: ShadcnButtonStyle,
-    layout: RadioGroupLayout,
-) -> ControlGroupTemplate<T>
+pub fn radio_group_template<T>(theme: ShadcnLook, style: ShadcnButtonStyle) -> ControlGroupTemplate<T>
 where
     T: ControlGroupItemLike + 'static,
 {
-    radio_group_buttons_template_with(radio_group_binding(&theme), theme.radio_button_template(style), layout)
+    radio_group_buttons_template_with(radio_group_binding(&theme), theme.radio_button_template(style))
 }
 
 /// The look's `radio_group` control, following its live theme.

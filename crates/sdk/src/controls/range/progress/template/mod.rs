@@ -15,6 +15,12 @@ pub type ProgressTemplateModifier =
     Box<dyn Fn(Stateful<Div>, &ProgressRenderModel<'_>) -> Stateful<Div> + Send + Sync + 'static>;
 
 pub trait ProgressTemplate: Send + Sync {
+    /// Where an automatic horizontal bar starts. Custom templates default to the left.
+    /// Wrappers should delegate this to the wrapped template.
+    fn minimum_position(&self, _enabled: bool, _cx: &App) -> crate::style::lss::InlinePosition {
+        crate::style::lss::InlinePosition::Left
+    }
+
     fn render(&self, model: &ProgressRenderModel<'_>, window: &mut Window, cx: &mut App) -> Stateful<Div>;
 }
 
@@ -34,6 +40,10 @@ where
 }
 
 impl ProgressTemplate for ModifiedTemplate<dyn ProgressTemplate> {
+    fn minimum_position(&self, enabled: bool, cx: &App) -> crate::style::lss::InlinePosition {
+        self.base.minimum_position(enabled, cx)
+    }
+
     fn render(&self, model: &ProgressRenderModel<'_>, window: &mut Window, cx: &mut App) -> Stateful<Div> {
         let root = self.base.render(model, window, cx);
         self.apply(root, model)

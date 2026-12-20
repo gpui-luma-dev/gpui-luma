@@ -12,6 +12,7 @@ pub use model::{
     RadioGroup, RadioGroupBuilder, RadioGroupEvent, RadioGroupItem, RadioGroupItemLike, RadioGroupRenderModel,
     RadioGroupTemplate, RadioGroupTemplateHandlers, SelectionMode, horizontal, new,
 };
+pub(crate) use template::{horizontal_radio_group, horizontal_radio_item};
 pub use template::{
     RadioGroupGeometry, RadioGroupLayout, default_horizontal_group_container_template,
     default_radio_group_container_template, horizontal_group_container_template,

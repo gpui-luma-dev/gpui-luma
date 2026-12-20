@@ -48,20 +48,25 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
         template: ListBoxItemTemplate<'a, T>,
     ) -> Self {
         let parts = control.render_parts();
-        let label = parts.item_label;
         let flow = ListBoxFlow::Vertical { visible_items: 5, item_height: 36.0, gap: 4.0 };
         Self {
             look: None,
             builder: SdkListBoxBuilder::from_parts(id, parts, flow.layout((0.0, 0.0)), move |surface, item, cx| {
                 let model = ListBoxItemRenderModel {
                     item: item.item,
+                    label: item.label.as_ref(),
                     selected: item.state.selected,
                     active: item.state.active,
                     enabled: item.state.enabled,
                 };
-                surface.aria_label(label(item.item)).child(template(&model, cx))
+                surface.child(template(&model, cx))
             }),
         }
+    }
+    /// Literal or localized accessible name of the list surface.
+    pub fn aria_label(mut self, label: impl Into<xgpui_luma::infra::label::UiText>) -> Self {
+        self.builder = self.builder.aria_label(label);
+        self
     }
     pub fn look(mut self, look: &Look) -> Self {
         self.look = Some(look.clone());

@@ -49,8 +49,8 @@ pub mod constants {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ColorChannel {
+    /// Stable channel identifier. Applications supply localized display and accessibility text.
     pub name: &'static str,
-    pub label: &'static str,
     pub min: f32,
     pub max: f32,
     pub step: Option<f32>,
@@ -76,8 +76,8 @@ impl HueAlpha {
     pub const ALPHA: &'static str = "alpha";
 
     const CHANNELS: [ColorChannel; 2] = [
-        ColorChannel { name: Self::HUE, label: "Hue", min: 0.0, max: 360.0, step: Some(1.0), unit: "°" },
-        ColorChannel { name: Self::ALPHA, label: "Alpha", min: 0.0, max: 1.0, step: None, unit: "" },
+        ColorChannel { name: Self::HUE, min: 0.0, max: 360.0, step: Some(1.0), unit: "°" },
+        ColorChannel { name: Self::ALPHA, min: 0.0, max: 1.0, step: None, unit: "" },
     ];
 }
 
@@ -274,10 +274,10 @@ impl Hsl {
     pub const ALPHA: &'static str = "alpha";
 
     const CHANNELS: [ColorChannel; 4] = [
-        ColorChannel { name: Self::HUE, label: "Hue", min: 0.0, max: 360.0, step: Some(1.0), unit: "°" },
-        ColorChannel { name: Self::SATURATION, label: "Saturation", min: 0.0, max: 1.0, step: None, unit: "%" },
-        ColorChannel { name: Self::LIGHTNESS, label: "Lightness", min: 0.0, max: 1.0, step: None, unit: "%" },
-        ColorChannel { name: Self::ALPHA, label: "Alpha", min: 0.0, max: 1.0, step: None, unit: "" },
+        ColorChannel { name: Self::HUE, min: 0.0, max: 360.0, step: Some(1.0), unit: "°" },
+        ColorChannel { name: Self::SATURATION, min: 0.0, max: 1.0, step: None, unit: "%" },
+        ColorChannel { name: Self::LIGHTNESS, min: 0.0, max: 1.0, step: None, unit: "%" },
+        ColorChannel { name: Self::ALPHA, min: 0.0, max: 1.0, step: None, unit: "" },
     ];
 }
 
@@ -342,10 +342,10 @@ impl Hsv {
     pub const ALPHA: &'static str = "alpha";
 
     const CHANNELS: [ColorChannel; 4] = [
-        ColorChannel { name: Self::HUE, label: "Hue", min: 0.0, max: 360.0, step: Some(1.0), unit: "°" },
-        ColorChannel { name: Self::SATURATION, label: "Saturation", min: 0.0, max: 1.0, step: None, unit: "%" },
-        ColorChannel { name: Self::VALUE, label: "Value", min: 0.0, max: 1.0, step: None, unit: "%" },
-        ColorChannel { name: Self::ALPHA, label: "Alpha", min: 0.0, max: 1.0, step: None, unit: "" },
+        ColorChannel { name: Self::HUE, min: 0.0, max: 360.0, step: Some(1.0), unit: "°" },
+        ColorChannel { name: Self::SATURATION, min: 0.0, max: 1.0, step: None, unit: "%" },
+        ColorChannel { name: Self::VALUE, min: 0.0, max: 1.0, step: None, unit: "%" },
+        ColorChannel { name: Self::ALPHA, min: 0.0, max: 1.0, step: None, unit: "" },
     ];
 
     pub fn from_hsla_ext(hsla: Hsla) -> Self {
@@ -429,10 +429,10 @@ impl RgbaSpec {
     pub const ALPHA: &'static str = "alpha";
 
     const CHANNELS: [ColorChannel; 4] = [
-        ColorChannel { name: Self::RED, label: "Red", min: 0.0, max: 255.0, step: Some(1.0), unit: "" },
-        ColorChannel { name: Self::GREEN, label: "Green", min: 0.0, max: 255.0, step: Some(1.0), unit: "" },
-        ColorChannel { name: Self::BLUE, label: "Blue", min: 0.0, max: 255.0, step: Some(1.0), unit: "" },
-        ColorChannel { name: Self::ALPHA, label: "Alpha", min: 0.0, max: 1.0, step: None, unit: "" },
+        ColorChannel { name: Self::RED, min: 0.0, max: 255.0, step: Some(1.0), unit: "" },
+        ColorChannel { name: Self::GREEN, min: 0.0, max: 255.0, step: Some(1.0), unit: "" },
+        ColorChannel { name: Self::BLUE, min: 0.0, max: 255.0, step: Some(1.0), unit: "" },
+        ColorChannel { name: Self::ALPHA, min: 0.0, max: 1.0, step: None, unit: "" },
     ];
 }
 
@@ -501,17 +501,10 @@ impl Lab {
     pub const ALPHA: &'static str = "alpha";
 
     const CHANNELS: [ColorChannel; 4] = [
-        ColorChannel {
-            name: Self::LIGHTNESS,
-            label: "Lightness (L*)",
-            min: 0.0,
-            max: 100.0,
-            step: Some(1.0),
-            unit: "",
-        },
-        ColorChannel { name: Self::A, label: "Green-Red (a*)", min: -128.0, max: 127.0, step: Some(1.0), unit: "" },
-        ColorChannel { name: Self::B, label: "Blue-Yellow (b*)", min: -128.0, max: 127.0, step: Some(1.0), unit: "" },
-        ColorChannel { name: Self::ALPHA, label: "Alpha", min: 0.0, max: 1.0, step: None, unit: "" },
+        ColorChannel { name: Self::LIGHTNESS, min: 0.0, max: 100.0, step: Some(1.0), unit: "" },
+        ColorChannel { name: Self::A, min: -128.0, max: 127.0, step: Some(1.0), unit: "" },
+        ColorChannel { name: Self::B, min: -128.0, max: 127.0, step: Some(1.0), unit: "" },
+        ColorChannel { name: Self::ALPHA, min: 0.0, max: 1.0, step: None, unit: "" },
     ];
 
     pub fn to_hsla_checked(&self) -> (Hsla, bool) {

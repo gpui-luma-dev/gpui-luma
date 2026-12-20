@@ -1,11 +1,7 @@
-use gpui::Div;
-use gpui::IntoElement;
-use gpui::SharedString;
-use gpui::div;
-use gpui::px;
-use gpui::prelude::*;
-use xgpui_luma::infra::icon::IconSource;
-use xgpui_luma::infra::icon::lucide_icon;
+use gpui::{Div, IntoElement};
+use xgpui_luma::controls::badge::Badge as SdkBadge;
+pub use xgpui_luma::controls::badge::BadgeIconPlacement;
+use xgpui_luma::infra::{icon::IconSource, label::UiText};
 
 use crate::look::ShadcnLook;
 use crate::size::ShadcnSize;
@@ -30,17 +26,10 @@ impl BadgeVariant {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum BadgeIconPlacement {
-    #[default]
-    Start,
-    End,
-}
-
 #[derive(Clone)]
 pub struct Badge {
     look: ShadcnLook,
-    label: SharedString,
+    label: UiText,
     variant: BadgeVariant,
     size: ShadcnSize,
     icon: Option<IconSource>,
@@ -48,7 +37,7 @@ pub struct Badge {
 }
 
 impl Badge {
-    pub fn new(look: ShadcnLook, label: impl Into<SharedString>) -> Self {
+    pub fn new(look: ShadcnLook, label: impl Into<UiText>) -> Self {
         Self {
             look,
             label: label.into(),
@@ -59,7 +48,7 @@ impl Badge {
         }
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn label(mut self, label: impl Into<UiText>) -> Self {
         self.label = label.into();
         self
     }
@@ -117,56 +106,17 @@ impl IntoElement for Badge {
     type Element = Div;
 
     fn into_element(self) -> Self::Element {
-        use xgpui_luma::style::PartRead;
-        let resolved = badge_style(&self.look, self.variant, self.size).resolve();
-        let look = resolved.root();
-        let typography = look.typography(12.0, 16.0);
-        let mut root = div()
-            .flex()
-            .items_center()
-            .justify_center()
-            .gap(px(look.number("gap")))
-            .min_h(px(look.number("min_height")))
-            .px(px(look.number("padding_x")))
-            .py(px(look.number("padding_y")))
-            .rounded(px(look.number("radius")))
-            .bg(look.color("background"))
-            .text_color(look.color("foreground"))
-            .font_family(look.font_family_name())
-            .font_weight(typography.weight)
-            .text_size(px(typography.size))
-            .line_height(px(typography.line_height))
-            .when_some(look.painted("border"), |root, border| root.border_1().border_color(border));
-
-        if let Some(icon) = self.icon.as_ref() {
-            let rendered = render_badge_icon(icon, look.color("foreground"), look.number("icon_size"));
-            if self.icon_placement == BadgeIconPlacement::Start {
-                root = root.child(rendered).child(self.label);
-            } else {
-                root = root.child(self.label).child(rendered);
-            }
-        } else {
-            root = root.child(self.label);
+        let badge = SdkBadge::new(self.label).styled(badge_style(&self.look, self.variant, self.size));
+        match self.icon {
+            Some(icon) => badge.icon(icon).icon_placement(self.icon_placement),
+            None => badge,
         }
-
-        root
+        .into_element()
     }
-}
-
-fn render_badge_icon(icon: &IconSource, color: gpui::Hsla, size: f32) -> gpui::AnyElement {
-    if let Some(icon) = icon.lucide() {
-        return lucide_icon(icon, color, size);
-    }
-
-    if let Some(path) = icon.svg_path() {
-        return gpui::svg().external_path(path.clone()).size(px(size)).text_color(color).into_any_element();
-    }
-
-    div().size(px(size)).into_any_element()
 }
 
 impl ShadcnLook {
-    pub fn badge(&self, label: impl Into<SharedString>) -> Badge {
+    pub fn badge(&self, label: impl Into<UiText>) -> Badge {
         Badge::new(self.clone(), label)
     }
 }
@@ -179,6 +129,50 @@ mod tests {
 
     fn sample_look() -> ShadcnLook {
         crate::test_support::fallback_look()
+    }
+
+    #[cfg(feature = "test-support")]
+    #[test]
+    fn start_and_end_icons_follow_the_language_of_a_retained_label() {
+        use gpui::{App, Context, ParentElement, Render, TestAppContext, Window};
+        use xgpui_luma::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
+
+        struct Host(Badge);
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                gpui::div().child(self.0.clone())
+            }
+        }
+
+        let mut app = TestAppContext::single();
+        let label = UiText::localized(|cx: &App| match ReadingDirection::of(cx) {
+            LayoutDirection::LeftToRight => "A long label".into(),
+            LayoutDirection::RightToLeft => "تم".into(),
+        });
+        let badge = sample_look().badge(label);
+        let icon = lucide_svg_static::Icon::Check;
+        let (host, cx) = app.add_window_view(|_, _| Host(badge.clone().start_icon(icon)));
+        cx.run_until_parked();
+        let bounds = |cx: &mut gpui::VisualTestContext| {
+            let label = cx.debug_bounds("badge-label").unwrap();
+            let icon = cx.debug_bounds("badge-icon").unwrap();
+            (icon.left() < label.left(), label.size.width)
+        };
+        let (left, english) = bounds(cx);
+        assert!(left);
+        cx.update(|_, cx| {
+            cx.set_global(LayoutDirection::RightToLeft);
+            cx.refresh_windows();
+        });
+        cx.run_until_parked();
+        let (left, arabic) = bounds(cx);
+        assert!(!left && arabic < english);
+        host.update(cx, |host, cx| {
+            host.0 = badge.end_icon(icon);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(bounds(cx).0);
     }
 
     #[test]

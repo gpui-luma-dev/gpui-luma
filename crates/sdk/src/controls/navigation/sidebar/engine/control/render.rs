@@ -9,7 +9,7 @@ use crate::key_handling::ControlKeyProfile;
 use crate::motion::VisualTransition;
 
 impl SidebarPanelEngine {
-    pub(super) fn render_model(
+    pub(crate) fn render_model(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -46,7 +46,7 @@ impl SidebarPanelEngine {
         } else {
             Vec::new()
         };
-        if let Some(current) = self.rendered_rail_submenu() {
+        if let Some(current) = self.rendered_rail_submenu(cx) {
             self.rail_submenu_content = Some(current);
         }
         if let Some(content) = &mut self.rail_submenu_content {
@@ -67,12 +67,15 @@ impl SidebarPanelEngine {
             apply_item_state_override(&mut rail_footer_nodes, map);
         }
         if self.model.collapsed {
+            for row in rail_nodes.iter_mut().chain(&mut rail_footer_nodes) {
+                row.state.expanded = self.open_rail_submenu.as_ref() == Some(&row.id);
+            }
             self.visible_focus_nodes = visible_focus_nodes;
 
             return SidebarPanelEngineRenderModel {
                 id: self.model.id.clone(),
-                title: self.model.title.clone(),
-                subtitle: self.model.subtitle.clone(),
+                title: self.model.title.as_ref().map(|text| text.resolve(cx)),
+                subtitle: self.model.subtitle.as_ref().map(|text| text.resolve(cx)),
                 header_nodes: Vec::new(),
                 nodes: Vec::new(),
                 footer_nodes: Vec::new(),
@@ -159,8 +162,8 @@ impl SidebarPanelEngine {
 
         SidebarPanelEngineRenderModel {
             id: self.model.id.clone(),
-            title: self.model.title.clone(),
-            subtitle: self.model.subtitle.clone(),
+            title: self.model.title.as_ref().map(|text| text.resolve(cx)),
+            subtitle: self.model.subtitle.as_ref().map(|text| text.resolve(cx)),
             header_nodes,
             nodes,
             footer_nodes,
@@ -223,9 +226,14 @@ impl Render for SidebarPanelEngine {
         } else {
             root
         };
+        let name = self.model.aria_label.as_ref().map(|text| text.resolve(cx)).or_else(|| model.title.clone());
         let root = root
             .size_full()
-            .key_context(ControlKeyProfile::Navigation.context())
+            .role(gpui::Role::Navigation)
+            .when_some(name, |root, name| root.aria_label(name))
+            .when(!self.model.enabled, |root| root.a11y_synthetic_children(|tree| tree.parent_node().set_disabled()))
+            .key_context(ControlKeyProfile::Navigation.menu_context(cx))
+            .capture_key_down(cx.listener(Self::rail_context_key))
             .on_action(cx.listener(Self::handle_escape_focus))
             .on_action(cx.listener(Self::handle_select_previous_item))
             .on_action(cx.listener(Self::handle_select_next_item))
@@ -310,7 +318,7 @@ pub(super) fn render_nodes(
             render_nodes(
                 &node.children,
                 depth + 1,
-                sidebar_enabled,
+                sidebar_enabled && node.enabled && node.expanded,
                 sidebar_collapsed,
                 selected_id,
                 hovered_node,
@@ -326,13 +334,17 @@ pub(super) fn render_nodes(
             Vec::new()
         };
 
+        let label = node.label.as_ref().map(|label| label.resolve(cx));
         rendered_nodes.push(RenderedNavNode {
             drop_layout: None,
             drag_drop: None,
             tooltip: None,
             id: node.id.clone(),
             kind: node.kind,
-            label: node.label.clone(),
+            description: label.as_ref().and_then(|text| text.description.clone()),
+            label: label.map(|text| text.title),
+            badge: node.badge.as_ref().map(|text| text.resolve(cx)),
+            action_label: node.action_label.as_ref().map(|text| text.resolve(cx)),
             icon: node.icon,
             state,
             custom_element: custom_content.map(|content| content.element),
@@ -389,13 +401,17 @@ pub(super) fn render_collapsed_rail_nodes(
             disabled: !(sidebar_enabled && node.enabled),
         };
 
+        let label = node.label.as_ref().map(|label| label.resolve(cx));
         rendered_nodes.push(RenderedNavNode {
             drop_layout: None,
             drag_drop: None,
             tooltip: None,
             id: node.id.clone(),
             kind: node.kind,
-            label: node.label.clone(),
+            description: label.as_ref().and_then(|text| text.description.clone()),
+            label: label.map(|text| text.title),
+            badge: node.badge.as_ref().map(|text| text.resolve(cx)),
+            action_label: node.action_label.as_ref().map(|text| text.resolve(cx)),
             icon: node.icon,
             state,
             custom_element: None,

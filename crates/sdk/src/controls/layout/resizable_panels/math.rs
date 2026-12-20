@@ -55,6 +55,7 @@ fn resolve_panel_px_bounds_with_min_override(
 }
 
 /// Two-pass layout: absolutes first, then distribute remainder by weight.
+#[cfg(test)]
 pub fn solve_layout_px(specs: &[ResizablePanelSpec], states: &[PanelLayoutState], content_main_px: f32) -> Vec<f32> {
     solve_layout_px_with_min_overrides(specs, states, &[], content_main_px)
 }
@@ -246,9 +247,11 @@ pub fn apply_pair_collapse_px(
         return false;
     }
 
+    // A flexible neighbour must still fill the remaining space when a two-pane
+    // viewport grows while the other pane is at its minimum.
     let neighbor_was_weight = matches!(states[neighbor_index], PanelLayoutState::Weight(_));
     states[target_index] = PanelLayoutState::Absolute(new_target);
-    if !(ignore_target_min && new_target <= f32::EPSILON && neighbor_was_weight) {
+    if !(neighbor_was_weight && (states.len() == 2 || (ignore_target_min && new_target <= f32::EPSILON))) {
         states[neighbor_index] = PanelLayoutState::Absolute(new_neighbor);
     }
 
@@ -262,90 +265,59 @@ pub fn apply_pair_collapse_px(
     true
 }
 
-/// Adjusts adjacent panels at `index` / `index + 1` by `delta_px` on the main axis.
+/// Limits of the controlled pane after accounting for the other pane's constraints.
+pub(super) fn pair_bounds(
+    target: &ResizablePanelSpec,
+    neighbor: &ResizablePanelSpec,
+    total: f32,
+    axis: f32,
+) -> PanelPxBounds {
+    let a = resolve_panel_px_bounds(target, axis);
+    let b = resolve_panel_px_bounds(neighbor, axis);
+    PanelPxBounds { min_px: a.min_px.max(total - b.max_px), max_px: a.max_px.min(total - b.min_px) }
+}
+
+/// Positive delta grows the first pane in declaration order on either axis.
 pub fn apply_pair_delta_px(
     specs: &[ResizablePanelSpec],
     states: &mut [PanelLayoutState],
+    sizes: [f32; 2],
     index: usize,
     delta_px: f32,
     content_main_px: f32,
 ) -> bool {
-    if index + 1 >= states.len() {
+    if index + 1 >= states.len() || delta_px.abs() <= f32::EPSILON {
+        return false;
+    }
+    let [first, second] = sizes;
+    let total = first + second;
+    let bounds = pair_bounds(&specs[index], &specs[index + 1], total, content_main_px);
+    if bounds.min_px > bounds.max_px || total <= f32::EPSILON {
+        return false;
+    }
+    let next = (first + delta_px).clamp(bounds.min_px, bounds.max_px);
+    // A collapsed pane may already be below its normal minimum. Moving
+    // farther out must not reopen it or discard its restore point.
+    if (next - first) * delta_px.signum() <= f32::EPSILON {
         return false;
     }
 
-    let start_states = states.to_vec();
-    let start_px = solve_layout_px(specs, &start_states, content_main_px);
-    let left_px = start_px[index];
-    let right_px = start_px[index + 1];
-    let pair_total = left_px + right_px;
-
-    let left_bounds = resolve_panel_px_bounds(&specs[index], content_main_px);
-    let right_bounds = resolve_panel_px_bounds(&specs[index + 1], content_main_px);
-
+    use PanelLayoutState::{Absolute, Weight};
     match (states[index], states[index + 1]) {
-        (PanelLayoutState::Absolute(left), PanelLayoutState::Weight(_)) => {
-            let min_left = left_bounds.min_px.max(pair_total - right_bounds.max_px);
-            let max_left = left_bounds.max_px.min(pair_total - right_bounds.min_px);
-            if min_left > max_left {
-                return false;
-            }
-            let new_left = (left + delta_px).clamp(min_left, max_left);
-            if (new_left - left).abs() < f32::EPSILON {
-                return false;
-            }
-            states[index] = PanelLayoutState::Absolute(new_left);
-            true
+        (Weight(a), Weight(b)) => {
+            let sum = (a + b).max(f32::EPSILON);
+            let weight = sum * (next / total);
+            states[index] = Weight(weight);
+            states[index + 1] = Weight((sum - weight).max(0.));
         }
-        (PanelLayoutState::Weight(_), PanelLayoutState::Absolute(right)) => {
-            let min_right = right_bounds.min_px.max(pair_total - left_bounds.max_px);
-            let max_right = right_bounds.max_px.min(pair_total - left_bounds.min_px);
-            if min_right > max_right {
-                return false;
-            }
-            let new_right = (right - delta_px).clamp(min_right, max_right);
-            if (new_right - right).abs() < f32::EPSILON {
-                return false;
-            }
-            states[index + 1] = PanelLayoutState::Absolute(new_right);
-            true
-        }
-        (PanelLayoutState::Weight(left_weight), PanelLayoutState::Weight(right_weight)) => {
-            let min_left = left_bounds.min_px.max(pair_total - right_bounds.max_px);
-            let max_left = left_bounds.max_px.min(pair_total - right_bounds.min_px);
-            if min_left > max_left {
-                return false;
-            }
-            let new_left_px = (left_px + delta_px).clamp(min_left, max_left);
-            let weight_sum = (left_weight + right_weight).max(f32::EPSILON);
-            let left_ratio = new_left_px / pair_total.max(f32::EPSILON);
-            let new_left_weight = weight_sum * left_ratio;
-            let new_right_weight = weight_sum - new_left_weight;
-            if (new_left_weight - left_weight).abs() < f32::EPSILON
-                && (new_right_weight - right_weight).abs() < f32::EPSILON
-            {
-                return false;
-            }
-            states[index] = PanelLayoutState::Weight(new_left_weight.max(0.0));
-            states[index + 1] = PanelLayoutState::Weight(new_right_weight.max(0.0));
-            true
-        }
-        (PanelLayoutState::Absolute(left), PanelLayoutState::Absolute(right)) => {
-            let min_left = left_bounds.min_px.max(pair_total - right_bounds.max_px);
-            let max_left = left_bounds.max_px.min(pair_total - right_bounds.min_px);
-            if min_left > max_left {
-                return false;
-            }
-            let new_left = (left + delta_px).clamp(min_left, max_left);
-            let new_right = pair_total - new_left;
-            if (new_left - left).abs() < f32::EPSILON && (new_right - right).abs() < f32::EPSILON {
-                return false;
-            }
-            states[index] = PanelLayoutState::Absolute(new_left);
-            states[index + 1] = PanelLayoutState::Absolute(new_right);
-            true
+        (Absolute(_), Weight(_)) => states[index] = Absolute(next),
+        (Weight(_), Absolute(_)) => states[index + 1] = Absolute(total - next),
+        (Absolute(_), Absolute(_)) => {
+            states[index] = Absolute(next);
+            states[index + 1] = Absolute(total - next);
         }
     }
+    true
 }
 
 /// Main-axis pixels available to panels. Overlay handles do not consume layout space.
@@ -417,7 +389,7 @@ mod tests {
     fn apply_pair_delta_absolute_weight() {
         let specs = [absolute_spec(200.0), weight_spec(1.0)];
         let mut states = [PanelLayoutState::Absolute(200.0), PanelLayoutState::Weight(1.0)];
-        assert!(apply_pair_delta_px(&specs, &mut states, 0, 40.0, 1000.0));
+        assert!(apply_pair_delta_px(&specs, &mut states, [200., 800.], 0, 40.0, 1000.0));
         let PanelLayoutState::Absolute(left) = states[0] else {
             panic!("expected absolute state");
         };

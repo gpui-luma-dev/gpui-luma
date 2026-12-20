@@ -68,6 +68,7 @@ pub struct Tabs {
     pub(crate) drop_layout: crate::motion::DropLayoutMotion<SharedString>,
 
     pub(super) drag_scroll: gpui::ScrollHandle,
+    pub(super) revealed_tab: Option<(SharedString, SharedString, usize, bool)>,
     pub(super) drag_scroll_pending: std::rc::Rc<std::cell::Cell<bool>>,
     pub(super) group: Entity<ControlGroupControl<TabsItem>>,
     pub(super) items: Vec<TabsItem>,
@@ -131,6 +132,9 @@ impl Tabs {
                 cx.weak_entity(),
             ));
 
+        if let Some(name) = model.aria_label {
+            group_builder = group_builder.aria_label(name);
+        }
         if let Some(active_id) = model.active_id {
             group_builder = group_builder.selected(active_id);
         }
@@ -161,6 +165,7 @@ impl Tabs {
             .collect();
         Self {
             drag_scroll: gpui::ScrollHandle::new(),
+            revealed_tab: None,
             drop_layout: Default::default(),
             drag_scroll_pending: Default::default(),
             group,
@@ -351,6 +356,7 @@ impl Tabs {
     pub fn set_items(&mut self, items: impl IntoIterator<Item = TabsItem>, cx: &mut Context<Self>) {
         self.drop_layout.cancel();
         self.cancel_drag(cx);
+        self.revealed_tab = None;
         self.items = items.into_iter().collect();
         self.contents.retain(|id, _| self.items.iter().any(|item| item.id() == id));
         self.body_transition.snap_to(1.0);
@@ -528,6 +534,7 @@ impl Tabs {
             &mut self.active_id,
             &mut self.pending_changed_id,
             &mut self.item_bounds,
+            |item| item.resolve_label(cx).title,
             event,
         );
 
@@ -557,14 +564,17 @@ fn translate_group_event(
     active_id: &mut Option<SharedString>,
     pending_changed_id: &mut Option<SharedString>,
     item_bounds: &mut Vec<Option<Bounds<Pixels>>>,
+    title: impl Fn(&TabsItem) -> SharedString,
     event: &ControlGroupEvent,
 ) -> Vec<TabsEvent> {
+    let find = |id: &SharedString| items.iter().find(|item| item.id() == id);
+    let payload = |id: &SharedString| find(id).map(|item| (item.id().clone(), title(item)));
     match event {
         ControlGroupEvent::SelectionChanged { item_id: changed_id, selected, .. } => {
             if !selected {
                 return Vec::new();
             }
-            let Some((tab_id, label)) = item_event_payload(items, changed_id) else {
+            let Some((tab_id, label)) = payload(changed_id) else {
                 return Vec::new();
             };
             *active_id = Some(tab_id.clone());
@@ -572,7 +582,7 @@ fn translate_group_event(
             vec![TabsEvent::SelectionChanged { item_id: tab_id, label }]
         }
         ControlGroupEvent::Activate { item_id: activated_id } => {
-            let Some((tab_id, label)) = item_event_payload(items, activated_id) else {
+            let Some((tab_id, label)) = payload(activated_id) else {
                 return Vec::new();
             };
             let selected_changed = pending_changed_id.as_ref().is_some_and(|changed_id| changed_id == &tab_id);
@@ -594,7 +604,7 @@ fn translate_group_event(
             events
         }
         ControlGroupEvent::ItemBoundsChanged { item_id, bounds } => {
-            if item_event_payload(items, item_id).is_none() {
+            if find(item_id).is_none() {
                 return Vec::new();
             }
             store_item_bounds(items, item_bounds, item_id, *bounds);
@@ -604,34 +614,28 @@ fn translate_group_event(
             vec![TabsEvent::FocusChanged { focused: *focused }]
         }
         ControlGroupEvent::ActiveItemChanged { item_id } => {
-            let Some((tab_id, label)) = item_event_payload(items, item_id) else {
+            let Some((tab_id, label)) = payload(item_id) else {
                 return Vec::new();
             };
             vec![TabsEvent::ActiveItemChanged { item_id: tab_id, label }]
         }
-        ControlGroupEvent::ItemContextRequested { item_id, position } => match item_event_payload(items, item_id) {
+        ControlGroupEvent::ItemContextRequested { item_id, position } => match payload(item_id) {
             Some((tab_id, label)) => {
                 vec![TabsEvent::ItemContextRequested { item_id: tab_id, label, position: *position }]
             }
             None => Vec::new(),
         },
-        ControlGroupEvent::ItemHoverChanged { item_id, hovered } => match item_event_payload(items, item_id) {
-            Some((tab_id, _)) => vec![TabsEvent::ItemHoverChanged { item_id: tab_id, hovered: *hovered }],
+        ControlGroupEvent::ItemHoverChanged { item_id, hovered } => match find(item_id) {
+            Some(item) => vec![TabsEvent::ItemHoverChanged { item_id: item.id().clone(), hovered: *hovered }],
             None => Vec::new(),
         },
-        ControlGroupEvent::ItemPressedChanged { item_id, pressed, key } => match item_event_payload(items, item_id) {
-            Some((tab_id, _)) => {
-                vec![TabsEvent::ItemPressedChanged { item_id: tab_id, pressed: *pressed, key: key.clone() }]
+        ControlGroupEvent::ItemPressedChanged { item_id, pressed, key } => match find(item_id) {
+            Some(item) => {
+                vec![TabsEvent::ItemPressedChanged { item_id: item.id().clone(), pressed: *pressed, key: key.clone() }]
             }
             None => Vec::new(),
         },
     }
-}
-
-fn item_event_payload(items: &[TabsItem], item_id: &SharedString) -> Option<(SharedString, SharedString)> {
-    items
-        .iter()
-        .find_map(|item| (item.id() == item_id).then(|| (item.id().clone(), item.label_text().clone())))
 }
 
 fn item_is_dropdown_trigger(items: &[TabsItem], item_id: &SharedString) -> bool {
@@ -730,6 +734,7 @@ mod tests {
             &mut active_id,
             &mut pending_changed_id,
             &mut item_bounds,
+            |item| item.label_text().clone(),
             &ControlGroupEvent::ItemBoundsChanged { item_id: "controls".into(), bounds },
         );
         events.extend(translate_group_event(
@@ -737,6 +742,7 @@ mod tests {
             &mut active_id,
             &mut pending_changed_id,
             &mut item_bounds,
+            |item| item.label_text().clone(),
             &ControlGroupEvent::Activate { item_id: "controls".into() },
         ));
 
@@ -775,6 +781,7 @@ mod tests {
             &mut active_id,
             &mut pending_changed_id,
             &mut item_bounds,
+            |item| item.label_text().clone(),
             &ControlGroupEvent::SelectionChanged {
                 item_id: "cards".into(),
                 selected: true,
@@ -786,6 +793,7 @@ mod tests {
             &mut active_id,
             &mut pending_changed_id,
             &mut item_bounds,
+            |item| item.label_text().clone(),
             &ControlGroupEvent::Activate { item_id: "cards".into() },
         ));
 

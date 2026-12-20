@@ -1,6 +1,9 @@
 use std::sync::Arc;
 use gpui::{BoxShadow, Hsla, SharedString};
-use crate::style::{PartRead, StyleBinding};
+use crate::style::{
+    PartRead, StyleBinding,
+    lss::{InlinePosition, Prop},
+};
 
 use super::styled::resolve_tooltip;
 
@@ -48,6 +51,8 @@ pub fn default_tooltip_theme() -> Arc<dyn TooltipTheme> {
 #[derive(Clone)]
 pub struct TooltipRenderModel {
     pub placement: TooltipPlacementGeometry,
+    /// Physical side after resolving the stylesheet for the current reading direction.
+    pub shortcut_position: InlinePosition,
     pub shortcut_gap: f32,
     pub shortcut_font_size: f32,
     pub shortcut_opacity: f32,
@@ -76,11 +81,12 @@ impl TooltipRenderModel {
         let typography = root.typography(14.0, 20.0);
         Self {
             placement: TooltipPlacementGeometry::from_resolved(resolved),
+            shortcut_position: root.get(Prop::new("shortcut_position")).unwrap_or(InlinePosition::Right),
             shortcut_gap: root.number("shortcut_gap"),
             shortcut_font_size: root.number("shortcut_font_size"),
             shortcut_opacity: root.number("shortcut_opacity"),
             text,
-            shortcut,
+            shortcut: shortcut.filter(|hint| !hint.trim().is_empty()),
             background: root.color("background"),
             foreground: root.color("foreground"),
             padding: root.number("padding_x"),

@@ -2,7 +2,9 @@
 
 #[cfg(test)]
 use gpui::Hsla;
-use gpui::{Div, IntoElement, SharedString, div, prelude::*, px};
+use gpui::{Div, IntoElement, div, prelude::*, px};
+use xgpui_luma::controls::badge::{Badge as SdkBadge, StyledBadge};
+use xgpui_luma::infra::{icon::IconSource, label::UiText};
 use crate::{Look, Tone};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -55,7 +57,8 @@ impl BadgeSize {
 /// Read-only label with look-owned colors and geometry; no entity or input handlers.
 pub struct Badge {
     look: Look,
-    label: SharedString,
+    label: UiText,
+    icon: Option<IconSource>,
     variant: BadgeVariant,
     tone: Tone,
     high_contrast: bool,
@@ -64,16 +67,22 @@ pub struct Badge {
 }
 
 impl Badge {
-    pub fn new(look: &Look, label: impl Into<SharedString>) -> Self {
+    pub fn new(look: &Look, label: impl Into<UiText>) -> Self {
         Self {
             look: look.clone(),
             label: label.into(),
+            icon: None,
             variant: BadgeVariant::Soft,
             tone: Tone::Accent,
             high_contrast: false,
             size: BadgeSize::One,
             pill: false,
         }
+    }
+    /// Show a decorative icon on the side chosen by the badge stylesheet.
+    pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
+        self.icon = Some(icon.into());
+        self
     }
     pub fn variant(mut self, variant: BadgeVariant) -> Self {
         self.variant = variant;
@@ -136,7 +145,13 @@ impl IntoElement for Badge {
     type Element = Div;
     fn into_element(self) -> Div {
         use xgpui_luma::style::PartRead;
-        let resolved = self.resolve();
+        let styled = StyledBadge::new(self.binding());
+        let resolved = styled.resolve();
+        let content = SdkBadge::new(self.label).styled(styled);
+        let content = match self.icon {
+            Some(icon) => content.icon(icon),
+            None => content,
+        };
         let root = resolved.root();
         let typography = root.typography(12.0, 16.0);
         let radius = if self.pill { 999.0 } else { root.number("radius") };
@@ -158,7 +173,7 @@ impl IntoElement for Badge {
             .when_some(root.painted("border"), |badge, border| {
                 badge.child(div().absolute().inset_0().rounded(px(radius)).border_1().border_color(border))
             })
-            .child(self.label)
+            .child(content.into_content())
     }
 }
 

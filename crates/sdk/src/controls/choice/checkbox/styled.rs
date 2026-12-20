@@ -33,6 +33,16 @@ impl ChoiceData for CheckboxData {
     ) -> Stateful<Div> {
         render_indicator(template, model, window, cx)
     }
+
+    fn render_labeled(
+        template: &StyledChoiceTemplate<Self>,
+        model: &mut ButtonRenderModel<Self>,
+        label: &crate::infra::label::ResolvedLabel,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Stateful<Div> {
+        crate::controls::choice::styled::render_indicator_with_label(template, model, Some(label), window, cx)
+    }
 }
 
 impl IndicatorChoice for CheckboxData {
@@ -79,6 +89,43 @@ mod tests {
 
     fn model(state: InteractionState, checked: bool, role: ButtonFamilyRole) -> ButtonRenderModel<CheckboxData> {
         ButtonRenderModel { data: CheckboxData::new(checked), state, role, ..Default::default() }
+    }
+
+    #[test]
+    fn checkbox_lss_resolves_the_physical_side_and_checks_both_branches() {
+        use crate::infra::popup_placement::LayoutDirection::{LeftToRight, RightToLeft};
+        use crate::style::lss::{Edit, PartId};
+        let theme = crate::style::default_theme();
+        let key = theme.key_named("checkbox", &[], &[]).unwrap();
+        let rule = theme.explain(&key, PartId::ROOT, "label_position").winner.unwrap();
+        assert_eq!(rule.expression, "{ ltr: right, rtl: left }");
+        let sheet = theme.stylesheet();
+        for (value, ltr, rtl) in [
+            ("left", "left", "left"),
+            ("right", "right", "right"),
+            ("{ ltr: left, rtl: right }", "left", "right"),
+            ("{ rtl: left, ltr: right, }", "right", "left"),
+        ] {
+            let (sheet, _) = sheet.apply(&[Edit::replace(&rule, value)]).unwrap();
+            let theme = theme.with_stylesheet(&sheet).unwrap();
+            for (direction, expected) in [(LeftToRight, ltr), (RightToLeft, rtl), (LeftToRight, ltr)] {
+                let key = key.reading_direction(direction);
+                assert_eq!(theme.resolve(&key).root().value("label_position").unwrap().to_lss(), expected);
+                assert_eq!(theme.explain(&key, PartId::ROOT, "label_position").winner.unwrap().expression, value);
+            }
+        }
+        for invalid in [
+            "leading",
+            "trailing",
+            "rtl",
+            "12",
+            "{ ltr: right }",
+            "{ rtl: left, rtl: right }",
+            "{ ltr: left, rtl: 12 }",
+            "{ ltr: after, rtl: right }",
+        ] {
+            assert!(sheet.apply(&[Edit::replace(&rule, invalid)]).is_err(), "{invalid}");
+        }
     }
 
     /// Each name `style_states` reports is a state the key sets, and the key sets no other.

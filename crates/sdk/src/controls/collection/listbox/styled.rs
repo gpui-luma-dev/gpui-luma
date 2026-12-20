@@ -39,6 +39,20 @@ impl StyledListBox {
         )
     }
 
+    /// Lay out a resolved row title and optional description in reading order.
+    /// Custom item templates can use the same text with their own layout.
+    pub fn label(&self, label: &crate::infra::label::ResolvedLabel) -> Div {
+        let style = self.resolve_surface(true, false);
+        let part = style.part(PartId::new("description"));
+        let typography = part.typography(12., 16.);
+        let details = div()
+            .text_size(px(typography.size))
+            .line_height(px(typography.line_height))
+            .font_weight(typography.weight)
+            .opacity(part.opacity());
+        label.block(details, style.root().number("description_gap")).w_full()
+    }
+
     /// The surface's fill, border and corners on `surface`, with or without focus (#433).
     pub fn paint_surface(&self, surface: Stateful<Div>, focused: bool) -> Stateful<Div> {
         let resolved = self.resolve_surface(true, focused);

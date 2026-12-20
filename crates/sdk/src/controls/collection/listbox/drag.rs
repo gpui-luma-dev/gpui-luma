@@ -208,6 +208,33 @@ impl<M: 'static, K: Clone + Eq + Hash + 'static> ListBoxDragDropBinding<M, K> {
             |_, event, cx| deliver_batch(vec![event], cx),
         )
     }
+    pub(super) fn move_items(
+        &self,
+        owner: &mut M,
+        keys: Vec<K>,
+        before: Option<K>,
+        window: &mut Window,
+        cx: &mut Context<M>,
+    ) {
+        let scope = self.config.scope;
+        let Some(drag) = ListDrag::new(scope, self.source.clone(), keys) else {
+            return;
+        };
+        let Some(event) = drag.start() else { return };
+        deliver_batch(vec![event], cx);
+        if let Some(inner) = drag.propose(scope, self.source.clone(), before) {
+            let proposal = ListBoxDropProposal { inner };
+            if let Err(error) = proposal.validate() {
+                proposal.rejected(error, cx);
+                return;
+            }
+            (self.config.on_drop)(owner, proposal.clone(), window, cx);
+            if proposal.is_active() {
+                proposal.rejected("owner did not accept the drop", cx);
+            }
+        }
+    }
+
     pub fn bind_target(&self, surface: Stateful<Div>, before: Option<K>, cx: &Context<M>) -> Stateful<Div> {
         let scope = self.config.scope;
         let target = self.source.clone();

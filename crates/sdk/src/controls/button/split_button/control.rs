@@ -7,11 +7,21 @@ use super::{SplitButtonBuilder, SplitButtonTemplate, SplitButtonTriggerModel};
 #[non_exhaustive]
 pub enum SplitButtonEvent {
     Activate,
-    Select { item_id: SharedString, label: SharedString },
-    OpenChanged { open: bool },
+    /// The stable item ID and a snapshot of its display text at activation.
+    Select {
+        item_id: SharedString,
+        label: SharedString,
+    },
+    OpenChanged {
+        open: bool,
+    },
     Dismiss,
-    FocusChanged { focused: bool },
-    HoverChanged { hovered: bool },
+    FocusChanged {
+        focused: bool,
+    },
+    HoverChanged {
+        hovered: bool,
+    },
 }
 
 /// A distinct retained control; one shared popup engine owns all input and focus.
@@ -50,8 +60,14 @@ impl SplitButton {
         });
         Self { popup, attachments: Default::default(), _events: events }
     }
-    pub fn set_label(&mut self, label: impl Into<SharedString>, cx: &mut Context<Self>) {
+    /// Change the primary title and any accessible names that follow it.
+    pub fn set_label(&mut self, label: impl Into<crate::infra::label::UiText>, cx: &mut Context<Self>) {
         self.popup.update(cx, |popup, cx| popup.set_label(label, cx));
+        cx.notify();
+    }
+    /// Override the primary and group name, or clear it to follow the visible title.
+    pub fn set_aria_label(&mut self, label: Option<crate::infra::label::UiText>, cx: &mut Context<Self>) {
+        self.popup.update(cx, |popup, cx| popup.set_aria_label(label, cx));
         cx.notify();
     }
     pub fn set_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {

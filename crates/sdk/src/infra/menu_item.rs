@@ -1,4 +1,5 @@
-use gpui::SharedString;
+use gpui::{App, SharedString};
+use super::label::{Label, ResolvedLabel};
 use lucide_svg_static::Icon as LucideIcon;
 
 #[derive(Clone, Debug)]
@@ -63,8 +64,9 @@ impl From<SharedString> for MenuItemIcon {
 
 #[derive(Clone, Debug)]
 pub struct MenuItem {
-    pub(crate) id: SharedString,
-    pub(crate) label: SharedString,
+    id: SharedString,
+    label: Label,
+    resolved: Option<ResolvedLabel>,
     pub(crate) icon: Option<MenuItemIcon>,
     pub(crate) submenu_items: Vec<MenuItem>,
     pub(crate) enabled: bool,
@@ -72,10 +74,17 @@ pub struct MenuItem {
 }
 
 impl MenuItem {
+    /// Create an unlabeled item. Use `label` to supply display text independently of its stable ID.
     pub fn new(id: impl Into<SharedString>) -> Self {
-        let id = id.into();
-
-        Self { label: id.clone(), id, icon: None, submenu_items: Vec::new(), enabled: true, separator: false }
+        Self {
+            id: id.into(),
+            label: Label::new(""),
+            resolved: None,
+            icon: None,
+            submenu_items: Vec::new(),
+            enabled: true,
+            separator: false,
+        }
     }
 
     /// A noninteractive divider styled by the active floating-menu look.
@@ -88,8 +97,10 @@ impl MenuItem {
         self.separator
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    /// A title and optional supporting text. Selection events carry only the title.
+    pub fn label(mut self, label: impl Into<Label>) -> Self {
         self.label = label.into();
+        self.resolved = None;
         self
     }
 
@@ -112,8 +123,32 @@ impl MenuItem {
         &self.id
     }
 
+    /// Title in the current menu snapshot, or the literal title before localization.
     pub fn label_text(&self) -> &SharedString {
-        &self.label
+        static EMPTY: SharedString = SharedString::new_static("");
+        self.resolved
+            .as_ref()
+            .map(|label| &label.title)
+            .or_else(|| self.label.literal_title())
+            .unwrap_or(&EMPTY)
+    }
+
+    /// Supporting text in the current menu snapshot.
+    pub fn description_text(&self) -> Option<&SharedString> {
+        self.resolved
+            .as_ref()
+            .and_then(|label| label.description.as_ref())
+            .or_else(|| self.label.literal_description())
+    }
+
+    /// Resolve a menu tree in place so templates and activation see the same titles and stable IDs.
+    pub fn resolve_labels(items: &mut [Self], cx: &App) {
+        for item in items {
+            if !item.is_separator() {
+                item.resolved = Some(item.label.resolve(cx));
+                Self::resolve_labels(&mut item.submenu_items, cx);
+            }
+        }
     }
 
     pub fn icon_ref(&self) -> Option<&MenuItemIcon> {

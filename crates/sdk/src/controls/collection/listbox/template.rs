@@ -8,7 +8,8 @@ use super::{ListBoxItemState, ListBoxLayout, ListBoxMotion};
 /// Surface state supplied to a listbox template. Geometry is authored by the caller.
 pub struct ListBoxRenderModel {
     pub id: &'static str,
-    pub label: &'static str,
+    /// Accessible name in the current locale, when supplied by the host.
+    pub label: Option<gpui::SharedString>,
     pub layout: ListBoxLayout,
     pub focused: bool,
 }

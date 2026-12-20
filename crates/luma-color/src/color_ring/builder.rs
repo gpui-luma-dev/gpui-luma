@@ -3,6 +3,7 @@ use std::sync::{Arc, RwLock};
 use gpui::{AppContext, Entity, Hsla, SharedString};
 
 use xgpui_luma::controls::slider::{SliderBuilder, SliderControl, SliderValueMapping, new as new_slider};
+use xgpui_luma::infra::label::UiText;
 use xgpui_luma::infra::value::{ControlRange, value_from_input};
 use xgpui_luma::style::StyleBinding;
 
@@ -149,6 +150,19 @@ impl ColorRingBuilder {
         self
     }
 
+    /// Name the channel for assistive technology in the current language.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.slider = self.slider.aria_label(label);
+        self
+    }
+
+    /// Describe the logical channel value in the application's language and units.
+    pub fn value_text<T: Into<UiText>>(mut self, text: impl Fn(f32) -> T + 'static) -> Self {
+        self.slider = self.slider.value_text(text);
+        self
+    }
+
+    /// Reverse the angular direction independently of the reading direction.
     pub fn reversed(mut self, reversed: bool) -> Self {
         self.track_context.reversed = reversed;
         self.slider = self.slider.reversed(reversed);
@@ -250,6 +264,11 @@ impl SliderValueMapping for MirroredSaturationValueMap {
         super::common::position_from_mirrored_saturation(pct)
     }
 
+    fn value_to_position_near(&self, value: f32, range: ControlRange, current_position: f32) -> f32 {
+        let first = range.percentage(value) * 0.5;
+        if current_position > 0.5 { 1.0 - first } else { first }
+    }
+
     fn position_to_value(&self, position: f32, range: ControlRange) -> f32 {
         range.value_at(super::common::mirrored_saturation(position))
     }
@@ -266,6 +285,11 @@ impl SliderValueMapping for MirroredLightnessValueMap {
     fn value_to_position(&self, value: f32, range: ControlRange) -> f32 {
         let pct = range.percentage(value);
         super::common::position_from_mirrored_lightness(pct)
+    }
+
+    fn value_to_position_near(&self, value: f32, range: ControlRange, current_position: f32) -> f32 {
+        let first = (1.0 - range.percentage(value)) * 0.5;
+        if current_position > 0.5 { 1.0 - first } else { first }
     }
 
     fn position_to_value(&self, position: f32, range: ControlRange) -> f32 {

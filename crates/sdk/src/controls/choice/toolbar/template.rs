@@ -2,13 +2,17 @@ use crate::infra::template::RootModifiers;
 use crate::infra::template::{ModifiedTemplate, RenderModel};
 use std::sync::{Arc, OnceLock};
 
+use crate::infra::label::ReadingDirection;
+use crate::infra::popup_placement::LayoutDirection;
 use crate::style::PartRead;
 use gpui::{App, Div, Stateful, Window, div, px, prelude::*};
 
 use crate::style::lss::PartId;
 use super::model::{ToolbarItem, ToolbarItemKind, ToolbarItemRenderModel, ToolbarRenderModel, fallback_item};
 use super::theme::{ToolbarTheme, ToolbarVariant, default_toolbar_theme};
-use crate::controls::control_group::{ControlGroupItemLike, ControlGroupRenderModel, ControlGroupTemplate};
+use crate::controls::control_group::{
+    ControlGroupBoundsHandler, ControlGroupItemLike, ControlGroupRenderModel, ControlGroupTemplate,
+};
 
 pub type ToolbarTemplateModifier =
     Box<dyn Fn(Stateful<Div>, &ToolbarRenderModel<'_>) -> Stateful<Div> + Send + Sync + 'static>;
@@ -28,6 +32,9 @@ impl RenderModel for dyn ToolbarTemplate {
 }
 
 pub struct ToolbarRenderedItem {
+    /// Report this child's actual bounds so Control Group can follow a mirrored row.
+    /// Use None for a non-interactive preview.
+    pub on_bounds: Option<ControlGroupBoundsHandler>,
     pub kind: ToolbarItemKind,
     pub element: gpui::AnyElement,
 }
@@ -57,14 +64,39 @@ impl ToolbarTemplate for ThemedToolbarTemplate {
         model: &ToolbarRenderModel<'_>,
         items: Vec<ToolbarRenderedItem>,
         _window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) -> Stateful<Div> {
         let style = self.theme.resolve_style(model.enabled, model.variant);
         let look = style.root();
+        let (reports, children): (Vec<_>, Vec<_>) = items
+            .into_iter()
+            .map(|item| {
+                let child = match item.kind {
+                    ToolbarItemKind::Separator => div()
+                        .w(px(look.number("separator_width")))
+                        .h(px(look.number("separator_height")))
+                        .flex_none()
+                        .bg(style.part(PartId::new("separator")).color("background"))
+                        .into_any_element(),
+                    ToolbarItemKind::Hosted => item.element,
+                };
+                (item.on_bounds, child)
+            })
+            .unzip();
         let mut root = div()
+            .on_children_prepainted(move |bounds, window, cx| {
+                for (report, bounds) in reports.iter().zip(bounds) {
+                    if let Some(report) = report {
+                        report(&bounds, window, cx);
+                    }
+                }
+            })
             .id(model.id.clone())
+            .role(gpui::Role::Toolbar)
+            .aria_orientation(gpui::Orientation::Horizontal)
+            .when(!model.enabled, |root| root.a11y_synthetic_children(|tree| tree.parent_node().set_disabled()))
             .flex()
-            .flex_row()
+            .when(ReadingDirection::of(cx) == LayoutDirection::RightToLeft, |row| row.flex_row_reverse())
             .items_center()
             .gap(px(look.number("gap")))
             .px(px(look.number("padding_x")))
@@ -76,19 +108,7 @@ impl ToolbarTemplate for ThemedToolbarTemplate {
             root = root.border(px(look.number("border_width"))).border_color(look.color("border"));
         }
 
-        for item in items {
-            let child = match item.kind {
-                ToolbarItemKind::Separator => div()
-                    .w(px(look.number("separator_width")))
-                    .h(px(look.number("separator_height")))
-                    .flex_none()
-                    .bg(style.part(PartId::new("separator")).color("background"))
-                    .into_any_element(),
-                ToolbarItemKind::Hosted => item.element,
-            };
-            root = root.child(child);
-        }
-
+        root = root.children(children);
         self.modifiers.apply(root, model)
     }
 }
@@ -130,9 +150,9 @@ pub(crate) fn toolbar_control_group_template(
     variant: ToolbarVariant,
     template: Arc<dyn ToolbarTemplate>,
 ) -> ControlGroupTemplate<ToolbarItem> {
-    Arc::new(move |model, _handlers, window, cx| {
+    Arc::new(move |model, handlers, window, cx| {
         let toolbar_model = toolbar_render_model(model, variant);
-        let items = render_toolbar_items(model, window, cx);
+        let items = render_toolbar_items(model, &toolbar_model, handlers.item_bounds, window, cx);
         template.render(&toolbar_model, items, window, cx)
     })
 }
@@ -147,6 +167,7 @@ fn toolbar_render_model<'a>(
             .items
             .iter()
             .map(|item| ToolbarItemRenderModel {
+                label: item.label.clone(),
                 id: item.item.id().clone(),
                 kind: item.item.kind,
                 index: item.index,
@@ -161,30 +182,27 @@ fn toolbar_render_model<'a>(
 
 fn render_toolbar_items(
     model: &ControlGroupRenderModel<'_, ToolbarItem>,
+    toolbar: &ToolbarRenderModel<'_>,
+    reports: Vec<ControlGroupBoundsHandler>,
     window: &mut Window,
     cx: &mut App,
 ) -> Vec<ToolbarRenderedItem> {
     model
         .items
         .iter()
-        .map(|item| {
-            let render_model = ToolbarItemRenderModel {
-                id: item.item.id().clone(),
-                kind: item.item.kind,
-                index: item.index,
-                enabled: item.enabled || item.item.is_separator(),
-                state: item.state,
-            };
+        .zip(&toolbar.items)
+        .zip(reports)
+        .map(|((item, render_model), report)| {
             let element = match item.item.kind {
                 ToolbarItemKind::Separator => div().into_any_element(),
                 ToolbarItemKind::Hosted => item
                     .item
                     .content
                     .as_ref()
-                    .map(|content| content.present(&render_model, window, cx).element)
-                    .unwrap_or_else(|| render_fallback_toolbar_item(&render_model)),
+                    .map(|content| content.present(render_model, window, cx).element)
+                    .unwrap_or_else(|| render_fallback_toolbar_item(render_model)),
             };
-            ToolbarRenderedItem { kind: item.item.kind, element }
+            ToolbarRenderedItem { kind: item.item.kind, element, on_bounds: Some(report) }
         })
         .collect()
 }

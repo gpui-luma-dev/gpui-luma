@@ -16,7 +16,11 @@ pub type ComboBoxTriggerMouseDownHandler = Box<dyn Fn(&MouseDownEvent, &mut Wind
 pub type ComboBoxTriggerBoundsHandler = Box<dyn Fn(&Bounds<Pixels>, &mut Window, &mut App) + 'static>;
 pub type ComboBoxTemplateModifier = Box<dyn Fn(AnyElement, &mut App) -> AnyElement + Send + Sync + 'static>;
 
+use super::super::accessibility::ClearButtonAccessibility;
+
 pub struct ComboBoxTemplateHandlers {
+    /// Apply the optional accessible name and activation to the clear button.
+    pub clear_button_accessibility: ClearButtonAccessibility,
     pub key_down: ComboBoxKeyDownHandler,
     pub scroll_wheel: ComboBoxScrollWheelHandler,
     pub clear_click: ComboBoxClearClickHandler,
@@ -36,6 +40,7 @@ impl Default for ComboBoxTemplateHandlers {
         Self {
             key_down: Box::new(noop_key_down),
             scroll_wheel: Box::new(noop_scroll_wheel),
+            clear_button_accessibility: Box::new(std::convert::identity),
             clear_click: Box::new(noop_click),
             trigger_click: Box::new(noop_click),
             trigger_mouse_down: Box::new(noop_mouse_down),
@@ -76,6 +81,52 @@ pub trait ComboBoxTemplate: Send + Sync {
     ) -> AnyElement;
 }
 
+/// The buttons overlay the field. Reserve the same space for text and hit testing.
+#[derive(Clone, Copy)]
+pub(super) struct ButtonLayout {
+    arrow_left: bool,
+    clear_left: bool,
+    clear_inset: f32,
+    pub(super) text_insets: (f32, f32),
+}
+
+impl ButtonLayout {
+    pub(super) fn resolve(
+        menu: &crate::style::StyleBinding,
+        geometry: &crate::theme::stylesheet::ComboBoxGeometry,
+        arrow: bool,
+        clear: bool,
+        cx: &App,
+    ) -> Self {
+        use crate::style::{StyleBinding, ThemeSource};
+        use crate::style::lss::{InlinePosition, Prop};
+
+        let style = StyleBinding::new("combobox", ThemeSource::Fixed(menu.theme()))
+            .reading_direction(crate::infra::label::ReadingDirection::of(cx))
+            .resolve(&[], 1.);
+        let left = |name| style.root().get(Prop::new(name)) == Some(InlinePosition::Left);
+        let arrow_left = left("arrow_position");
+        let clear_left = left("clear_button_position");
+        let width = geometry.affordance_width;
+        let inset = geometry.affordance_inset;
+        let clear_inset = if arrow && arrow_left == clear_left {
+            inset + width + geometry.affordance_gap
+        } else {
+            inset
+        };
+        let text_inset = |side| {
+            if clear && clear_left == side {
+                clear_inset + width
+            } else if arrow && arrow_left == side {
+                inset + width
+            } else {
+                0.
+            }
+        };
+        Self { arrow_left, clear_left, clear_inset, text_insets: (text_inset(true), text_inset(false)) }
+    }
+}
+
 pub struct DefaultComboBoxTemplate;
 
 pub fn default_combobox_template() -> Arc<dyn ComboBoxTemplate> {
@@ -89,16 +140,50 @@ impl ComboBoxTemplate for DefaultComboBoxTemplate {
         model: ComboBoxRenderModel,
         handlers: ComboBoxTemplateHandlers,
         _window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) -> AnyElement {
+        let layout = ButtonLayout::resolve(
+            &model.popup_menu,
+            &model.geometry,
+            model.show_down_arrow,
+            model.show_clear_button,
+            cx,
+        );
         let ComboBoxTemplateHandlers {
             key_down,
             scroll_wheel,
             clear_click,
+            clear_button_accessibility,
             trigger_click,
             trigger_mouse_down,
             trigger_bounds,
         } = handlers;
+
+        let button = |id: &'static str, left: bool, inset: f32, role| {
+            let button = div()
+                .id(id)
+                .debug_selector(|| id.into())
+                .absolute()
+                .top(px(0.))
+                .h_full()
+                .w(px(model.geometry.affordance_width))
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .text_color(model.muted_text_color)
+                .hover(|style| style.text_color(model.status_color))
+                .child(crate::infra::icon::render_icon_source(
+                    &model.icons.resolve(role),
+                    model.muted_text_color,
+                    model.geometry.affordance_icon_size,
+                ));
+            if left {
+                button.left(px(inset))
+            } else {
+                button.right(px(inset))
+            }
+        };
 
         div()
             .when(model.full_width, |root| root.w_full())
@@ -120,53 +205,24 @@ impl ComboBoxTemplate for DefaultComboBoxTemplate {
                     .child(model.textfield)
                     .when(model.show_down_arrow, |row| {
                         row.child(
-                            div()
-                                .id("combobox-arrow")
-                                .absolute()
-                                .top(px(0.0))
-                                .right(px(model.geometry.affordance_inset))
-                                .h_full()
-                                .w(px(model.geometry.affordance_width))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .cursor_pointer()
-                                .text_color(model.muted_text_color)
-                                .hover(|style| style.text_color(model.status_color))
-                                .on_click(trigger_click)
-                                .child(crate::infra::icon::render_icon_source(
-                                    &model.icons.resolve(crate::theme::stylesheet::IconRole::MenuCollapsed),
-                                    model.muted_text_color,
-                                    model.geometry.affordance_icon_size,
-                                )),
+                            button(
+                                "combobox-arrow",
+                                layout.arrow_left,
+                                model.geometry.affordance_inset,
+                                crate::theme::stylesheet::IconRole::MenuCollapsed,
+                            )
+                            .on_click(trigger_click),
                         )
                     })
                     .when(model.show_clear_button && !model.query_is_empty, |row| {
                         row.child(
-                            div()
-                                .id("combobox-clear")
-                                .absolute()
-                                .top(px(0.0))
-                                .right(px(model.geometry.affordance_inset
-                                    + if model.show_down_arrow {
-                                        model.geometry.affordance_width + model.geometry.affordance_gap
-                                    } else {
-                                        0.0
-                                    }))
-                                .h_full()
-                                .w(px(model.geometry.affordance_width))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .cursor_pointer()
-                                .text_color(model.muted_text_color)
-                                .hover(|style| style.text_color(model.status_color))
-                                .on_click(clear_click)
-                                .child(crate::infra::icon::render_icon_source(
-                                    &model.icons.resolve(crate::theme::stylesheet::IconRole::Clear),
-                                    model.muted_text_color,
-                                    model.geometry.affordance_icon_size,
-                                )),
+                            clear_button_accessibility(button(
+                                "combobox-clear",
+                                layout.clear_left,
+                                layout.clear_inset,
+                                crate::theme::stylesheet::IconRole::Clear,
+                            ))
+                            .on_click(clear_click),
                         )
                     }),
             )
