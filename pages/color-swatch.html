@@ -68,6 +68,10 @@ impl Render for Example {
 </tbody>
 </table>
 </div><p>Update the typed payload with <code>button.update(cx, |button, cx| button.set_data(data, cx))</code> when the selected source color changes. Keep the source color in the owner model too, so previews and picker content share the same value. See <a href="colors.html#compose">picker composition</a> and <a href="button.html#events">Button events</a>.</p></section>
+
+<section id="language"><h2>Decorative and interactive swatches</h2>
+<p>Give a standalone <code>ColorSwatch</code> an <code>.aria_label()</code> to expose it as an image. Use unique IDs for named siblings in a loop. Leave a decorative swatch unnamed when adjacent text conveys the same information. For an editor trigger, <a href="accessibility.html#names">name the button</a> and keep its open state synchronized with the editor.</p>
+</section>
 <section id="style-files"><h2>Style files</h2>
 <p>Appearance comes from these <a href="style-language.html"><code>.lss</code></a> controls. A Look’s file changes only what differs from the SDK’s.</p>
 <div class="event-table"><table>
@@ -79,7 +83,7 @@ impl Render for Example {
 </section>
 <section id="source"><h2>Source</h2><p><a class="source-link" href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/luma-color/src/swatch.rs">Implementation</a></p></section>
 <footer data-site-footer></footer></main>
-<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#preview">Try it</a><a href="#use">Preview and clickable swatch</a><a href="#appearance">Appearance and source colors</a><a href="#events">Button events and updates</a><a href="#style-files">Style files</a><a href="#source">Source</a></nav>
+<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#preview">Try it</a><a href="#use">Preview and clickable swatch</a><a href="#appearance">Appearance and source colors</a><a href="#events">Button events and updates</a><a href="#language">Decorative and interactive swatches</a><a href="#style-files">Style files</a><a href="#source">Source</a></nav>
 </div>
 </body>
 </html>

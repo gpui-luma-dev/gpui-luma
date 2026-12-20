@@ -1,7 +1,7 @@
 //! Fluent localization for Luma applications.
 //!
-//! Load embedded resources in SDK-first, app-last order; later resources override
-//! earlier messages. Disable the default `gpui` feature to use the engine headlessly.
+//! The app supplies Fluent resources. Later resources override earlier messages
+//! for the same locale. Disable the default `gpui` feature to use the engine headlessly.
 //!
 //! ```
 //! use xgpui_luma_l10n::{FluentArgs, Locale, Localizer};
@@ -17,18 +17,36 @@
 //! # }
 //! ```
 //!
-//! With the `gpui` feature, use `install` to publish the localizer, translate
-//! through `L10nExt`, and switch with `set_locale`.
-//! Enable `sdk` to pass generated messages directly to SDK checkbox labels and descriptions.
-//! The conversion owns argument data and resolves the message using the active locale at render.
-//! Optional formatting features add ICU helpers
-//! on `Locale`; see `formatting`. The `build-support` feature provides resource checks and typed
-//! message constructors generated from the English catalog; see `build_support`.
+//! # Retained controls
+//!
+//! With `gpui`, call `install` once at startup. Use `set_locale` to switch
+//! languages and refresh all windows. It returns `false` if no localizer is installed.
+//!
+//! Enable `sdk` to pass a [`Message`] directly to a builder that accepts `UiText`
+//! or `Label`. The conversion owns the arguments and resolves the message when
+//! the control renders. The call `cx.tr("save")` returns a string in the
+//! current language. Use it when you need the translation immediately.
+//!
+//! The `build-support` feature checks catalogs and generates typed constructors
+//! from English. For example, a message named `notifications` with a
+//! `.description` attribute generates `msg_notifications()` and
+//! `msg_notifications_description()`. Pass the pair to
+//! `Label::new(msg_notifications()).description(msg_notifications_description())`.
+//! A checkbox uses the title for its accessible name and the second line for
+//! its description. For a compact checkbox, omit the visible label and supply
+//! `.aria_label(msg_notifications())`.
+//!
+//! With `sdk`, installation also supplies the active locale's reading direction
+//! to the style resolver. A checkbox can follow `{ ltr: right, rtl: left }` or
+//! use a fixed side. Add `format-numbers` to localize integer displays such as
+//! page numbers. Other formatting features add ICU helpers on [`Locale`].
+//!
+//! # Startup and fallback
 //!
 //! Resolve startup preferences with `LocaleRequest` before creating the localizer.
 //! Explicit CLI and saved-setting values are validated strictly. Unusable OS
 //! locale entries are skipped, with English as the final default. Resource
-//! availability is independent: an untranslated locale retains its direction
+//! availability is independent. An untranslated locale retains its direction
 //! and formatting identity while message lookup falls back to English.
 
 mod locale;

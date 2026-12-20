@@ -41,9 +41,14 @@ fn labeled_control(control: Entity&lt;Button&gt;) -&gt; impl IntoElement {
     let look = shadcn::ShadcnLook::built_in();
     form_field!("Action", look.chrome(); control)
 }</code></pre></div><p class="small">Create the owner with <code>ExampleForm::new(cx)</code> in its entity constructor; render the stored controls in the owner’s view. Optional event mappings in <code>declare_form!</code> use SDK event types and retained subscriptions.</p></section>
+
+<section id="language"><h2>Localized field captions</h2>
+<p>Pass a literal or <a href="localization.html#switch">retained message</a> to <code>field_label</code> or <code>form_field!</code>. The caption wraps to the available width and aligns to the reading edge. The child controls keep their own layout.</p>
+<p>A caption can cover several inputs. Give every input its own <a href="accessibility.html#names">accessible name</a> with <code>.aria_label(...)</code>. In XGPUI Lab, open Compositions → Color Harmonies to compare a caption over a single selector with one over a row.</p>
+</section>
 <section id="related"><h2>Related helpers</h2><p>Table macros belong with <a href="table.html">Table</a>; <code>resizable_panels!</code> belongs with <a href="resizable-panels.html">Resizable Panels</a>. For stack, wrapping, dock, grid, and layer composition, see <a href="layout.html">Layout</a>.</p></section>
 <section id="source"><h2>Source</h2><p><a class="source-link" href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/sdk/src/macros.rs">Form macros</a></p></section><footer data-site-footer></footer></main>
-<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#shared">Shared rendering & hosting</a><a href="#forms">Form helpers</a><a href="#related">Related helpers</a><a href="#source">Source</a></nav>
+<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#shared">Shared rendering & hosting</a><a href="#forms">Form helpers</a><a href="#language">Localized field captions</a><a href="#related">Related helpers</a><a href="#source">Source</a></nav>
 </div>
 </body>
 </html>

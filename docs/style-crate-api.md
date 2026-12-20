@@ -169,9 +169,44 @@ pub trait TokenSource: Send + Sync {
 
 ## 9. Values and colors
 
-`Value` is `Number`, `Color`, `Shadow`, `Text`, `Str`, `Icon`, `Motion`, `Symbol`, `List` or `None`. Numbers have no units; the property's kind gives the meaning (lengths are logical pixels, durations milliseconds). `value.to_lss()` prints a value as `.lss`.
+`Value` is `Number`, `Color`, `Shadow`, `Text`, `Str`, `Icon`, `Motion`, `InlinePosition`, `Symbol`, `List` or `None`. Numbers have no units; the property's kind gives the meaning (lengths are logical pixels, durations milliseconds). `value.to_lss()` prints a value as `.lss`.
 
 Colors follow CSS Color Level 4: `oklch(…)`, `oklab(…)`, `color(srgb | srgb_linear | display_p3 | a98_rgb | prophoto_rgb | rec2020, r, g, b[, a])`, hex, `srgb()`, `hsla()`, `gray()`. They are stored as OKLCH (unclamped), mixed and interpolated in OKLab, and written out as sRGB with CSS gamut mapping (`to_srgb()`, `to_hsla()`).
+
+### Directional placement
+
+An `inline_position` property resolves to `InlinePosition::Left` or
+`InlinePosition::Right`. Use a fixed side for a physical placement or a
+map to spell out both results. For example, a checkbox label can follow
+reading order while the selector chevron stays on the right.
+
+```lss
+checkbox {
+    label_position: inline_position = { ltr: right, rtl: left }
+}
+selector {
+    chevron_position = right
+}
+```
+
+Supply the current direction on the style binding or the lower-level
+`StyleKey` before resolving. The default key uses LTR. A control can use
+`ResolvedLabel::direction` when it has a label, or `ReadingDirection::of(cx)`
+when it needs direction independently of text.
+
+```rust
+use xgpui_luma::infra::label::ReadingDirection;
+use xgpui_luma::style::{StyleBinding, lss::{InlinePosition, Prop}};
+
+let style = StyleBinding::sdk("checkbox")
+    .reading_direction(ReadingDirection::of(cx))
+    .resolve(&[], 1.0);
+let side = style.root().get(Prop::<InlinePosition>::new("label_position"));
+```
+
+A custom template places the parts using the resulting side. Keep the map
+when editing or exporting the style so a future language change can select
+the other branch. See [localization in controls](menu-selection-text.md#connect-the-app-language).
 
 ## 10. Introspection (topic 6)
 

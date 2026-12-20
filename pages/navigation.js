@@ -9,6 +9,14 @@
                 "label": "Getting Started"
             },
             {
+                "href": "localization.html",
+                "label": "Localization"
+            },
+            {
+                "href": "accessibility.html",
+                "label": "Accessibility"
+            },
+            {
                 "href": "motion.html",
                 "label": "Motion"
             },

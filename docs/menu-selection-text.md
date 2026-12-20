@@ -1,8 +1,69 @@
-# Menu and selection text
+# Localization and accessibility in SDK controls
 
-The SDK keeps application identity, display text, and template output separate.
-Selector, SearchSelector, ComboBox and Autocomplete accept literal text and
-localized messages. Popup Menu triggers, Context Menu targets and menu items do too.
+Start with [the Fluent checkbox walkthrough](../pages/localization.html)
+and [accessible controls](../pages/accessibility.html). This reference covers
+the SDK APIs, custom templates and migration details by control.
+
+- [Connect the app language](#connect-the-app-language)
+- [Checkbox, Radio Button and Switch](#checkbox-radio-button-and-switch)
+- [Keyboard and accessibility actions](#keyboard-and-accessibility-actions)
+- [Text Field](#text-field) and [Text Area](#text-area)
+- [Popup Menu](#popup-menu), [Selector](#selector) and [Autocomplete](#autocomplete)
+- [Pager](#pager), [Paging Table](#paging-table) and [Scrolling Table](#scrolling-table)
+- [Identity and events](#identity-and-events) and [migration](#migrating-callers)
+
+## Connect the app language
+
+An application supplies text and stable IDs. The localizer chooses a translation
+and supplies reading direction. Each control resolves its label when it renders.
+Its template uses the resolved label and the LSS placement for that direction.
+Radix and Shadcn can style the same SDK control.
+
+### Load and switch
+
+1. Enable `sdk` on `xgpui-luma-l10n`. Add `format-numbers` for locale-aware
+   integer display. The SDK remains usable with plain strings and no localizer.
+2. Give each locale the same message IDs, attributes and argument names.
+   See the Lab’s [English](../apps/xgpui-lab/locales/en.ftl) and
+   [Arabic](../apps/xgpui-lab/locales/ar.ftl) resources. The
+   [build script](../apps/xgpui-lab/build.rs) uses the `build-support` feature
+   to compare catalogs and generate typed constructors from English.
+3. At startup, create a `Localizer`, add the resources, and call
+   `xgpui_luma_l10n::install(localizer, cx)?`. Pass the generated messages
+   to controls. The [Lab integration](../apps/xgpui-lab/src/language.rs)
+   shows the complete setup and shared language picker.
+4. Call `xgpui_luma_l10n::set_locale("ar".parse()?, cx)` to refresh open
+   windows. A return value of `false` means the app has no installed localizer.
+   The active locale supplies direction and formatting even if an individual
+   translation comes from a parent locale or falls back to English.
+
+| Supply | What the control retains | When it changes |
+| --- | --- | --- |
+| `"Save"` or `cx.tr("save")` | A literal or an already formatted string | The app replaces the value |
+| `msg_save()` | A message and owned arguments | The control resolves it for the active locale |
+| `UiText::localized(move \|cx\| …)` | A resolver on the UI thread | Each render reads the current app state |
+| `Label::new(title).description(detail)` | A title and optional supporting message | Both resolve together for presentation and accessibility |
+
+Keep a stable ID for each action or item. Persist it instead of a translated
+title or a filtered index. A locale switch changes display text. Application
+data such as a typed query, selected ID or slider value belongs to the user.
+If a custom host caches measured row heights, invalidate those measurements
+after changing the text. See [ListBox](#vertical-listbox) and
+[Table](#scrolling-table) for each host’s API.
+
+### Names, values and descriptions
+
+Use a visible title for the accessible name where the builder accepts a
+`Label`. Supply `.aria_label(...)` for an icon, custom presenter or compact
+control. Give an editable field a persistent name in addition to its prompt.
+Keep the current value and checked, disabled or expanded state separate from
+the name. For example a checked checkbox with the name “Enable notifications”
+keeps that name when unchecked.
+
+Keep the supplied focus and action handlers when replacing a template.
+A custom panel owns the roles, values and actions of any options it builds.
+Use the [native testing checklist](../pages/accessibility.html#test) to
+check keyboard focus, the active option and the committed value separately.
 
 ## Button, Icon Button, Trigger Button and Toggle
 
@@ -26,8 +87,9 @@ accessible name and the second line supplies the description. An explicit
 one slot, so the last call wins. Icon Button stays icon-only.
 
 Existing literal labels still work. If a button previously displayed its ID,
-supply an explicit label. Code that imported `HasPresenter` only for
-`.label()` can remove that import. Typed builders still reset content when
+supply an explicit label. The SDK button builder has an inherent
+`.label()` method. Look wrappers that use `HasPresenter::label` still
+need that trait for their string presenter. Typed builders still reset content when
 changing payload types, so set the label after `.typed()`. Call `set_label`
 on a live button or toggle to replace text in place. IDs and events are unchanged.
 
@@ -45,17 +107,63 @@ switch between a title and a title with a description or to change placement.
 
 ## Checkbox, Radio Button and Switch
 
-Use `.aria_label()` to name a choice that has no visible label or has
-custom content. A visible label still supplies the default name and description.
-The SDK, Shadcn and Radix builders all accept localized messages.
+The SDK builder can receive the title on its own, a title with a
+description, or just an accessible name. Here are three alternatives using
+the same generated messages.
 
 ```rust
+use xgpui_luma::{controls::checkbox, prelude::Label};
+
 checkbox::new("notifications")
+    .label(msg_notifications())
+    .spawn(cx);
+
+checkbox::new("notifications-detail")
+    .label(Label::new(msg_notifications()).description(msg_notifications_description()))
+    .spawn(cx);
+
+checkbox::new("notifications-compact")
     .aria_label(msg_notifications())
     .spawn(cx);
 ```
 
+The compact example omits `.label()` entirely. Use the same approach for
+the SDK Radio Button and Switch. In the Radix and Shadcn choice wrappers,
+`HasPresenter::label` takes string content and `.aria_label()` accepts a
+localized name. For a retained title and description, use the SDK builder
+with the Look’s template, as in the [Radix example](../pages/checkbox.html#use).
+
+```lss
+checkbox {
+    label_position: inline_position = { ltr: right, rtl: left }
+}
+```
+
+The title and supporting line move as a unit. To keep the label on the left
+for both languages, override `label_position = left`. Use the reverse map to
+place the label before the box in reading order. The property selects a
+physical side. It does not set paragraph direction. See
+[directional style resolution](style-crate-api.md#directional-placement).
+
+In XGPUI Lab → Control Workshop → Checkbox, switch Language in Test mode.
+Use Design mode to compare No label, Label and Label + description and the
+four placements. The checked state should survive each change.
+
 ## Keyboard and accessibility actions
+
+A button or choice with a label description keeps that description when a
+tooltip is attached. Distinct help follows the description. Repeating the
+same text does not add a second copy. Clearing the tooltip restores the
+original description.
+
+The default Badge, Callout, Card header, Accordion text panel and Sidebar
+subtitle expose passive text. A visible label does not need keyboard focus
+to appear in the accessibility tree.
+
+ListBox, Table, Tabs and Sidebar handle accessible clicks on rendered items
+directly. A partially clipped item can still be activated by its identity.
+For a keyed table a reordered row is resolved by its current key. Removed
+and disabled rows cannot be selected by a delayed action.
 
 With reordering enabled, Alt+Shift+Up or Down moves the active item one
 position in a vertical list, table, tree, accordion or expanded sidebar.
@@ -496,6 +604,13 @@ app-lab’s **Compositions → Color Harmonies** to see both a row and a single
 selector under their captions.
 
 ## Text Field
+
+The SDK and Parley implementations of Text Field and Text Area expose
+grapheme boundaries, word starts, run direction and selection. Measured
+runs include character positions and widths in window coordinates, with
+scroll and scale applied. Runs can split at a soft wrap or direction change.
+Runs on the same visual line stay linked. Selection and replacement actions
+use the editor’s existing input handler.
 
 ```rust
 textfield::new("reply")
@@ -1382,7 +1497,9 @@ The indicator receives one-based display numbers. Page numbers and ellipsis
 buttons use the same message for their accessible target, falling back to the
 target number. Omitting the indicator hides it in Minimal and Edge. The
 standalone size picker appears when both a label and options are present.
-The application owns the page count when page size changes.
+The application owns the page count when page size changes. In the open
+size picker, the list identifies its active option and announces its value
+without changing the committed size until the user selects it.
 
 With the `sdk` and `format-numbers` features enabled on `xgpui-luma-l10n`,
 `install` connects the current locale to the SDK's `IntegerFormatter`.

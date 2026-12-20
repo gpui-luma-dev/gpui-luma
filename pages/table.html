@@ -105,7 +105,12 @@ impl Example {
         Ok(control)
     }
 }
-</code></pre><p>Committed changes also support <a href="drag-drop.html#drop-motion">shared drop-layout motion</a>, including duration settings, reduced motion and documented virtualization/transfer limits.</p></section><section id="style-files"><h2>Style files</h2>
+</code></pre><p>Committed changes also support <a href="drag-drop.html#drop-motion">shared drop-layout motion</a>, including duration settings, reduced motion and documented virtualization/transfer limits.</p></section>
+<section id="language"><h2>Translated rows and paging</h2>
+<p>Keep row keys stable and give the table an accessible name. Call <code>invalidate_measurements(cx)</code> when translated row content changes height. In RTL, the first column moves to the right. Focus a resizable divider and use Left or Right to move it physically.</p>
+<p>For Paging Table, supply the <a href="pager.html#language">pager labels</a>. Use <code>.fill_height()</code> to fit the page automatically. The optional <code>.selection_summary()</code> receives selected and total counts across pages. A custom info slot takes precedence.</p>
+</section>
+<section id="style-files"><h2>Style files</h2>
 <p>Appearance comes from these <a href="style-language.html"><code>.lss</code></a> controls. A Look’s file changes only what differs from the SDK’s.</p>
 <div class="event-table"><table>
 <thead><tr><th>Style</th><th>Parts</th><th>Files</th></tr></thead>
@@ -114,7 +119,7 @@ impl Example {
 </tbody></table></div>
 </section>
 <section id="source"><h2>Source</h2><p><a class="source-link" href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/sdk/src/controls/collection/table/mod.rs">SDK module</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/look-radix/src/table.rs">Radix adapter</a></p></section><footer data-site-footer></footer></main>
-<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#events">Events</a><a href="#preview">Try it</a><a href="#use">Basic use</a><a href="#radix">Radix styling</a><a href="#sdk">SDK behavior</a><a href="#drag-drop">Drag/drop</a><a href="#style-files">Style files</a><a href="#source">Source</a></nav>
+<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#events">Events</a><a href="#preview">Try it</a><a href="#use">Basic use</a><a href="#radix">Radix styling</a><a href="#sdk">SDK behavior</a><a href="#drag-drop">Drag/drop</a><a href="#language">Translated rows and paging</a><a href="#style-files">Style files</a><a href="#source">Source</a></nav>
 </div>
 </body>
 </html>
