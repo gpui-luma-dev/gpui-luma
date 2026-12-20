@@ -101,7 +101,7 @@ python3 apps/xgpui-lab/scripts/lab_snapshots.py compare target/lab-snapshots/bef
 </section>
 
 <section id="workshop"><h2>Control Workshop</h2>
-<p>The Workshop shows Luma’s own controls rather than the extension crates. Open it from <strong>Control Workshop</strong> in the icon rail at the left edge. Its sidebar lists controls, and a control’s work pane puts the live control beside a style inspector for its <a href="style-language.html"><code>.lss</code> file</a>.</p>
+<p>The Workshop, which shows Luma’s own controls rather than the extension crates, is now part of <code>app-luma</code>. Run <code>just app-luma</code>. Its sidebar lists controls, and a control’s work pane puts the live control beside a style inspector for its <a href="style-language.html"><code>.lss</code> file</a>.</p>
 <div class="event-table"><table>
 <thead><tr><th>Inspector tab</th><th>What it shows</th></tr></thead>
 <tbody>
@@ -114,7 +114,7 @@ python3 apps/xgpui-lab/scripts/lab_snapshots.py compare target/lab-snapshots/bef
 </section>
 
 <section id="language"><h2>Language and accessibility</h2>
-<p>Run <code>just app-lab</code>. In <strong>Control Workshop</strong>, change <strong>Language</strong> between English and <span dir="rtl" lang="ar">العربية</span>. Use <strong>Design</strong> for content and placement options and <strong>Test</strong> for interaction. The language picker updates the examples across workspaces.</p>
+<p>Run <code>just app-luma</code> and switch between English and <span dir="rtl" lang="ar">العربية</span> with the <strong>EN</strong>/<strong>AR</strong> button in the title bar. In <strong>Control Workshop</strong>, use <strong>Design</strong> for content and placement options and <strong>Test</strong> for interaction.</p>
 <div class="event-table"><table>
 <thead><tr><th scope="col">Workspace</th><th scope="col">Try this</th><th scope="col">Check</th></tr></thead>
 <tbody>
@@ -143,7 +143,6 @@ python3 apps/xgpui-lab/scripts/lab_snapshots.py compare target/lab-snapshots/bef
 <tbody>
 <tr><td><code>src/app.rs</code></td><td>The explorer: sections, pages and routes.</td></tr>
 <tr><td><code>src/launch.rs</code></td><td>Launch options and <code>--capture</code>.</td></tr>
-<tr><td><code>src/workshop/</code></td><td>The Control Workshop; <code>lss_inspector.rs</code> is the style inspector.</td></tr>
 <tr><td><code>src/screen/</code></td><td><code>LabScreen</code> and its parts: hero, cards, panels, text roles, metrics.</td></tr>
 <tr><td><code>src/theme.rs</code></td><td>The Lab's look-radix <code>Look</code> and the bundled IBM Plex Mono.</td></tr>
 <tr><td><code>scripts/lab_snapshots.py</code></td><td>Snapshot capture and compare.</td></tr>

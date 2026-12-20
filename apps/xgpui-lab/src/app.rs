@@ -9,11 +9,7 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
-use std::{
-    cell::{Cell, RefCell},
-    collections::HashMap,
-    rc::Rc,
-};
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
 use xgpui_luma::controls::{
     resizable_panels::{
         ResizablePanels, ResizablePanelSpec, ResizablePanelsEvent, ResizeHandleVisibility, ResizeCollapseBehavior,
@@ -34,14 +30,6 @@ mod shell_style;
 mod titlebar;
 use shell_style::*;
 pub(crate) use titlebar::{TestWindow, open_shell, open_shell_test_window};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Destination {
-    Explorer,
-    Workshop,
-    /// Custom Control Examples: its own rail destination, with its own sidebar of pages.
-    CustomControls,
-}
 
 /// Every mini app the shell hosts, in navigation order. Adding a mini app is one line here; its
 /// pages, label and factory live in the `Definition` it declares.
@@ -141,25 +129,7 @@ impl Render for Blank {
     }
 }
 
-/// The Workshop's sidebar rows, shared with the explorer panel so it can show them once built.
-#[derive(Default)]
-struct WorkshopSidebars {
-    controls: Vec<Entity<xgpui_luma::controls::button::Button>>,
-    other: Vec<Entity<xgpui_luma::controls::button::Button>>,
-    color: Vec<Entity<xgpui_luma::controls::button::Button>>,
-}
-
 pub struct XgpuiLabApp {
-    destination: Rc<Cell<Destination>>,
-    /// The Control Workshop, built the first time it is opened: its three control lists take about
-    /// 60 ms to construct, which launch should not pay for a screen that is not shown.
-    workshop: Option<Entity<crate::workshop::Workshop>>,
-    workshop_sidebars: Rc<RefCell<WorkshopSidebars>>,
-    /// Custom Control Examples, built the first time it is opened.
-    custom_controls: Option<Entity<crate::custom_controls::Page>>,
-    /// The Custom Control Examples page being shown, shared with its sidebar rows.
-    custom_selected: Arc<std::sync::atomic::AtomicUsize>,
-    sidebar_hidden: bool,
     rail_navigation: Entity<xgpui_luma::controls::sidebar::SidebarControl>,
     focus_scope: FocusHandle,
     look: Arc<Look>,
@@ -258,15 +228,6 @@ impl XgpuiLabApp {
         };
         let accordion = make_accordion("lab-explorer", items, cx);
         let extension_accordion = make_accordion("xgpui-lab-explorer", extension_items, cx);
-        let destination = Rc::new(Cell::new(Destination::Explorer));
-        let sidebar_destination = destination.clone();
-        let custom_selected = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let custom_rows =
-            crate::custom_controls::sidebar_rows(&nav_look, &custom_selected, cx, |this: &mut Self, index, cx| {
-                this.select_custom_page(index, cx)
-            });
-        let workshop_sidebars = Rc::new(RefCell::new(WorkshopSidebars::default()));
-        let panel_sidebars = workshop_sidebars.clone();
         let content: Rc<RefCell<gpui::AnyView>> = Rc::new(RefCell::new(cx.new(|_| Blank).into()));
         let content_view = content.clone();
         let sidebar_look = nav_look.clone();
@@ -287,24 +248,6 @@ impl XgpuiLabApp {
         )))
         .panel(
             ResizablePanelSpec::new_render(move || {
-                if sidebar_destination.get() == Destination::Workshop {
-                    return div()
-                        .id("control-workshop-scroll")
-                        .size_full()
-                        .overflow_y_scroll()
-                        .p(px(8.))
-                        .text_color(sidebar_look.chrome().body_text)
-                        .child(explorer_heading("LUMA CONTROLS", &sidebar_look))
-                        .child(div().flex().flex_col().gap_1().children(panel_sidebars.borrow().controls.clone()))
-                        .child(explorer_heading("OTHER CONTROLS", &sidebar_look))
-                        .child(div().flex().flex_col().gap_1().children(panel_sidebars.borrow().other.clone()))
-                        .child(explorer_heading("LUMA COLOR CONTROLS", &sidebar_look))
-                        .child(div().flex().flex_col().gap_1().children(panel_sidebars.borrow().color.clone()))
-                        .into_any_element();
-                }
-                if sidebar_destination.get() == Destination::CustomControls {
-                    return crate::custom_controls::sidebar(&sidebar_look, &custom_rows);
-                }
                 div()
                     .id("lab-explorer-scroll")
                     .size_full()
@@ -336,13 +279,6 @@ impl XgpuiLabApp {
         .spawn(cx);
         let (rail, rail_navigation) = spawn_rail(&nav_look, cx);
         panels.clone().on_event(cx, |this: &mut Self, event, cx| {
-            if let ResizablePanelsEvent::PanelHiddenChanged { panel_index: 0, hidden } = event {
-                let hidden = *hidden;
-                this.sidebar_hidden = hidden;
-                if let Some(workshop) = &this.workshop {
-                    workshop.update(cx, |workshop, cx| workshop.set_sidebar_hidden(hidden, cx));
-                }
-            }
             if let ResizablePanelsEvent::SizesChanged { sizes_px } = event
                 && let Some(width) = sizes_px.first()
             {
@@ -356,12 +292,6 @@ impl XgpuiLabApp {
             }
         });
         let mut this = Self {
-            destination,
-            workshop: None,
-            workshop_sidebars,
-            custom_controls: None,
-            custom_selected,
-            sidebar_hidden: false,
             rail_navigation,
             focus_scope,
             look,
@@ -384,19 +314,6 @@ impl XgpuiLabApp {
             active_page: "gradients",
         };
         this.activate(start.workspace, start.page, cx);
-        if let Some(id) = launch.workshop {
-            this.switch_destination(Destination::Workshop, cx);
-            let workshop = this.workshop(cx);
-            workshop.update(cx, |workshop, cx| workshop.open_page(id, cx));
-        }
-        if let Some(index) = launch.custom_controls {
-            this.switch_destination(Destination::CustomControls, cx);
-            this.select_custom_page(index, cx);
-            if let Some(design) = &launch.activate {
-                let page = this.custom_controls(cx);
-                page.update(cx, |page, cx| page.activate(design, cx));
-            }
-        }
         this
     }
     #[cfg(all(test, feature = "test-support"))]
@@ -420,87 +337,6 @@ impl XgpuiLabApp {
         }
     }
 
-    /// Custom Control Examples, built on first use and then retained.
-    fn custom_controls(&mut self, cx: &mut Context<Self>) -> Entity<crate::custom_controls::Page> {
-        if let Some(page) = &self.custom_controls {
-            return page.clone();
-        }
-        let (look, selected) = (self.look.clone(), self.custom_selected.clone());
-        let page = cx.new(|cx| crate::custom_controls::page(look, selected, cx));
-        self.custom_controls = Some(page.clone());
-        page
-    }
-
-    /// Shows page `index` of Custom Control Examples and repaints its sidebar rows.
-    fn select_custom_page(&mut self, index: usize, cx: &mut Context<Self>) {
-        let page = self.custom_controls(cx);
-        page.update(cx, |page, cx| page.select(index, cx));
-        self.panels.update(cx, |_, cx| cx.notify());
-        cx.notify();
-    }
-
-    /// Stops what the destination being left must not keep running (open popovers).
-    fn leave_destination(&mut self, cx: &mut Context<Self>) {
-        match self.destination.get() {
-            Destination::Explorer => self.leave_active_demo(cx),
-            Destination::CustomControls => {
-                if let Some(page) = &self.custom_controls {
-                    page.update(cx, |page, cx| page.leave(cx));
-                }
-            }
-            Destination::Workshop => {}
-        }
-    }
-
-    /// The Control Workshop, built on first use and then retained.
-    fn workshop(&mut self, cx: &mut Context<Self>) -> Entity<crate::workshop::Workshop> {
-        if let Some(workshop) = &self.workshop {
-            return workshop.clone();
-        }
-        let workshop = cx.new(|cx| crate::workshop::Workshop::new(self.look.clone(), cx));
-        // It was not around for the theme and sidebar changes made before its first visit.
-        let (mode, hidden) = (self.look.mode(), self.sidebar_hidden);
-        workshop.update(cx, |workshop, cx| {
-            workshop.sync_theme(mode, cx);
-            workshop.set_sidebar_hidden(hidden, cx);
-        });
-        let built = workshop.read(cx);
-        *self.workshop_sidebars.borrow_mut() = WorkshopSidebars {
-            controls: built.controls_sidebar.clone(),
-            other: built.other_sidebar.clone(),
-            color: built.color_sidebar.clone(),
-        };
-        self.workshop = Some(workshop.clone());
-        workshop
-    }
-
-    fn switch_destination(&mut self, destination: Destination, cx: &mut Context<Self>) {
-        if self.destination.get() == destination {
-            return;
-        }
-        match destination {
-            Destination::Explorer => self.activate(self.active, self.active_page, cx),
-            Destination::CustomControls => {
-                self.leave_destination(cx);
-                self.destination.set(destination);
-                let page = self.custom_controls(cx);
-                *self.content.borrow_mut() = page.into();
-                self.rail_navigation.update(cx, |rail, cx| rail.set_selected_id("custom-controls", cx));
-                self.panels.update(cx, |_, cx| cx.notify());
-                cx.notify();
-            }
-            Destination::Workshop => {
-                self.leave_destination(cx);
-                self.destination.set(destination);
-                let workshop = self.workshop(cx);
-                *self.content.borrow_mut() = workshop.into();
-                self.rail_navigation.update(cx, |rail, cx| rail.set_selected_id("control-workshop", cx));
-                self.panels.update(cx, |_, cx| cx.notify());
-                cx.notify();
-            }
-        }
-    }
-
     /// The workspace's mini app, built on first use.
     fn mounted_app(&mut self, workspace: Workspace, page: &'static str, cx: &mut Context<Self>) -> &dyn Mounted {
         let route = Route { workspace, page };
@@ -513,8 +349,7 @@ impl XgpuiLabApp {
     }
 
     fn activate(&mut self, workspace: Workspace, page: &'static str, cx: &mut Context<Self>) {
-        self.leave_destination(cx);
-        self.destination.set(Destination::Explorer);
+        self.leave_active_demo(cx);
         self.rail_navigation.update(cx, |rail, cx| rail.set_selected_id("home", cx));
         self.active = workspace;
         self.active_page = page;
@@ -546,8 +381,6 @@ fn spawn_rail(
     let mut menu = SidebarMenuBuilder::new("shell-2026-destinations");
     for (id, label, icon) in [
         ("home", "Lab Explorer", Icon::House),
-        ("control-workshop", "Control Workshop", Icon::PanelsTopLeft),
-        ("custom-controls", "Custom Control Examples", Icon::SlidersHorizontal),
         ("history", "History", Icon::Clock),
         ("library", "Library", Icon::BookOpen),
         ("gallery", "Gallery", Icon::Image),
@@ -558,12 +391,6 @@ fn spawn_rail(
     }
     let navigation = xgpui_luma_look_radix::sidebar_builder(look, "shell-2026-rail")
         .selected_id("home")
-        .on_activate(cx, |app: &mut XgpuiLabApp, id, cx| match id.as_ref() {
-            "home" => app.switch_destination(Destination::Explorer, cx),
-            "control-workshop" => app.switch_destination(Destination::Workshop, cx),
-            "custom-controls" => app.switch_destination(Destination::CustomControls, cx),
-            _ => {}
-        })
         .presentation(SidebarPresentation::Icons)
         .motion_enabled(false)
         .auto_hide_scrollbar(true)
@@ -602,8 +429,8 @@ impl Render for XgpuiLabApp {
         // The shell is the only code that changes the window's colour mode: it applies the visible
         // mini app's requirement and restores the user's negotiated mode when none applies.
         let presentation = match self.mounted.get(&self.active) {
-            Some(app) if self.destination.get() == Destination::Explorer => app.presentation(_cx),
-            _ => Presentation::default(),
+            Some(app) => app.presentation(_cx),
+            None => Presentation::default(),
         };
         let requirement = presentation.color;
         if presentation.three_finger_zoom != self.three_finger_zoom {
@@ -693,71 +520,6 @@ impl Render for XgpuiLabApp {
 mod tests {
     use super::*;
     use gpui::TestAppContext;
-
-    #[test]
-    fn workshop_rail_supports_keyboard_destination_switching() {
-        let mut app = TestAppContext::single();
-        app.update(|cx| {
-            xgpui_luma::init(cx).unwrap();
-            xgpui_luma::key_handling::bind_default_control_keys(cx);
-        });
-        let (view, cx) = app.add_window_view(|window, cx| {
-            window.activate_window();
-            XgpuiLabApp::new(window, cx)
-        });
-        cx.run_until_parked();
-        cx.update(|window, cx| {
-            window.blur(cx);
-            window.focus_next(cx);
-        });
-        cx.run_until_parked();
-        cx.simulate_keystrokes("down enter");
-        cx.run_until_parked();
-        cx.update(|_, cx| assert_eq!(view.read(cx).destination.get(), Destination::Workshop));
-        cx.simulate_keystrokes("up enter");
-        cx.run_until_parked();
-        cx.update(|_, cx| assert_eq!(view.read(cx).destination.get(), Destination::Explorer));
-    }
-
-    #[test]
-    fn workshop_rail_switching_retains_explorer_and_shell_state() {
-        use xgpui_luma::controls::sidebar::SidebarEvent;
-        let mut app = TestAppContext::single();
-        app.update(|cx| xgpui_luma::init(cx).unwrap());
-        let (view, cx) = app.add_window_view(|window, cx| {
-            window.activate_window();
-            XgpuiLabApp::new(window, cx)
-        });
-        view.update(cx, |shell, cx| shell.activate(crate::compositions::APP.id, "harmonies", cx));
-        cx.run_until_parked();
-        cx.update(|_, cx| assert!(view.read(cx).workshop.is_none(), "launch does not build the Workshop"));
-        let (rail, explorer, panels) = cx.update(|_, cx| {
-            let shell = view.read(cx);
-            (shell.rail_navigation.clone(), shell.content.borrow().entity_id(), shell.panels.clone())
-        });
-        let mut workshop = None;
-        for _ in 0..3 {
-            rail.update(cx, |_, cx| cx.emit(SidebarEvent::Activate { item_id: "control-workshop".into() }));
-            cx.run_until_parked();
-            cx.update(|_, cx| {
-                let shell = view.read(cx);
-                assert_eq!(shell.destination.get(), Destination::Workshop);
-                let built = shell.workshop.as_ref().expect("opened, so built").entity_id();
-                assert_eq!(*workshop.get_or_insert(built), built, "the same Workshop every visit");
-                assert_eq!(shell.content.borrow().entity_id(), built);
-                assert_eq!(shell.panels, panels);
-                assert_eq!(shell.active_page, "harmonies");
-            });
-            rail.update(cx, |_, cx| cx.emit(SidebarEvent::Activate { item_id: "home".into() }));
-            cx.run_until_parked();
-            cx.update(|_, cx| {
-                let shell = view.read(cx);
-                assert_eq!(shell.destination.get(), Destination::Explorer);
-                assert_eq!(shell.content.borrow().entity_id(), explorer);
-                assert_eq!(shell.active_page, "harmonies");
-            });
-        }
-    }
 
     #[test]
     fn sidebar_buttons_are_built_only_for_sections_that_are_shown() {
@@ -1214,7 +976,6 @@ mod tests {
         cx.update(|_, cx| {
             let shell = view.read(cx);
             assert_eq!(shell.mounted.keys().copied().collect::<Vec<_>>(), [crate::shader::APP.id]);
-            assert!(shell.workshop.is_none());
             let shader = shell.mounted_as::<ShaderLab>(crate::shader::APP.id).unwrap();
             let built = super::super::shader::PAGES.iter().filter(|(id, _)| shader.read(cx).is_built(id));
             assert_eq!(built.map(|(id, _)| *id).collect::<Vec<_>>(), ["Typography"]);
@@ -1313,12 +1074,6 @@ mod tests {
             ["enter Rendering", "leave", "enter Scaling", "leave", "enter Rendering"],
             "no double leave, no missing leave"
         );
-
-        events.borrow_mut().clear();
-        view.update(cx, |shell, cx| shell.switch_destination(Destination::Workshop, cx));
-        view.update(cx, |shell, cx| shell.switch_destination(Destination::Explorer, cx));
-        cx.run_until_parked();
-        assert_eq!(*events.borrow(), ["leave", "enter Rendering"], "the Workshop round trip");
     }
 
     #[test]

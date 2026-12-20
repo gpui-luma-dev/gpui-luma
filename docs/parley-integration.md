@@ -133,7 +133,7 @@ Retest on 2026-12-16 (macOS, two Parley fields and two text areas):
 
 Not covered: focus moved by code or a shortcut during a Japanese composition (the fix acts on mouse presses), and the SDK field.
 
-**Workshop run, inconclusive:** on the Control Workshop text field page, with Japanese selected in the menu bar, both fields received Latin letters. The cause is unknown. Check it by hand: `just app-lab --workshop textfield`.
+**Workshop run, inconclusive:** on the Control Workshop text field page, with Japanese selected in the menu bar, both fields received Latin letters. The cause is unknown. Check it by hand: `just app-luma`, then Control Workshop → Text Field.
 
 ## Verification so far
 
@@ -155,7 +155,7 @@ CI runs only Compile Check. Tests are run locally on macOS.
 | Scenario | How |
 |---|---|
 | IME focus change from code or a shortcut | Move focus during a Japanese composition without a click |
-| Japanese on the Workshop text field page, and in SDK `TextField` / `TextArea` | `just app-lab --workshop textfield`. One run received Latin letters. |
+| Japanese on the Workshop text field page, and in SDK `TextField` / `TextArea` | `just app-luma`, then Control Workshop → Text Field. One run received Latin letters. |
 | Candidate selection | Pick from the list and press Return. One run needed a second Return to finish. |
 | Chinese and Korean input | Composition, commit, cancel, focus change, in field and area |
 | VoiceOver / Accessibility Inspector | Role, value, placeholder, label, selection. GPUI's limits on editable text apply (see #105). |

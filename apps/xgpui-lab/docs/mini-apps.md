@@ -95,33 +95,6 @@ two pages that share one camera, selection and scene.
 Copy this shape for a new mini app: a view with `active`, an `enter` that switches state, a
 `leave` that stops what must not run hidden, and a test for each.
 
-## Reference: the Control Workshop
-
-The Workshop ([`src/workshop/mod.rs`](../src/workshop/mod.rs)) is **not** a registered mini app.
-It is the shell's second *destination* (the rail switches between the Lab Explorer and the
-Workshop), with its own sidebar of SDK controls, so it sits beside the registry rather than in it.
-It is still built the same way: lazily, owning its state, with the shell talking to it through a
-small surface.
-
-- **Built on first open.** `XgpuiLabApp::workshop()` constructs it the first time the Workshop is
-  chosen (its control lists take about 60 ms) and keeps it. A test asserts it does not exist at
-  launch. When it is built late, the shell replays the theme and sidebar state it missed.
-- **Entry points the shell uses:** `Workshop::new(look, cx)`, `set_sidebar_hidden`, `sync_theme`,
-  and the three sidebar lists. The shell shares those lists with the explorer panel through
-  `WorkshopSidebars`, so the panel can draw them once they exist.
-- **Catalog.** [`workshop/catalog.rs`](../src/workshop/catalog.rs) lists the controls
-  (`COMPONENT_CATALOG`), matching Luma Studio's ids and order apart from `LAB_ONLY` and
-  `STUDIO_ONLY`, which a test checks.
-- **Each catalog entry carries its sample.** An entry in `COMPONENT_CATALOG` is `id`, `label` and a
-  `SampleSource`: `Surface` (an SDK control's `.lss` name and its surface factory), `Custom` (a
-  hand-built sample such as the colour controls) or `Unavailable(reason)` for the two ids with no SDK
-  control (`split-view-inset`, `toggle-group`), whose reason is shown on the page. An entry cannot be
-  added without one, so a control that shows in the sidebar always has a page or a stated reason.
-- **Samples are built per page, once.** `Workshop::select(id)` builds the page from the entry's
-  `SampleSource` on first selection and keeps it in `samples`.
-- **Looks.** Design surface pages use the app's Radix look and follow its light/dark; the older
-  samples keep their own light page look (`SampleLooks`). `Sample::uses_shell_look` records which.
-
 ## Benchmarks while hidden
 
 Every benchmark has one of two policies, chosen by where its measurement runs:
