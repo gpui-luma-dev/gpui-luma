@@ -15,8 +15,7 @@ use xgpui_luma::style::lss::Theme;
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
 use super::textfield_surface::{no_digits, PinnedParleyTemplate};
-use super::choice_labels::{language_picker, messages::*};
-use crate::lab_controls::Choice;
+use super::choice_labels::{messages::*};
 use xgpui_luma_l10n::L10nExt;
 use xgpui_luma::controls::parley_text::{ParleyTextField, ParleyTextFieldEvent, ThemedParleyFieldTemplate};
 use crate::theme::Look;
@@ -31,7 +30,6 @@ const STAGE_WIDTH: f32 = 360.;
 const CELL_WIDTH: f32 = 300.;
 
 pub(super) struct TextAreaSurface {
-    language: Choice,
     area: Entity<TextArea>,
     /// The lab's Parley text area, drawn under the SDK one and bound the same way.
     parley: Entity<ParleyTextField>,
@@ -78,7 +76,6 @@ impl Render for CompareAreas {
 
 impl TextAreaSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("textarea", look, cx);
         let area = TextAreaBuilder::new("workshop-sdk-textarea")
             .placeholder(msg_textarea_prompt())
             .aria_label(msg_textarea_notes())
@@ -95,7 +92,7 @@ impl TextAreaSurface {
             .validator(no_digits())
             .spawn(cx);
         let stage = cx.new(|_| CompareAreas { sdk: area.clone(), parley: parley.clone() });
-        Box::new(Self { language, area, parley, stage })
+        Box::new(Self { area, parley, stage })
     }
 
     /// The Parley text area, for tests.
@@ -188,10 +185,6 @@ fn inert_handlers() -> TextAreaTemplateHandlers {
 impl SurfaceControl for TextAreaSurface {
     fn title(&self) -> &'static str {
         "Text Area"
-    }
-
-    fn options(&self) -> Option<AnyElement> {
-        Some(self.language.clone().into_any_element())
     }
 
     fn view(&self) -> AnyView {
@@ -307,12 +300,12 @@ mod tests {
     fn changing_language_keeps_multiline_edits_focus_and_selection() {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "textarea");
-        let (sdk, parley, language) = cx.update(|_, cx| {
+        let (sdk, parley) = cx.update(|_, cx| {
             let side = page.read(cx).side();
             let surface = side.read(cx).control_as::<TextAreaSurface>().unwrap();
-            (surface.area(), surface.parley(), surface.language.clone())
+            (surface.area(), surface.parley())
         });
-        assert!(cx.debug_bounds("workshop-surface-options").is_some());
+        assert!(cx.debug_bounds("workshop-surface-options").is_none());
         for handle in cx.update(|_, cx| [parley.read(cx).focus_handle(cx), sdk.read(cx).focus_handle(cx)]) {
             cx.update(|window, cx| handle.focus(window, cx));
             cx.run_until_parked();
@@ -326,7 +319,7 @@ mod tests {
         let before = cx.update(|_, cx| {
             let range = sdk.read(cx).state().selection_range();
             assert!(range.is_some());
-            language.select(1, cx);
+            crate::language::set_language(1, cx);
             range
         });
         cx.run_until_parked();

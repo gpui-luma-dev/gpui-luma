@@ -25,14 +25,12 @@ const PICKER_HORIZONTAL_PADDING: f32 = 25.0;
 pub struct ColorPickerControlExposition {
     look: Arc<Look>,
     state: Entity<ColorPickerDemo>,
-    language: crate::lab_controls::Choice,
     event_stream: Entity<ControlEventStream>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl ColorPickerControlExposition {
     pub fn new(cx: &mut Context<Self>, look: Arc<Look>) -> Self {
-        let language = crate::language::language_picker("color-picker", &look, cx);
         xgpui_luma::theme::observe_theme_revision(cx, |this, cx| this.sync_look(this.look.clone(), cx)).detach();
 
         let state = cx.new(|cx| ColorPickerDemo::new(look.clone(), cx));
@@ -43,7 +41,7 @@ impl ColorPickerControlExposition {
 
         let subscriptions = wire_picker_events(&state, &event_stream, cx);
 
-        Self { look, state, language, event_stream, _subscriptions: subscriptions }
+        Self { look, state, event_stream, _subscriptions: subscriptions }
     }
 
     pub fn sync_look(&mut self, look: Arc<Look>, cx: &mut Context<Self>) {
@@ -59,7 +57,6 @@ impl Render for ColorPickerControlExposition {
         let color = self.state.read(cx).hsv.to_hsla_ext();
         let (title, lede) = (msg_comp_picker, msg_comp_picker_lede);
         composition_screen("color-picker", &self.look, title, lede, &self.event_stream, cx)
-            .control(self.language.clone())
             .hero(control_hero(&self.look, ColorPickerDemo::card_width(PICKER_HORIZONTAL_PADDING), self.state.clone()))
             .caption(color_caption(color))
     }
@@ -283,6 +280,7 @@ mod tests {
         let mut app = TestAppContext::single();
         app.update(|cx| {
             xgpui_luma::init(cx).expect("initialize SDK");
+            crate::language::install_messages(cx).unwrap();
             xgpui_luma::key_handling::bind_default_control_keys(cx);
         });
         let (gallery, cx) = app.add_window_view(|window, cx| {
@@ -308,12 +306,11 @@ mod tests {
         let edited = cx.update(|_, cx| state.read(cx).hsv);
         assert!(edited.h > before, "the copied hue slider must still update the composed picker");
 
-        let language = picker.read_with(cx, |picker, _| picker.language.clone());
         let name = crate::color_stop::swatch_name(from_hsla(edited.to_hsla_ext()));
         cx.update(|_, cx| {
             let english = name.resolve(cx);
             assert!(english.contains("opacity") && english.contains("92"), "{english}");
-            language.select(1, cx);
+            crate::language::set_language(1, cx);
         });
         cx.run_until_parked();
         cx.update(|_, cx| {
@@ -326,7 +323,7 @@ mod tests {
             cx.run_until_parked();
             cx.update(|_, cx| assert_eq!(gallery.read(cx).active, index));
         }
-        cx.update(|_, cx| language.select(0, cx));
+        cx.update(|_, cx| crate::language::set_language(0, cx));
         cx.run_until_parked();
         cx.update(|_, cx| assert!(name.resolve(cx).contains("opacity")));
         gallery.update(cx, |gallery, cx| gallery.activate_page("picker", cx));

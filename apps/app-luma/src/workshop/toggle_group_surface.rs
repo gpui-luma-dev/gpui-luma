@@ -21,7 +21,7 @@ use xgpui_luma::style::lss::Theme;
 use xgpui_luma::style::{StyleBinding, ThemeSource};
 use xgpui_luma::theme::MetricTokens;
 
-use super::choice_labels::{language_picker, messages::*};
+use super::choice_labels::{messages::*};
 use crate::lab_controls::{Choice, labels};
 use super::group_surface::{self, AlignmentContent, StillGroup};
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
@@ -116,13 +116,11 @@ pub(super) struct ToggleGroupSurface {
     /// Single · Multiple, Horizontal · Vertical, Text · Icons.
     pickers: [ControlGroup<ControlGroupItem>; 3],
     disabled_item: Switch,
-    language: Choice,
     details: Choice,
 }
 
 impl ToggleGroupSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("toggle-group", look, cx);
         let setup = Rc::new(RefCell::new(Setup {
             details: false,
             icons: false,
@@ -236,7 +234,7 @@ impl ToggleGroupSurface {
             &[crate::language::messages::msg_wss_label, crate::language::messages::msg_wss_label_description],
             cx,
         );
-        Box::new(Self { group, setup, pickers: [mode, layout, content], disabled_item, language, details })
+        Box::new(Self { group, setup, pickers: [mode, layout, content], disabled_item, details })
     }
 
     /// The live group, for tests.
@@ -318,7 +316,6 @@ impl SurfaceControl for ToggleGroupSurface {
                 .flex_wrap()
                 .items_center()
                 .gap(px(10.))
-                .child(self.language.clone())
                 .child(group_surface::options_row(
                     &self.pickers,
                     "workshop-surface-toggle-group-disabled-item",
@@ -358,13 +355,13 @@ mod tests {
         let (page, cx) = open_surface(&mut app, "toggle-group");
         let side = cx.update(|_, cx| page.read(cx).side());
         side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
-        let (language, details) = cx.update(|_, cx| {
+        let details = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<ToggleGroupSurface>().unwrap();
-            (surface.language.clone(), surface.details.clone())
+            surface.details.clone()
         });
         cx.update(|_, cx| details.select(1, cx));
         for locale in [0, 1] {
-            cx.update(|_, cx| language.select(locale, cx));
+            cx.update(|_, cx| crate::language::set_language(locale, cx));
             cx.run_until_parked();
             let [left, center, right] = ["group-item-left", "group-item-center", "group-item-right"]
                 .map(|id| cx.debug_bounds(id).unwrap().size);
@@ -384,9 +381,9 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "toggle-group");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (group, language, details) = cx.update(|_, cx| {
+        let (group, details) = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<ToggleGroupSurface>().unwrap();
-            (surface.group(), surface.language.clone(), surface.details.clone())
+            (surface.group(), surface.details.clone())
         });
         let text_option = "workshop-surface-toggle-group-content-text";
         let icon_option = "workshop-surface-toggle-group-content-icons";
@@ -407,7 +404,7 @@ mod tests {
         cx.simulate_keystrokes("home right right");
         cx.run_until_parked();
         assert_eq!(active(cx), "right");
-        cx.update(|_, cx| language.select(1, cx));
+        cx.update(|_, cx| crate::language::set_language(1, cx));
         cx.run_until_parked();
         assert!(cx.debug_bounds(left).unwrap().left() > cx.debug_bounds(right).unwrap().left());
         assert!(cx.debug_bounds(text_option).unwrap().left() > cx.debug_bounds(icon_option).unwrap().left());

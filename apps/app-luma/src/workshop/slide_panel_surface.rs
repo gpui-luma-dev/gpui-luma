@@ -9,7 +9,7 @@ use xgpui_luma::controls::button::HasPresenter;
 use xgpui_luma::controls::button::Button;
 use xgpui_luma::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
 use xgpui_luma_l10n::{self as l10n, L10nExt};
-use super::choice_labels::{language_picker, messages::*};
+use super::choice_labels::{messages::*};
 use crate::lab_controls::{Choice, labels};
 use xgpui_luma::controls::resizable_panels::{ResizablePanelsTheme, StyledResizablePanelsTheme};
 use xgpui_luma::controls::slide_panel::{
@@ -280,14 +280,12 @@ impl Render for SlidePanelHost {
 
 pub(super) struct SlidePanelSurface {
     host: Entity<SlidePanelHost>,
-    language: Choice,
     edge_picker: Choice,
     replay: Entity<Button>,
 }
 
 impl SlidePanelSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("slide-panel", look, cx);
         let host = cx.new(SlidePanelHost::new);
         let target = host.clone();
         let edge_picker = Choice::new(
@@ -338,7 +336,7 @@ impl SlidePanelSurface {
             crate::language::text(crate::language::messages::msg_wss_replay),
             cx,
         );
-        Box::new(Self { host, language, edge_picker, replay })
+        Box::new(Self { host, edge_picker, replay })
     }
 }
 
@@ -378,15 +376,7 @@ impl SurfaceControl for SlidePanelSurface {
     }
 
     fn options(&self) -> Option<AnyElement> {
-        Some(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .child(self.language.clone())
-                .child(self.edge_picker.clone())
-                .into_any_element(),
-        )
+        Some(div().flex().items_center().gap(px(12.)).child(self.edge_picker.clone()).into_any_element())
     }
 
     fn design_options(&self) -> Option<AnyElement> {

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use gpui::{AnyElement, AnyView, App, Context, IntoElement, SharedString, Subscription, Window};
+use gpui::{AnyElement, AnyView, App, Context, SharedString, Subscription, Window};
 use xgpui_luma::controls::button::ButtonRenderModel;
 use xgpui_luma::controls::checkbox::{self, CheckboxControl, CheckboxData, CheckboxEvent, StyledCheckboxTemplate};
 use xgpui_luma::style::lss::Theme;
@@ -40,10 +40,6 @@ impl CheckboxSurface {
 impl SurfaceControl for CheckboxSurface {
     fn title(&self) -> &'static str {
         "Checkbox"
-    }
-
-    fn options(&self) -> Option<AnyElement> {
-        Some(self.examples.language.clone().into_any_element())
     }
 
     fn design_options(&self) -> Option<AnyElement> {

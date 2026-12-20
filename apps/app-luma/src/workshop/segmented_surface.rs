@@ -18,9 +18,8 @@ use xgpui_luma::controls::switch::Switch;
 use xgpui_luma::style::lss::Theme;
 use xgpui_luma::style::{StyleBinding, ThemeSource};
 
-use super::choice_labels::{language_picker, messages::msg_alignment};
+use super::choice_labels::{messages::msg_alignment};
 use super::group_surface::{self, AlignmentContent, StillGroup};
-use crate::lab_controls::Choice;
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
 use crate::theme::Look;
@@ -85,12 +84,10 @@ pub(super) struct SegmentedSurface {
     /// Text · Icons.
     pickers: [ControlGroup<ControlGroupItem>; 1],
     disabled_item: Switch,
-    language: Choice,
 }
 
 impl SegmentedSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("segmented", look, cx);
         let setup = Rc::new(RefCell::new(Setup::default()));
         let group = radio_group::horizontal("workshop-sdk-segmented")
             .single_required()
@@ -131,7 +128,7 @@ impl SegmentedSurface {
             group_surface::disabled_item_switch(look, "workshop-surface-segmented-disabled-item", cx, move |on, cx| {
                 change(&|setup| setup.disabled_item = on, cx)
             });
-        Box::new(Self { group, setup, pickers: [content], disabled_item, language })
+        Box::new(Self { group, setup, pickers: [content], disabled_item })
     }
 
     /// The live group, for tests.
@@ -214,7 +211,6 @@ impl SurfaceControl for SegmentedSurface {
                 .flex_wrap()
                 .items_center()
                 .gap(px(10.))
-                .child(self.language.clone())
                 .child(group_surface::options_row(
                     &self.pickers,
                     "workshop-surface-segmented-disabled-item",
@@ -250,9 +246,9 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "segmented");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (group, language) = cx.update(|_, cx| {
+        let group = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<SegmentedSurface>().unwrap();
-            (surface.group(), surface.language.clone())
+            surface.group()
         });
         let segments = |cx: &mut gpui::VisualTestContext| {
             ["workshop-sdk-segmented-left", "workshop-sdk-segmented-center", "workshop-sdk-segmented-right"]
@@ -267,7 +263,7 @@ mod tests {
         focus(cx);
         cx.simulate_keystrokes("home right right");
         cx.run_until_parked();
-        cx.update(|_, cx| language.select(1, cx));
+        cx.update(|_, cx| crate::language::set_language(1, cx));
         cx.run_until_parked();
         let [rtl_left, rtl_center, rtl_right] = segments(cx);
         assert!(rtl_left.left() > rtl_center.left() && rtl_center.left() > rtl_right.left());
@@ -305,7 +301,7 @@ mod tests {
             assert_eq!(group.selected_id(cx).as_deref(), Some("left"));
             assert_eq!(group.inner_group().read(cx).items()[0].accessible_name(cx).as_deref(), Some("يسار"));
         });
-        cx.update(|_, cx| language.select(0, cx));
+        cx.update(|_, cx| crate::language::set_language(0, cx));
         cx.run_until_parked();
         cx.update(|_, cx| {
             let group = group.read(cx);

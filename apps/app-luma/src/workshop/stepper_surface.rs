@@ -25,7 +25,7 @@ use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl};
 use super::surface_page::ControlSide;
 use crate::theme::Look;
 use crate::lab_controls::{Choice, labels};
-use super::choice_labels::{language_picker, messages::*, POSITIONS};
+use super::choice_labels::{messages::*, POSITIONS};
 
 const COUNT: usize = 3;
 const STAGE_WIDTH: f32 = 480.;
@@ -78,7 +78,6 @@ pub(super) struct StepperSurface {
     stepper: Stepper,
     next: Entity<Button>,
     reset: Entity<Button>,
-    language: Choice,
     orientation: Choice,
     content: Choice,
     first_position: Choice,
@@ -88,7 +87,6 @@ pub(super) struct StepperSurface {
 
 impl StepperSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("stepper", look, cx);
         let stepper = StepperBuilder::new("workshop-sdk-stepper", COUNT)
             .aria_label(msg_stepper_checkout())
             .state_text(status)
@@ -216,17 +214,7 @@ impl StepperSurface {
             let below = xgpui_luma::controls::selector::SelectorItem::new(POSITIONS.len().to_string());
             selector.set_items(positions.chain([below.label(crate::language::messages::msg_wss_below())]), cx);
         });
-        Box::new(Self {
-            stepper,
-            next,
-            reset,
-            language,
-            orientation,
-            content,
-            first_position,
-            label_position,
-            vertical,
-        })
+        Box::new(Self { stepper, next, reset, orientation, content, first_position, label_position, vertical })
     }
 
     /// The SDK stepper, for tests.
@@ -378,7 +366,6 @@ impl SurfaceControl for StepperSurface {
                 .flex_wrap()
                 .items_center()
                 .gap_3()
-                .child(self.language.clone())
                 .child(self.orientation.clone())
                 .child(self.next.clone())
                 .child(self.reset.clone())
@@ -423,11 +410,10 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "stepper");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (stepper, language, layout, content, first, label, next, reset) = cx.update(|_, cx| {
+        let (stepper, layout, content, first, label, next, reset) = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<StepperSurface>().unwrap();
             (
                 surface.stepper(),
-                surface.language.clone(),
                 surface.orientation.clone(),
                 surface.content.clone(),
                 surface.first_position.clone(),
@@ -449,7 +435,8 @@ mod tests {
             cx.run_until_parked();
         };
         assert!(badge(0, cx).x < badge(1, cx).x);
-        select(&language, 1, cx);
+        cx.update(|_, cx| crate::language::set_language(1, cx));
+        cx.run_until_parked();
         assert!(badge(0, cx).x > badge(1, cx).x);
         assert!(cx.debug_bounds("stepper-panel-1").is_some());
         assert!(cx.debug_bounds("stepper-description-0").is_some());
@@ -464,7 +451,8 @@ mod tests {
         assert!(cx.debug_bounds("stepper-label-0").unwrap().left() > badge(0, cx).x);
         select(&layout, 2, cx);
         assert!(badge(0, cx).y > badge(1, cx).y);
-        select(&language, 0, cx);
+        cx.update(|_, cx| crate::language::set_language(0, cx));
+        cx.run_until_parked();
         assert!(badge(0, cx).y > badge(1, cx).y);
         assert!(cx.debug_bounds("stepper-panel-1").unwrap().left() > badge(0, cx).x);
         select(&label, 4, cx);

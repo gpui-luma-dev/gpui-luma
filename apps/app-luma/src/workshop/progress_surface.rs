@@ -16,7 +16,7 @@ use xgpui_luma::controls::slider::{self, Slider};
 use xgpui_luma::infra::value::ControlRange;
 use xgpui_luma::style::lss::{InlinePosition, Theme};
 use xgpui_luma_l10n::L10nExt;
-use super::choice_labels::{language_picker, messages::*, POSITIONS};
+use super::choice_labels::{messages::*, POSITIONS};
 use crate::lab_controls::{Choice, labels};
 use xgpui_luma::style::{StyleBinding, ThemeSource};
 
@@ -44,7 +44,6 @@ pub(super) struct ProgressSurface {
     progress: Progress,
     shape: Rc<Cell<Shape>>,
     shape_picker: ControlGroup<ControlGroupItem>,
-    language: Choice,
     mode: Choice,
     thumb: Choice,
     minimum: Choice,
@@ -54,7 +53,6 @@ pub(super) struct ProgressSurface {
 
 impl ProgressSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("progress", look, cx);
         let progress = progress::new("workshop-sdk-progress")
             .linear()
             .aria_label(msg_progress_download())
@@ -149,7 +147,7 @@ impl ProgressSurface {
             &[crate::language::messages::msg_wss_off, crate::language::messages::msg_wss_on],
             cx,
         );
-        Box::new(Self { progress, shape, shape_picker, language, mode, thumb, minimum, indeterminate, value_slider })
+        Box::new(Self { progress, shape, shape_picker, mode, thumb, minimum, indeterminate, value_slider })
     }
 
     /// The SDK progress, for tests.
@@ -306,7 +304,6 @@ impl SurfaceControl for ProgressSurface {
                 .flex_wrap()
                 .items_center()
                 .gap_3()
-                .child(self.language.clone())
                 .child(self.shape_picker.clone())
                 .child(self.mode.clone())
                 .when(!self.indeterminate.get(), |options| {
@@ -341,21 +338,15 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "progress");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (progress, language, mode, thumb, minimum) = cx.update(|_, cx| {
+        let (progress, mode, thumb, minimum) = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<ProgressSurface>().unwrap();
-            (
-                surface.progress(),
-                surface.language.clone(),
-                surface.mode.clone(),
-                surface.thumb.clone(),
-                surface.minimum.clone(),
-            )
+            (surface.progress(), surface.mode.clone(), surface.thumb.clone(), surface.minimum.clone())
         });
         assert!(cx.debug_bounds("workshop-surface-readout").is_some());
         assert!(cx.debug_bounds("workshop-surface-design-options").is_none());
         cx.update(|_, cx| thumb.select(1, cx));
         for (locale, direction) in [(0, ProgressDirection::LeftToRight), (1, ProgressDirection::RightToLeft)] {
-            cx.update(|_, cx| language.select(locale, cx));
+            cx.update(|_, cx| crate::language::set_language(locale, cx));
             cx.run_until_parked();
             cx.update(|_, cx| {
                 assert_eq!(progress.read(cx).direction(), direction);
@@ -422,8 +413,7 @@ mod tests {
         assert_eq!(vertical.size.height, px(STAGE_WIDTH));
         assert_eq!(fill.bottom(), vertical.bottom());
         assert_eq!(fill.size.height, px(STAGE_WIDTH * VALUE / 100.));
-        let language = cx.update(|_, cx| side.read(cx).control_as::<ProgressSurface>().unwrap().language.clone());
-        cx.update(|_, cx| language.select(1, cx));
+        cx.update(|_, cx| crate::language::set_language(1, cx));
         cx.run_until_parked();
         assert_eq!(cx.debug_bounds("progress-fill").unwrap(), fill);
         choose("ring", cx);

@@ -20,8 +20,7 @@ use xgpui_luma::controls::slider::{self, Slider};
 use xgpui_luma::infra::label::UiText;
 use xgpui_luma_l10n::{L10nExt, Message};
 use xgpui_luma_look_radix::{SliderSize, slider_template_for};
-use crate::lab_controls::Choice;
-use super::choice_labels::{language_picker, messages::*};
+use super::choice_labels::{messages::*};
 use crate::language;
 use xgpui_luma::style::lss::{PartId, Theme};
 use xgpui_luma::style::{PartRead, StyleBinding, ThemeSource};
@@ -242,7 +241,6 @@ impl Design {
 
 pub(super) struct ColorFieldSurface<K: FieldShape> {
     field: Entity<ColorFieldState>,
-    language: Choice,
     picked: Rc<Picked>,
     /// The State matrix cells' fields, by cell id.
     cells: RefCell<HashMap<SharedString, Entity<ColorFieldState>>>,
@@ -272,7 +270,6 @@ fn bind_field(field: &Entity<ColorFieldState>, design: &Design, cx: &mut App) {
 
 impl<K: FieldShape> ColorFieldSurface<K> {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker(K::ID, look, cx);
         let picked =
             Rc::new(Picked { model: Cell::new(0), draw: Cell::new(0), thumb: Cell::new(0), rotation: Cell::new(0.) });
         let field = cx.new(|cx| {
@@ -381,7 +378,6 @@ impl<K: FieldShape> ColorFieldSurface<K> {
         );
         Box::new(Self {
             field,
-            language,
             picked,
             cells: RefCell::default(),
             draw_picker,
@@ -536,7 +532,6 @@ impl<K: FieldShape> SurfaceControl for ColorFieldSurface<K> {
                 .flex_wrap()
                 .items_center()
                 .gap(px(10.))
-                .child(self.language.clone())
                 .child(self.draw_picker.clone())
                 .child(div().flex().items_start().gap(px(2.)).child(self.model_picker.clone()).child("*"))
                 .child(self.thumb_picker.clone())
@@ -588,10 +583,10 @@ mod tests {
     fn check_language_switch<K: FieldShape>(route: &'static str) {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, route);
-        let (field, language, picked, rotation) = cx.update(|_, cx| {
+        let (field, picked, rotation) = cx.update(|_, cx| {
             let side = page.read(cx).side();
             let surface = side.read(cx).control_as::<ColorFieldSurface<K>>().unwrap();
-            (surface.field(), surface.language.clone(), surface.picked.clone(), surface.rotation_slider())
+            (surface.field(), surface.picked.clone(), surface.rotation_slider())
         });
         for (draw, angle) in [(0, 0.), (1, 90.)] {
             picked.draw.set(draw);
@@ -606,7 +601,7 @@ mod tests {
                     let state = field.read(cx);
                     let before = state.hsv;
                     state.focus_handle(cx).focus(window, cx);
-                    language.select(locale, cx);
+                    crate::language::set_language(locale, cx);
                     before
                 });
                 cx.run_until_parked();

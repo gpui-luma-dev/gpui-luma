@@ -16,11 +16,7 @@ use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEv
 use super::surface_page::ControlSide;
 use crate::theme::Look;
 use crate::lab_controls::{Choice, labels};
-use super::{
-    choice_labels::{language_picker, messages::*},
-    popover_surface::PopoverTrigger,
-    selection_surface::selection_panel_builder,
-};
+use super::{choice_labels::messages::*, popover_surface::PopoverTrigger, selection_surface::selection_panel_builder};
 use xgpui_luma::controls::{
     popover_button::PopoverButton,
     scroll_container::{ScrollContainer, ScrollbarPlacement, ScrollbarSide},
@@ -94,14 +90,12 @@ impl Render for ScrollHost {
 pub(super) struct ScrollbarSurface {
     host: Entity<ScrollHost>,
     bars: [Entity<Scrollbar>; 4],
-    language: Choice,
     side: Choice,
     placement: Choice,
 }
 
 impl ScrollbarSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("scrollbar", look, cx);
         let vertical = ScrollbarBuilder::new("workshop-sdk-scrollbar")
             .aria_label(msg_scrollbar_vertical())
             .viewport(0., 1000., 0., 200.)
@@ -201,7 +195,7 @@ impl ScrollbarSurface {
             &[crate::language::messages::msg_wss_inset, crate::language::messages::msg_wss_overlay],
             cx,
         );
-        Box::new(Self { host, bars, language, side, placement })
+        Box::new(Self { host, bars, side, placement })
     }
 }
 
@@ -304,7 +298,6 @@ impl SurfaceControl for ScrollbarSurface {
                 .flex_wrap()
                 .gap(px(12.))
                 .items_center()
-                .child(self.language.clone())
                 .child(self.side.clone())
                 .child(self.placement.clone())
                 .into_any_element(),
@@ -402,10 +395,10 @@ mod tests {
     fn horizontal_input_follows_the_thumb_and_vertical_keys_stay_on_axis() {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "scrollbar");
-        let ([vertical, horizontal, _, _], language) = cx.update(|_, cx| {
+        let [vertical, horizontal, _, _] = cx.update(|_, cx| {
             let side = page.read(cx).side();
             let surface = side.read(cx).control_as::<ScrollbarSurface>().unwrap();
-            (surface.bars.clone(), surface.language.clone())
+            surface.bars.clone()
         });
         cx.update(|window, cx| vertical.read(cx).focus_handle(cx).focus(window, cx));
         cx.simulate_keystrokes("down right");
@@ -414,7 +407,7 @@ mod tests {
         cx.update(|window, cx| horizontal.read(cx).focus_handle(cx).focus(window, cx));
         let value = |cx: &mut gpui::VisualTestContext| cx.update(|_, cx| horizontal.read(cx).value());
         for (locale, forward, back, sign) in [(0, "right", "left", 1.), (1, "left", "right", -1.)] {
-            cx.update(|_, cx| language.select(locale, cx));
+            cx.update(|_, cx| crate::language::set_language(locale, cx));
             cx.run_until_parked();
             assert!(cx.update(|window, cx| horizontal.read(cx).focus_handle(cx).is_focused(window)));
             cx.simulate_keystrokes("home down");
@@ -445,7 +438,7 @@ mod tests {
             }
             cx.run_until_parked();
             assert!((value(cx) - 200.).abs() < 0.01, "dragged to {}", value(cx));
-            cx.update(|_, cx| language.select(1 - locale, cx));
+            cx.update(|_, cx| crate::language::set_language(1 - locale, cx));
             cx.run_until_parked();
             cx.simulate_mouse_move(bounds.center(), MouseButton::Left, Default::default());
             cx.simulate_mouse_up(bounds.center(), MouseButton::Left, Default::default());
@@ -458,16 +451,10 @@ mod tests {
     fn file_bar_tracks_exact_offsets_and_the_gutter_follows_its_side() {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "scrollbar");
-        let (host, bar, language, side, placement) = cx.update(|_, cx| {
+        let (host, bar, side, placement) = cx.update(|_, cx| {
             let view = page.read(cx).side();
             let surface = view.read(cx).control_as::<ScrollbarSurface>().unwrap();
-            (
-                surface.host.clone(),
-                surface.bars[2].clone(),
-                surface.language.clone(),
-                surface.side.clone(),
-                surface.placement.clone(),
-            )
+            (surface.host.clone(), surface.bars[2].clone(), surface.side.clone(), surface.placement.clone())
         });
         let offset =
             |cx: &mut gpui::VisualTestContext| cx.update(|_, cx| host.read(cx).files.vertical_offset().as_f32());
@@ -497,7 +484,7 @@ mod tests {
             [(0, 0, false), (1, 0, true), (1, 1, false), (0, 1, true), (0, 2, true), (1, 2, true), (1, 3, false)]
         {
             cx.update(|_, cx| {
-                language.select(locale, cx);
+                crate::language::set_language(locale, cx);
                 side.select(edge, cx);
             });
             for mode in [0, 1] {
@@ -518,10 +505,10 @@ mod tests {
     fn attached_popup_moves_its_scrollbar_and_keeps_the_last_row_visible() {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "scrollbar");
-        let (button, bar, language) = cx.update(|_, cx| {
+        let (button, bar) = cx.update(|_, cx| {
             let side = page.read(cx).side();
             let surface = side.read(cx).control_as::<ScrollbarSurface>().unwrap();
-            (surface.host.read(cx).popup.clone(), surface.bars[3].clone(), surface.language.clone())
+            (surface.host.read(cx).popup.clone(), surface.bars[3].clone())
         });
         button.update(cx, |button, cx| button.set_motion_enabled(false, cx));
         let trigger = cx.debug_bounds("scrollbar-popup-trigger").unwrap();
@@ -538,7 +525,7 @@ mod tests {
         assert_eq!(cx.update(|_, cx| bar.read(cx).value()), 7.5);
         cx.simulate_keystrokes("end");
         for locale in [0, 1, 0] {
-            cx.update(|_, cx| language.select(locale, cx));
+            cx.update(|_, cx| crate::language::set_language(locale, cx));
             cx.run_until_parked();
             let panel = cx.debug_bounds("scrollbar-popup-content").unwrap();
             let track = cx.debug_bounds("scrollbar-popup").expect("visible popup scrollbar");

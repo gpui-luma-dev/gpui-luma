@@ -19,7 +19,7 @@ use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEv
 use super::surface_page::ControlSide;
 use crate::theme::Look;
 use crate::lab_controls::{Choice, labels};
-use super::choice_labels::{language_picker, messages};
+use super::choice_labels::{messages};
 use xgpui_luma::infra::label::{IntegerFormatter, ReadingDirection, UiText};
 use xgpui_luma::infra::popup_placement::LayoutDirection;
 use xgpui_luma_l10n::{L10nExt, Localizer};
@@ -37,7 +37,6 @@ const STYLES: [(&str, MessageFn, PagerStyle); 3] = [
 
 pub(super) struct PagerSurface {
     pager: Pager,
-    language: Choice,
     navigation: Choice,
     /// Radix toggle group: Minimal · Edge · Numeric.
     style_picker: ControlGroup<ControlGroupItem>,
@@ -69,7 +68,6 @@ pub(super) fn parameters(show_labels: bool) -> PagerTemplateParameters {
 
 impl PagerSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("pager", look, cx);
         let pager = pager::new("workshop-sdk-pager")
             .template_parameters(parameters(false))
             .page_count(PAGE_COUNT)
@@ -119,7 +117,7 @@ impl PagerSurface {
             }
         })
         .detach();
-        Box::new(Self { pager, style_picker, language, navigation })
+        Box::new(Self { pager, style_picker, navigation })
     }
 
     /// The SDK pager, for tests.
@@ -244,7 +242,6 @@ impl SurfaceControl for PagerSurface {
                 .flex()
                 .items_center()
                 .gap(gpui::px(16.))
-                .child(self.language.clone())
                 .child(self.style_picker.clone())
                 .into_any_element(),
         )
@@ -274,9 +271,9 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "pager");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (pager, language, navigation) = cx.update(|_, cx| {
+        let (pager, navigation) = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<PagerSurface>().unwrap();
-            (surface.pager(), surface.language.clone(), surface.navigation.clone())
+            (surface.pager(), surface.navigation.clone())
         });
         let next = cx.debug_bounds("pager-nav-next-1").unwrap();
         assert!(next.left() > cx.debug_bounds("pager-nav-prev-0").unwrap().left());
@@ -290,7 +287,7 @@ mod tests {
         cx.run_until_parked();
         cx.update(|_, cx| {
             assert_eq!(pager.read(cx).current_page(), 2);
-            language.select(1, cx);
+            crate::language::set_language(1, cx);
         });
         cx.run_until_parked();
         let next = cx.debug_bounds("pager-nav-next-3").unwrap();
@@ -342,7 +339,7 @@ mod tests {
         cx.run_until_parked();
         cx.update(|_, cx| {
             assert_eq!(pager.read(cx).current_page(), 5);
-            language.select(0, cx);
+            crate::language::set_language(0, cx);
         });
         cx.run_until_parked();
         cx.update(|_, cx| {

@@ -17,7 +17,7 @@ use xgpui_luma::prelude::TooltipEntityExt;
 use xgpui_luma::style::lss::Theme;
 use xgpui_luma::style::{StyleBinding, ThemeSource};
 
-use super::choice_labels::{POSITIONS, language_picker, localized_choice, messages::*, position_picker};
+use super::choice_labels::{POSITIONS, localized_choice, messages::*, position_picker};
 use crate::language;
 use crate::lab_controls::{Choice, labels};
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl};
@@ -172,7 +172,6 @@ pub(super) struct DecorationSurface {
 }
 
 struct DisplayOptions {
-    language: Choice,
     content: Choice,
     position: Option<Choice>,
 }
@@ -191,7 +190,6 @@ impl DecorationSurface {
     pub(super) fn make_card(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
         let mut surface =
             Self::make("Card", "workshop-sdk-card", Decoration::Card { title: true, description: true }, cx);
-        let language = language_picker("card", look, cx);
         let position = position_picker(
             "card-footer-position",
             language::text(msg_wsc_footer_position),
@@ -218,13 +216,12 @@ impl DecorationSurface {
                 cx.notify();
             },
         );
-        surface.options = Some(DisplayOptions { language, content, position: Some(position) });
+        surface.options = Some(DisplayOptions { content, position: Some(position) });
         surface
     }
 
     pub(super) fn make_avatar(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
         let mut surface = Self::make("Avatar", "workshop-sdk-avatar", Decoration::Avatar(Photo::Loaded), cx);
-        let language = language_picker("avatar", look, cx);
         let host = surface.host.clone();
         let content = localized_choice(
             "avatar-photo",
@@ -241,13 +238,12 @@ impl DecorationSurface {
                 cx.notify();
             },
         );
-        surface.options = Some(DisplayOptions { language, content, position: None });
+        surface.options = Some(DisplayOptions { content, position: None });
         surface
     }
 
     pub(super) fn make_tooltip(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
         let mut surface = Self::make("Tooltip", "workshop-sdk-tooltip", Decoration::Tooltip { shortcut: true }, cx);
-        let language = language_picker("tooltip", look, cx);
         let position = position_picker(
             "tooltip-shortcut-position",
             language::text(msg_wsc_shortcut_position),
@@ -276,13 +272,12 @@ impl DecorationSurface {
                 cx.notify();
             },
         );
-        surface.options = Some(DisplayOptions { language, content, position: Some(position) });
+        surface.options = Some(DisplayOptions { content, position: Some(position) });
         surface
     }
 
     pub(super) fn make_callout(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
         let mut surface = Self::make("Callout", "workshop-sdk-callout", Decoration::Callout { icon: true }, cx);
-        let language = language_picker("callout", look, cx);
         let position = Choice::new(
             "callout-icon-position",
             language::text(msg_wsc_icon_position),
@@ -311,7 +306,7 @@ impl DecorationSurface {
                 cx.notify();
             },
         );
-        surface.options = Some(DisplayOptions { language, content, position: Some(position) });
+        surface.options = Some(DisplayOptions { content, position: Some(position) });
         surface
     }
 }
@@ -323,10 +318,6 @@ impl SurfaceControl for DecorationSurface {
 
     fn view(&self) -> AnyView {
         self.host.clone().into()
-    }
-
-    fn options(&self) -> Option<AnyElement> {
-        Some(self.options.as_ref()?.language.clone().into_any_element())
     }
 
     fn design_options(&self) -> Option<AnyElement> {
@@ -409,9 +400,9 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "card");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (language, header, position) = cx.update(|_, cx| {
+        let (header, position) = cx.update(|_, cx| {
             let options = side.read(cx).control_as::<DecorationSurface>().unwrap().options.as_ref().unwrap();
-            (options.language.clone(), options.content.clone(), options.position.clone().unwrap())
+            (options.content.clone(), options.position.clone().unwrap())
         });
         let footer_left = |cx: &mut gpui::VisualTestContext| {
             let row = cx.debug_bounds("card-footer").unwrap();
@@ -420,7 +411,7 @@ mod tests {
         };
         assert!(cx.debug_bounds("workshop-surface-design-options").is_none());
         assert!(!footer_left(cx));
-        cx.update(|_, cx| language.select(1, cx));
+        cx.update(|_, cx| crate::language::set_language(1, cx));
         cx.run_until_parked();
         assert!(footer_left(cx));
 
@@ -439,10 +430,10 @@ mod tests {
             cx.update(|_, cx| position.select(index, cx));
             cx.run_until_parked();
             assert_eq!(footer_left(cx), rtl_left, "RTL {}", POSITIONS[index]);
-            cx.update(|_, cx| language.select(0, cx));
+            cx.update(|_, cx| crate::language::set_language(0, cx));
             cx.run_until_parked();
             assert_eq!(footer_left(cx), ltr_left, "LTR {}", POSITIONS[index]);
-            cx.update(|_, cx| language.select(1, cx));
+            cx.update(|_, cx| crate::language::set_language(1, cx));
             cx.run_until_parked();
         }
         side.update(cx, |side, cx| side.show_matrix(cx));
@@ -459,10 +450,10 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "callout");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (language, content, position) = cx.update(|_, cx| {
+        let (content, position) = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<DecorationSurface>().unwrap();
             let options = surface.options.as_ref().unwrap();
-            (options.language.clone(), options.content.clone(), options.position.clone().unwrap())
+            (options.content.clone(), options.position.clone().unwrap())
         });
         let icon_left = |cx: &mut gpui::VisualTestContext| {
             let icon = cx.debug_bounds("callout-icon").unwrap();
@@ -472,7 +463,7 @@ mod tests {
         };
         assert!(cx.debug_bounds("workshop-surface-design-options").is_none());
         assert!(icon_left(cx));
-        cx.update(|_, cx| language.select(1, cx));
+        cx.update(|_, cx| crate::language::set_language(1, cx));
         cx.run_until_parked();
         assert!(!icon_left(cx));
 
@@ -483,10 +474,10 @@ mod tests {
             cx.update(|_, cx| position.select(index, cx));
             cx.run_until_parked();
             assert_eq!(icon_left(cx), rtl_left, "RTL {}", POSITIONS[index]);
-            cx.update(|_, cx| language.select(0, cx));
+            cx.update(|_, cx| crate::language::set_language(0, cx));
             cx.run_until_parked();
             assert_eq!(icon_left(cx), ltr_left, "LTR {}", POSITIONS[index]);
-            cx.update(|_, cx| language.select(1, cx));
+            cx.update(|_, cx| crate::language::set_language(1, cx));
             cx.run_until_parked();
         }
         let with_icon = cx.debug_bounds("callout-text").unwrap();
@@ -512,15 +503,10 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "tooltip");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (host, language, content, position) = cx.update(|_, cx| {
+        let (host, content, position) = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<DecorationSurface>().unwrap();
             let options = surface.options.as_ref().unwrap();
-            (
-                surface.host.clone(),
-                options.language.clone(),
-                options.content.clone(),
-                options.position.clone().unwrap(),
-            )
+            (surface.host.clone(), options.content.clone(), options.position.clone().unwrap())
         });
         let shortcut_left = |cx: &mut gpui::VisualTestContext| {
             let text = cx.debug_bounds("tooltip-text").expect("tooltip message");
@@ -540,7 +526,7 @@ mod tests {
         assert!(cx.debug_bounds("tooltip-text").is_some(), "hover at {center:?} opens the attached tooltip");
         assert!(!shortcut_left(cx));
         let before = cx.debug_bounds("workshop-sdk-tooltip");
-        cx.update(|_, cx| language.select(1, cx));
+        cx.update(|_, cx| crate::language::set_language(1, cx));
         cx.run_until_parked();
         cx.executor().advance_clock(Duration::from_millis(250));
         cx.run_until_parked();
@@ -561,10 +547,10 @@ mod tests {
             cx.update(|_, cx| position.select(index, cx));
             cx.run_until_parked();
             assert_eq!(shortcut_left(cx), rtl_left);
-            cx.update(|_, cx| language.select(0, cx));
+            cx.update(|_, cx| crate::language::set_language(0, cx));
             cx.run_until_parked();
             assert_eq!(shortcut_left(cx), ltr_left);
-            cx.update(|_, cx| language.select(1, cx));
+            cx.update(|_, cx| crate::language::set_language(1, cx));
             cx.run_until_parked();
         }
         cx.update(|_, cx| content.select(0, cx));
@@ -601,9 +587,9 @@ mod tests {
         assert_eq!(row.size.height, px(diameter), "a row of SDK avatars, one diameter tall");
 
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (language, photo) = cx.update(|_, cx| {
+        let photo = cx.update(|_, cx| {
             let options = side.read(cx).control_as::<DecorationSurface>().unwrap().options.as_ref().unwrap();
-            (options.language.clone(), options.content.clone())
+            options.content.clone()
         });
         assert!(cx.debug_bounds("workshop-surface-design-options").is_none());
         assert!(cx.debug_bounds("avatar-image-unavailable").is_none());
@@ -618,7 +604,7 @@ mod tests {
         cx.executor().advance_clock(delay);
         cx.run_until_parked();
         assert_eq!(cx.debug_bounds("avatar-image-loading").unwrap().size.width, px(diameter));
-        cx.update(|_, cx| language.select(1, cx));
+        cx.update(|_, cx| crate::language::set_language(1, cx));
         cx.run_until_parked();
         assert_eq!(cx.update(|_, cx| cx.tr_message(msg_avatar_initials())), "جَخ");
         assert!(cx.debug_bounds("avatar-image-loading").is_some());
@@ -629,7 +615,7 @@ mod tests {
         side.update(cx, |side, cx| side.show_matrix(cx));
         cx.run_until_parked();
         assert!(cx.debug_bounds("avatar-image-unavailable").is_some());
-        cx.update(|_, cx| language.select(0, cx));
+        cx.update(|_, cx| crate::language::set_language(0, cx));
         cx.run_until_parked();
         assert_eq!(cx.update(|_, cx| cx.tr_message(msg_avatar_initials())), "JG");
         cx.update(|_, cx| photo.select(0, cx));

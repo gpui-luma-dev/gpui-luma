@@ -10,7 +10,7 @@ use xgpui_luma::controls::button_family::ButtonFamilyRole;
 use xgpui_luma::controls::toggle::{self, ToggleData, ToggleEvent, default_toggle_template};
 use xgpui_luma::prelude::Label;
 use std::{cell::Cell, rc::Rc};
-use super::choice_labels::{language_picker, messages::*};
+use super::choice_labels::{messages::*};
 use crate::lab_controls::{Choice, labels};
 use xgpui_luma::style::lss::Theme;
 
@@ -30,14 +30,12 @@ fn toggle_label(details: bool) -> Label {
 
 pub(super) struct ToggleSurface {
     toggle: toggle::Toggle,
-    language: Choice,
     content: Choice,
     details: Rc<Cell<bool>>,
 }
 
 impl ToggleSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("toggle", look, cx);
         let toggle = toggle::new("workshop-sdk-toggle").label(toggle_label(false)).spawn(cx);
         let target = toggle.clone();
         let details = Rc::new(Cell::new(false));
@@ -60,7 +58,7 @@ impl ToggleSurface {
             &[crate::language::messages::msg_wss_label, crate::language::messages::msg_wss_label_description],
             cx,
         );
-        Box::new(Self { toggle, language, content, details })
+        Box::new(Self { toggle, content, details })
     }
 
     /// The SDK toggle, for tests.
@@ -77,10 +75,6 @@ impl SurfaceControl for ToggleSurface {
 
     fn view(&self) -> AnyView {
         self.toggle.clone().into()
-    }
-
-    fn options(&self) -> Option<AnyElement> {
-        Some(self.language.clone().into_any_element())
     }
 
     fn design_options(&self) -> Option<AnyElement> {
@@ -203,12 +197,12 @@ mod tests {
         assert!(cx.update(|_, cx| *toggle.read(cx).data()), "clicked on");
         assert!(cx.update(|_, cx| side.read(cx).state_on("selected")), "the key follows :selected");
 
-        let (language, content) = cx.update(|_, cx| {
+        let content = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<ToggleSurface>().unwrap();
-            (surface.language.clone(), surface.content.clone())
+            surface.content.clone()
         });
         let height = cx.debug_bounds("workshop-sdk-toggle-face").unwrap().size.height;
-        cx.update(|_, cx| language.select(1, cx));
+        cx.update(|_, cx| crate::language::set_language(1, cx));
         cx.run_until_parked();
         assert!(cx.update(|_, cx| *toggle.read(cx).data()));
 

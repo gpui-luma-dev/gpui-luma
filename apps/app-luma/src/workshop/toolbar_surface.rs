@@ -1,7 +1,7 @@
 //! The SDK toolbar on the design surface page (issue #376), shell only. The toolbar's `.lss`
 //! (`toolbar`) styles its shell, whose one state is `:disabled`; the buttons, toggles, menus and
 //! selectors inside it keep their own `.lss` and stay live, but aren't picked or inspected here (states
-//! that belong to items are #302's to design). The language picker updates the live controls in place.
+//! that belong to items are #302's to design). A language change updates the live controls in place.
 
 use std::sync::Arc;
 
@@ -10,8 +10,7 @@ use lucide_svg_static::Icon as LucideIcon;
 use xgpui_luma::controls::button::Button;
 use xgpui_luma::prelude::UiText;
 use xgpui_luma_l10n::L10nExt;
-use super::choice_labels::{language_picker, messages::*};
-use crate::lab_controls::Choice;
+use super::choice_labels::{messages::*};
 use xgpui_luma::controls::selector::SelectorItem;
 use xgpui_luma::controls::toolbar::{
     StyledToolbarTheme, Toolbar, ToolbarBuilder, ToolbarEvent, ToolbarItem, ToolbarItemKind, ToolbarRenderModel,
@@ -27,13 +26,11 @@ use crate::theme::Look;
 
 pub(super) struct ToolbarSurface {
     toolbar: Toolbar,
-    language: Choice,
 }
 
 impl ToolbarSurface {
-    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("toolbar", look, cx);
-        Box::new(Self { toolbar: editing_toolbar(cx), language })
+    pub(super) fn make(_: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+        Box::new(Self { toolbar: editing_toolbar(cx) })
     }
 }
 
@@ -66,10 +63,6 @@ impl ToolbarTheme for PinnedToolbarTheme {
 impl SurfaceControl for ToolbarSurface {
     fn title(&self) -> &'static str {
         "Toolbar"
-    }
-
-    fn options(&self) -> Option<AnyElement> {
-        Some(self.language.clone().into_any_element())
     }
 
     fn view(&self) -> AnyView {
@@ -342,11 +335,11 @@ mod tests {
             assert!(cx.debug_bounds(id).is_some(), "{id} rendered");
         }
         assert!(cx.debug_bounds("workshop-style-column").is_none(), "no old inspector column");
-        assert!(cx.debug_bounds("workshop-surface-options").is_some());
+        assert!(cx.debug_bounds("workshop-surface-options").is_none());
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (toolbar, language) = cx.update(|_, cx| {
+        let toolbar = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<ToolbarSurface>().unwrap();
-            (surface.toolbar.clone(), surface.language.clone())
+            surface.toolbar.clone()
         });
         let x = |cx: &mut VisualTestContext, id: &'static str| cx.debug_bounds(id).unwrap().center().x;
         assert!(x(cx, "link-icon") < x(cx, "image-icon"));
@@ -357,7 +350,7 @@ mod tests {
         cx.run_until_parked();
         cx.update(|_, cx| {
             assert_eq!(toolbar.read(cx).active_id(cx).as_deref(), Some("image"));
-            language.select(1, cx);
+            crate::language::set_language(1, cx);
         });
         cx.run_until_parked();
         assert!(x(cx, "link-icon") > x(cx, "image-icon"));

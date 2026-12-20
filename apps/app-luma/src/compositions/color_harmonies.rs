@@ -16,7 +16,6 @@ use super::template::{color_caption, composition_screen, control_hero};
 pub struct ColorHarmoniesControlExposition {
     look: Arc<Look>,
     state: Entity<ColorHarmoniesDemo>,
-    language: crate::lab_controls::Choice,
     event_stream: Entity<ControlEventStream>,
     _subscriptions: Vec<Subscription>,
 }
@@ -25,7 +24,6 @@ impl ColorHarmoniesControlExposition {
     pub fn new(cx: &mut Context<Self>, look: Arc<Look>) -> Self {
         xgpui_luma::theme::observe_theme_revision(cx, |this, cx| this.sync_look(this.look.clone(), cx)).detach();
 
-        let language = crate::language::language_picker("color-harmonies", &look, cx);
         let state = cx.new(|cx| ColorHarmoniesDemo::new(look.clone(), cx));
 
         let event_stream = cx.new(|cx| {
@@ -34,7 +32,7 @@ impl ColorHarmoniesControlExposition {
 
         let subscriptions = wire_harmonies_events(&state, &event_stream, cx);
 
-        Self { look, state, language, event_stream, _subscriptions: subscriptions }
+        Self { look, state, event_stream, _subscriptions: subscriptions }
     }
 
     pub fn sync_look(&mut self, look: Arc<Look>, cx: &mut Context<Self>) {
@@ -56,7 +54,6 @@ impl Render for ColorHarmoniesControlExposition {
             &self.event_stream,
             cx,
         )
-        .control(self.language.clone())
         .hero(control_hero(&self.look, ColorHarmoniesDemo::card_width(), self.state.clone()))
         .caption(color_caption(color))
     }
@@ -100,6 +97,7 @@ mod tests {
         let mut app = TestAppContext::single();
         app.update(|cx| {
             xgpui_luma::init(cx).unwrap();
+            crate::language::install_messages(cx).unwrap();
             xgpui_luma::key_handling::bind_default_control_keys(cx);
         });
         let (page, cx) = app.add_window_view(|window, cx| {
@@ -107,7 +105,7 @@ mod tests {
             ColorHarmoniesControlExposition::new(cx, Arc::new(Look::built_in()))
         });
         cx.run_until_parked();
-        let (language, state) = page.read_with(cx, |p, _| (p.language.clone(), p.state.clone()));
+        let state = page.read_with(cx, |p, _| p.state.clone());
         let (ring, original) = state.read_with(cx, |demo, _| (demo.lightness_ring(), demo.color()));
         cx.update(|window, cx| ring.read(cx).focus_handle(cx).focus(window, cx));
         cx.simulate_keystrokes("right");
@@ -115,7 +113,7 @@ mod tests {
         let edited = state.read_with(cx, |demo, _| demo.color());
         assert_ne!(original, edited);
         for (index, title) in [(0, "Color combination"), (1, "توليفة الألوان"), (0, "Color combination")] {
-            cx.update(|_, cx| language.select(index, cx));
+            cx.update(|_, cx| crate::language::set_language(index, cx));
             cx.run_until_parked();
             let field = cx.debug_bounds("harmony-base-field").unwrap();
             let row = cx.debug_bounds("harmony-color-row").unwrap();

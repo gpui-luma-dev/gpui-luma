@@ -24,12 +24,6 @@ const CONTENT: [fn() -> l10n::Message<'static>; 3] = [
 ];
 const DEFAULT_CONTENT: usize = 2;
 
-pub(super) fn language_picker(id: &str, look: &Look, cx: &mut Context<ControlSide>) -> Choice {
-    let language = crate::language::language_picker(id, look, cx);
-    cx.observe_global::<Localizer>(|side, cx| side.refresh_inspector_key(cx)).detach();
-    language
-}
-
 pub(super) fn position_picker(
     id: impl Into<gpui::SharedString>,
     label: impl Into<xgpui_luma::prelude::UiText>,
@@ -85,7 +79,6 @@ pub(super) struct ChoiceExamples<C: 'static> {
     controls: [Entity<C>; CONTENT.len()],
     active: Cell<usize>,
     text: LabelText,
-    pub language: Choice,
     pub position: Choice,
     pub content: Choice,
 }
@@ -99,7 +92,6 @@ impl<C: 'static> ChoiceExamples<C> {
         build: impl Fn(Option<Label>, &mut Context<ControlSide>) -> Entity<C>,
     ) -> Self {
         let controls = std::array::from_fn(|index| build(text.label(index), cx));
-        let language = language_picker(id, look, cx);
         let position = position_picker(
             format!("{id}-position"),
             crate::language::text(messages::msg_wsc_label_position),
@@ -123,7 +115,7 @@ impl<C: 'static> ChoiceExamples<C> {
                 cx.notify();
             },
         );
-        Self { controls, active: Cell::new(DEFAULT_CONTENT), text, language, position, content }
+        Self { controls, active: Cell::new(DEFAULT_CONTENT), text, position, content }
     }
 
     pub fn current(&self) -> &Entity<C> {

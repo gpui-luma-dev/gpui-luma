@@ -22,7 +22,7 @@ use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEv
 use super::surface_page::ControlSide;
 use crate::theme::Look;
 use crate::lab_controls::{Choice, labels};
-use super::choice_labels::{language_picker, messages::*};
+use super::choice_labels::{messages::*};
 use xgpui_luma::controls::sidebar::{SidebarDragDrop, SidebarPresentation};
 use xgpui_luma::prelude::Label;
 use xgpui_luma_l10n::L10nExt;
@@ -51,7 +51,6 @@ impl Render for SidebarHost {
 pub(super) struct SidebarSurface {
     sidebar: Entity<SidebarControl>,
     host: Entity<SidebarHost>,
-    language: Choice,
     presentation: Choice,
     /// Each matrix cell's scroll region, kept across redraws.
     cell_scrolls: RefCell<HashMap<SharedString, ScrollContainer>>,
@@ -59,7 +58,6 @@ pub(super) struct SidebarSurface {
 
 impl SidebarSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("sidebar", look, cx);
         let library = sidebar::sidebar_menu_sub()
             .item(sidebar::sidebar_menu_item("symbols", msg_sidebar_symbols()).icon(Icon::Star))
             .item(sidebar::sidebar_menu_item("patterns", msg_sidebar_patterns()).icon(Icon::Image));
@@ -117,7 +115,7 @@ impl SidebarSurface {
             &[crate::language::messages::msg_wss_expanded, crate::language::messages::msg_wss_icon_rail],
             cx,
         );
-        Box::new(Self { sidebar, host, language, presentation, cell_scrolls: RefCell::default() })
+        Box::new(Self { sidebar, host, presentation, cell_scrolls: RefCell::default() })
     }
 
     /// The SDK sidebar, for tests.
@@ -219,15 +217,7 @@ impl SurfaceControl for SidebarSurface {
     }
 
     fn options(&self) -> Option<AnyElement> {
-        Some(
-            div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .child(self.language.clone())
-                .child(self.presentation.clone())
-                .into_any_element(),
-        )
+        Some(div().flex().items_center().gap_3().child(self.presentation.clone()).into_any_element())
     }
 
     fn bind(&self, theme: Theme, pinned: Option<&StateSet>, cx: &mut App) {
@@ -322,10 +312,10 @@ mod tests {
     fn sidebar_switches_language_with_open_branches_and_navigates_the_icon_rail() {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "sidebar");
-        let (sidebar, language, presentation) = cx.update(|_, cx| {
+        let (sidebar, presentation) = cx.update(|_, cx| {
             let side = page.read(cx).side();
             let surface = side.read(cx).control_as::<SidebarSurface>().unwrap();
-            (surface.sidebar(), surface.language.clone(), surface.presentation.clone())
+            (surface.sidebar(), surface.presentation.clone())
         });
         sidebar.update(cx, |sidebar, cx| sidebar.set_motion_enabled(false, cx));
         let select = |choice: &Choice, index, cx: &mut gpui::VisualTestContext| {
@@ -339,7 +329,8 @@ mod tests {
         cx.run_until_parked();
         let child = cx.debug_bounds("sidebar-label-playground").unwrap();
         assert!(child.left() > cx.debug_bounds("sidebar-label-projects").unwrap().left());
-        select(&language, 1, cx);
+        cx.update(|_, cx| crate::language::set_language(1, cx));
+        cx.run_until_parked();
         let child = cx.debug_bounds("sidebar-label-playground").unwrap();
         assert!(child.right() < cx.debug_bounds("sidebar-label-projects").unwrap().right());
         cx.simulate_keystrokes("left enter");
@@ -363,7 +354,8 @@ mod tests {
         cx.simulate_keystrokes("end left");
         cx.run_until_parked();
         assert!(cx.debug_bounds("menu-row-symbols").is_some());
-        select(&language, 0, cx);
+        cx.update(|_, cx| crate::language::set_language(0, cx));
+        cx.run_until_parked();
         assert!(cx.debug_bounds("sidebar-rail-menu").unwrap().left() >= rail.right());
         cx.simulate_keystrokes("left right end enter");
         cx.run_until_parked();
@@ -393,8 +385,7 @@ mod tests {
             let side = page.read(cx).side();
             let surface = side.read(cx).control_as::<SidebarSurface>().unwrap();
             let sidebar = surface.sidebar();
-            let language = surface.language.clone();
-            language.select(1, cx);
+            crate::language::set_language(1, cx);
             sidebar
         });
         cx.run_until_parked();

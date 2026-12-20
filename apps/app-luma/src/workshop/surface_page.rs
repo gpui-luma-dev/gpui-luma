@@ -23,7 +23,7 @@ use xgpui_luma::controls::switch::{Switch, SwitchData};
 use xgpui_luma_l10n::Message;
 use xgpui_luma::infra::popup_placement::LayoutDirection;
 use xgpui_luma::prelude::HasPresenter;
-use xgpui_luma_l10n::L10nExt;
+use xgpui_luma_l10n::{L10nExt, Localizer};
 use xgpui_luma::style::lss::{ControlId, Source, StateId, StyleKey, Stylesheet, Theme};
 
 use super::catalog;
@@ -549,6 +549,13 @@ impl ControlSide {
     ) -> Self {
         let config = theme.stylesheet().config().clone();
 
+        // Registered before the control's own observers, which read the key.
+        language::install_messages(cx).expect("validated messages");
+        cx.observe_global::<Localizer>(|side, cx| {
+            side.refresh_inspector_key(cx);
+            cx.notify();
+        })
+        .detach();
         let surface = make_control(&look, cx);
         // Design mode pauses the log.
         surface
@@ -2081,18 +2088,12 @@ mod tests {
         fn options<C: Focusable + 'static>(
             examples: &ChoiceExamples<C>,
             cx: &App,
-        ) -> (Choice, Choice, Choice, gpui::FocusHandle) {
-            (
-                examples.language.clone(),
-                examples.position.clone(),
-                examples.content.clone(),
-                examples.current().read(cx).focus_handle(cx),
-            )
+        ) -> (Choice, Choice, gpui::FocusHandle) {
+            (examples.position.clone(), examples.content.clone(), examples.current().read(cx).focus_handle(cx))
         }
 
         let mut app = TestAppContext::single();
         let (workshop, _, cx) = open(&mut app);
-        let mut pickers = Vec::new();
         for (id, state, label_id, description, indicator_id) in [
             (
                 "checkbox",
@@ -2123,7 +2124,7 @@ mod tests {
                 _ => panic!("missing {id} pane"),
             });
             let side = cx.update(|_, cx| pane.read(cx).side());
-            let (language, position, content, focus) = cx.update(|_, cx| {
+            let (position, content, focus) = cx.update(|_, cx| {
                 let side = side.read(cx);
                 match id {
                     "checkbox" => options(&side.control_as::<CheckboxSurface>().unwrap().examples, cx),
@@ -2131,7 +2132,6 @@ mod tests {
                     _ => options(&side.control_as::<SwitchSurface>().unwrap().examples, cx),
                 }
             });
-            pickers.push(language.clone());
             let is_on = |cx: &App| side.read(cx).surface.lasting_states(cx).contains(&(state, true));
             let at = cx.debug_bounds(description).unwrap().center();
             cx.simulate_click(at, Default::default());
@@ -2153,7 +2153,7 @@ mod tests {
                 cx.update(|_, cx| position.select(index, cx));
                 cx.run_until_parked();
                 for (lang, tag, left) in [(0, "en", left_in_english), (1, "ar", left_in_arabic)] {
-                    cx.update(|_, cx| language.select(lang, cx));
+                    cx.update(|_, cx| crate::language::set_language(lang, cx));
                     cx.run_until_parked();
                     let label = cx.debug_bounds(label_id).unwrap();
                     let indicator = cx.debug_bounds(indicator_id).unwrap();
@@ -2161,9 +2161,6 @@ mod tests {
                     assert!(cx.debug_bounds(description).unwrap().top() > label.top());
                     cx.update(|window, cx| {
                         assert_eq!(cx.locale().unwrap().language_tag(), tag);
-                        for picker in &pickers {
-                            assert_eq!(picker.selector.read(cx).selected_id().unwrap().as_ref(), lang.to_string());
-                        }
                         assert!(focus.is_focused(window));
                         assert!(is_on(cx));
                         let inspection = pane.read(cx).inspector().read(cx).inspection();

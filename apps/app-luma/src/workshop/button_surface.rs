@@ -4,7 +4,7 @@
 //! role, which draws `icon_radius` and `icon_size` with no padding.
 
 use std::{cell::Cell, rc::Rc, sync::Arc};
-use super::choice_labels::{language_picker, messages::*, POSITIONS};
+use super::choice_labels::{messages::*, POSITIONS};
 use crate::lab_controls::{Choice, labels};
 use xgpui_luma::controls::trigger_button::{self, TriggerButton, TriggerData};
 use xgpui_luma::style::lss::ControlId;
@@ -48,14 +48,12 @@ struct ButtonOptions {
 
 pub(super) struct ButtonSurface {
     button: Entity<Button>,
-    language: Choice,
     // The Icon Button workspace has only an accessible name.
     options: Option<ButtonOptions>,
 }
 
 impl ButtonSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("button", look, cx);
         let button = Button::new("workshop-sdk-button")
             .icon(LucideIcon::Check)
             .label(button_label(false, false))
@@ -123,13 +121,12 @@ impl ButtonSurface {
         );
         let options =
             ButtonOptions { trigger, variant, show_trigger, content, details, icon_position, chevron_position };
-        Box::new(Self { button, language, options: Some(options) })
+        Box::new(Self { button, options: Some(options) })
     }
 
-    pub(super) fn make_icon(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("icon-button", look, cx);
+    pub(super) fn make_icon(_: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
         let button = Button::icon("workshop-sdk-icon-button", ICON).aria_label(msg_button_settings()).spawn(cx);
-        Box::new(Self { button, language, options: None })
+        Box::new(Self { button, options: None })
     }
 
     /// The SDK button, for tests.
@@ -156,15 +153,8 @@ impl SurfaceControl for ButtonSurface {
     }
 
     fn options(&self) -> Option<AnyElement> {
-        Some(
-            div()
-                .flex()
-                .items_center()
-                .gap(gpui::px(16.))
-                .child(self.language.clone())
-                .when_some(self.options.as_ref(), |row, options| row.child(options.variant.clone()))
-                .into_any_element(),
-        )
+        let options = self.options.as_ref()?;
+        Some(div().flex().items_center().gap(gpui::px(16.)).child(options.variant.clone()).into_any_element())
     }
 
     fn design_options(&self) -> Option<AnyElement> {
@@ -308,11 +298,10 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open(&mut app, "button");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (language, variant, content, icon, chevron) = cx.update(|_, cx| {
+        let (variant, content, icon, chevron) = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<ButtonSurface>().unwrap();
             let options = surface.options.as_ref().unwrap();
             (
-                surface.language.clone(),
                 options.variant.clone(),
                 options.content.clone(),
                 options.icon_position.clone(),
@@ -324,7 +313,7 @@ mod tests {
         };
         let initial = cx.debug_bounds("workshop-sdk-button-face").unwrap().size.height;
         assert!(left(cx, "workshop-sdk-button-icon", "workshop-sdk-button-label"));
-        cx.update(|_, cx| language.select(1, cx));
+        cx.update(|_, cx| crate::language::set_language(1, cx));
         cx.run_until_parked();
         assert!(left(cx, "workshop-sdk-button-label", "workshop-sdk-button-icon"));
         side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));

@@ -33,7 +33,7 @@ use xgpui_luma::style::{StyleBinding, ThemeSource};
 use xgpui_luma::style::lss::Theme;
 use xgpui_luma::theme::MetricTokens;
 
-use super::choice_labels::{language_picker, messages, POSITIONS};
+use super::choice_labels::{messages, POSITIONS};
 use super::selection_surface::popup_menu_theme;
 use crate::lab_controls::{Choice, labels};
 use xgpui_luma::prelude::Label;
@@ -345,10 +345,6 @@ impl SurfaceControl for FloatingMenuSurface {
         "Floating Menu"
     }
 
-    fn options(&self) -> Option<AnyElement> {
-        Some(self.options.language.clone().into_any_element())
-    }
-
     fn design_options(&self) -> Option<AnyElement> {
         self.options.design_options(None)
     }
@@ -435,7 +431,6 @@ pub(super) fn menu_items(descriptions: bool) -> [MenuItem; 5] {
 }
 
 pub(super) struct MenuOptions {
-    pub(super) language: Choice,
     content: Choice,
     icon: Choice,
     arrow: Choice,
@@ -448,7 +443,6 @@ impl MenuOptions {
         cx: &mut Context<ControlSide>,
         set_items: impl Fn([MenuItem; 5], &mut Context<ControlSide>) + 'static,
     ) -> Self {
-        let language = language_picker(id, look, cx);
         let content = Choice::new(
             format!("{id}-content"),
             crate::language::messages::msg_wss_content(),
@@ -492,7 +486,7 @@ impl MenuOptions {
             &[crate::language::messages::msg_wss_label_only, crate::language::messages::msg_wss_label_description],
             cx,
         );
-        Self { language, content, icon, arrow }
+        Self { content, icon, arrow }
     }
 
     pub(super) fn descriptions(&self, cx: &App) -> bool {
@@ -581,10 +575,6 @@ impl ContextMenuSurface {
 impl SurfaceControl for ContextMenuSurface {
     fn title(&self) -> &'static str {
         "Context Menu"
-    }
-
-    fn options(&self) -> Option<AnyElement> {
-        Some(self.options.language.clone().into_any_element())
     }
 
     fn design_options(&self) -> Option<AnyElement> {
@@ -684,10 +674,6 @@ impl SurfaceControl for PopupMenuSurface {
         "Popup Menu"
     }
 
-    fn options(&self) -> Option<AnyElement> {
-        Some(self.options.language.clone().into_any_element())
-    }
-
     fn design_options(&self) -> Option<AnyElement> {
         self.options.design_options(Some(self.chevron.clone()))
     }
@@ -785,12 +771,12 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "context-menu");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (menu, language) = cx.update(|_, cx| {
+        let menu = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<ContextMenuSurface>().unwrap();
-            (surface.menu(), surface.options.language.clone())
+            surface.menu()
         });
         for (key, start_rtl) in [(None, false), (Some("shift-f10"), false), (Some("menu"), true), (None, true)] {
-            cx.update(|_, cx| language.select(usize::from(start_rtl), cx));
+            cx.update(|_, cx| crate::language::set_language(usize::from(start_rtl), cx));
             cx.run_until_parked();
             let pointer = cx.debug_bounds("workshop-sdk-context-menu-target").unwrap().center();
             if let Some(key) = key {
@@ -804,7 +790,7 @@ mod tests {
             cx.run_until_parked();
             for rtl in [start_rtl, !start_rtl] {
                 if rtl != start_rtl {
-                    cx.update(|_, cx| language.select(usize::from(rtl), cx));
+                    cx.update(|_, cx| crate::language::set_language(usize::from(rtl), cx));
                     cx.run_until_parked();
                     cx.update(|window, cx| window.simulate_next_frame(cx));
                     cx.run_until_parked();
@@ -854,17 +840,15 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "popup-menu");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let language = cx.update(|window, cx| {
+        cx.update(|window, cx| {
             let surface = side.read(cx).control_as::<PopupMenuSurface>().unwrap();
-            let language = surface.options.language.clone();
             surface.menu.read(cx).focus_handle(cx).focus(window, cx);
-            language
         });
         cx.run_until_parked();
         cx.simulate_keystrokes("space home down right");
         cx.run_until_parked();
         for (locale, rtl) in [(0, false), (1, true)] {
-            cx.update(|_, cx| language.select(locale, cx));
+            cx.update(|_, cx| crate::language::set_language(locale, cx));
             cx.run_until_parked();
             let trigger = cx.debug_bounds("workshop-surface-control").unwrap();
             let chevron = cx.debug_bounds("workshop-sdk-popup-menu-chevron").unwrap();
@@ -987,9 +971,9 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "floating-menu");
         let side = cx.update(|_, app| page.read(app).side());
-        let (panel, language) = cx.update(|_, app| {
+        let panel = cx.update(|_, app| {
             let surface = side.read(app).control_as::<FloatingMenuSurface>().unwrap();
-            (surface.panel.clone(), surface.options.language.clone())
+            surface.panel.clone()
         });
         let (hover, child, command) = panel.update(cx, |panel, cx| {
             panel.state.hover_root_item(&panel.items, 1);
@@ -1002,7 +986,7 @@ mod tests {
             child(&gpui::ClickEvent::Keyboard(Default::default()), window, app);
             assert_eq!(panel.read(app).state.active_path(), Some(MenuPath::Root(1)));
             assert!(panel.read(app).state.open_submenu().is_none());
-            language.select(1, app);
+            crate::language::set_language(1, app);
         });
         panel.update(cx, |panel, cx| {
             panel.items.swap(0, 4);
@@ -1085,9 +1069,9 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "floating-menu");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (panel, language) = cx.update(|_, app| {
+        let panel = cx.update(|_, app| {
             let surface = side.read(app).control_as::<FloatingMenuSurface>().unwrap();
-            (surface.panel.clone(), surface.options.language.clone())
+            surface.panel.clone()
         });
         let export = cx.debug_bounds("menu-row-export").unwrap();
         cx.simulate_click(export.center(), Default::default());
@@ -1095,7 +1079,7 @@ mod tests {
         cx.simulate_keystrokes("home down right");
         cx.run_until_parked();
         for (locale, rtl) in [(0, false), (1, true)] {
-            cx.update(|_, cx| language.select(locale, cx));
+            cx.update(|_, cx| crate::language::set_language(locale, cx));
             cx.run_until_parked();
             panel.update_in(cx, |panel, window, cx| {
                 use gpui::{Element, Role, accesskit::Node};
@@ -1171,15 +1155,15 @@ mod tests {
         cx.run_until_parked();
         assert!(cx.debug_bounds("menu-row-pdf").is_none());
         assert!(cx.debug_bounds("workshop-surface-design-options").is_some());
-        let (content, icon, arrow, language) = cx.update(|_, cx| {
+        let (content, icon, arrow) = cx.update(|_, cx| {
             let options = &side.read(cx).control_as::<FloatingMenuSurface>().unwrap().options;
-            (options.content.clone(), options.icon.clone(), options.arrow.clone(), options.language.clone())
+            (options.content.clone(), options.icon.clone(), options.arrow.clone())
         });
         cx.update(|_, cx| {
             content.select(0, cx);
             icon.select(2, cx);
             arrow.select(3, cx);
-            language.select(1, cx);
+            crate::language::set_language(1, cx);
         });
         side.update(cx, |side, cx| side.choose_interaction("hover", cx));
         cx.run_until_parked();

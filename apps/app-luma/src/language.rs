@@ -1,11 +1,9 @@
-//! Fluent messages and the shared language picker. English is the reference catalog; `build.rs`
+//! Fluent messages and the app-wide language. English is the reference catalog; `build.rs`
 //! checks that the other catalogs match it and generates one constructor per message.
-use gpui::{App, Context, Entity, IntoElement, RenderOnce, Window};
+use gpui::{App, Entity, IntoElement, RenderOnce, Window};
 use xgpui_luma::controls::button::Button;
 use xgpui_luma::prelude::UiText;
 use xgpui_luma_l10n::{self as l10n, L10nExt, Localizer, Message};
-use crate::lab_controls::{Choice, labels};
-use crate::theme::Look;
 
 pub(crate) mod messages {
     include!(concat!(env!("OUT_DIR"), "/messages.rs"));
@@ -14,7 +12,6 @@ pub(crate) mod messages {
 // Every catalog file, as `(tag, source)`; written by `build.rs`.
 include!(concat!(env!("OUT_DIR"), "/resources.rs"));
 const LANGUAGES: [&str; 2] = ["en", "ar"];
-const LANGUAGE_NAMES: [&str; 2] = ["English", "العربية"];
 
 fn language_index(cx: &App) -> usize {
     LANGUAGES.iter().position(|tag| cx.locale().is_some_and(|l| l.language_tag() == *tag)).unwrap_or(0)
@@ -37,27 +34,10 @@ pub(crate) fn toggle_language(cx: &mut App) {
     l10n::set_locale(next.parse().expect("known locale"), cx);
 }
 
-pub(crate) fn language_picker<M: 'static>(id: &str, look: &Look, cx: &mut Context<M>) -> Choice {
+#[cfg(test)]
+pub(crate) fn set_language(index: usize, cx: &mut App) {
     install_messages(cx).expect("validated messages");
-    let language = Choice::new(
-        format!("{id}-language"),
-        text(messages::msg_wsc_language),
-        look,
-        labels(&LANGUAGE_NAMES),
-        language_index(cx),
-        cx,
-        |_, index, cx| {
-            l10n::set_locale(LANGUAGES[index].parse().expect("known locale"), cx);
-        },
-    );
-    // Retained pages share one locale.
-    let picker = language.clone();
-    cx.observe_global::<Localizer>(move |_, cx| {
-        picker.sync(labels(&LANGUAGE_NAMES), language_index(cx), cx);
-        cx.notify();
-    })
-    .detach();
-    language
+    l10n::set_locale(LANGUAGES[index].parse().expect("known locale"), cx);
 }
 
 /// A generated, argument-free message constructor, as kept in static tables.

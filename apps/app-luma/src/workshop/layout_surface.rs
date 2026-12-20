@@ -30,7 +30,7 @@ use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEv
 use super::surface_page::ControlSide;
 use crate::theme::Look;
 use crate::lab_controls::{Choice, labels};
-use super::choice_labels::{language_picker, messages::*};
+use super::choice_labels::{messages::*};
 use xgpui_luma_l10n::L10nExt;
 use xgpui_luma::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
 
@@ -216,20 +216,18 @@ impl Render for DockHost {
 
 pub(super) struct DockPanelSurface {
     host: Entity<DockHost>,
-    language: Choice,
     splitters: [Entity<DockSplitter>; 2],
     cells: Cells,
 }
 
 impl DockPanelSurface {
-    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("dock-panel", look, cx);
+    pub(super) fn make(_: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
         let host = cx.new(DockHost::new);
         let splitters = {
             let host = host.read(cx);
             [host.library_splitter.clone(), host.bottom_splitter.clone()]
         };
-        Box::new(Self { host, language, splitters, cells: Cells::default() })
+        Box::new(Self { host, splitters, cells: Cells::default() })
     }
 }
 
@@ -305,10 +303,6 @@ impl SurfaceControl for DockPanelSurface {
             .into_any_element()
     }
 
-    fn options(&self) -> Option<AnyElement> {
-        Some(self.language.clone().into_any_element())
-    }
-
     #[cfg(all(test, feature = "test-support"))]
     fn as_any(&self) -> &dyn std::any::Any {
         self
@@ -368,7 +362,6 @@ impl Render for PanelsHost {
 }
 
 pub(super) struct ResizablePanelsSurface {
-    language: Choice,
     /// The outer, side-by-side split and the stacked split nested in its second panel.
     panels: [Entity<ResizablePanels>; 2],
     host: Entity<PanelsHost>,
@@ -376,8 +369,7 @@ pub(super) struct ResizablePanelsSurface {
 }
 
 impl ResizablePanelsSurface {
-    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("resizable-panels", look, cx);
+    pub(super) fn make(_: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
         let stacked = ResizablePanelsBuilder::vertical("workshop-sdk-resizable-stacked")
             .show_handle(true)
             .handle_grip(true)
@@ -412,7 +404,7 @@ impl ResizablePanelsSurface {
             )
             .spawn(cx);
         let host = cx.new(|_| PanelsHost { panels: outer.clone() });
-        Box::new(Self { language, panels: [outer, stacked], host, cells: Cells::default() })
+        Box::new(Self { panels: [outer, stacked], host, cells: Cells::default() })
     }
 }
 
@@ -482,10 +474,6 @@ impl SurfaceControl for ResizablePanelsSurface {
         div().w(px(240.)).h(px(96.)).child(panels).into_any_element()
     }
 
-    fn options(&self) -> Option<AnyElement> {
-        Some(self.language.clone().into_any_element())
-    }
-
     #[cfg(all(test, feature = "test-support"))]
     fn as_any(&self) -> &dyn std::any::Any {
         self
@@ -540,14 +528,12 @@ impl Render for SplitHost {
 pub(super) struct SplitViewSurface {
     split: Entity<SplitView>,
     host: Entity<SplitHost>,
-    language: Choice,
     position: Choice,
     cells: Cells,
 }
 
 impl SplitViewSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("split-view", look, cx);
         let split = split("workshop-sdk-split-view").spawn(cx);
         let host = cx.new(|_| SplitHost { split: split.clone() });
         let target = split.clone();
@@ -573,7 +559,7 @@ impl SplitViewSurface {
             ],
             cx,
         );
-        Box::new(Self { split, host, language, position, cells: Cells::default() })
+        Box::new(Self { split, host, position, cells: Cells::default() })
     }
 }
 
@@ -636,16 +622,7 @@ impl SurfaceControl for SplitViewSurface {
     }
 
     fn options(&self) -> Option<AnyElement> {
-        Some(
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap(px(16.))
-                .child(self.language.clone())
-                .child(self.position.clone())
-                .into_any_element(),
-        )
+        Some(div().flex().flex_wrap().items_center().gap(px(16.)).child(self.position.clone()).into_any_element())
     }
 
     #[cfg(all(test, feature = "test-support"))]
@@ -712,10 +689,10 @@ mod tests {
         let mut app = TestAppContext::single();
         app.update(xgpui_luma::focus::bind_default_focus_keys);
         let (page, cx) = open_surface(&mut app, "dock-panel");
-        let (language, [library, console]) = cx.update(|_, cx| {
+        let [library, console] = cx.update(|_, cx| {
             let side = page.read(cx).side();
             let surface = side.read(cx).control_as::<DockPanelSurface>().unwrap();
-            (surface.language.clone(), surface.splitters.clone())
+            surface.splitters.clone()
         });
         let library_bounds = |cx: &mut gpui::VisualTestContext| cx.debug_bounds("workshop-dock-library").unwrap();
         let bottom = |cx: &mut gpui::VisualTestContext| cx.debug_bounds("workshop-dock-bottom").unwrap();
@@ -727,7 +704,7 @@ mod tests {
         let before = library_bounds(cx);
         assert_eq!(before.size.width, px(LIBRARY_WIDTH + 10.));
         assert_eq!(before.left(), top.left());
-        cx.update(|_, cx| language.select(1, cx));
+        cx.update(|_, cx| crate::language::set_language(1, cx));
         cx.run_until_parked();
         let mirrored = library_bounds(cx);
         assert_eq!(mirrored.size, before.size);
@@ -750,7 +727,7 @@ mod tests {
         assert_eq!(library_bounds(cx).size.width, mirrored.size.width + px(2.));
         cx.simulate_mouse_move(moved, MouseButton::Left, Default::default());
         cx.run_until_parked();
-        cx.update(|_, cx| language.select(0, cx));
+        cx.update(|_, cx| crate::language::set_language(0, cx));
         cx.run_until_parked();
         let beyond = moved - point(px(12.), px(0.));
         cx.simulate_mouse_move(beyond, MouseButton::Left, Default::default());
@@ -763,7 +740,7 @@ mod tests {
         cx.simulate_keystrokes("shift-up left");
         cx.run_until_parked();
         assert_eq!(bottom(cx).size.height, px(BOTTOM_HEIGHT + 10.));
-        cx.update(|_, cx| language.select(1, cx));
+        cx.update(|_, cx| crate::language::set_language(1, cx));
         cx.run_until_parked();
         assert_eq!(bottom(cx).size.height, px(BOTTOM_HEIGHT + 10.));
         assert!(cx.update(|window, cx| console.focus_handle(cx).is_focused(window)));
@@ -788,10 +765,10 @@ mod tests {
         let mut app = TestAppContext::single();
         app.update(xgpui_luma::focus::bind_default_focus_keys);
         let (page, cx) = open_surface(&mut app, "resizable-panels");
-        let ([outer, stacked], language) = cx.update(|_, cx| {
+        let [outer, stacked] = cx.update(|_, cx| {
             let side = page.read(cx).side();
             let surface = side.read(cx).control_as::<ResizablePanelsSurface>().unwrap();
-            (surface.panels.clone(), surface.language.clone())
+            surface.panels.clone()
         });
         cx.update(|_, cx| outer.update(cx, |panels, cx| panels.set_motion_enabled(false, cx)));
         let first = |cx: &mut gpui::VisualTestContext| cx.debug_bounds("workshop-layout-first").unwrap();
@@ -810,7 +787,7 @@ mod tests {
             }
         }
         cx.simulate_mouse_up(start, MouseButton::Left, Default::default());
-        cx.update(|_, cx| language.select(1, cx));
+        cx.update(|_, cx| crate::language::set_language(1, cx));
         cx.run_until_parked();
         assert_eq!(first(cx).size, original.size);
         assert_eq!(second(cx).right(), first(cx).left());
@@ -827,7 +804,7 @@ mod tests {
         cx.run_until_parked();
         let resized = first(cx).size.width;
         assert_eq!(resized, original.size.width + px(40.));
-        cx.update(|_, cx| language.select(0, cx));
+        cx.update(|_, cx| crate::language::set_language(0, cx));
         cx.run_until_parked();
         let end = start - point(px(50.), px(0.));
         cx.simulate_mouse_move(end, MouseButton::Left, Default::default());
@@ -837,7 +814,7 @@ mod tests {
         cx.simulate_keystrokes("enter");
         cx.run_until_parked();
         assert_eq!(cx.update(|_, cx| outer.read(cx).panel_sizes_px()[0]), 0.);
-        cx.update(|_, cx| language.select(1, cx));
+        cx.update(|_, cx| crate::language::set_language(1, cx));
         cx.run_until_parked();
         cx.simulate_keystrokes("space");
         cx.run_until_parked();
@@ -858,7 +835,7 @@ mod tests {
         cx.simulate_keystrokes("enter");
         cx.run_until_parked();
         assert_eq!(display(cx).size.height, px(40.));
-        cx.update(|_, cx| language.select(0, cx));
+        cx.update(|_, cx| crate::language::set_language(0, cx));
         cx.run_until_parked();
         cx.simulate_keystrokes("enter");
         cx.run_until_parked();
@@ -900,10 +877,10 @@ mod tests {
         let mut app = TestAppContext::single();
         app.update(xgpui_luma::focus::bind_default_focus_keys);
         let (page, cx) = open_surface(&mut app, "split-view-unified");
-        let (split, language, position) = cx.update(|_, cx| {
+        let (split, position) = cx.update(|_, cx| {
             let side = page.read(cx).side();
             let surface = side.read(cx).control_as::<SplitViewSurface>().unwrap();
-            (surface.split.clone(), surface.language.clone(), surface.position.clone())
+            (surface.split.clone(), surface.position.clone())
         });
         let focus = cx.update(|window, cx| {
             split.update(cx, |split, cx| split.set_motion_enabled(false, cx));
@@ -926,7 +903,7 @@ mod tests {
         cx.run_until_parked();
         let expanded = sidebar(cx);
         assert_eq!(expanded.size.width, initial.size.width + px(10.));
-        cx.update(|_, cx| language.select(1, cx));
+        cx.update(|_, cx| crate::language::set_language(1, cx));
         cx.run_until_parked();
         assert_eq!(sidebar(cx).size, expanded.size);
         assert!(sidebar(cx).left() >= separator(cx).right());
@@ -947,7 +924,7 @@ mod tests {
         let frame = cx.debug_bounds("workshop-layout-viewport").unwrap();
         assert!(cx.update(|_, cx| split.read(cx).collapsed()));
         assert_eq!(separator(cx).right(), frame.right());
-        cx.update(|_, cx| language.select(0, cx));
+        cx.update(|_, cx| crate::language::set_language(0, cx));
         cx.run_until_parked();
         assert_eq!(separator(cx).left(), frame.left());
         assert!(cx.update(|window, _| focus.is_focused(window)));
@@ -958,7 +935,7 @@ mod tests {
         {
             cx.update(|_, cx| position.select(index, cx));
             for (lang, right) in [(0, english_right), (1, arabic_right)] {
-                cx.update(|_, cx| language.select(lang, cx));
+                cx.update(|_, cx| crate::language::set_language(lang, cx));
                 cx.run_until_parked();
                 assert_eq!(sidebar(cx).left() > separator(cx).left(), right);
                 assert_eq!(sidebar(cx).size, resized.size);
@@ -987,7 +964,6 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "split-view-unified");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let language = cx.update(|_, cx| side.read(cx).control_as::<SplitViewSurface>().unwrap().language.clone());
         let start = cx.debug_bounds("split-view-separator").unwrap().center();
         let end = start + point(px(30.), px(0.));
         cx.simulate_mouse_down(start, MouseButton::Left, Default::default());
@@ -995,7 +971,7 @@ mod tests {
         cx.simulate_mouse_move(end, MouseButton::Left, Default::default());
         cx.run_until_parked();
         let before = cx.debug_bounds("workshop-layout-sidebar").unwrap();
-        cx.update(|_, cx| language.select(1, cx));
+        cx.update(|_, cx| crate::language::set_language(1, cx));
         cx.run_until_parked();
         let moved = end + point(px(25.), px(0.));
         cx.simulate_mouse_move(moved, MouseButton::Left, Default::default());

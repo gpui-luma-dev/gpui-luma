@@ -19,7 +19,7 @@ use xgpui_luma::style::lss::{InlinePosition, Theme};
 use xgpui_luma_l10n::L10nExt;
 
 use crate::lab_controls::{Choice, labels};
-use super::choice_labels::{language_picker, messages::*, POSITIONS};
+use super::choice_labels::{messages::*, POSITIONS};
 use xgpui_luma::style::{StyleBinding, ThemeSource};
 use xgpui_luma::theme::InteractionState;
 
@@ -100,7 +100,6 @@ pub(super) struct SliderSurface {
     shape: Rc<Cell<Shape>>,
     reversed: Rc<Cell<bool>>,
     shape_picker: ControlGroup<ControlGroupItem>,
-    language: Choice,
     reversal: Choice,
     minimum: Choice,
 }
@@ -115,7 +114,6 @@ impl SliderSurface {
     }
 
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("slider", look, cx);
         let slider = slider::new("workshop-sdk-slider")
             .aria_label(msg_slider_volume())
             .value_text(msg_slider_percent)
@@ -183,7 +181,7 @@ impl SliderSurface {
             &[crate::language::messages::msg_wss_no, crate::language::messages::msg_wss_yes],
             cx,
         );
-        Box::new(Self { slider, multi, shape, reversed, shape_picker, language, reversal, minimum })
+        Box::new(Self { slider, multi, shape, reversed, shape_picker, reversal, minimum })
     }
 
     /// The SDK slider, for tests.
@@ -396,7 +394,6 @@ impl SurfaceControl for SliderSurface {
                 .flex_wrap()
                 .items_center()
                 .gap_3()
-                .child(self.language.clone())
                 .child(self.shape_picker.clone())
                 .child(self.reversal.clone())
                 .into_any_element(),
@@ -483,15 +480,15 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "slider");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (slider, language, reversal, minimum) = cx.update(|_, cx| {
+        let (slider, reversal, minimum) = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<SliderSurface>().unwrap();
-            (surface.slider(), surface.language.clone(), surface.reversal.clone(), surface.minimum.clone())
+            (surface.slider(), surface.reversal.clone(), surface.minimum.clone())
         });
         assert!(cx.debug_bounds("workshop-surface-readout").is_some());
         for (locale, reverse, expected) in [(0, 0, 25.), (1, 0, 75.), (1, 1, 25.), (0, 1, 75.)] {
             let before = cx.update(|_, cx| slider.read(cx).value());
             cx.update(|_, cx| {
-                language.select(locale, cx);
+                crate::language::set_language(locale, cx);
                 reversal.select(reverse, cx);
             });
             cx.run_until_parked();
@@ -510,7 +507,7 @@ mod tests {
 
         side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
         cx.update(|_, cx| {
-            language.select(1, cx);
+            crate::language::set_language(1, cx);
             reversal.select(0, cx);
             minimum.select(2, cx);
         });
@@ -528,17 +525,11 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "slider");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (single, multi, picker, language, reversal) = cx.update(|_, cx| {
+        let (single, multi, picker, reversal) = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<SliderSurface>().unwrap();
-            (
-                surface.slider(),
-                surface.multi.clone(),
-                surface.shape_picker(),
-                surface.language.clone(),
-                surface.reversal.clone(),
-            )
+            (surface.slider(), surface.multi.clone(), surface.shape_picker(), surface.reversal.clone())
         });
-        cx.update(|_, cx| language.select(1, cx));
+        cx.update(|_, cx| crate::language::set_language(1, cx));
         choose(&picker, Shape::Vertical, cx);
         let bounds = cx.debug_bounds("workshop-surface-control").unwrap();
         assert!(bounds.size.height > bounds.size.width, "{bounds:?}");
@@ -569,7 +560,7 @@ mod tests {
             assert_eq!(multi.read(cx).active_thumb_id(), Some(second));
             assert_eq!(multi.read(cx).thumb_value(second), Some(74.));
             assert_eq!(multi.read(cx).thumb_value(first), Some(VALUE));
-            language.select(0, cx);
+            crate::language::set_language(0, cx);
         });
         cx.run_until_parked();
         cx.dispatch_action(xgpui_luma::focus::PreviousFocus);
@@ -578,7 +569,7 @@ mod tests {
         cx.update(|_, cx| {
             assert_eq!(multi.read(cx).active_thumb_id(), Some(first));
             assert_eq!(multi.read(cx).thumb_value(first), Some(VALUE + 1.));
-            language.select(1, cx);
+            crate::language::set_language(1, cx);
         });
         cx.run_until_parked();
         // Insert, drag and delete a third thumb in Arabic without changing the existing pair.

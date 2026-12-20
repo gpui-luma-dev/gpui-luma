@@ -156,7 +156,6 @@ wsc-event-log = Event log
 wsc-event-log-scroll = Event log position
 
 # Choices
-wsc-language = Language
 wsc-content = Content
 wsc-content-none = No label
 wsc-content-label = Label

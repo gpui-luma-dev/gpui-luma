@@ -12,7 +12,7 @@ use xgpui_luma::controls::radio_group::{
     radio_group_buttons_template_with,
 };
 use xgpui_luma::prelude::Label;
-use super::choice_labels::{language_picker, messages::*};
+use super::choice_labels::{messages::*};
 use super::group_surface::StillGroup;
 use crate::lab_controls::{Choice, labels};
 use xgpui_luma::style::lss::Theme;
@@ -42,7 +42,6 @@ fn items(content: usize) -> [RadioGroupItem; 3] {
 
 pub(super) struct RadioGroupSurface {
     group: RadioGroup<RadioGroupItem>,
-    language: Choice,
     orientation: Choice,
     content: Choice,
     position: Choice,
@@ -50,7 +49,6 @@ pub(super) struct RadioGroupSurface {
 
 impl RadioGroupSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("radio-group", look, cx);
         let group = radio_group::new("workshop-sdk-radio-group")
             .aria_label(msg_frequency())
             .items(items(1))
@@ -112,7 +110,7 @@ impl RadioGroupSurface {
             ],
             cx,
         );
-        Box::new(Self { group, language, orientation, content, position })
+        Box::new(Self { group, orientation, content, position })
     }
 
     /// The SDK radio group, for tests.
@@ -138,15 +136,7 @@ impl SurfaceControl for RadioGroupSurface {
     }
 
     fn options(&self) -> Option<AnyElement> {
-        Some(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap(px(10.))
-                .child(self.language.clone())
-                .child(self.orientation.clone())
-                .into_any_element(),
-        )
+        Some(div().flex().flex_wrap().gap(px(10.)).child(self.orientation.clone()).into_any_element())
     }
 
     fn design_options(&self) -> Option<AnyElement> {
@@ -298,15 +288,9 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "radio-group");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (group, language, orientation, content, position) = cx.update(|_, cx| {
+        let (group, orientation, content, position) = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<RadioGroupSurface>().unwrap();
-            (
-                surface.group(),
-                surface.language.clone(),
-                surface.orientation.clone(),
-                surface.content.clone(),
-                surface.position.clone(),
-            )
+            (surface.group(), surface.orientation.clone(), surface.content.clone(), surface.position.clone())
         });
         let daily = "workshop-sdk-radio-group-daily-indicator";
         let weekly = "workshop-sdk-radio-group-weekly-indicator";
@@ -324,7 +308,7 @@ mod tests {
         cx.run_until_parked();
         cx.simulate_keystrokes("home");
         cx.run_until_parked();
-        cx.update(|_, cx| language.select(1, cx));
+        cx.update(|_, cx| crate::language::set_language(1, cx));
         cx.run_until_parked();
         assert!(bounds(cx, daily).left() > bounds(cx, weekly).left());
         assert!(bounds(cx, daily).left() > bounds(cx, label).left());

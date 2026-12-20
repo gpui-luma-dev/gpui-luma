@@ -158,7 +158,6 @@ wsc-event-log = سجل الأحداث
 wsc-event-log-scroll = موضع سجل الأحداث
 
 # Choices
-wsc-language = اللغة
 wsc-content = المحتوى
 wsc-content-none = بلا تسمية
 wsc-content-label = تسمية

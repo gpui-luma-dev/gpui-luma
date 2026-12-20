@@ -34,7 +34,7 @@ use xgpui_luma_color::color_ring::{
 use xgpui_luma_l10n::{L10nExt, Message};
 
 use super::choice_labels::{
-    language_picker, localized_choice,
+    localized_choice,
     messages::{
         msg_color_degrees, msg_slider_percent, msg_wsc_channel, msg_wsc_no, msg_wsc_radial_footnote, msg_wsc_radius,
         msg_wsc_raster, msg_wsc_renderer, msg_wsc_reversed, msg_wsc_thickness, msg_wsc_thumb, msg_wsc_vector,
@@ -443,7 +443,6 @@ pub(super) struct RadialColorSurface<K: RadialColor> {
     /// Radix toggle groups: Raster · Vector, and Hue · Saturation · Lightness.
     draw_picker: ControlGroup<ControlGroupItem>,
     channel_picker: ControlGroup<ControlGroupItem>,
-    language: Choice,
     reversal: Choice,
     design: Rc<Design>,
     /// The length override sliders (Design mode).
@@ -453,7 +452,6 @@ pub(super) struct RadialColorSurface<K: RadialColor> {
 
 impl<K: RadialColor> RadialColorSurface<K> {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker(K::ID, look, cx);
         let live = Rc::new(Channel::ALL.map(|channel| {
             let (slider, renderer, context) = K::spawn(channel, cx);
             Live::<K> { slider, renderer, context }
@@ -549,7 +547,6 @@ impl<K: RadialColor> RadialColorSurface<K> {
             cell_renderer,
             draw_picker,
             channel_picker,
-            language,
             reversal,
             design,
             lengths,
@@ -740,7 +737,6 @@ impl<K: RadialColor> SurfaceControl for RadialColorSurface<K> {
                 .flex_wrap()
                 .items_center()
                 .gap(px(10.))
-                .child(self.language.clone())
                 .child(self.draw_picker.clone())
                 .child(div().flex().items_start().gap(px(2.)).child(self.channel_picker.clone()).child("*"))
                 .child(self.reversal.clone())
@@ -780,9 +776,9 @@ mod tests {
     fn check_angles<K: RadialColor>(page_id: &'static str, thumb_id: &'static str) {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, page_id);
-        let (slider, language, reversal) = cx.update(|window, cx| {
+        let (slider, reversal) = cx.update(|window, cx| {
             let surface = page.read(cx).side().read(cx).control_as::<RadialColorSurface<K>>().unwrap();
-            let controls = (surface.slider(), surface.language.clone(), surface.reversal.clone());
+            let controls = (surface.slider(), surface.reversal.clone());
             controls.0.read(cx).focus_handle(cx).focus(window, cx);
             controls
         });
@@ -806,7 +802,7 @@ mod tests {
             };
             assert_eq!(forward, reverse == 0, "{page_id} thumb offset {original:?}");
             for locale in [1, 0] {
-                cx.update(|_, cx| language.select(locale, cx));
+                cx.update(|_, cx| crate::language::set_language(locale, cx));
                 cx.run_until_parked();
                 assert_eq!(offset(cx), original);
                 cx.update(|window, cx| {

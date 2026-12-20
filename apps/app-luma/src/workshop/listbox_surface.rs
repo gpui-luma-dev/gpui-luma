@@ -22,7 +22,7 @@ use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEv
 use super::surface_page::ControlSide;
 use crate::theme::Look;
 use crate::lab_controls::{Choice, labels};
-use super::choice_labels::{language_picker, messages};
+use super::choice_labels::{messages};
 use super::selection_surface::quality_labels;
 use xgpui_luma::prelude::Label;
 use xgpui_luma::infra::label::ReadingDirection;
@@ -241,7 +241,6 @@ impl Render for ListBoxHost {
 
 pub(super) struct ListBoxSurface {
     host: Entity<ListBoxHost>,
-    language: Choice,
     content: Choice,
     orientation: Choice,
     horizontal: Rc<Cell<bool>>,
@@ -249,7 +248,6 @@ pub(super) struct ListBoxSurface {
 
 impl ListBoxSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("listbox", look, cx);
         // The stage asks for its default width without an App context.
         let horizontal = Rc::new(Cell::new(false));
         let host = cx.new(|cx| ListBoxHost::new(horizontal.clone(), cx));
@@ -302,7 +300,7 @@ impl ListBoxSurface {
             &[crate::language::messages::msg_wss_label_only, crate::language::messages::msg_wss_label_description],
             cx,
         );
-        Box::new(Self { host, language, content, orientation, horizontal })
+        Box::new(Self { host, content, orientation, horizontal })
     }
 }
 
@@ -313,10 +311,6 @@ impl SurfaceControl for ListBoxSurface {
 
     fn view(&self) -> AnyView {
         self.host.clone().into()
-    }
-
-    fn options(&self) -> Option<AnyElement> {
-        Some(self.language.clone().into_any_element())
     }
 
     fn design_options(&self) -> Option<AnyElement> {
@@ -429,9 +423,9 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "listbox");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (host, language, content) = cx.update(|_, cx| {
+        let (host, content) = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<ListBoxSurface>().unwrap();
-            (surface.host.clone(), surface.language.clone(), surface.content.clone())
+            (surface.host.clone(), surface.content.clone())
         });
         settle(cx);
         let first = cx.debug_bounds("workshop-sdk-listbox-item-0").unwrap();
@@ -456,7 +450,7 @@ mod tests {
             last.size.height
         };
         check_last(cx);
-        cx.update(|_, cx| language.select(1, cx));
+        cx.update(|_, cx| crate::language::set_language(1, cx));
         settle(cx);
         let described = check_last(cx);
         cx.update(|_, cx| {
@@ -480,9 +474,9 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "listbox");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (host, language, orientation, content) = cx.update(|_, cx| {
+        let (host, orientation, content) = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<ListBoxSurface>().unwrap();
-            (surface.host.clone(), surface.language.clone(), surface.orientation.clone(), surface.content.clone())
+            (surface.host.clone(), surface.orientation.clone(), surface.content.clone())
         });
         side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
         cx.update(|_, cx| orientation.select(1, cx));
@@ -493,7 +487,7 @@ mod tests {
         cx.simulate_keystrokes("right space");
         settle(cx);
         for rtl in [true, false] {
-            cx.update(|_, cx| language.select(usize::from(rtl), cx));
+            cx.update(|_, cx| crate::language::set_language(usize::from(rtl), cx));
             settle(cx);
             let viewport = cx.debug_bounds("workshop-sdk-listbox-viewport").unwrap();
             let second = cx.debug_bounds("workshop-sdk-listbox-item-1").unwrap();
@@ -555,14 +549,14 @@ mod tests {
             let mut app = TestAppContext::single();
             let (page, cx) = open_surface(&mut app, "listbox");
             let side = cx.update(|_, cx| page.read(cx).side());
-            let (host, language, orientation) = cx.update(|_, cx| {
+            let (host, orientation) = cx.update(|_, cx| {
                 let surface = side.read(cx).control_as::<ListBoxSurface>().unwrap();
-                (surface.host.clone(), surface.language.clone(), surface.orientation.clone())
+                (surface.host.clone(), surface.orientation.clone())
             });
             cx.simulate_hover_status_change(true);
             cx.update(|_, cx| {
                 orientation.select(1, cx);
-                language.select(usize::from(rtl), cx);
+                crate::language::set_language(usize::from(rtl), cx);
                 // Reach the end in the first auto-scroll frame, independent of test timing.
                 host.read(cx).list.set_drag_auto_scroll_speed(60_000.);
             });

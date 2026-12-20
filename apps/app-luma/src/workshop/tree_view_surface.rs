@@ -21,7 +21,7 @@ use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEv
 use super::surface_page::ControlSide;
 use crate::theme::{Look, ColorVizLookExt};
 use crate::lab_controls::{Choice, labels};
-use super::choice_labels::{language_picker, messages};
+use super::choice_labels::{messages};
 use xgpui_luma::prelude::Label;
 use xgpui_luma_l10n::{L10nExt, Localizer};
 
@@ -201,7 +201,6 @@ impl Render for TreeHost {
 pub(super) struct TreeViewSurface {
     tree: TreeView<()>,
     host: Entity<TreeHost>,
-    language: Choice,
     content: Choice,
     descriptions: Rc<Cell<bool>>,
     /// Each matrix cell's tree, made with the theme last bound.
@@ -210,7 +209,6 @@ pub(super) struct TreeViewSurface {
 
 impl TreeViewSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("tree-view", look, cx);
         let descriptions = Rc::new(Cell::new(true));
         let details = descriptions.clone();
         let content = Choice::new(
@@ -245,7 +243,7 @@ impl TreeViewSurface {
             &[crate::language::messages::msg_wss_label_only, crate::language::messages::msg_wss_label_description],
             cx,
         );
-        Box::new(Self { tree, host, language, content, descriptions, cells: RefCell::default() })
+        Box::new(Self { tree, host, content, descriptions, cells: RefCell::default() })
     }
 
     /// The SDK tree view, for tests.
@@ -262,10 +260,6 @@ impl SurfaceControl for TreeViewSurface {
 
     fn view(&self) -> AnyView {
         self.host.clone().into()
-    }
-
-    fn options(&self) -> Option<AnyElement> {
-        Some(self.language.clone().into_any_element())
     }
 
     fn design_options(&self) -> Option<AnyElement> {
@@ -368,9 +362,9 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "tree-view");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (tree, language, content) = cx.update(|_, cx| {
+        let (tree, content) = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<TreeViewSurface>().unwrap();
-            (surface.tree(), surface.language.clone(), surface.content.clone())
+            (surface.tree(), surface.content.clone())
         });
         tree.update(cx, |tree, cx| tree.set_motion_enabled(false, cx));
         cx.run_until_parked();
@@ -379,7 +373,7 @@ mod tests {
         assert!(nested.left() > root.left());
         let row = cx.debug_bounds("workshop-sdk-tree/node/budget").unwrap();
         cx.simulate_click(row.center(), Default::default());
-        cx.update(|_, cx| language.select(1, cx));
+        cx.update(|_, cx| crate::language::set_language(1, cx));
         cx.run_until_parked();
         let rtl_root = cx.debug_bounds("tree-disclosure-projects").unwrap();
         let rtl_nested = cx.debug_bounds("tree-disclosure-playground").unwrap();
@@ -413,12 +407,12 @@ mod tests {
             let mut app = TestAppContext::single();
             let (page, cx) = open_surface(&mut app, "tree-view");
             let side = cx.update(|_, cx| page.read(cx).side());
-            let (tree, language) = cx.update(|_, cx| {
+            let tree = cx.update(|_, cx| {
                 let surface = side.read(cx).control_as::<TreeViewSurface>().unwrap();
-                (surface.tree(), surface.language.clone())
+                surface.tree()
             });
             tree.update(cx, |tree, cx| tree.set_motion_enabled(false, cx));
-            cx.update(|_, cx| language.select(usize::from(rtl), cx));
+            cx.update(|_, cx| crate::language::set_language(usize::from(rtl), cx));
             cx.run_until_parked();
             let source = cx.debug_bounds("workshop-sdk-tree/node/budget").unwrap().center();
             let folder = cx.debug_bounds("workshop-sdk-tree/node/playground").unwrap();

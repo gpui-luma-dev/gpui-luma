@@ -31,14 +31,12 @@ pub struct ColorStopListExposition {
     palette: Entity<ColorStopList>,
     numbered: Entity<ColorStopList>,
     background: Entity<ColorStop>,
-    language: crate::lab_controls::Choice,
     event_stream: Entity<ControlEventStream>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl ColorStopListExposition {
     pub fn new(cx: &mut Context<Self>, look: Arc<Look>) -> Self {
-        let language = crate::language::language_picker("color-stop-list", &look, cx);
         xgpui_luma::theme::observe_theme_revision(cx, |this, cx| this.sync_look(this.look.clone(), cx)).detach();
 
         let srgb = |r: u8, g: u8, b: u8| ColorValue::srgb(r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0);
@@ -96,7 +94,7 @@ impl ColorStopListExposition {
             background_events.update(cx, |stream, cx| stream.append_line(&line, cx));
         }));
 
-        Self { look, gradient, palette, numbered, background, language, event_stream, _subscriptions: subscriptions }
+        Self { look, gradient, palette, numbered, background, event_stream, _subscriptions: subscriptions }
     }
 
     pub fn sync_look(&mut self, look: Arc<Look>, cx: &mut Context<Self>) {
@@ -130,7 +128,6 @@ impl Render for ColorStopListExposition {
             &self.event_stream,
             cx,
         )
-        .control(self.language.clone())
         .hero(Hero::compare_pairs([
             pane(
                 "Gradient stops",
@@ -230,19 +227,22 @@ mod tests {
     #[test]
     fn swatch_in_color_stop_list_keeps_the_editor_open_when_language_changes() {
         let mut app = TestAppContext::single();
-        app.update(|cx| xgpui_luma::init(cx).expect("initialize SDK"));
+        app.update(|cx| {
+            xgpui_luma::init(cx).expect("initialize SDK");
+            crate::language::install_messages(cx).unwrap();
+        });
         let (page, cx) = app.add_window_view(|window, cx| {
             window.activate_window();
             ColorStopListExposition::new(cx, Arc::new(Look::built_in()))
         });
         cx.run_until_parked();
-        let (language, stop) = page.read_with(cx, |page, _| (page.language.clone(), page.background.clone()));
+        let stop = page.read_with(cx, |page, _| page.background.clone());
         let swatch = cx.debug_bounds("composition-color-stop-background-swatch").expect("single swatch");
         cx.simulate_click(swatch.center(), Default::default());
         cx.run_until_parked();
         let name = stop.read_with(cx, |stop, _| crate::color_stop::swatch_name(stop.color()));
         for (locale, expected) in [(1, "العتامة"), (0, "opacity")] {
-            cx.update(|_, cx| language.select(locale, cx));
+            cx.update(|_, cx| crate::language::set_language(locale, cx));
             cx.run_until_parked();
             cx.update(|_, cx| {
                 assert!(stop.read(cx).expanded());

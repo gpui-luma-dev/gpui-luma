@@ -13,8 +13,7 @@ use xgpui_luma::infra::icon::DisclosureIcons;
 use xgpui_luma::style::lss::Theme;
 use xgpui_luma::style::{StyleBinding, ThemeSource};
 
-use super::choice_labels::{language_picker, messages::*};
-use crate::lab_controls::Choice;
+use super::choice_labels::{messages::*};
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
 use crate::theme::Look;
@@ -37,19 +36,17 @@ const STATES: [&str; 5] = ["hover", "pressed", "focused", "selected", "disabled"
 
 pub(super) struct TabsSurface {
     tabs: Entity<Tabs>,
-    language: Choice,
 }
 
 impl TabsSurface {
-    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("tabs-navigation", look, cx);
+    pub(super) fn make(_: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
         let tabs = TabsBuilder::new("workshop-sdk-tabs")
             .aria_label(msg_tab_list())
             .items(items())
             .reordering(true)
             .active(ACTIVE)
             .spawn(cx);
-        Box::new(Self { tabs, language })
+        Box::new(Self { tabs })
     }
 
     /// The SDK tabs, for tests.
@@ -123,10 +120,6 @@ fn inert_handlers(tabs: usize) -> TabsTemplateHandlers {
 impl SurfaceControl for TabsSurface {
     fn title(&self) -> &'static str {
         "Tabs Navigation"
-    }
-
-    fn options(&self) -> Option<AnyElement> {
-        Some(self.language.clone().into_any_element())
     }
 
     fn view(&self) -> AnyView {
@@ -240,9 +233,9 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "tabs-navigation");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (tabs, language) = cx.update(|_, cx| {
+        let tabs = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<TabsSurface>().expect("tabs");
-            (surface.tabs(), surface.language.clone())
+            surface.tabs()
         });
         assert!(cx.update(|_, cx| side.read(cx).state_on("selected")), "a tab starts active");
 
@@ -257,7 +250,7 @@ mod tests {
         let title = "tab-drag-typography";
         let display = "tab-drag-display";
         assert!(cx.debug_bounds(title).unwrap().left() < cx.debug_bounds(display).unwrap().left());
-        cx.update(|_, cx| language.select(1, cx));
+        cx.update(|_, cx| crate::language::set_language(1, cx));
         cx.run_until_parked();
         assert!(cx.debug_bounds(title).unwrap().left() > cx.debug_bounds(display).unwrap().left());
         cx.update(|window, cx| {

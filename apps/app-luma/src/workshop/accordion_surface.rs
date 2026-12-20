@@ -16,10 +16,9 @@ use xgpui_luma::style::lss::Theme;
 use xgpui_luma::style::{StyleBinding, ThemeSource};
 use xgpui_luma::theme::{InteractionState, MetricTokens};
 
-use super::choice_labels::{language_picker, messages::*};
+use super::choice_labels::{messages::*};
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
-use crate::lab_controls::Choice;
 use crate::theme::Look;
 
 fn sections() -> [(&'static str, AccordionTrigger, AccordionContent); 2] {
@@ -47,12 +46,10 @@ const STATES: [&str; 4] = ["hover", "pressed", "focused", "disabled"];
 
 pub(super) struct AccordionSurface {
     accordion: Accordion,
-    language: Choice,
 }
 
 impl AccordionSurface {
-    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("accordion", look, cx);
+    pub(super) fn make(_: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
         let items = sections()
             .into_iter()
             .enumerate()
@@ -64,7 +61,7 @@ impl AccordionSurface {
             .reordering(true)
             .drag_handle_label(msg_move_section())
             .spawn(cx);
-        Box::new(Self { accordion, language })
+        Box::new(Self { accordion })
     }
 
     /// The SDK accordion, for tests.
@@ -163,10 +160,6 @@ fn inert_handlers(rows: usize) -> AccordionTemplateHandlers {
 impl SurfaceControl for AccordionSurface {
     fn title(&self) -> &'static str {
         "Accordion"
-    }
-
-    fn options(&self) -> Option<AnyElement> {
-        Some(self.language.clone().into_any_element())
     }
 
     fn view(&self) -> AnyView {
@@ -274,9 +267,9 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "accordion");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (accordion, language) = cx.update(|_, cx| {
+        let accordion = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<AccordionSurface>().expect("an accordion");
-            (surface.accordion(), surface.language.clone())
+            surface.accordion()
         });
         let header = "accordion-trigger-shipping";
         let grip = "accordion-drag-shipping";
@@ -292,14 +285,14 @@ mod tests {
         accordion.update(cx, |a, cx| a.set_motion_enabled(false, cx));
         cx.run_until_parked();
         let height = cx.debug_bounds("accordion-item-quality").unwrap().size.height;
-        cx.update(|_, cx| language.select(1, cx));
+        cx.update(|_, cx| crate::language::set_language(1, cx));
         cx.run_until_parked();
         assert!(cx.debug_bounds(grip).unwrap().center().x > cx.debug_bounds(header).unwrap().center().x);
         assert!(cx.debug_bounds("accordion-item-quality").unwrap().size.height > height);
         cx.update(|window, cx| {
             assert!(accordion.read(cx).focus_handle(cx).is_focused(window));
             assert!(accordion.read(cx).is_expanded(&"quality".into()));
-            language.select(0, cx);
+            crate::language::set_language(0, cx);
         });
         cx.run_until_parked();
         assert_eq!(cx.debug_bounds("accordion-item-quality").unwrap().size.height, height);

@@ -28,7 +28,7 @@ use xgpui_luma::style::{StyleBinding, ThemeSource};
 use xgpui_luma::style::lss::{ControlId, Theme};
 use xgpui_luma::theme::MetricTokens;
 
-use super::choice_labels::{language_picker, messages, POSITIONS};
+use super::choice_labels::{messages, POSITIONS};
 use crate::lab_controls::{Choice, labels};
 use xgpui_luma::prelude::Label;
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
@@ -152,7 +152,6 @@ fn content_picker(
 }
 
 struct SelectorOptions {
-    language: Choice,
     content: Choice,
     icon: Choice,
     checkmark: Choice,
@@ -168,7 +167,6 @@ impl SelectorOptions {
         cx: &mut Context<ControlSide>,
         set_items: impl Fn([SelectorItem; 4], &mut Context<ControlSide>) + 'static,
     ) -> Self {
-        let language = language_picker(id, look, cx);
         let content = content_picker(id, look, cx, set_items);
         let icon = super::group_surface::position_choice(
             format!("{id}-icon"),
@@ -188,7 +186,7 @@ impl SelectorOptions {
                 side.set_control_root_property(ControlId::new("floating_menu"), "checkmark_position", value, cx);
             },
         );
-        Self { language, content, icon, checkmark }
+        Self { content, icon, checkmark }
     }
 
     fn descriptions(&self, cx: &App) -> bool {
@@ -252,10 +250,6 @@ impl SelectorSurface {
 impl SurfaceControl for SelectorSurface {
     fn title(&self) -> &'static str {
         "Selector"
-    }
-
-    fn options(&self) -> Option<AnyElement> {
-        Some(self.options.language.clone().into_any_element())
     }
 
     fn design_options(&self) -> Option<AnyElement> {
@@ -395,10 +389,6 @@ impl SurfaceControl for SplitButtonSurface {
         "Split Button"
     }
 
-    fn options(&self) -> Option<AnyElement> {
-        Some(self.options.language.clone().into_any_element())
-    }
-
     fn design_options(&self) -> Option<AnyElement> {
         self.options.design_options(Some(self.chevron.clone()))
     }
@@ -486,7 +476,6 @@ impl autocomplete::AutocompleteTemplate for StatusAside {
 /// text field's (`textfield.lss`, shown beside it). The page binds and pins that field's template.
 pub(super) struct AutocompleteSurface {
     control: Entity<autocomplete::AutocompleteControl>,
-    language: Choice,
     content: Choice,
     clear: Choice,
     cells: Cells,
@@ -522,7 +511,6 @@ impl AutocompleteSurface {
             .template(StatusAside::wrap(status.clone()))
             .debug_status(true)
             .spawn(cx);
-        let language = language_picker("autocomplete", look, cx);
         let target = control.clone();
         let content = content_picker("autocomplete", look, cx, move |items, cx| {
             target.update(cx, |control, cx| control.set_selector_items(items, cx));
@@ -536,7 +524,7 @@ impl AutocompleteSurface {
                 side.set_root_property("clear_button_position", value, cx);
             },
         );
-        Box::new(Self { control, language, content, clear, cells: Cells::default(), status })
+        Box::new(Self { control, content, clear, cells: Cells::default(), status })
     }
 }
 
@@ -547,10 +535,6 @@ impl SurfaceControl for AutocompleteSurface {
 
     fn stage_width(&self) -> Option<f32> {
         Some(Self::WIDTH)
-    }
-
-    fn options(&self) -> Option<AnyElement> {
-        Some(self.language.clone().into_any_element())
     }
 
     fn design_options(&self) -> Option<AnyElement> {
@@ -683,10 +667,6 @@ impl SurfaceControl for ComboBoxSurface {
 
     fn stage_width(&self) -> Option<f32> {
         Some(Self::WIDTH)
-    }
-
-    fn options(&self) -> Option<AnyElement> {
-        Some(self.options.language.clone().into_any_element())
     }
 
     fn design_options(&self) -> Option<AnyElement> {
@@ -836,10 +816,6 @@ impl SurfaceControl for SearchSelectorSurface {
 
     fn view(&self) -> AnyView {
         self.control.clone().into()
-    }
-
-    fn options(&self) -> Option<AnyElement> {
-        Some(self.options.language.clone().into_any_element())
     }
 
     fn design_options(&self) -> Option<AnyElement> {
@@ -995,7 +971,6 @@ impl SelectionPanelSurface {
     const WIDTH: f32 = 340.;
 
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("selection-panel", look, cx);
         let control = selection_panel_builder("workshop-sdk-selection-panel", true).spawn(cx);
         let panel = control.clone();
         let content = Choice::new(
@@ -1032,7 +1007,7 @@ impl SelectionPanelSurface {
             &[crate::language::messages::msg_wss_label_only, crate::language::messages::msg_wss_label_description],
             cx,
         );
-        let options = SelectorOptions { language, content, icon, checkmark };
+        let options = SelectorOptions { content, icon, checkmark };
         Box::new(Self { control, options, cells: Cells::default() })
     }
 }
@@ -1040,10 +1015,6 @@ impl SelectionPanelSurface {
 impl SurfaceControl for SelectionPanelSurface {
     fn title(&self) -> &'static str {
         "Selection Panel"
-    }
-
-    fn options(&self) -> Option<AnyElement> {
-        Some(self.options.language.clone().into_any_element())
     }
 
     fn design_options(&self) -> Option<AnyElement> {
@@ -1152,12 +1123,11 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "popup-selector");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (selector, language) = cx.update(|window, cx| {
+        let selector = cx.update(|window, cx| {
             let surface = side.read(cx).control_as::<SelectorSurface>().unwrap();
             let selector = surface.selector();
-            let language = surface.options.language.clone();
             selector.read(cx).focus_handle(cx).focus(window, cx);
-            (selector, language)
+            selector
         });
         cx.run_until_parked();
         let value = "workshop-sdk-selector-value";
@@ -1168,7 +1138,7 @@ mod tests {
         cx.simulate_keystrokes("space down");
         cx.run_until_parked();
         for (locale, left, name) in [(0, false, "Image quality"), (1, true, "جودة الصورة")] {
-            cx.update(|_, cx| language.select(locale, cx));
+            cx.update(|_, cx| crate::language::set_language(locale, cx));
             cx.run_until_parked();
             let title = cx.debug_bounds(value).unwrap();
             let chevron = cx.debug_bounds("workshop-sdk-selector-chevron").unwrap();
@@ -1206,14 +1176,13 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "popup-selector");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (selector, content, chevron, checkmark, language) = cx.update(|_, cx| {
+        let (selector, content, chevron, checkmark) = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<SelectorSurface>().unwrap();
             (
                 surface.selector(),
                 surface.options.content.clone(),
                 surface.options.icon.clone(),
                 surface.options.checkmark.clone(),
-                surface.options.language.clone(),
             )
         });
         selector.update(cx, |selector, cx| selector.set_selected_id("standard", cx));
@@ -1229,7 +1198,7 @@ mod tests {
             cx.run_until_parked();
             assert!(cx.debug_bounds("workshop-surface-design-options").is_some());
             cx.update(|_, cx| {
-                language.select(locale, cx);
+                crate::language::set_language(locale, cx);
                 content.select(usize::from(details), cx);
                 chevron.select(arrow, cx);
                 checkmark.select(mark, cx);
@@ -1276,14 +1245,14 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "split-button");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (popup, language, chevron) = cx.update(|_, cx| {
+        let (popup, chevron) = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<SplitButtonSurface>().unwrap();
-            (surface.button.read(cx).inner_popup(), surface.options.language.clone(), surface.chevron.clone())
+            (surface.button.read(cx).inner_popup(), surface.chevron.clone())
         });
         popup.update(cx, |popup, cx| popup.set_motion_enabled(false, cx));
         for (locale, position, left) in [(0, 0, false), (1, 0, true), (1, 3, false), (0, 2, true)] {
             cx.update(|_, cx| {
-                language.select(locale, cx);
+                crate::language::set_language(locale, cx);
                 chevron.select(position, cx);
             });
             cx.run_until_parked();
@@ -1313,7 +1282,7 @@ mod tests {
         cx.simulate_keystrokes("down home down right down");
         cx.run_until_parked();
         assert!(cx.debug_bounds("menu-row-png").is_some());
-        cx.update(|_, cx| language.select(1, cx));
+        cx.update(|_, cx| crate::language::set_language(1, cx));
         cx.run_until_parked();
         let parent = cx.debug_bounds("menu-row-export").unwrap();
         let png = cx.debug_bounds("menu-row-png").unwrap();
@@ -1364,9 +1333,9 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "autocomplete-textfield");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (control, language) = cx.update(|_, cx| {
+        let control = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<AutocompleteSurface>().unwrap();
-            (surface.control.clone(), surface.language.clone())
+            surface.control.clone()
         });
         let field = cx.debug_bounds("workshop-surface-control").unwrap();
         cx.simulate_click(field.center(), Default::default());
@@ -1394,7 +1363,7 @@ mod tests {
         cx.simulate_input("Standard");
         cx.run_until_parked();
         for (locale, matches) in [(0, true), (1, false), (0, true)] {
-            cx.update(|_, cx| language.select(locale, cx));
+            cx.update(|_, cx| crate::language::set_language(locale, cx));
             cx.run_until_parked();
             assert_eq!(cx.debug_bounds("autocomplete-empty").is_none(), matches);
             if let Some(empty) = cx.debug_bounds("autocomplete-empty") {
@@ -1408,7 +1377,7 @@ mod tests {
         }
         cx.simulate_keystrokes("enter");
         cx.run_until_parked();
-        cx.update(|_, cx| language.select(1, cx));
+        cx.update(|_, cx| crate::language::set_language(1, cx));
         cx.run_until_parked();
         cx.update(|_, cx| {
             assert_eq!(control.read(cx).selected_id().unwrap().as_ref(), "standard");
@@ -1554,9 +1523,9 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "combobox");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (combo, language) = cx.update(|_, cx| {
+        let combo = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<ComboBoxSurface>().unwrap();
-            (surface.control.clone(), surface.options.language.clone())
+            surface.control.clone()
         });
         let field = cx.debug_bounds("workshop-surface-control").unwrap();
         cx.simulate_click(field.center(), Default::default());
@@ -1577,7 +1546,7 @@ mod tests {
         cx.simulate_input("standard");
         cx.run_until_parked();
         for (locale, matches) in [(0, true), (1, false), (0, true)] {
-            cx.update(|_, cx| language.select(locale, cx));
+            cx.update(|_, cx| crate::language::set_language(locale, cx));
             cx.run_until_parked();
             assert_eq!(cx.debug_bounds("combobox-empty").is_none(), matches);
             assert_eq!(cx.debug_bounds("workshop-sdk-combobox-label-1").is_some(), matches);
@@ -1592,7 +1561,7 @@ mod tests {
         cx.simulate_input("sharper");
         cx.run_until_parked();
         assert!(cx.debug_bounds("combobox-empty").is_some());
-        cx.update(|_, cx| language.select(1, cx));
+        cx.update(|_, cx| crate::language::set_language(1, cx));
         cx.run_until_parked();
         cx.simulate_keystrokes("secondary-a");
         cx.simulate_input("توفير");
@@ -1689,9 +1658,9 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "search-selector");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (control, language) = cx.update(|_, cx| {
+        let control = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<SearchSelectorSurface>().unwrap();
-            (surface.control.clone(), surface.options.language.clone())
+            surface.control.clone()
         });
         control.update(cx, |control, cx| control.set_selected_id("standard", cx));
         cx.update(|window, cx| control.read(cx).focus_handle(cx).focus(window, cx));
@@ -1704,7 +1673,7 @@ mod tests {
         cx.simulate_input("high");
         cx.run_until_parked();
         for (locale, matches) in [(0, true), (1, false), (0, true)] {
-            cx.update(|_, cx| language.select(locale, cx));
+            cx.update(|_, cx| crate::language::set_language(locale, cx));
             cx.run_until_parked();
             assert_eq!(cx.debug_bounds(empty).is_some(), !matches);
             assert_eq!(cx.debug_bounds(row).is_some(), matches);
@@ -1723,7 +1692,7 @@ mod tests {
         cx.run_until_parked();
         assert!(cx.debug_bounds(empty).is_some(), "descriptions are not searchable");
         cx.simulate_keystrokes("secondary-a backspace");
-        cx.update(|_, cx| language.select(1, cx));
+        cx.update(|_, cx| crate::language::set_language(1, cx));
         cx.run_until_parked();
         cx.simulate_input("جودة");
         cx.run_until_parked();
@@ -1843,16 +1812,10 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "selection-panel");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (panel, language, content, icon, check) = cx.update(|_, cx| {
+        let (panel, content, icon, check) = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<SelectionPanelSurface>().unwrap();
             let options = &surface.options;
-            (
-                surface.control.clone(),
-                options.language.clone(),
-                options.content.clone(),
-                options.icon.clone(),
-                options.checkmark.clone(),
-            )
+            (surface.control.clone(), options.content.clone(), options.icon.clone(), options.checkmark.clone())
         });
         for (locale, details, icon_side, mark_side, icon_left, mark_left) in [
             (0, true, 1, 0, true, false),
@@ -1864,7 +1827,7 @@ mod tests {
             cx.run_until_parked();
             assert!(cx.debug_bounds("workshop-surface-design-options").is_some());
             cx.update(|_, cx| {
-                language.select(locale, cx);
+                crate::language::set_language(locale, cx);
                 content.select(usize::from(details), cx);
                 icon.select(icon_side, cx);
                 check.select(mark_side, cx);

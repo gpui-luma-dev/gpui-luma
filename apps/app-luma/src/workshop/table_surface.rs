@@ -7,7 +7,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use crate::lab_controls::{Choice, labels};
-use super::choice_labels::{language_picker, messages};
+use super::choice_labels::{messages};
 use xgpui_luma_l10n::{L10nExt, Localizer};
 use xgpui_luma::infra::label::{IntegerFormatter, UiText};
 use xgpui_luma::prelude::Label;
@@ -151,7 +151,6 @@ struct PagingOptions {
 }
 
 pub(super) struct TableSurface {
-    language: Choice,
     content: Choice,
     descriptions: Rc<Cell<bool>>,
     paging: Option<PagingOptions>,
@@ -182,7 +181,6 @@ impl TableSurface {
 
     fn make(paged: bool, look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
         let id = if paged { "paging-table" } else { "scrolling-table" };
-        let language = language_picker(id, look, cx);
         let descriptions = Rc::new(Cell::new(true));
         let details = descriptions.clone();
         let content = Choice::new(
@@ -260,7 +258,7 @@ impl TableSurface {
             &[crate::language::messages::msg_wss_label_only, crate::language::messages::msg_wss_label_description],
             cx,
         );
-        Box::new(Self { language, content, descriptions, paging, view, table, cells: RefCell::default() })
+        Box::new(Self { content, descriptions, paging, view, table, cells: RefCell::default() })
     }
 
     /// The SDK table, for tests.
@@ -284,15 +282,8 @@ impl SurfaceControl for TableSurface {
     }
 
     fn options(&self) -> Option<AnyElement> {
-        Some(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(16.))
-                .child(self.language.clone())
-                .when_some(self.paging.as_ref(), |options, paging| options.child(paging.sizing.clone()))
-                .into_any_element(),
-        )
+        let paging = self.paging.as_ref()?;
+        Some(div().flex().items_center().gap(px(16.)).child(paging.sizing.clone()).into_any_element())
     }
 
     fn design_options(&self) -> Option<AnyElement> {
@@ -422,11 +413,10 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "paging-table");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (table, language, sizing, content, summary) = cx.update(|_, cx| {
+        let (table, sizing, content, summary) = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<TableSurface>().unwrap();
             (
                 surface.table(),
-                surface.language.clone(),
                 surface.paging.as_ref().unwrap().sizing.clone(),
                 surface.content.clone(),
                 surface.paging.as_ref().unwrap().summary.clone(),
@@ -448,7 +438,7 @@ mod tests {
                 table.set_selected_indices([0, automatic + 1], cx);
                 table.set_active_index(Some(automatic + 1), cx);
             });
-            language.select(1, cx);
+            crate::language::set_language(1, cx);
         });
         cx.run_until_parked();
         assert!(cx.debug_bounds("table-column-0").unwrap().left() > cx.debug_bounds("table-column-1").unwrap().left());
@@ -506,14 +496,14 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "scrolling-table");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (table, language, content) = cx.update(|_, cx| {
+        let (table, content) = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<TableSurface>().unwrap();
-            (surface.table(), surface.language.clone(), surface.content.clone())
+            (surface.table(), surface.content.clone())
         });
         let first = cx.debug_bounds("table-column-0").unwrap();
         let tall = cx.debug_bounds("table-motion-1").unwrap().size.height;
         assert!(first.left() < cx.debug_bounds("table-column-1").unwrap().left());
-        cx.update(|_, cx| language.select(1, cx));
+        cx.update(|_, cx| crate::language::set_language(1, cx));
         cx.run_until_parked();
         let rtl = cx.debug_bounds("table-column-0").unwrap();
         assert!(rtl.left() > cx.debug_bounds("table-column-1").unwrap().left());
@@ -544,7 +534,7 @@ mod tests {
         cx.update(|_, cx| {
             assert_eq!(table.read(cx).items()[0].id, 2);
             assert_eq!(table.read(cx).selected_keys(), [SharedString::from("1")]);
-            language.select(0, cx);
+            crate::language::set_language(0, cx);
         });
         side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
         cx.update(|_, cx| content.select(0, cx));

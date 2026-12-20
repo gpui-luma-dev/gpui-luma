@@ -18,8 +18,7 @@ use xgpui_luma::motion::overlay_presence::OverlayPresence;
 use xgpui_luma::style::lss::Theme;
 use xgpui_luma::style::{StyleBinding, ThemeSource};
 
-use super::choice_labels::{language_picker, messages::*};
-use crate::lab_controls::Choice;
+use super::choice_labels::{messages::*};
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
 use crate::theme::Look;
@@ -111,7 +110,6 @@ impl Render for PanelHost {
 pub(super) struct PopoverSurface {
     attached: Entity<PopoverButton>,
     design: Cell<bool>,
-    language: Choice,
     host: Entity<PanelHost>,
     /// Radix checkbox: open or close the panel.
     panel_option: Checkbox,
@@ -119,7 +117,6 @@ pub(super) struct PopoverSurface {
 
 impl PopoverSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("popover", look, cx);
         let attached = PopoverButton::<()>::new("workshop-sdk-popover")
             .aria_label(msg_popover_trigger())
             .panel_aria_label(msg_popover_heading())
@@ -132,7 +129,7 @@ impl PopoverSurface {
                 .into_any_element()
             })
             .content(|_, _, cx| content(cx))
-            // Leave the panel open while the external language picker is in use.
+            // Leave the panel open while the title bar's language toggle is in use.
             .dismiss(PopupDismiss::ESCAPE)
             .spawn(cx);
         let presence = OverlayPresence::with_motion(true, true, PopoverMotion::default().presence);
@@ -152,7 +149,7 @@ impl PopoverSurface {
                 });
             })
             .spawn(cx);
-        Box::new(Self { attached, design: Cell::new(false), language, host, panel_option })
+        Box::new(Self { attached, design: Cell::new(false), host, panel_option })
     }
 
     /// The Panel option, for tests.
@@ -215,10 +212,6 @@ impl SurfaceControl for PopoverSurface {
         panel(theme, cx)
     }
 
-    fn options(&self) -> Option<AnyElement> {
-        Some(self.language.clone().into_any_element())
-    }
-
     fn design_options(&self) -> Option<AnyElement> {
         Some(self.panel_option.clone().into_any_element())
     }
@@ -257,22 +250,16 @@ mod tests {
         cx.run_until_parked();
         let english = cx.debug_bounds("popover-panel").expect("the attached panel");
         assert!((english.left() - trigger.left()).abs() <= px(1.), "{english:?} at {trigger:?}");
-        let picker = cx.debug_bounds("popover-language-value").expect("language picker");
-        cx.simulate_click(picker.center(), Default::default());
-        cx.run_until_parked();
-        cx.simulate_keystrokes("end enter");
+        cx.update(|_, cx| crate::language::set_language(1, cx));
         cx.run_until_parked();
         let arabic = cx.debug_bounds("popover-panel").expect("still open");
         let trigger = cx.debug_bounds("workshop-sdk-popover-trigger").unwrap();
         assert!((arabic.right() - trigger.right()).abs() <= px(1.), "{arabic:?} at {trigger:?}");
         assert_ne!(english.size.height, arabic.size.height, "translated content is measured again");
-        let picker = cx.debug_bounds("popover-language-value").unwrap();
-        cx.simulate_click(picker.center(), Default::default());
-        cx.run_until_parked();
-        cx.simulate_keystrokes("home enter");
+        cx.update(|_, cx| crate::language::set_language(0, cx));
         cx.run_until_parked();
         assert_eq!(cx.debug_bounds("popover-panel"), Some(english));
-        // The selector has focus after changing languages. Return to the panel.
+        // Focus the panel before the keyboard checks.
         cx.simulate_click(english.center(), Default::default());
         cx.run_until_parked();
         for key in ["enter", "space"] {

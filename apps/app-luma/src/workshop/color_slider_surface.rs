@@ -30,7 +30,7 @@ use xgpui_luma_color::color_slider::{
 };
 
 use crate::lab_controls::{Choice, labels};
-use super::choice_labels::{POSITIONS as MINIMUM_POSITIONS, language_picker, localized_choice, messages::*};
+use super::choice_labels::{POSITIONS as MINIMUM_POSITIONS, localized_choice, messages::*};
 use crate::language;
 use xgpui_luma::infra::label::UiText;
 use super::color_exposition_common::{channel_label, channel_value, color_readout, picked_id, refresh_color_slider};
@@ -257,7 +257,6 @@ pub(super) struct ColorSliderSurface {
     design: Rc<Design>,
     /// The background selector: a color space, or the gradient blended in one of the interpolation spaces.
     background: Entity<Selector>,
-    language: Choice,
     reversal: Choice,
     minimum: Choice,
     /// Each space's channels or gradient modes, followed by orientation, thumb shape
@@ -270,7 +269,6 @@ pub(super) struct ColorSliderSurface {
 
 impl ColorSliderSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("color-slider", look, cx);
         let mut sources = spec_sources(Space::Hsl, Hsl::from_hsla(BASE), cx);
         sources.extend(spec_sources(Space::Hsv, Hsv::from_hsla(BASE), cx));
         sources.extend(spec_sources(Space::Rgb, RgbaSpec::from_hsla(BASE), cx));
@@ -482,7 +480,6 @@ impl ColorSliderSurface {
             picked,
             design,
             background,
-            language,
             reversal,
             minimum,
             channel_pickers,
@@ -668,7 +665,6 @@ impl SurfaceControl for ColorSliderSurface {
                 .flex_wrap()
                 .items_center()
                 .gap(px(10.))
-                .child(self.language.clone())
                 .child(
                     div()
                         .flex()
@@ -732,9 +728,9 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "color-slider");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (pickers, language, reversal, minimum) = cx.update(|_, cx| {
+        let (pickers, reversal, minimum) = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<ColorSliderSurface>().unwrap();
-            (surface.pickers(), surface.language.clone(), surface.reversal.clone(), surface.minimum.clone())
+            (surface.pickers(), surface.reversal.clone(), surface.minimum.clone())
         });
         choose(&pickers[0], "alpha", cx);
         let slider = cx.update(|_, cx| side.read(cx).control_as::<ColorSliderSurface>().unwrap().slider());
@@ -742,7 +738,7 @@ mod tests {
         for (locale, reverse, from_right) in [(0, 0, false), (1, 0, true), (1, 1, false), (0, 1, true)] {
             cx.update(|_, cx| {
                 slider.update(cx, |slider, cx| slider.set_value(0.25, cx));
-                language.select(locale, cx);
+                crate::language::set_language(locale, cx);
                 reversal.select(reverse, cx);
             });
             cx.run_until_parked();
@@ -773,7 +769,7 @@ mod tests {
             cx.update(|_, cx| assert_eq!(slider.read(cx).value(), if from_right { 0. } else { 0.01 }));
         }
         cx.update(|_, cx| {
-            language.select(1, cx);
+            crate::language::set_language(1, cx);
             reversal.select(0, cx);
         });
         choose(&pickers[1], "vertical", cx);
@@ -808,9 +804,9 @@ mod tests {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "color-slider");
         let side = cx.update(|_, cx| page.read(cx).side());
-        let (background, language) = cx.update(|_, cx| {
+        let background = cx.update(|_, cx| {
             let surface = side.read(cx).control_as::<ColorSliderSurface>().unwrap();
-            (surface.background(), surface.language.clone())
+            surface.background()
         });
         background.update(cx, |picker, cx| {
             picker.set_selected_id("gradient-rgb", cx);
@@ -826,7 +822,7 @@ mod tests {
             (thumbs[0].id, thumbs[1].id)
         });
         cx.dispatch_action(xgpui_luma::focus::NextFocus);
-        cx.update(|_, cx| language.select(1, cx));
+        cx.update(|_, cx| crate::language::set_language(1, cx));
         cx.run_until_parked();
         cx.simulate_keystrokes("right");
         cx.run_until_parked();
@@ -841,7 +837,7 @@ mod tests {
         cx.run_until_parked();
         cx.update(|_, cx| {
             assert_eq!(slider.read(cx).thumbs().len(), 3);
-            language.select(0, cx);
+            crate::language::set_language(0, cx);
         });
         cx.run_until_parked();
         cx.simulate_keystrokes("delete");

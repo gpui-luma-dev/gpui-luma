@@ -23,8 +23,7 @@ use xgpui_luma::controls::parley_text::{
 };
 use crate::theme::Look;
 
-use super::choice_labels::{language_picker, messages::*};
-use crate::lab_controls::Choice;
+use super::choice_labels::{messages::*};
 use xgpui_luma_l10n::L10nExt;
 use lucide_svg_static::Icon;
 
@@ -32,7 +31,6 @@ use lucide_svg_static::Icon;
 pub(super) const STATES: [&str; 4] = ["hover", "focused", "invalid", "disabled"];
 
 pub(super) struct TextFieldSurface {
-    language: Choice,
     field: TextField,
     /// The lab's Parley field, drawn under the SDK field and bound the same way.
     parley: Entity<ParleyTextField>,
@@ -83,7 +81,6 @@ pub(super) fn no_digits() -> Arc<dyn Fn(&str) -> bool + Send + Sync> {
 
 impl TextFieldSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("textfield", look, cx);
         let field = textfield::new("workshop-sdk-textfield")
             .full_width(true)
             .prefix_icon(Icon::MessageSquare)
@@ -100,7 +97,7 @@ impl TextFieldSurface {
             .validator(no_digits())
             .spawn(cx);
         let stage = cx.new(|_| CompareFields { sdk: field.clone(), parley: parley.clone() });
-        Box::new(Self { language, field, parley, stage })
+        Box::new(Self { field, parley, stage })
     }
 
     /// The SDK text field, for tests.
@@ -275,10 +272,6 @@ impl SurfaceControl for TextFieldSurface {
         "Text Field"
     }
 
-    fn options(&self) -> Option<AnyElement> {
-        Some(self.language.clone().into_any_element())
-    }
-
     fn view(&self) -> AnyView {
         self.stage.clone().into()
     }
@@ -412,12 +405,12 @@ mod tests {
     fn switching_language_preserves_both_editors_and_the_focused_selection() {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "textfield");
-        let (sdk, parley, language) = cx.update(|_, cx| {
+        let (sdk, parley) = cx.update(|_, cx| {
             let side = page.read(cx).side();
             let surface = side.read(cx).control_as::<TextFieldSurface>().unwrap();
-            (surface.field(), surface.parley.clone(), surface.language.clone())
+            (surface.field(), surface.parley.clone())
         });
-        assert!(cx.debug_bounds("workshop-surface-options").is_some());
+        assert!(cx.debug_bounds("workshop-surface-options").is_none());
         for (handle, text) in cx.update(|_, cx| {
             [(parley.read(cx).focus_handle(cx), "مرحبا Luma"), (sdk.read(cx).focus_handle(cx), "Luma مرحبا")]
         }) {
@@ -431,7 +424,7 @@ mod tests {
         let before = cx.update(|_, cx| {
             let before = sdk.read(cx).state().selection_range();
             assert!(before.is_some());
-            language.select(1, cx);
+            crate::language::set_language(1, cx);
             before
         });
         cx.run_until_parked();

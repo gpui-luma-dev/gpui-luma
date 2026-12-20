@@ -14,7 +14,7 @@ use xgpui_luma_l10n::{self as l10n, L10nExt};
 use xgpui_luma::style::lss::Theme;
 use xgpui_luma::style::{StyleBinding, ThemeSource};
 
-use super::choice_labels::{language_picker, messages::*};
+use super::choice_labels::{messages::*};
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use crate::lab_controls::{Choice, labels};
 use super::surface_page::ControlSide;
@@ -125,7 +125,6 @@ impl Render for DialogHost {
 pub(super) struct DialogSurface {
     host: Entity<DialogHost>,
     dialog: OverlayWindow,
-    language: Choice,
     position: Choice,
     /// Radix toggle group: Modeless · Modal (the `.lss` variant).
     variant_picker: ControlGroup<ControlGroupItem>,
@@ -133,7 +132,6 @@ pub(super) struct DialogSurface {
 
 impl DialogSurface {
     pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
-        let language = language_picker("dialog", look, cx);
         let trigger = Button::new("workshop-dialog-open").label(msg_dialog_open()).spawn(cx);
         let switch = Button::new("workshop-dialog-language")
             .label(msg_dialog_language())
@@ -241,7 +239,7 @@ impl DialogSurface {
             }
         })
         .detach();
-        Box::new(Self { host, dialog, language, position, variant_picker })
+        Box::new(Self { host, dialog, position, variant_picker })
     }
 
     /// The picked variant, for tests.
@@ -319,7 +317,6 @@ impl SurfaceControl for DialogSurface {
                 .flex_wrap()
                 .items_center()
                 .gap(px(16.))
-                .child(self.language.clone())
                 .child(self.variant_picker.clone())
                 .child(self.position.clone())
                 .into_any_element(),
