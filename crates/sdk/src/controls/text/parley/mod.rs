@@ -214,7 +214,7 @@ mod template;
 use super::stacked::{StackedLayout, normalize as multi_line};
 use editing::{EditGroup, Snapshot};
 use text::*;
-use super::paragraph::{at, previous_grapheme, next_grapheme, previous_word, next_word, word_at, Geometry};
+use super::paragraph::{at, previous_grapheme, next_grapheme, previous_word, next_word, word_at, key_units, Geometry};
 
 pub use builder::ParleyTextFieldBuilder;
 pub use callback::ParleyTextFieldEventExt;

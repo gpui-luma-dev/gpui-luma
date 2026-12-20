@@ -169,13 +169,14 @@ impl ParleyTextField {
     pub(super) fn move_horizontal(&mut self, direction: VisualDirection, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let modifiers = event.keystroke.modifiers;
         let extend = modifiers.shift;
-        if modifiers.secondary(cx) {
+        let (word, line) = key_units(modifiers, cx.platform_info().is_mac());
+        if line {
             // Line start/end: logical, as in a single-line native field.
             let end = matches!(direction, VisualDirection::Right) != self.is_rtl();
             self.move_to_line_end(end, extend, cx);
             return;
         }
-        if modifiers.alt {
+        if word {
             let forward = matches!(direction, VisualDirection::Right) != self.is_rtl();
             let index = self.caret.byte_index;
             let next = if forward {

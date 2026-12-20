@@ -286,6 +286,7 @@ impl ParleyFieldTemplate for ThemedParleyFieldTemplate {
             .w(px(geometry.textarea_resize_hit_size))
             .h(px(geometry.textarea_resize_hit_size))
             .cursor_pointer()
+            .focus_visible(|grip| grip.border_1().border_color(look.border))
             .on_mouse_down(MouseButton::Left, handlers.resize_down)
             .on_mouse_up(MouseButton::Left, handlers.resize_up)
             .on_drag(AreaResizeDrag { id: chrome.id.clone() }, |drag, _, _, cx| {

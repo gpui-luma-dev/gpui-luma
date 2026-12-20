@@ -8,12 +8,12 @@ use gpui::accesskit::{Action, ActionData, Node, NodeId, TextPosition, TextSelect
 use std::{cell::OnceCell, rc::Rc};
 use unicode_segmentation::UnicodeSegmentation;
 
-pub(super) fn resize_key(event: &gpui::KeyDownEvent, rows: usize) -> Option<usize> {
-    let key = &event.keystroke;
-    if key.modifiers != (gpui::Modifiers { alt: true, shift: true, ..Default::default() }) {
+/// The rows a key press on the focused resize grip asks for.
+fn resize_key(event: &gpui::KeyDownEvent, rows: usize) -> Option<usize> {
+    if event.keystroke.modifiers.modified() {
         return None;
     }
-    match key.key.as_str() {
+    match event.keystroke.key.as_str() {
         "up" => Some(rows.saturating_sub(1).max(1)),
         "down" => Some(rows.saturating_add(1).min(40)),
         _ => None,
@@ -28,10 +28,19 @@ pub(super) fn resize_handle<T: 'static>(
 ) -> impl FnOnce(Stateful<Div>) -> Stateful<Div> + use<T> {
     let owner = cx.weak_entity();
     move |handle| {
+        let keys = owner.clone();
         let mut handle = handle
+            .focusable()
+            .tab_stop(true)
+            .on_key_down(move |event, window, cx| {
+                let Some(next) = resize_key(event, rows) else { return };
+                let _ = keys.update(cx, |area, cx| resize(area, next, cx));
+                window.prevent_default();
+                cx.stop_propagation();
+            })
             .role(gpui::Role::Splitter)
             .aria_orientation(gpui::Orientation::Horizontal)
-            .aria_keyshortcuts("Alt+Shift+ArrowUp Alt+Shift+ArrowDown")
+            .aria_keyshortcuts("ArrowUp ArrowDown")
             .when_some(label, |handle, name| handle.aria_label(name))
             .aria_numeric_value(rows as f64)
             .aria_numeric_value_step(1.)

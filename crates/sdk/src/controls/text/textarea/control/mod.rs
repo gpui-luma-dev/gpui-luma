@@ -470,8 +470,6 @@ fn scrollbar_focus_does_not_allow_ancestor_text_editing() {
         original
     });
     cx.run_until_parked();
-    cx.simulate_keystrokes("alt-shift-down");
-    cx.update(|_, app| assert_eq!(editor.read(app).model.rows, 3));
     cx.simulate_keystrokes("backspace");
     cx.update(|window, app| {
         let view = editor.read(app);
@@ -481,8 +479,23 @@ fn scrollbar_focus_does_not_allow_ancestor_text_editing() {
         focus.focus(window, app);
     });
     cx.run_until_parked();
-    cx.simulate_keystrokes("alt-shift-down");
-    cx.update(|_, app| assert_eq!(editor.read(app).model.rows, 4));
+    // The chord selects text; only the focused resize grip changes the rows.
+    cx.simulate_keystrokes("alt-shift-up");
+    cx.update(|window, app| {
+        let view = editor.read(app);
+        assert_eq!(view.model.rows, 3);
+        assert!(view.state.has_selection());
+        // The grip is the tab stop before the area's first, found by going back around.
+        window.focus_prev(app);
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("down");
+    cx.update(|window, app| {
+        assert_eq!(editor.read(app).model.rows, 4);
+        let focus = editor.read(app).focus_handle.clone();
+        focus.focus(window, app);
+    });
+    cx.run_until_parked();
     cx.simulate_keystrokes("backspace");
     cx.update(|_, app| assert_ne!(editor.read(app).model.value, original));
 }

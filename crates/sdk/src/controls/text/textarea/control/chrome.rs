@@ -68,9 +68,10 @@ impl TextArea {
     pub(super) fn handle_resize_mouse_down(
         &mut self,
         event: &MouseDownEvent,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        window.prevent_default(); // A press on the grip leaves focus where it is.
         if !self.model.enabled {
             cx.stop_propagation();
             return;
@@ -152,6 +153,7 @@ impl Render for TextArea {
             .w(px(geometry.textarea_resize_hit_size))
             .h(px(geometry.textarea_resize_hit_size))
             .cursor_pointer()
+            .focus_visible(|grip| grip.border_1().border_color(look.border))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::handle_resize_mouse_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::handle_resize_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::handle_resize_mouse_up))

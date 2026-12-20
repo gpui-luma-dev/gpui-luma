@@ -1296,7 +1296,12 @@ fn dragging_the_resize_handle_sizes_the_area_by_whole_rows() {
     assert_eq!(f.read(|field| field.visible_rows()), Some(3));
     f.focus();
     f.keys("alt-shift-up");
+    assert_eq!(f.read(|field| field.visible_rows()), Some(3), "the chord belongs to the text");
+    f.visual.update(|window, cx| window.focus_next(cx));
+    f.draw();
+    f.keys("up");
     assert_eq!(f.read(|field| field.visible_rows()), Some(2));
+    f.focus();
     assert_eq!(f.value(), "a\nb\nc");
     assert_eq!(resize(&mut f, 140.0), Some(5), "two line heights down: two more rows");
     assert_eq!(resize(&mut f, 110.0), Some(4), "half a line height rounds to the nearest row");

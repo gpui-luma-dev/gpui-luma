@@ -276,12 +276,6 @@ impl TextArea {
         if self.marked_range.is_some() {
             return;
         }
-        if let Some(rows) = crate::controls::text::accessibility::resize_key(event, self.model.rows) {
-            self.resize_rows(rows, cx);
-            window.prevent_default();
-            cx.stop_propagation();
-            return;
-        }
         let secondary = event.keystroke.modifiers.secondary(cx);
         let (word, line) = paragraph::key_units(event.keystroke.modifiers, cx.platform_info().is_mac());
         if self.navigate(event, word, line).is_some() {
