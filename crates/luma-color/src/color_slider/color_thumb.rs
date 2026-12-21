@@ -268,6 +268,13 @@ impl ColorThumb {
     }
 }
 
+/// Offset and size of the painter canvas, measured from the thumb's padding box (absolute children start inside
+/// the outer border, so the border must not be counted again). The canvas fills the area inside the inner ring.
+fn painter_geometry(size: Pixels, border_width: Pixels, show_inner_border: bool) -> (Pixels, Pixels) {
+    let inset = if show_inner_border { border_width } else { px(0.) };
+    (inset, (size - border_width * 2. - inset * 2.).max(px(0.)))
+}
+
 impl RenderOnce for ColorThumb {
     fn render(self, _: &mut Window, _cx: &mut App) -> impl IntoElement {
         let style = self.style;
@@ -277,6 +284,7 @@ impl RenderOnce for ColorThumb {
             ThumbShape::Bar => Self::render_bar(style, metrics),
             ThumbShape::Circle | ThumbShape::Square => Self::render_circle_or_square(style, metrics),
         };
+        let (painter_inset, painter_size) = painter_geometry(style.size, style.border_width, style.show_inner_border);
         root.relative().when_some(self.painter, |root, painter| {
             root.child(
                 canvas(
@@ -286,9 +294,9 @@ impl RenderOnce for ColorThumb {
                     },
                 )
                 .absolute()
-                .top(px(2.))
-                .left(px(2.))
-                .size((style.size - px(4.)).max(px(0.))),
+                .top(painter_inset)
+                .left(painter_inset)
+                .size(painter_size),
             )
         })
     }
@@ -317,4 +325,20 @@ pub(crate) fn styled_radial_thumb(
         .rounded_full()
         .shadow(style.part(PartId::new("thumb")).box_shadow())
         .child(ColorThumb::new(px(size)).shape(ThumbShape::Circle).active(false).color(color).ringed(style))
+}
+
+#[cfg(test)]
+mod painter_geometry_tests {
+    use super::painter_geometry;
+    use gpui::px;
+
+    #[test]
+    fn painter_canvas_is_centered_inside_the_rings() {
+        for (size, border, inner) in [(20., 3., true), (16., 1., true), (20., 3., false)] {
+            let (inset, canvas) = painter_geometry(px(size), px(border), inner);
+            // The outer border sits outside the padding box origin, so the canvas center is border + inset + canvas / 2.
+            let center = border + inset.as_f32() + canvas.as_f32() / 2.;
+            assert_eq!(center, size / 2., "size {size} border {border} inner {inner}");
+        }
+    }
 }
