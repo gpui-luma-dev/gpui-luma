@@ -24,7 +24,6 @@ mod dialog_surface;
 mod display_surface;
 mod selection_surface;
 mod shadow_button;
-mod custom_button;
 mod color_field_surface;
 mod length_overrides;
 mod radial_color_surface;
@@ -74,7 +73,6 @@ enum Sample {
     ShadowButton(Entity<shadow_button::ShadowButtonSample>),
     /// A design surface page (see `surface_control`).
     Surface(Entity<surface_page::SurfacePage>),
-    CustomButton(Entity<custom_button::CustomButtonControlExposition>),
     Mixer(Entity<color_multi_mixer::ColorMultiMixerControlExposition>),
 }
 
@@ -83,7 +81,6 @@ impl Sample {
         match self {
             Self::ShadowButton(v) => v.clone().into(),
             Self::Surface(v) => v.clone().into(),
-            Self::CustomButton(v) => v.clone().into(),
             Self::Mixer(v) => v.clone().into(),
         }
     }
@@ -92,7 +89,6 @@ impl Sample {
         match self {
             Self::ShadowButton(v) => v.update(cx, |v, cx| v.sync_look(look, cx)),
             Self::Surface(v) => v.update(cx, |v, cx| v.sync_look(look, cx)),
-            Self::CustomButton(v) => v.update(cx, |v, cx| v.sync_look(look, cx)),
             Self::Mixer(v) => v.update(cx, |v, cx| v.sync_look(look, cx)),
         }
     }
@@ -111,12 +107,12 @@ struct NavigationEntry {
 }
 
 /// Entries listed under Other Controls rather than with the SDK controls.
-const OTHER_CONTROLS: &[&str] = &["custom-button", "shadow-button"];
+const OTHER_CONTROLS: &[&str] = &["shadow-button"];
 
 pub(crate) struct Workshop {
     /// Luma Controls: every SDK control page in one list, in alphabetical order.
     pub(crate) controls_sidebar: Vec<Entity<Button>>,
-    /// Other Controls: the custom button and prototypes.
+    /// Other Controls: the prototypes.
     pub(crate) other_sidebar: Vec<Entity<Button>>,
     pub(crate) color_sidebar: Vec<Entity<Button>>,
     selected: &'static str,
@@ -352,12 +348,12 @@ mod tests {
                 "Prototypes"
             ]
         );
-        assert_eq!(all.len(), 54);
+        assert_eq!(all.len(), 53);
         assert_eq!(
             COMPONENT_CATALOG.iter().map(|g| g.entries.len()).collect::<Vec<_>>(),
-            [4, 9, 4, 4, 7, 3, 5, 2, 9, 6, 1]
+            [3, 9, 4, 4, 7, 3, 5, 2, 9, 6, 1]
         );
-        assert_eq!(all.iter().map(|(id, _)| id).collect::<std::collections::HashSet<_>>().len(), 54);
+        assert_eq!(all.iter().map(|(id, _)| id).collect::<std::collections::HashSet<_>>().len(), 53);
         assert_eq!(
             COMPONENT_CATALOG.iter().map(|g| g.id).collect::<Vec<_>>(),
             [
@@ -402,8 +398,8 @@ mod tests {
             assert_eq!(workshop.selected, "color-field");
             assert_eq!(workshop.page_look.mode(), ThemeMode::Light);
             assert_eq!(workshop.color_sidebar.len(), 7);
-            assert_eq!(workshop.other_sidebar.len(), 2, "custom button and the prototype");
-            assert_eq!(workshop.controls_sidebar.len() + 9, workshop.navigation.len());
+            assert_eq!(workshop.other_sidebar.len(), 1, "the prototype");
+            assert_eq!(workshop.controls_sidebar.len() + 8, workshop.navigation.len());
         });
         let field = cx.update(|_, cx| view.read(cx).samples["color-field"].view().entity_id());
         for group in COMPONENT_CATALOG {
@@ -433,7 +429,7 @@ mod tests {
         });
         cx.update(|_, cx| {
             assert_eq!(view.read(cx).page_look.mode(), ThemeMode::Light);
-            assert_eq!(view.read(cx).samples.len(), 53);
+            assert_eq!(view.read(cx).samples.len(), 52);
             assert_eq!(view.read(cx).samples["color-field"].view().entity_id(), field);
             assert_eq!(view.read(cx).shell_look.mode(), ThemeMode::Light);
         });
@@ -510,7 +506,6 @@ mod tests {
             ("workshop-label-color-slider", "workshop-color-slider"),
             ("workshop-label-color-multi-mixer", "workshop-color-multi-mixer"),
             ("workshop-label-button", "workshop-button"),
-            ("workshop-label-custom-button", "workshop-custom-button"),
         ] {
             let label = cx.debug_bounds(label_id).unwrap();
             let row = cx.debug_bounds(row_id).unwrap();

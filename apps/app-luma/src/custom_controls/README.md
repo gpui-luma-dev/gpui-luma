@@ -1,7 +1,7 @@
 # Custom Control Examples
 
 How an app restyles an SDK control locally, without rewriting it. One page per control family
-(Slider Styles and Switch Styles so far); every page is a grid of cards; every card holds one live sample.
+(Button Styles, Slider Styles and Switch Styles so far); every page is a grid of cards; every card holds one live sample.
 
 ## Where things are
 
@@ -50,8 +50,8 @@ constants), so every card reads at the same scale. Colors come from the look (`l
    to `samples/mod.rs`.
 2. Make `pages/<control>_styles.rs`, copying `pages/slider_styles.rs`: a `PageSpec` with its own
    `id`, `title`, `lede` and the list of samples. Declare it in `pages/mod.rs`.
-3. Add the page's name to `PAGES` in `mod.rs` and build its gallery in `page()` there, after the
-   others; the sidebar rows and `--open` follow `PAGES`.
+3. Add the page's name to `PAGES` in `mod.rs` and build its gallery in `page()` there, at the same
+   position; the sidebar rows follow `PAGES`.
 
 Nothing in `kit/` changes for any of this.
 
@@ -64,8 +64,8 @@ knob stays opaque.
 
 ## Try a page
 
-```powershell
-cargo run -p xgpui-lab -- --open "Slider Styles" --activate Knob
+```bash
+just app-luma
 ```
 
-Add `--theme light` or `--theme dark`, and `--capture out.png --size 1600x1100` for a screenshot.
+Open Custom Control Examples in the rail, then pick a page in the sidebar.

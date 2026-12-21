@@ -1,6 +1,6 @@
 //! Custom Control Examples: how an app restyles an SDK control locally, without rewriting it.
 //!
-//! One page per control family; Slider Styles is the first. Every page is a grid of cards, and every
+//! One page per control family; Button Styles is the first. Every page is a grid of cards, and every
 //! card holds one live sample. See `README.md` in this folder for where things live and how to add a
 //! sample or a control family.
 //!
@@ -24,7 +24,7 @@ use crate::theme::ColorVizLookExt;
 use xgpui_luma_l10n::Message;
 
 /// The pages of this destination, in order.
-const PAGES: [fn() -> Message<'static>; 2] = [msg_cc_page_sliders, msg_cc_page_switches];
+const PAGES: [fn() -> Message<'static>; 3] = [msg_cc_page_buttons, msg_cc_page_sliders, msg_cc_page_switches];
 
 /// The destination's page entity: one gallery per page, showing the selected one.
 pub(crate) struct Pages {
@@ -38,6 +38,10 @@ pub(crate) type Page = Pages;
 
 /// Builds the destination's pages. `selected` is the sidebar's copy of the selected index.
 pub(crate) fn page(look: Arc<Look>, selected: Arc<AtomicUsize>, cx: &mut Context<Page>) -> Page {
+    let button = cx.new(|cx| {
+        let spec = pages::button_styles::page(&look, cx);
+        kit::Gallery::new(look.clone(), spec)
+    });
     let slider = cx.new(|cx| {
         let spec = pages::slider_styles::page(&look, cx);
         kit::Gallery::new(look.clone(), spec)
@@ -46,7 +50,7 @@ pub(crate) fn page(look: Arc<Look>, selected: Arc<AtomicUsize>, cx: &mut Context
         let spec = pages::switch_styles::page(&look, cx);
         kit::Gallery::new(look.clone(), spec)
     });
-    Pages { galleries: vec![slider, switch], selected }
+    Pages { galleries: vec![button, slider, switch], selected }
 }
 
 impl Pages {
@@ -185,8 +189,9 @@ mod tests {
             xgpui_luma::init(cx).unwrap();
             crate::language::install_messages(cx).unwrap();
         });
-        let (_pages, cx) =
+        let (pages, cx) =
             app.add_window_view(|_, cx| page(crate::theme::default_look(), Arc::new(AtomicUsize::new(0)), cx));
+        pages.update(cx, |pages, cx| pages.select(1, cx));
         cx.simulate_resize(gpui::size(px(1400.), px(1200.)));
         for tag in ["en", "ar"] {
             cx.update(|window, cx| {
