@@ -39,6 +39,12 @@ impl Gallery {
         Self { look, page }
     }
 
+    /// The active card's index.
+    #[cfg(all(test, feature = "test-support"))]
+    pub(crate) fn active(&self) -> Option<usize> {
+        self.page.active
+    }
+
     /// A control in sample `index` changed: that card is the active one. Whatever moves a control,
     /// pointer or keyboard, activates its card first.
     pub(crate) fn activate_index(&mut self, index: usize, cx: &mut Context<Self>) {

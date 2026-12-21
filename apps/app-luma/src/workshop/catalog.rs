@@ -8,12 +8,12 @@ use xgpui_luma_l10n::Message;
 
 use super::{
     Sample, Workshop, badge_surface, button_surface, checkbox_surface, color_field_surface, color_multi_mixer,
-    radial_color_surface, color_slider_surface, custom_button, accordion_surface, dialog_surface, display_surface,
-    layout_surface, listbox_surface, menu_surface, pager_surface, popover_surface, progress_surface,
-    radio_button_surface, radio_group_surface, scrollbar_surface, selection_surface, shadow_button, sidebar_surface,
-    slide_panel_surface, slider_surface, stepper_surface, surface_control, surface_page, switch_surface, table_surface,
-    tabs_surface, textarea_surface, textfield_surface, toggle_group_surface, segmented_surface, toggle_surface,
-    toolbar_surface, tree_view_surface,
+    radial_color_surface, color_slider_surface, accordion_surface, dialog_surface, display_surface, layout_surface,
+    listbox_surface, menu_surface, pager_surface, popover_surface, progress_surface, radio_button_surface,
+    radio_group_surface, scrollbar_surface, selection_surface, shadow_button, sidebar_surface, slide_panel_surface,
+    slider_surface, stepper_surface, surface_control, surface_page, switch_surface, table_surface, tabs_surface,
+    textarea_surface, textfield_surface, toggle_group_surface, segmented_surface, toggle_surface, toolbar_surface,
+    tree_view_surface,
 };
 use crate::language::messages::*;
 use crate::theme::Look;
@@ -117,9 +117,6 @@ const COMMAND_ENTRIES: &[ComponentCatalogEntry] = &[
         "button",
         button_surface::ButtonSurface::make,
     ),
-    ComponentCatalogEntry::custom("custom-button", "Custom Button", msg_wsc_control_custom_button, |looks, cx| {
-        Sample::CustomButton(cx.new(|cx| custom_button::CustomButtonControlExposition::new(cx, looks.shell.clone())))
-    }),
     ComponentCatalogEntry::surface(
         "icon-button",
         "Icon Button",
@@ -306,7 +303,9 @@ const COLOR_ENTRIES: &[ComponentCatalogEntry] = &[
         "Multi Mixer",
         msg_wsc_control_color_multi_mixer,
         |looks, cx| {
-            Sample::Mixer(cx.new(|cx| color_multi_mixer::ColorMultiMixerControlExposition::new(cx, looks.page.clone())))
+            Sample::Mixer(
+                cx.new(|cx| color_multi_mixer::ColorMultiMixerControlExposition::new(cx, looks.shell.clone())),
+            )
         },
     ),
 ];

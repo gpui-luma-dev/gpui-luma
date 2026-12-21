@@ -457,7 +457,11 @@ fn field_style_follows_its_binding_shape_pinned_states_and_focus() {
     cx.update(|_, app| {
         let field = field.read(app);
         let rest = field.resolve_style(InteractionState::default());
-        assert_eq!(rest.part(PartId::new("field")).number_opt("radius"), Some(4.0), "a rectangle has corners");
+        assert_eq!(
+            rest.part(PartId::new("field")).number_opt("radius"),
+            Some(0.0),
+            "a rectangle has square corners by default"
+        );
         let width = |style: &xgpui_luma::style::lss::Resolved| style.part(PartId::new("thumb")).number("border_width");
         let hovered = field.resolve_style(InteractionState { hovered: true, ..Default::default() });
         assert!(width(&hovered) > width(&rest), "hover thickens the thumb's ring");
