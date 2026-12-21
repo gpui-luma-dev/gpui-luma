@@ -2,116 +2,10 @@
 
 use crate::theme::{ColorVizLookExt, Look, TextSize, TypographyExt};
 use gpui::{FontWeight, Hsla, div, prelude::*, px};
-use xgpui_luma::controls::slider::SliderEvent;
 use xgpui_luma::infra::label::UiText;
-
-/// Wider label column for multi-mixer channel names like "Blue-Yellow (b*)".
-const SLIDER_LABEL_WIDTH_WIDE: f32 = 118.0;
-
-pub(super) fn composition_card_radius(look: &Look) -> f32 {
-    look.radii().xl
-}
 
 pub(super) fn composition_inset_radius(look: &Look) -> f32 {
     look.radii().large
-}
-
-pub(super) fn render_demo_section(
-    look: &Look,
-    title: impl Into<UiText>,
-    description: impl Into<UiText>,
-    content: gpui::AnyElement,
-) -> gpui::AnyElement {
-    let chrome = look.chrome();
-    let title_style = look.typography_scale(TextSize::Base);
-    let description_style = look.typography_scale(TextSize::Sm);
-
-    div()
-        .flex()
-        .flex_col()
-        .items_start()
-        .gap(px(12.0))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .items_start()
-                .gap(px(2.0))
-                .child(
-                    div()
-                        .typography_style(title_style)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(chrome.title_text)
-                        .child(Resolved(title.into())),
-                )
-                .child(
-                    div()
-                        .typography_style(description_style)
-                        .text_color(chrome.muted_text)
-                        .child(Resolved(description.into())),
-                ),
-        )
-        .child(content)
-        .into_any_element()
-}
-
-pub(super) fn render_field_card(
-    look: &Look,
-    title: impl Into<UiText>,
-    description: impl Into<UiText>,
-    width_px: f32,
-    content: impl IntoElement,
-) -> gpui::AnyElement {
-    render_field_card_with_padding(look, title, description, width_px, 18.0, 18.0, content)
-}
-
-pub(super) fn render_field_card_with_padding(
-    look: &Look,
-    title: impl Into<UiText>,
-    description: impl Into<UiText>,
-    width_px: f32,
-    horizontal_padding: f32,
-    vertical_padding: f32,
-    content: impl IntoElement,
-) -> gpui::AnyElement {
-    let chrome = look.chrome();
-    let title_style = look.typography_scale(TextSize::Sm);
-    let description_style = look.typography_scale(TextSize::Xs);
-
-    div()
-        .w(px(width_px))
-        .max_w_full()
-        .min_h(px(180.0))
-        .flex()
-        .flex_col()
-        .gap(px(14.0))
-        .rounded(px(composition_card_radius(look)))
-        .border_1()
-        .border_color(chrome.border)
-        .bg(chrome.panel_background)
-        .px(px(horizontal_padding))
-        .py(px(vertical_padding))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(3.0))
-                .child(
-                    div()
-                        .typography_style(title_style)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(chrome.title_text)
-                        .child(Resolved(title.into())),
-                )
-                .child(
-                    div()
-                        .typography_style(description_style)
-                        .text_color(chrome.muted_text)
-                        .child(Resolved(description.into())),
-                ),
-        )
-        .child(content)
-        .into_any_element()
 }
 
 pub(super) fn detail_row(look: &Look, label: impl Into<UiText>, value: impl Into<UiText>) -> gpui::AnyElement {
@@ -191,7 +85,7 @@ pub(super) fn channel_value(name: &str, max: f32, value: f32) -> xgpui_luma_l10n
         "saturation" | "lightness" | "value" | "alpha" | "gradient" | "stops" if max == 1. => {
             msg_slider_percent((value * 100.).round())
         }
-        _ => msg_color_number((value * 100.).round() / 100.),
+        _ => msg_color_number((f64::from(value) * 100.).round() / 100.),
     }
 }
 
@@ -208,42 +102,6 @@ pub(super) fn control_label_sized(look: &Look, label: impl gpui::IntoElement, te
         .whitespace_nowrap()
         .child(label)
         .into_any_element()
-}
-
-pub(super) fn slider_labeled_row_wide(
-    look: &Look,
-    label: impl gpui::IntoElement,
-    slider: gpui::Entity<xgpui_luma::controls::slider::SliderControl>,
-) -> gpui::AnyElement {
-    slider_labeled_row_with_width(look, label, slider, SLIDER_LABEL_WIDTH_WIDE)
-}
-
-fn slider_labeled_row_with_width(
-    look: &Look,
-    label: impl gpui::IntoElement,
-    slider: gpui::Entity<xgpui_luma::controls::slider::SliderControl>,
-    label_width: f32,
-) -> gpui::AnyElement {
-    div()
-        .w_full()
-        .flex()
-        .items_center()
-        .gap(px(12.0))
-        .child(div().flex_shrink_0().w(px(label_width)).child(control_label(look, label)))
-        .child(div().flex_1().min_w(px(0.0)).child(slider))
-        .into_any_element()
-}
-
-pub(super) fn format_slider_event(source: &str, event: &SliderEvent) -> Option<String> {
-    match event {
-        SliderEvent::ValueChanged { value, .. } => Some(format!("SliderEvent::ValueChanged - {source} ({value:.3})")),
-        SliderEvent::Commit { value, .. } => Some(format!("SliderEvent::Commit - {source} ({value:.3})")),
-        SliderEvent::DragStarted { .. } => Some(format!("SliderEvent::DragStarted - {source}")),
-        SliderEvent::DragEnded { .. } => Some(format!("SliderEvent::DragEnded - {source}")),
-        SliderEvent::FocusChanged { focused } => Some(format!("SliderEvent::FocusChanged {{ focused: {focused} }}")),
-        SliderEvent::HoverChanged { hovered } => Some(format!("SliderEvent::HoverChanged {{ hovered: {hovered} }}")),
-        _ => None,
-    }
 }
 
 pub(super) fn format_compact_hsla(color: Hsla) -> String {

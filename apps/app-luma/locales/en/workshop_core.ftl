@@ -209,14 +209,17 @@ wsc-radial-footnote = * Custom: the channel is the control's data, picked on its
 
 # Multi mixer
 wsc-mixer-title = Multi Mixer
-wsc-mixer-description = Representative per-color-space channel mixers from the gallery inventory.
-wsc-mixer-intro = Edit the HSVA hue slider; SliderEvent variants appear below.
-wsc-mixer-modes = Mixer Modes
-wsc-mixer-modes-description = Representative mixers for the upstream mode set.
-wsc-mixer-card-description = Interactive per-space channel mixer.
+wsc-mixer-description = One color, edited in any color space.
+wsc-mixer-space = Color space
+wsc-mixer-range = Range
+wsc-mixer-same-color = Same color in every space
+wsc-mixer-in-gamut = In sRGB gamut
+wsc-mixer-p3 = Display P3
+wsc-mixer-p3-unavailable = Not available: this window or display reports no wide gamut.
+wsc-mixer-p3-on = Display P3 output; the swatch shows the full range.
+wsc-mixer-p3-off = sRGB output.
+wsc-mixer-in-gamut-p3 = In Display P3 gamut
 wsc-mixer-hue-alpha = Hue + Alpha
-wsc-mixer-lab-auto = Lab Auto-clamped
-wsc-mixer-lab-dynamic = Lab Dynamic Range
 wsc-mixer-unclamped = Unclamped
 wsc-mixer-auto-clamped = Auto-clamped
 wsc-mixer-dynamic-range = Dynamic range

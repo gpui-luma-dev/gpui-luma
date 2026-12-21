@@ -303,7 +303,9 @@ const COLOR_ENTRIES: &[ComponentCatalogEntry] = &[
         "Multi Mixer",
         msg_wsc_control_color_multi_mixer,
         |looks, cx| {
-            Sample::Mixer(cx.new(|cx| color_multi_mixer::ColorMultiMixerControlExposition::new(cx, looks.page.clone())))
+            Sample::Mixer(
+                cx.new(|cx| color_multi_mixer::ColorMultiMixerControlExposition::new(cx, looks.shell.clone())),
+            )
         },
     ),
 ];

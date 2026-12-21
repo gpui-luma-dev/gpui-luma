@@ -211,14 +211,17 @@ wsc-radial-footnote = * مخصص: القناة من بيانات عنصر الت
 
 # Multi mixer
 wsc-mixer-title = الخلاط المتعدد
-wsc-mixer-description = خلاطات قنوات نموذجية لكل فضاء لوني من محتويات المعرض.
-wsc-mixer-intro = عدّل منزلق تدرّج اللون في HSVA؛ تظهر أنواع SliderEvent أدناه.
-wsc-mixer-modes = أنماط الخلاط
-wsc-mixer-modes-description = خلاطات نموذجية لمجموعة الأنماط الأصلية.
-wsc-mixer-card-description = خلاط قنوات تفاعلي لكل فضاء.
+wsc-mixer-description = لون واحد يُحرَّر في أي فضاء لوني.
+wsc-mixer-space = الفضاء اللوني
+wsc-mixer-range = النطاق
+wsc-mixer-same-color = اللون نفسه في كل فضاء
+wsc-mixer-in-gamut = ضمن نطاق sRGB
+wsc-mixer-p3 = Display P3
+wsc-mixer-p3-unavailable = غير متاح: لا تدعم هذه النافذة أو الشاشة النطاق اللوني الواسع.
+wsc-mixer-p3-on = إخراج Display P3؛ تعرض العيّنة المدى الكامل.
+wsc-mixer-p3-off = إخراج sRGB.
+wsc-mixer-in-gamut-p3 = ضمن نطاق Display P3
 wsc-mixer-hue-alpha = تدرّج اللون والعتامة
-wsc-mixer-lab-auto = Lab بتقييد تلقائي
-wsc-mixer-lab-dynamic = Lab بنطاق ديناميكي
 wsc-mixer-unclamped = غير مقيّد
 wsc-mixer-auto-clamped = مقيّد تلقائيًا
 wsc-mixer-dynamic-range = نطاق ديناميكي

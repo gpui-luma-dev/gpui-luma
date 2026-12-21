@@ -96,7 +96,7 @@ impl Sample {
     /// Converted pages: their chrome is the app's Radix look and follows its light/dark, and they paint
     /// their own background (design surface pages round it to meet the canvas).
     fn uses_shell_look(&self) -> bool {
-        matches!(self, Self::Surface(_))
+        matches!(self, Self::Surface(_) | Self::Mixer(_))
     }
 }
 
