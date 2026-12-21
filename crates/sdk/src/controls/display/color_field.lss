@@ -15,9 +15,10 @@ color_field {
     :disabled { opacity = 0.5 }
   }
 
-  // The rectangle's corners. (The triangle and the wheel have none.)
+  // The rectangle's corners. (The triangle and the wheel have none.) Square for now: a rounded field has to draw
+  // its own rounded corners in every renderer first, and until it does the field's corners show the surface behind it.
   shape rect {
-    part field { radius = exact(4) }
+    part field { radius = exact(0) }
   }
 
   /// The thumb's outer ring: thicker under the pointer, lifted while dragged, and in the focus color when the
