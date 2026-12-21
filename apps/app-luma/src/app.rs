@@ -429,6 +429,27 @@ impl Render for LumaApp {
         let chrome = self.look.chrome();
         let app_entity = cx.entity().downgrade();
         let background = shell_background(&self.look, window.is_window_active());
+        let canvas = div()
+            .size_full()
+            .relative()
+            .rounded(CANVAS_RADIUS)
+            .overflow_hidden()
+            .border(CANVAS_BORDER)
+            .border_color(canvas_border_color(&self.look))
+            .bg(chrome.content_background)
+            .child(
+                div()
+                    .debug_selector(|| "shell-sidebar-fill".into())
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left_0()
+                    .w(self.sidebar_width)
+                    .rounded_tl(CANVAS_RADIUS - CANVAS_BORDER)
+                    .rounded_bl(CANVAS_RADIUS - CANVAS_BORDER)
+                    .bg(chrome.panel_background),
+            )
+            .child(div().relative().size_full().child(self.panels.clone()));
         let body = div()
             .size_full()
             .bg(background)
@@ -465,24 +486,13 @@ impl Render for LumaApp {
                     .mr(CANVAS_EDGE_INSET)
                     .mb(CANVAS_EDGE_INSET)
                     .relative()
-                    .rounded(CANVAS_RADIUS)
-                    .overflow_hidden()
-                    .border(CANVAS_BORDER)
-                    .border_color(canvas_border_color(&self.look))
-                    .bg(chrome.content_background)
-                    .child(
-                        div()
-                            .debug_selector(|| "shell-sidebar-fill".into())
-                            .absolute()
-                            .top_0()
-                            .bottom_0()
-                            .left_0()
-                            .w(self.sidebar_width)
-                            .rounded_tl(CANVAS_RADIUS - CANVAS_BORDER)
-                            .rounded_bl(CANVAS_RADIUS - CANVAS_BORDER)
-                            .bg(chrome.panel_background),
-                    )
-                    .child(div().relative().size_full().child(self.panels.clone())),
+                    .child(canvas)
+                    .child(rounded_corner_mask(
+                        CANVAS_RADIUS,
+                        CANVAS_BORDER,
+                        background,
+                        canvas_border_color(&self.look),
+                    )),
             );
         div()
             .luma_focus_scope(&self.focus_scope)

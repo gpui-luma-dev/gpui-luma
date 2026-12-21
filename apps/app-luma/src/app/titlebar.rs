@@ -16,7 +16,9 @@ use crate::theme::ColorVizLookExt;
 use lucide_svg_static::Icon;
 use super::{LumaApp, shell_style::*};
 
-const BUTTON_SIZE: f32 = 28.0;
+// The Radix size-two icon button's own face. A modifier cannot shrink it: modifiers apply to the
+// button root, so a smaller root clips nothing and the face overflows it, shifting the glyph.
+const BUTTON_SIZE: f32 = 32.0;
 const BUTTON_GAP: f32 = 6.0;
 const NAVIGATION_LEADING_INSET: f32 = 4.0;
 pub(super) const CLOSED_TITLEBAR_WIDTH: Pixels = px(BUTTON_SIZE + NAVIGATION_LEADING_INSET + 12.0);
@@ -190,8 +192,11 @@ fn icon_button(id: &'static str, icon: Icon, look: &Look) -> xgpui_luma_look_rad
         .content(move |model, _| xgpui_luma::infra::icon::lucide_icon(icon, model.foreground(), model.icon_size()))
         .look(look)
         .content_only()
+        // Dense: the focus ring paints inside the face. A ring gutter would make the button taller
+        // than the 32 px title bar row, and layout would top-align it instead of centering it.
+        .compact()
         .size(xgpui_luma_look_radix::ButtonSize::Two)
-        .with_template_modifier(move |root, _| root.debug_selector(move || id.into()).size(px(BUTTON_SIZE)))
+        .with_template_modifier(move |root, _| root.debug_selector(move || id.into()))
 }
 
 type Button = xgpui_luma::controls::button::Button;
