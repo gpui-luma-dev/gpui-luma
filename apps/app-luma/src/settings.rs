@@ -17,7 +17,7 @@ use crate::app::LumaApp;
 use crate::color_stop::{InlineColorPicker, InlineColorPickerEvent};
 use crate::language::{self, MessageFn, label, messages::*};
 use crate::screen::TextRole;
-use crate::theme::{ColorVizLookExt, Look, Scale, hex};
+use crate::theme::{ColorVizLookExt, DEFAULT_MODE, Look, Scale, hex};
 use gpui::{Hsla, Subscription};
 use xgpui_color::{GamutMapping, RgbSpace};
 
@@ -238,12 +238,7 @@ impl SettingsScreen {
             .button("settings-reset")
             .label(msg_settings_reset())
             .aria_label(language::text(msg_settings_reset))
-            .on_activate(cx, |this: &mut Self, cx| {
-                this.look.reset_customization();
-                this.accent_custom = false;
-                this.open = None;
-                this.refresh(cx);
-            })
+            .on_activate(cx, |this: &mut Self, cx| this.reset_to_default(cx))
             .spawn(cx);
 
         let mut this = Self {
@@ -314,6 +309,22 @@ impl SettingsScreen {
         if self.look.mode() != mode {
             self.app.update(cx, |app, cx| app.set_theme_mode(mode, cx)).ok();
         }
+        cx.notify();
+    }
+
+    /// Put every setting on this screen back to what the app opens with: color mode, colors in both
+    /// modes, font, size and language.
+    fn reset_to_default(&mut self, cx: &mut Context<Self>) {
+        self.look.reset_customization();
+        self.accent_custom = false;
+        self.open = None;
+        language::set_language_index(0, cx);
+        self.app
+            .update(cx, |app, cx| {
+                app.set_ui_scale(Scale::default(), cx);
+                app.set_theme_mode(DEFAULT_MODE, cx);
+            })
+            .ok();
         cx.notify();
     }
 
@@ -525,4 +536,45 @@ pub(crate) fn sidebar(look: &Look) -> AnyElement {
                 .child(label(msg_settings_section_visual)),
         )
         .into_any_element()
+}
+
+#[cfg(all(test, feature = "test-support"))]
+mod tests {
+    use super::*;
+    use gpui::TestAppContext;
+
+    #[test]
+    fn reset_restores_every_setting() {
+        let mut app = TestAppContext::single();
+        app.update(|cx| {
+            xgpui_luma::init(cx).unwrap();
+            language::install_messages(cx).unwrap();
+        });
+        let (view, cx) = app.add_window_view(LumaApp::new);
+        let settings = cx.update(|_, cx| view.update(cx, |app, cx| app.settings(cx)));
+        let look = cx.update(|_, cx| settings.read(cx).look.clone());
+        cx.run_until_parked();
+
+        cx.update(|_, cx| {
+            view.update(cx, |app, cx| {
+                app.set_theme_mode(ThemeMode::Light, cx);
+                app.set_ui_scale(Scale::ALL[3], cx);
+            });
+            look.customize(|custom| custom.accent = Some(gpui::rgb(0xf76b15).into()));
+            look.set_font(Some("Georgia".into()));
+            language::set_language_index(2, cx);
+        });
+        cx.run_until_parked();
+
+        cx.update(|_, cx| settings.update(cx, |settings, cx| settings.reset_to_default(cx)));
+        cx.run_until_parked();
+
+        cx.update(|_, cx| {
+            assert!(look.mode() == DEFAULT_MODE);
+            assert!(look.ui_scale() == Scale::default());
+            assert!(look.customization().is_default());
+            assert_eq!(look.font(), None);
+            assert_eq!(language::language_index(cx), 0);
+        });
+    }
 }

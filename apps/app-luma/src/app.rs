@@ -271,7 +271,7 @@ impl LumaApp {
 
     /// Screens that keep their own theme state follow the shell's.
     /// The settings screen, built on first use and then retained.
-    fn settings(&mut self, cx: &mut Context<Self>) -> Entity<crate::settings::SettingsScreen> {
+    pub(super) fn settings(&mut self, cx: &mut Context<Self>) -> Entity<crate::settings::SettingsScreen> {
         if let Some(settings) = &self.settings {
             return settings.clone();
         }

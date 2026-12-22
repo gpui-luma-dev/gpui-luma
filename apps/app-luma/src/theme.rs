@@ -23,9 +23,12 @@ pub(crate) fn register_fonts(cx: &mut gpui::App) -> anyhow::Result<()> {
 }
 
 /// The SDK default theme (light/dark tokens and stylesheet), starting in dark mode.
+/// The mode the app opens in, and the one "Reset to default" returns to.
+pub(crate) const DEFAULT_MODE: ThemeMode = ThemeMode::Dark;
+
 pub(crate) fn default_look() -> Arc<Look> {
     let look = Look::sdk_default();
-    look.set_mode(ThemeMode::Dark);
+    look.set_mode(DEFAULT_MODE);
     Arc::new(look)
 }
 
