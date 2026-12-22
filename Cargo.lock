@@ -3517,12 +3517,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "luma-shell-chat"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "lucide-static-svg",
+ "luma-app-parley",
+ "luma-shell-common",
+ "xgpui",
+ "xgpui-luma",
+ "xgpui-luma-look-shadcn",
+]
+
+[[package]]
 name = "luma-shell-common"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "lucide-static-svg",
  "luma-app-common",
+ "objc2-app-kit 0.3.2",
+ "raw-window-handle",
  "tracing",
  "xgpui",
  "xgpui-luma",
@@ -3554,8 +3569,6 @@ dependencies = [
  "lucide-static-svg",
  "luma-app-parley",
  "luma-shell-common",
- "objc2-app-kit 0.3.2",
- "raw-window-handle",
  "xgpui",
  "xgpui-luma",
  "xgpui-luma-look-shadcn",

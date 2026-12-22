@@ -52,6 +52,10 @@ shell-detached *args:
 shell-split-titlebar *args:
     {{ app-run }} -p luma-shell-split-titlebar "${app_args[@]}"
 
+# Run the Chat shell.
+shell-chat *args:
+    {{ app-run }} -p luma-shell-chat "${app_args[@]}"
+
 # Run the VS Code-style shell.
 shell-vscode *args:
     {{ app-run }} -p luma-shell-vscode "${app_args[@]}"
@@ -120,7 +124,7 @@ workspace-clippy *args:
 
 # Build all native app binaries without launching them.
 apps-build *args:
-    cargo build {{ run-options }} --bins -p luma-studio -p luma-radix-studio -p luma-plot-viz -p luma-neumorphic-demo -p luma-shell-detached -p luma-shell-split-titlebar -p luma-shell-vscode -p luma-shell-2026 -p luma-sdk-perf -p xgpui-lab --features luma-sdk-perf/native "$@"
+    cargo build {{ run-options }} --bins -p luma-studio -p luma-radix-studio -p luma-plot-viz -p luma-neumorphic-demo -p luma-shell-detached -p luma-shell-split-titlebar -p luma-shell-chat -p luma-shell-vscode -p luma-shell-2026 -p luma-sdk-perf -p xgpui-lab --features luma-sdk-perf/native "$@"
 
 # --- Formatting ---
 

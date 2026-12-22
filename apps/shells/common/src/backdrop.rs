@@ -16,8 +16,8 @@ pub fn configure_sidebar_blur(window: &Window) -> anyhow::Result<()> {
     let content_view = unsafe { view.superview() }.context("missing GPUI content view")?;
 
     // GPUI owns this full-window, autoresizing effect view and recreates it on
-    // activation. The opaque right pane masks it; the left pane retains its tint.
-    for child in content_view.subviews() {
+    // activation. Opaque content masks the effect outside the translucent panels.
+    for child in content_view.subviews().to_vec() {
         if let Some(effect) = child.downcast_ref::<NSVisualEffectView>() {
             effect.setMaterial(NSVisualEffectMaterial::Sidebar);
             effect.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);

@@ -75,7 +75,7 @@ impl SplitTitlebarShellApp {
         window.set_background_appearance(appearance);
         #[cfg(target_os = "macos")]
         if window.is_window_active()
-            && let Err(error) = crate::backdrop::configure_sidebar_blur(window)
+            && let Err(error) = luma_shell_common::backdrop::configure_sidebar_blur(window)
         {
             eprintln!("failed to configure sidebar blur: {error:#}");
         }

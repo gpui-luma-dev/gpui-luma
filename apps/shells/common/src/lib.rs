@@ -1,3 +1,6 @@
+pub mod assets;
+#[cfg(target_os = "macos")]
+pub mod backdrop;
 pub mod chrome;
 pub mod content;
 pub mod fonts;
