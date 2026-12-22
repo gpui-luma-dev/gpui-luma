@@ -9,7 +9,7 @@ use shader::FieldShader;
 use std::sync::Arc;
 
 use gpui::{Context, Entity, IntoElement, Render, Window, div, prelude::*, px};
-use xgpui_luma::controls::button::Button;
+use xgpui_luma::controls::{button::Button, slider};
 use xgpui_luma_color::{
     color_field::{ColorFieldBackgroundPainter, ColorFieldEvent, ColorFieldState},
     color_slider::color_spec::Hsv,
@@ -31,6 +31,13 @@ pub(crate) const APP: Definition = Definition {
     warm: None,
     mount: |services, cx| Box::new(cx.new(|cx| FieldDemo::new(services.look.clone(), cx))),
 };
+
+const RIM_LABEL: &str = "Rim lightness";
+
+// OklchWheelModel maps normalized V to rim lightness L = 0.35 + 0.5V.
+fn rim_percent(hsv: Hsv) -> f32 {
+    35. + 50. * hsv.v
+}
 
 const RENDERERS: [&str; 3] = ["Vector", "Raster", "Shader"];
 
@@ -64,6 +71,7 @@ struct FieldDemo {
     solo: Option<usize>,
     renderer: Choice,
     parameter: Option<Choice>,
+    rim_lightness: slider::Slider,
     reset: Entity<Button>,
     errors: [Option<String>; 3],
 }
@@ -95,6 +103,19 @@ impl FieldDemo {
         let errors = [None, None, shader.as_ref().err().cloned()];
         let fields = Self::fields(model, model.initial(), Space::Srgb, shader.as_ref().ok(), cx);
         let parameter = Self::parameter(model, model.initial(), &look, cx);
+        let rim_lightness = slider::new("color-renderers-rim-lightness")
+            .template(radix::slider_template(&look, radix::SliderVariant::Surface))
+            .aria_label(crate::language::ui(RIM_LABEL))
+            .range(35.0..85.0)
+            .step(0.5)
+            .value(rim_percent(Model::Oklch.initial()))
+            .value_text(|percent| format!("{percent:.1}%"))
+            .on_value_changed(cx, |this: &mut Self, _, percent, cx| {
+                if this.model == Model::Oklch {
+                    this.select_color(Hsv { v: (percent - 35.) / 50., ..this.hsv() }, cx);
+                }
+            })
+            .spawn(cx);
         let renderer = Choice::new(
             "color-renderers-mode",
             "Renderer",
@@ -113,7 +134,9 @@ impl FieldDemo {
             .lab_label("Reset")
             .on_activate(cx, |this: &mut Self, cx| {
                 let hsv = this.model.initial();
-                if let (Some(choice), Some((_, values))) = (&this.parameter, this.model.fixed()) {
+                if this.model == Model::Oklch {
+                    this.rim_lightness.update(cx, |slider, cx| slider.set_value(rim_percent(hsv), cx));
+                } else if let (Some(choice), Some((_, values))) = (&this.parameter, this.model.presets()) {
                     choice.sync(labels(values), this.model.fixed_index(hsv), cx);
                 }
                 this.select_color(hsv, cx);
@@ -131,6 +154,7 @@ impl FieldDemo {
             solo: None,
             renderer,
             parameter,
+            rim_lightness,
             reset,
             errors,
             look,
@@ -160,9 +184,8 @@ impl FieldDemo {
         cx.notify();
     }
 
-    // Discrete steps avoid rebuilding the CPU raster on every slider tick.
     fn parameter(model: Model, hsv: Hsv, look: &Look, cx: &mut Context<Self>) -> Option<Choice> {
-        let (label, values) = model.fixed()?;
+        let (label, values) = model.presets()?;
         Some(Choice::new(
             "color-renderers-parameter",
             label,
@@ -346,6 +369,19 @@ impl Render for FieldDemo {
             .note("Each model remembers its selection. Reset restores the current model’s starting color.");
         match &self.parameter {
             Some(choice) => screen.control(labeled_control(&self.look, choice.clone().into_element())),
+            None if self.model == Model::Oklch => screen.control(labeled_control(
+                &self.look,
+                div()
+                    .w(px(184.))
+                    .child(
+                        div()
+                            .flex()
+                            .justify_between()
+                            .child(crate::language::display(RIM_LABEL))
+                            .child(format!("{:.1}%", rim_percent(self.hsv()))),
+                    )
+                    .child(div().debug_selector(|| "rim-lightness-track".into()).child(self.rim_lightness.clone())),
+            )),
             None => screen,
         }
     }
@@ -390,7 +426,7 @@ mod tests {
                 let demo = page.read(cx);
                 assert_eq!(demo.model, model);
                 assert_eq!(demo.errors, [None, None, None]);
-                assert_eq!(demo.parameter.is_some(), model.fixed().is_some());
+                assert_eq!(demo.parameter.is_some(), model.presets().is_some());
                 for field in &demo.fields {
                     let field = field.read(cx);
                     assert_eq!(field.hsv, model.initial());
@@ -436,6 +472,68 @@ mod tests {
         cx.update(|_, cx| space.select(0, cx));
         cx.run_until_parked();
         cx.update(|_, cx| assert_eq!(page.read(cx).presentation(cx), Presentation::SDR));
+    }
+
+    #[test]
+    fn rim_slider_updates_all_wheels_and_survives_gamut_and_model_changes_until_reset() {
+        let mut app = TestAppContext::single();
+        app.update(|cx| xgpui_luma::init(cx).unwrap());
+        let (page, cx) = app.add_window_view(|window, cx| {
+            window.activate_window();
+            FieldDemo::new(crate::theme::default_look(), cx)
+        });
+        let (picker, space) = cx.update(|_, cx| {
+            let demo = page.read(cx);
+            (demo.model_picker.clone(), demo.space_picker.clone())
+        });
+        cx.update(|_, cx| picker.select(Model::Oklch as usize, cx));
+        cx.run_until_parked();
+        let (rim, reset, before) = cx.update(|_, cx| {
+            let demo = page.read(cx);
+            assert_eq!(demo.model, Model::Oklch);
+            assert!(demo.parameter.is_none());
+            assert_eq!(demo.rim_lightness.read(cx).value(), 60.);
+            (demo.rim_lightness.clone(), demo.reset.clone(), demo.hsv())
+        });
+        let track = cx.debug_bounds("rim-lightness-track").expect("visible rim slider");
+        let end = point(track.left() + track.size.width * 0.8, track.center().y);
+        cx.simulate_mouse_down(track.center(), MouseButton::Left, Default::default());
+        cx.simulate_mouse_move(point(track.center().x + px(10.), end.y), MouseButton::Left, Default::default());
+        cx.simulate_mouse_move(end, MouseButton::Left, Default::default());
+        cx.run_until_parked();
+        cx.update(|_, cx| assert!(page.read(cx).hsv().v > 0.7, "slider updates while dragging"));
+        cx.simulate_mouse_up(end, MouseButton::Left, Default::default());
+        cx.run_until_parked();
+        for (position, percent) in [(0., 35.), (1., 85.), (0.63, 66.5)] {
+            rim.update(cx, |slider, cx| crate::lab_controls::move_thumb(slider, position, cx));
+            cx.run_until_parked();
+            cx.update(|_, cx| {
+                let demo = page.read(cx);
+                assert_eq!(rim_percent(demo.hsv()), percent);
+                assert_eq!(demo.hsv(), Hsv { v: position, ..before });
+                for field in &demo.fields {
+                    assert_eq!(field.read(cx).hsv, demo.hsv());
+                }
+            });
+        }
+        cx.update(|_, cx| space.select(1, cx));
+        cx.run_until_parked();
+        for model in [Model::HueValue, Model::Oklch] {
+            cx.update(|_, cx| picker.select(model as usize, cx));
+            cx.run_until_parked();
+        }
+        cx.update(|_, cx| {
+            let demo = page.read(cx);
+            assert_eq!(demo.presentation(cx), Presentation::WIDE_GAMUT);
+            assert_eq!(rim_percent(demo.hsv()), 66.5);
+            assert_eq!(rim.read(cx).value(), 66.5);
+        });
+        reset.update(cx, |_, cx| cx.emit(xgpui_luma::controls::button::ButtonEvent::Activate));
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(page.read(cx).hsv(), Model::Oklch.initial());
+            assert_eq!(rim.read(cx).value(), 60.);
+        });
     }
 
     #[test]

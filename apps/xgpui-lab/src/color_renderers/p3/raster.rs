@@ -161,7 +161,7 @@ mod tests {
             let fixed = Key::parameter(model, hsv);
             model.sdk().apply_uv(&mut hsv, (0.38, 0.53));
             assert_eq!(Key::parameter(model, hsv), fixed, "{model:?} thumb");
-            if model.fixed().is_some() {
+            if model.presets().is_some() || model == Model::Oklch {
                 let changed = model.with_fixed(hsv, 0);
                 assert_ne!(Key::parameter(model, changed), fixed, "{model:?} fixed channel");
             }

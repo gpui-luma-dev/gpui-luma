@@ -99,8 +99,8 @@ impl Model {
         }
     }
 
-    /// The parameter held constant while the thumb moves across the field.
-    pub fn fixed(self) -> Option<(&'static str, &'static [&'static str])> {
+    /// Presets for models with a fixed-channel selector. OKLCH has a slider instead.
+    pub fn presets(self) -> Option<(&'static str, &'static [&'static str])> {
         let levels: &[&str] = &["0%", "25%", "50%", "75%", "100%"];
         match self {
             Self::HueValue => Some(("Saturation", levels)),
@@ -110,8 +110,7 @@ impl Model {
             )),
             Self::HueSaturation | Self::HsvWheel => Some(("Value", levels)),
             Self::HslWheel => Some(("Lightness", levels)),
-            Self::Oklch => Some(("Rim lightness", &["35%", "47.5%", "60%", "72.5%", "85%"])),
-            Self::Hsl | Self::WhiteMix | Self::Gamma => None,
+            Self::Hsl | Self::WhiteMix | Self::Gamma | Self::Oklch => None,
         }
     }
 
