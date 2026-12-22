@@ -67,17 +67,14 @@ fn measure(
     cx: &mut App,
 ) -> anyhow::Result<Report> {
     let failed = Arc::new(AtomicBool::new(false));
-    let mut state = FieldDemo::field(model, model.initial(), RENDERERS[renderer]);
-    if renderer == 1 {
-        state = state.raster_image();
-    } else if renderer == 2 {
-        state = shader.context("Shader unavailable")?.attach(state, model, space, |paint| {
-            let error = failed.clone();
-            Arc::new(move |bounds, hsv, window, cx| {
-                paint(bounds, hsv, window, cx).inspect_err(|_| error.store(true, Ordering::Relaxed))
-            })
-        });
-    }
+    ensure!(renderer != 2 || shader.is_some(), "Shader unavailable");
+    let watch = |paint: ColorFieldBackgroundPainter| -> ColorFieldBackgroundPainter {
+        let error = failed.clone();
+        Arc::new(move |bounds, hsv, window, cx| {
+            paint(bounds, hsv, window, cx).inspect_err(|_| error.store(true, Ordering::Relaxed))
+        })
+    };
+    let state = FieldDemo::configured(model, model.initial(), renderer, space, shader, watch);
     let field = cx.new(|_| state);
     let bounds = Bounds::centered(None, size(px(SIDE), px(SIDE)), cx);
     let handle = cx.open_window(
@@ -110,6 +107,10 @@ fn measure(
             field.update(cx, |state, cx| {
                 if rebuild {
                     state.set_model(model.sdk(), cx);
+                    // The P3 texture cache belongs to the Lab painter, outside the SDK state.
+                    if renderer == 1 && space == Space::P3 {
+                        state.set_background_painter(Some(watch(p3::raster(model))), cx);
+                    }
                 }
                 if let Some(hsv) = next {
                     state.set_hsv(hsv, cx);
@@ -123,7 +124,7 @@ fn measure(
             window.refresh();
             window.draw(cx).clear(cx);
             let cpu = start.elapsed().as_secs_f64() * 1000.;
-            ensure!(!failed.load(Ordering::Relaxed), "Shader painting fell back to vector");
+            ensure!(!failed.load(Ordering::Relaxed), "Field painting fell back to sRGB vector");
             let start = Instant::now();
             match space {
                 Space::Srgb => ensure!(!window.render_to_image()?.is_empty(), "Empty readback"),

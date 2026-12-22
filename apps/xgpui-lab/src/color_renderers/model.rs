@@ -1,5 +1,5 @@
 //! The same field and domain combinations as the color controls in the Workshop.
-use super::Hsv;
+use super::{Hsv, Space, p3};
 use std::sync::Arc;
 use xgpui_luma_color::color_field::{
     CircleDomain, ColorFieldModel2D, FieldDomain2D, GammaCorrectedHsvWheelModel, HsAtValueModel, HslWheelModel,
@@ -131,9 +131,7 @@ impl Model {
         }
     }
 
-    pub fn caption(self, sdk: &dyn ColorFieldModel2D, hsv: Hsv) -> String {
-        let rgb = sdk.thumb_color(&hsv).to_rgb();
-        let [r, g, b] = [rgb.r, rgb.g, rgb.b].map(|channel| (channel * 255.).round() as u8);
+    pub fn caption(self, sdk: &dyn ColorFieldModel2D, hsv: Hsv, space: Space) -> String {
         let hue = format!("Hue {:.0}°", hsv.h);
         let selection = match self {
             Self::Hsl => format!("{hue} · Lightness {:.0}%", (1. - sdk.uv_from_hsv(&hsv).1) * 100.),
@@ -141,6 +139,14 @@ impl Model {
             Self::WhiteMix | Self::Gamma | Self::Oklch => format!("{hue} · Radius {:.0}%", hsv.s * 100.),
             _ => format!("{hue} · Saturation {:.0}% · Value {:.0}%", hsv.s * 100., hsv.v * 100.),
         };
+        if space == Space::P3 {
+            return match p3::selection(self, hsv).and_then(|rgb| Ok(rgb.encode()?.components())) {
+                Ok([r, g, b]) => format!("{selection} · color(display-p3 {r:.3} {g:.3} {b:.3})"),
+                Err(error) => format!("{selection} · {error}"),
+            };
+        }
+        let rgb = sdk.thumb_color(&hsv).to_rgb();
+        let [r, g, b] = [rgb.r, rgb.g, rgb.b].map(|channel| (channel * 255.).round() as u8);
         format!("{selection} · sRGB #{r:02X}{g:02X}{b:02X}")
     }
 }
