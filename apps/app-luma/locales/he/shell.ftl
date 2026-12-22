@@ -17,6 +17,10 @@ heading-luma-controls = פקדי LUMA
 heading-other-controls = פקדים אחרים
 heading-color-controls = פקדי צבע של LUMA
 
+titlebar-minimize = מזעור
+titlebar-maximize = הגדלה
+titlebar-restore = שחזור
+titlebar-close = סגירה
 titlebar-toggle-sidebar = הצגה או הסתרה של סרגל הצד
 titlebar-toggle-theme = מעבר בין ערכת נושא בהירה לכהה
 titlebar-toggle-language = החלפת שפה

@@ -17,6 +17,10 @@ heading-luma-controls = LUMA 控件
 heading-other-controls = 其他控件
 heading-color-controls = LUMA 颜色控件
 
+titlebar-minimize = 最小化
+titlebar-maximize = 最大化
+titlebar-restore = 还原
+titlebar-close = 关闭
 titlebar-toggle-sidebar = 显示或隐藏侧边栏
 titlebar-toggle-theme = 切换浅色或深色主题
 titlebar-toggle-language = 切换语言

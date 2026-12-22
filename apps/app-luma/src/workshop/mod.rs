@@ -53,18 +53,10 @@ mod state_icons;
 mod box_model;
 mod pane_type;
 
-use std::{
-    collections::HashMap,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-};
+use std::{collections::HashMap, sync::Arc};
 use gpui::{Context, Entity, Render, Window, div, prelude::*, px};
-use xgpui_luma::controls::button::Button;
 use xgpui_luma::theme::ThemeMode;
-use xgpui_luma::prelude::HasPresenter;
-use crate::language::{self, Named, messages::msg_wsc_sample_coming_soon};
+use crate::language::{self, messages::msg_wsc_sample_coming_soon};
 use crate::theme::{ColorVizLookExt, Look};
 use catalog::COMPONENT_CATALOG;
 
@@ -94,124 +86,51 @@ impl Sample {
     }
 
     /// Converted pages: their chrome is the app's look and follows its light/dark, and they paint
-    /// their own background (design surface pages round it to meet the canvas).
+    /// their own background.
     fn uses_shell_look(&self) -> bool {
         matches!(self, Self::Surface(_) | Self::Mixer(_))
     }
 }
 
-struct NavigationEntry {
-    id: &'static str,
-    selected: Arc<AtomicBool>,
-    button: Entity<Button>,
+/// Sidebar entries in catalog order, with the main control list sorted by English name.
+pub(crate) fn navigation() -> [Vec<(&'static str, language::MessageFn)>; 3] {
+    let mut controls = Vec::new();
+    let mut other = Vec::new();
+    let mut colors = Vec::new();
+    for group in COMPONENT_CATALOG {
+        for entry in group.entries {
+            match group.id {
+                "color" => colors.push((entry.id, entry.title)),
+                "prototypes" => other.push((entry.id, entry.title)),
+                _ => controls.push(entry),
+            }
+        }
+    }
+    controls.sort_by_key(|entry| entry.label.to_lowercase());
+    [controls.into_iter().map(|entry| (entry.id, entry.title)).collect(), other, colors]
 }
 
-/// Entries listed under Other Controls rather than with the SDK controls.
-const OTHER_CONTROLS: &[&str] = &["shadow-button"];
-
 pub(crate) struct Workshop {
-    /// Luma Controls: every SDK control page in one list, in alphabetical order.
-    pub(crate) controls_sidebar: Vec<Entity<Button>>,
-    /// Other Controls: the prototypes.
-    pub(crate) other_sidebar: Vec<Entity<Button>>,
-    pub(crate) color_sidebar: Vec<Entity<Button>>,
     selected: &'static str,
-    navigation: Vec<NavigationEntry>,
     samples: HashMap<&'static str, Sample>,
     shell_look: Arc<Look>,
     page_look: Arc<Look>,
-    /// Whether the shell's sidebar is hidden, so pages meet the canvas's rounded left edge.
-    sidebar_hidden: bool,
 }
 
 /// The control shown at startup: the first of the Luma controls in the sidebar.
-const START_CONTROL: &str = "accordion";
+pub(crate) const START_CONTROL: &str = "accordion";
 
 impl Workshop {
     pub(crate) fn new(shell_look: Arc<Look>, cx: &mut Context<Self>) -> Self {
         language::install_messages(cx).expect("validated messages");
-        let mut navigation = Vec::new();
-        let mut controls = Vec::new();
-        let mut other_sidebar = Vec::new();
-        let mut color_sidebar = Vec::new();
-        for group in COMPONENT_CATALOG {
-            let mut rows = Vec::new();
-            for entry in group.entries {
-                let id = entry.id;
-                let label = entry.label;
-                let title = entry.title;
-                let selected = Arc::new(AtomicBool::new(id == START_CONTROL));
-                let paint_selected = selected.clone();
-                let row_look = shell_look.clone();
-                let label_look = shell_look.clone();
-                let label_selected = selected.clone();
-                let button = shell_look
-                    .button(format!("workshop-{id}"))
-                    .content(move |_, _| {
-                        div()
-                            .debug_selector(move || format!("workshop-label-{id}"))
-                            .text_color(
-                                label_look
-                                    .resolve_step(
-                                        crate::theme::ScaleFamily::Gray,
-                                        if label_selected.load(Ordering::Relaxed) { 12 } else { 11 },
-                                    )
-                                    .hsla(),
-                            )
-                            .child(language::label(title))
-                    })
-                    .with_template_modifier(|row, _| row.w_full())
-                    .on_activate(cx, move |this: &mut Self, cx| this.select(id, cx))
-                    .spawn(cx)
-                    .named(language::text(title), cx);
-                // Like Explorer, modify the SDK's inner button surface so content
-                // alignment and selected paint apply to the actual interactive row.
-                let template = shell_look.ghost_button_template::<()>().with_modifier(move |row, model| {
-                    row.debug_selector(move || format!("workshop-{id}"))
-                        .w_full()
-                        .justify_start()
-                        .text_align(gpui::TextAlign::Left)
-                        .when_some(
-                            row_look
-                                .interaction_colors()
-                                .background(paint_selected.load(Ordering::Relaxed), model.state),
-                            |row, color| row.bg(color),
-                        )
-                });
-                button.update(cx, |button, cx| button.set_template(Arc::new(template), cx));
-                if group.id == "color" {
-                    rows.push(button.clone());
-                } else if OTHER_CONTROLS.contains(&id) {
-                    other_sidebar.push(button.clone());
-                } else {
-                    controls.push((label, button.clone()));
-                }
-                navigation.push(NavigationEntry { id, selected, button });
-            }
-            if group.id == "color" {
-                color_sidebar = rows;
-            }
-        }
-        controls.sort_by_key(|(label, _)| label.to_lowercase());
-        let controls_sidebar = controls.into_iter().map(|(_, button)| button).collect();
         let page_look = Arc::new(crate::theme::default_look().studio());
         page_look.set_mode(ThemeMode::Light);
-        let mut this = Self {
-            controls_sidebar,
-            other_sidebar,
-            color_sidebar,
-            selected: START_CONTROL,
-            navigation,
-            samples: HashMap::new(),
-            shell_look,
-            page_look,
-            sidebar_hidden: false,
-        };
+        let mut this = Self { selected: START_CONTROL, samples: HashMap::new(), shell_look, page_look };
         this.select(START_CONTROL, cx);
         this
     }
 
-    fn select(&mut self, id: &'static str, cx: &mut Context<Self>) {
+    pub(crate) fn select(&mut self, id: &'static str, cx: &mut Context<Self>) {
         let Some((_, entry)) = catalog::entry(id) else {
             return;
         };
@@ -221,29 +140,10 @@ impl Workshop {
             // A design surface page's own chrome follows the app's light/dark; only its control
             // and State matrix render with the SDK theme.
             if let Some(sample) = sdk_sample::with_sdk_defaults(|| entry.sample.build(&looks, cx)) {
-                if let Sample::Surface(page) = &sample {
-                    let hidden = self.sidebar_hidden;
-                    page.update(cx, |page, cx| page.set_left_rounded(hidden, cx));
-                }
                 self.samples.insert(id, sample);
             }
         }
-        for entry in &self.navigation {
-            entry.selected.store(entry.id == id, Ordering::Relaxed);
-            entry.button.update(cx, |_, cx| cx.notify());
-        }
         cx.notify();
-    }
-
-    /// The shell's sidebar was hidden or shown. With it hidden, a page's left corners meet the canvas's
-    /// rounded edge; with it shown they meet the sidebar and stay square.
-    pub(crate) fn set_sidebar_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
-        self.sidebar_hidden = hidden;
-        for sample in self.samples.values() {
-            if let Sample::Surface(page) = sample {
-                page.update(cx, |page, cx| page.set_left_rounded(hidden, cx));
-            }
-        }
     }
 
     pub(crate) fn sync_theme(&mut self, mode: ThemeMode, cx: &mut Context<Self>) {
@@ -321,8 +221,7 @@ impl Render for Workshop {
 #[cfg(all(test, feature = "test-support"))]
 mod tests {
     use super::*;
-    use gpui::{Focusable, TestAppContext};
-    use xgpui_luma::controls::button::ButtonEvent;
+    use gpui::TestAppContext;
 
     #[test]
     fn workshop_catalog_has_unique_routes() {
@@ -391,19 +290,15 @@ mod tests {
         cx.update(|_, cx| {
             let workshop = view.read(cx);
             assert_eq!(workshop.selected, START_CONTROL);
-            let start = workshop.navigation.iter().find(|n| n.id == START_CONTROL).unwrap();
-            assert_eq!(workshop.controls_sidebar.first(), Some(&start.button), "it heads the Luma controls");
+            let [controls, other, colors] = navigation();
+            assert_eq!(controls[0].0, START_CONTROL);
             assert_eq!(workshop.page_look.mode(), ThemeMode::Light);
-            assert_eq!(workshop.color_sidebar.len(), 7);
-            assert_eq!(workshop.other_sidebar.len(), 1, "the prototype");
-            assert_eq!(workshop.controls_sidebar.len() + 8, workshop.navigation.len());
+            assert_eq!((controls.len(), other.len(), colors.len()), (45, 1, 7));
         });
         let first = cx.update(|_, cx| view.read(cx).samples[START_CONTROL].view().entity_id());
         for group in COMPONENT_CATALOG {
             for entry in group.entries {
-                let button = cx
-                    .update(|_, cx| view.read(cx).navigation.iter().find(|n| n.id == entry.id).unwrap().button.clone());
-                button.update(cx, |_, cx| cx.emit(ButtonEvent::Activate));
+                view.update(cx, |workshop, cx| workshop.select(entry.id, cx));
                 cx.run_until_parked();
                 cx.update(|_, cx| {
                     let workshop = view.read(cx);
@@ -414,7 +309,6 @@ mod tests {
                         "{} has a sample unless the SDK lacks the control",
                         entry.id
                     );
-                    assert_eq!(workshop.navigation.iter().filter(|n| n.selected.load(Ordering::Relaxed)).count(), 1);
                 });
             }
         }
@@ -463,61 +357,6 @@ mod tests {
         cx.run_until_parked();
         assert!(cx.debug_bounds("workshop-sdk-unavailable").is_some());
         cx.update(|_, cx| assert!(!view.read(cx).samples.contains_key("split-view-inset")));
-    }
-
-    struct NavigationHost {
-        workshop: Entity<Workshop>,
-    }
-    impl Render for NavigationHost {
-        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            div()
-                .size_full()
-                .flex()
-                .child(
-                    div()
-                        .w(px(260.))
-                        .child(div().flex().flex_col().children(self.workshop.read(cx).controls_sidebar.clone()))
-                        .child(div().flex().flex_col().children(self.workshop.read(cx).other_sidebar.clone()))
-                        .child(div().flex().flex_col().children(self.workshop.read(cx).color_sidebar.clone())),
-                )
-                .child(div().flex_1().child(self.workshop.clone()))
-        }
-    }
-
-    #[test]
-    fn workshop_links_support_keyboard_activation() {
-        let mut app = TestAppContext::single();
-        app.update(|cx| xgpui_luma::init(cx).unwrap());
-        let (host, cx) = app.add_window_view(|window, cx| {
-            window.activate_window();
-            NavigationHost { workshop: cx.new(|cx| Workshop::new(crate::theme::default_look(), cx)) }
-        });
-        cx.update(|_, cx| xgpui_luma::key_handling::bind_default_control_keys(cx));
-        cx.run_until_parked();
-        // No group folders: the controls are one flat list, labels aligned with the color controls'.
-        assert!(cx.debug_bounds("nav-folder-Command-closed").is_none(), "no group accordion");
-        let field_label = cx.debug_bounds("workshop-label-color-field").unwrap();
-        for (label_id, row_id) in [
-            ("workshop-label-color-arc", "workshop-color-arc"),
-            ("workshop-label-color-ring", "workshop-color-ring"),
-            ("workshop-label-color-slider", "workshop-color-slider"),
-            ("workshop-label-color-multi-mixer", "workshop-color-multi-mixer"),
-            ("workshop-label-button", "workshop-button"),
-        ] {
-            let label = cx.debug_bounds(label_id).unwrap();
-            let row = cx.debug_bounds(row_id).unwrap();
-            assert!((label.left() - field_label.left()).abs() < px(1.));
-            assert!(label.left() - row.left() < px(16.), "control label must sit at row start");
-        }
-        let view = cx.update(|_, cx| host.read(cx).workshop.clone());
-        let button =
-            cx.update(|_, cx| view.read(cx).navigation.iter().find(|n| n.id == "color-slider").unwrap().button.clone());
-        cx.update(|window, cx| button.read(cx).focus_handle(cx).focus(window, cx));
-        cx.run_until_parked();
-        assert!(cx.debug_bounds("workshop-color-slider").is_some());
-        cx.simulate_keystrokes("enter");
-        cx.run_until_parked();
-        cx.update(|_, cx| assert_eq!(view.read(cx).selected, "color-slider"));
     }
 }
 

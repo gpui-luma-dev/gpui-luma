@@ -47,9 +47,6 @@ const LOWER_HEIGHT: f32 = 300.;
 const MIN_STAGE_HEIGHT: f32 = 160.;
 /// The lower panel never gets shorter than this, so the state picker stays on screen.
 const MIN_LOWER_HEIGHT: f32 = 240.;
-/// The workshop canvas's inner corner radius (`CANVAS_RADIUS` less its border); the pane's outer
-/// corners match it so nothing square shows past the rounded canvas.
-const CANVAS_INNER_RADIUS: f32 = 9.;
 const STRIP_LABEL_WIDTH: f32 = 96.;
 /// The stage zoom's range and step: actual size up to ten times.
 const ZOOM_RANGE: std::ops::Range<f32> = 1.0..10.0;
@@ -268,9 +265,6 @@ pub(super) struct SurfacePage {
     side: Entity<ControlSide>,
     inspector: Entity<LssInspector>,
     split: Entity<ResizablePanels>,
-    /// Whether the left corners are rounded: the shell's sidebar is hidden, so the pane meets the
-    /// canvas's rounded left edge.
-    left_rounded: bool,
 }
 
 /// The `.lss` file a control's rules come from, e.g. `radio.lss`.
@@ -379,12 +373,7 @@ impl SurfacePage {
             )
             .panel(ResizablePanelSpec::new_render(move || column.clone()).weight(1.).min(px(MIN_INSPECTOR_WIDTH)))
             .spawn(cx);
-        Self { look, theme, control, title, side, inspector, split, left_rounded: false }
-    }
-
-    pub(super) fn set_left_rounded(&mut self, rounded: bool, cx: &mut Context<Self>) {
-        self.left_rounded = rounded;
-        cx.notify();
+        Self { look, theme, control, title, side, inspector, split }
     }
 
     pub(super) fn sync_look(&mut self, look: Arc<Look>, cx: &mut Context<Self>) {
@@ -447,9 +436,6 @@ impl Render for SurfacePage {
             .id("workshop-surface-pane")
             .debug_selector(|| "workshop-surface-pane".into())
             .size_full()
-            .rounded_tr(px(CANVAS_INNER_RADIUS))
-            .rounded_br(px(CANVAS_INNER_RADIUS))
-            .when(self.left_rounded, |d| d.rounded_tl(px(CANVAS_INNER_RADIUS)).rounded_bl(px(CANVAS_INNER_RADIUS)))
             .bg(chrome.content_background)
             .text_color(chrome.body_text)
             .typography_style(pane_type::body(&self.look))
@@ -2644,17 +2630,6 @@ mod tests {
         cx.run_until_parked();
         let states = cx.debug_bounds("workshop-surface-states").expect("state picker");
         assert!(f32::from(states.size.height) <= MIN_LOWER_HEIGHT, "state picker is {:?}", states.size.height);
-    }
-
-    #[test]
-    fn checkbox_pane_rounds_its_left_corners_only_while_the_sidebar_is_hidden() {
-        let mut app = TestAppContext::single();
-        let (workshop, pane, cx) = open(&mut app);
-        assert!(!cx.update(|_, cx| pane.read(cx).left_rounded), "sidebar shown: square");
-        workshop.update(cx, |v, cx| v.set_sidebar_hidden(true, cx));
-        assert!(cx.update(|_, cx| pane.read(cx).left_rounded), "sidebar hidden: rounded");
-        workshop.update(cx, |v, cx| v.set_sidebar_hidden(false, cx));
-        assert!(!cx.update(|_, cx| pane.read(cx).left_rounded), "sidebar shown again: square");
     }
 
     #[test]

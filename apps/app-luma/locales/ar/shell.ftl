@@ -17,6 +17,10 @@ heading-luma-controls = عناصر تحكم LUMA
 heading-other-controls = عناصر تحكم أخرى
 heading-color-controls = عناصر الألوان في LUMA
 
+titlebar-minimize = تصغير
+titlebar-maximize = تكبير
+titlebar-restore = استعادة
+titlebar-close = إغلاق
 titlebar-toggle-sidebar = إظهار الشريط الجانبي أو إخفاؤه
 titlebar-toggle-theme = التبديل بين السمة الفاتحة والداكنة
 titlebar-toggle-language = تبديل اللغة

@@ -17,6 +17,10 @@ heading-luma-controls = LUMA CONTROLS
 heading-other-controls = OTHER CONTROLS
 heading-color-controls = LUMA COLOR CONTROLS
 
+titlebar-minimize = Minimize
+titlebar-maximize = Maximize
+titlebar-restore = Restore
+titlebar-close = Close
 titlebar-toggle-sidebar = Toggle sidebar
 titlebar-toggle-theme = Toggle light or dark theme
 titlebar-toggle-language = Switch language

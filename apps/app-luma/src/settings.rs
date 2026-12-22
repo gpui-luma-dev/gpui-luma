@@ -2,10 +2,7 @@
 //! grouped under a section title. Every row here changes something the app really does.
 use std::sync::Arc;
 
-use gpui::{
-    AnyElement, Context, Div, Entity, IntoElement, ParentElement, Render, Styled, WeakEntity, Window, div, prelude::*,
-    px,
-};
+use gpui::{Context, Div, Entity, IntoElement, ParentElement, Render, Styled, WeakEntity, Window, div, prelude::*, px};
 use xgpui_luma::controls::button::Button;
 use xgpui_luma::controls::control_group::{ControlGroup, ControlGroupEvent, ControlGroupItem};
 use xgpui_luma::controls::selector::{Selector, SelectorBuilder, SelectorItem};
@@ -480,65 +477,48 @@ impl Render for SettingsScreen {
             // A custom accent shows its value; the chip opens the picker again.
             .children(self.accent_custom.then(|| self.chip(Field::Accent)))
             .child(div().w(px(150.)).child(self.accent.clone()));
-        div().id("settings-scroll").size_full().overflow_y_scroll().child(
-            div()
-                .w_full()
-                .max_w(px(760.))
-                .mx_auto()
-                .p(px(look.space(32.)))
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .pb(px(look.space(12.)))
-                        .border_b_1()
-                        .border_color(look.chrome().border)
-                        .child(TextRole::Title.apply(look, div()).child(label(msg_settings_section_visual))),
-                )
-                .child(self.row(msg_settings_color_mode, msg_settings_color_mode_desc, cards))
-                .child(self.with_popup(self.row(msg_settings_accent, msg_settings_accent_desc, accent), Field::Accent))
-                .child(self.with_popup(
-                    self.row(msg_settings_background, msg_settings_background_desc, self.chip(Field::Background)),
-                    Field::Background,
-                ))
-                .child(self.with_popup(
-                    self.row(msg_settings_foreground, msg_settings_foreground_desc, self.chip(Field::Foreground)),
-                    Field::Foreground,
-                ))
-                .child(self.row(msg_settings_font, msg_settings_font_desc, div().w(px(180.)).child(self.font.clone())))
-                .child(self.row(msg_settings_size, msg_settings_size_desc, self.size.clone()))
-                .child(self.row(msg_settings_language, msg_settings_language_desc, self.language.clone()))
-                .child(div().flex().justify_end().pt(px(look.space(16.))).child(self.reset.clone())),
-        )
+        div()
+            .debug_selector(|| "visual-style".into())
+            .id("settings-scroll")
+            .size_full()
+            .overflow_y_scroll()
+            .child(
+                div()
+                    .w_full()
+                    .max_w(px(760.))
+                    .mx_auto()
+                    .p(px(look.space(32.)))
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .pb(px(look.space(12.)))
+                            .border_b_1()
+                            .border_color(look.chrome().border)
+                            .child(TextRole::Title.apply(look, div()).child(label(msg_settings_section_visual))),
+                    )
+                    .child(self.row(msg_settings_color_mode, msg_settings_color_mode_desc, cards))
+                    .child(
+                        self.with_popup(self.row(msg_settings_accent, msg_settings_accent_desc, accent), Field::Accent),
+                    )
+                    .child(self.with_popup(
+                        self.row(msg_settings_background, msg_settings_background_desc, self.chip(Field::Background)),
+                        Field::Background,
+                    ))
+                    .child(self.with_popup(
+                        self.row(msg_settings_foreground, msg_settings_foreground_desc, self.chip(Field::Foreground)),
+                        Field::Foreground,
+                    ))
+                    .child(self.row(
+                        msg_settings_font,
+                        msg_settings_font_desc,
+                        div().w(px(180.)).child(self.font.clone()),
+                    ))
+                    .child(self.row(msg_settings_size, msg_settings_size_desc, self.size.clone()))
+                    .child(self.row(msg_settings_language, msg_settings_language_desc, self.language.clone()))
+                    .child(div().flex().justify_end().pt(px(look.space(16.))).child(self.reset.clone())),
+            )
     }
-}
-
-/// The settings destination's sidebar: its sections.
-pub(crate) fn sidebar(look: &Look) -> AnyElement {
-    div()
-        .id("settings-sidebar")
-        .size_full()
-        .p(px(8.))
-        .text_color(look.chrome().body_text)
-        .child(
-            div()
-                .px_2()
-                .py_2()
-                .text_size(px(12.))
-                .text_color(look.chrome().muted_text)
-                .child(label(msg_heading_settings)),
-        )
-        .child(
-            div()
-                .h(px(32.))
-                .px_3()
-                .flex()
-                .items_center()
-                .rounded(px(6.))
-                .bg(look.interaction_colors().selected)
-                .child(label(msg_settings_section_visual)),
-        )
-        .into_any_element()
 }
 
 #[cfg(all(test, feature = "test-support"))]

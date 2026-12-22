@@ -1,0 +1,104 @@
+use crate::language::{text, messages::*};
+use super::*;
+use gpui::TestAppContext;
+use xgpui_luma_l10n::{self as l10n, L10nExt};
+
+fn open(app: &mut TestAppContext) -> (Entity<LumaApp>, &mut gpui::VisualTestContext) {
+    app.update(|cx| {
+        xgpui_luma::init(cx).unwrap();
+        xgpui_luma::key_handling::bind_default_control_keys(cx);
+        crate::language::install_messages(cx).unwrap();
+    });
+    let (view, cx) = app.add_window_view(|window, cx| {
+        window.activate_window();
+        LumaApp::new(window, cx)
+    });
+    cx.run_until_parked();
+    (view, cx)
+}
+
+fn click(cx: &mut gpui::VisualTestContext, selector: &'static str) {
+    let row = cx.debug_bounds(selector).unwrap_or_else(|| panic!("missing {selector}"));
+    cx.simulate_click(row.center(), Default::default());
+    cx.run_until_parked();
+}
+
+#[test]
+fn sections_share_one_sidebar_and_settings_opens_visual_style() {
+    let mut app = TestAppContext::single();
+    let (view, cx) = open(&mut app);
+    let workspace = cx.debug_bounds("shell-workspace").unwrap();
+    assert_eq!(workspace.left(), SIDEBAR_WIDTH);
+    click(cx, "sidebar-row-control-button");
+    cx.update(|_, cx| assert_eq!(view.read(cx).page, Page::Control("button")));
+    click(cx, "sidebar-row-controls");
+    click(cx, "sidebar-row-custom");
+    click(cx, "sidebar-row-custom-1");
+    cx.update(|_, cx| assert_eq!(view.read(cx).page, Page::Custom(1)));
+    click(cx, "sidebar-row-color");
+    click(cx, "sidebar-row-composition-picker");
+    cx.update(|_, cx| assert_eq!(view.read(cx).page, Page::Composition("picker")));
+    click(cx, "sidebar-row-settings");
+    assert!(cx.debug_bounds("visual-style").is_some());
+    assert_eq!(cx.debug_bounds("shell-workspace").unwrap(), workspace);
+    click(cx, "sidebar-row-controls");
+    click(cx, "sidebar-row-control-accordion");
+    cx.update(|_, cx| assert_eq!(view.read(cx).page, Page::Control("accordion")));
+}
+
+#[test]
+fn sidebar_preview_dismisses_on_exit_or_selection_and_can_be_pinned() {
+    let mut app = TestAppContext::single();
+    let (_, cx) = open(&mut app);
+    let toggle = cx.debug_bounds("shell-toggle-sidebar").unwrap().center();
+    let outside = cx.debug_bounds("shell-workspace").unwrap().center();
+    click(cx, "shell-toggle-sidebar");
+    for action in ["exit", "select", "pin"] {
+        assert_eq!(cx.debug_bounds("shell-workspace").unwrap().left(), px(0.));
+        cx.simulate_mouse_move(outside, None, Default::default());
+        cx.simulate_mouse_move(toggle, None, Default::default());
+        cx.run_until_parked();
+        assert_eq!(cx.debug_bounds("shell-workspace").unwrap().left(), SIDEBAR_WIDTH);
+        match action {
+            "select" => click(cx, "sidebar-row-settings"),
+            "pin" => click(cx, "shell-toggle-sidebar"),
+            _ => {}
+        }
+        cx.simulate_mouse_move(outside, None, Default::default());
+        cx.run_until_parked();
+    }
+    assert_eq!(cx.debug_bounds("shell-workspace").unwrap().left(), SIDEBAR_WIDTH);
+    assert!(cx.debug_bounds("visual-style").is_some());
+}
+
+#[test]
+fn sidebar_switches_pages_by_keyboard_and_follows_the_locale() {
+    let mut app = TestAppContext::single();
+    let (view, cx) = open(&mut app);
+    click(cx, "sidebar-row-control-button");
+    cx.simulate_keystrokes("down enter");
+    cx.run_until_parked();
+    cx.update(|_, cx| assert_ne!(view.read(cx).page, Page::Control("button")));
+    cx.simulate_keystrokes("up enter");
+    cx.run_until_parked();
+    cx.update(|_, cx| assert_eq!(view.read(cx).page, Page::Control("button")));
+    cx.update(|_, cx| {
+        let label = text(msg_nav_control_workshop);
+        assert_eq!(label.resolve(cx).as_ref(), "Controls");
+        assert!(l10n::set_locale("ar".parse().unwrap(), cx));
+        assert_eq!(label.resolve(cx).as_ref(), cx.tr_message(msg_nav_control_workshop()).as_ref());
+        assert_ne!(label.resolve(cx).as_ref(), "Controls");
+    });
+    cx.run_until_parked();
+
+    // The title bar's toggle goes round the languages.
+    cx.update(|_, cx| {
+        let code = text(msg_titlebar_language_code);
+        assert_eq!(code.resolve(cx).as_ref(), "AR");
+        for next in ["HE", "FR", "中", "DE", "EN", "AR"] {
+            crate::language::toggle_language(cx);
+            assert_eq!(code.resolve(cx).as_ref(), next);
+        }
+    });
+    cx.run_until_parked();
+}

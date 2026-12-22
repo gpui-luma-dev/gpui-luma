@@ -17,7 +17,7 @@ custom_controls/
       backdrop.rs                  the dot grid and oval glow behind the page
       gallery.rs                   lays the cards out and tracks the active one
       sample.rs                    `Sample` and `Rung`, what a sample hands the gallery
-  mod.rs                        the destination: its pages, sidebar and name lookup
+  mod.rs                        the gallery pages and their sidebar labels
 ```
 
 A dev looking for the Range slider opens `samples/slider/range/`. Everything specific to it is in
@@ -68,4 +68,4 @@ knob stays opaque.
 just app-luma
 ```
 
-Open Custom Control Examples in the rail, then pick a page in the sidebar.
+Expand **Custom** in the sidebar and choose a page. Collapse **Controls** to bring **Custom** into view.
