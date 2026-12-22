@@ -33,6 +33,5 @@ settings-foreground = 前景
 settings-foreground-desc = 选择主要文字颜色
 settings-font = 字体
 settings-font-desc = 设置菜单和控件的字体
-settings-font-system = 系统
 settings-reset = 恢复默认设置
 settings-accent-custom = 自定义

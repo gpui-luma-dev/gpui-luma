@@ -60,7 +60,7 @@ const ACCENTS: [(&str, MessageFn, u32); 9] = [
     ("white", msg_settings_accent_white, 0xffffff),
 ];
 
-/// Font families offered for interface text; "system" keeps the platform font.
+/// Font families offered for interface text besides the default, IBM Plex Sans.
 const FONTS: [(&str, &str); 5] = [
     ("helvetica", "Helvetica Neue"),
     ("avenir", "Avenir Next"),
@@ -86,7 +86,7 @@ fn accent_id(accent: Option<Hsla>, custom: bool) -> &'static str {
 
 fn font_id(font: Option<String>) -> &'static str {
     font.and_then(|family| FONTS.iter().find(|(_, name)| *name == family).map(|(id, _)| *id))
-        .unwrap_or("system")
+        .unwrap_or("default")
 }
 
 fn scale_id(scale: Scale) -> String {
@@ -201,7 +201,7 @@ impl SettingsScreen {
             })
             .spawn(cx);
 
-        let mut font_items = vec![SelectorItem::new("system").label(language::text(msg_settings_font_system))];
+        let mut font_items = vec![SelectorItem::new("default").label("IBM Plex Sans")];
         font_items.extend(FONTS.map(|(id, name)| SelectorItem::new(id).label(name)));
         let font = SelectorBuilder::new("settings-font")
             .template(look.selector_template())

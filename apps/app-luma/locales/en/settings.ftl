@@ -33,6 +33,5 @@ settings-foreground = Foreground
 settings-foreground-desc = Choose the main text color
 settings-font = Font
 settings-font-desc = Set the font for menus and controls
-settings-font-system = System
 settings-reset = Reset to default
 settings-accent-custom = Custom

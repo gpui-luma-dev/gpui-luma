@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use xgpui_parley::parley::{
     FontContext,
-    fontique::{Blob, FallbackKey, Script},
+    fontique::{Blob, FallbackKey, FontInfoOverride, Script},
 };
 
 const FONTS: [&[u8]; 6] = [
@@ -37,6 +37,13 @@ pub(crate) fn parley_text_system() -> anyhow::Result<Arc<xgpui_parley::ParleyTex
                 .collect::<Vec<_>>(),
         );
     }
+    // The SDK theme and the app ask for "System UI", which names no installed font: GPUI would fall back to
+    // the platform's (Helvetica on macOS). Register Plex Sans under that name too, so every platform draws the
+    // same face, the one the Arabic and Hebrew faces are drawn to match.
+    fonts.collection.register_fonts(
+        Blob::new(Arc::new(FONTS[0].to_vec())),
+        Some(FontInfoOverride { family_name: Some("System UI"), ..FontInfoOverride::default() }),
+    );
     // The system's own face for these scripts would otherwise win the script fallback. IBM Plex Sans Arabic and
     // Hebrew are drawn to sit beside IBM Plex Sans at the same size.
     for ScriptFaces { script, faces } in SCRIPT_FACES {
@@ -44,4 +51,22 @@ pub(crate) fn parley_text_system() -> anyhow::Result<Arc<xgpui_parley::ParleyTex
         fonts.collection.set_fallbacks(FallbackKey::new(Script::from_bytes(script), None), list);
     }
     Ok(Arc::new(xgpui_parley::ParleyTextSystem::new(fonts, "IBM Plex Sans")?))
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{FontRun, PlatformTextSystem, font, px};
+
+    /// The SDK theme and the app ask for "System UI"; no installed font has that name, so without the alias
+    /// GPUI falls back to whatever the platform has (Helvetica on macOS).
+    #[test]
+    fn system_ui_is_plex_sans() {
+        let system = super::parley_text_system().unwrap();
+        let text = "Sphinx of black quartz, judge my vow";
+        let width = |family: &'static str| {
+            let font_id = system.font_id(&font(family)).unwrap_or_else(|error| panic!("{family}: {error}"));
+            system.layout_line(text, px(100.), &[FontRun { len: text.len(), font_id }]).width
+        };
+        assert_eq!(width("System UI"), width("IBM Plex Sans"));
+    }
 }

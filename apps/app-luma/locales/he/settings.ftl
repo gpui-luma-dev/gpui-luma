@@ -33,6 +33,5 @@ settings-foreground = חזית
 settings-foreground-desc = בחירת צבע הטקסט הראשי
 settings-font = גופן
 settings-font-desc = קביעת הגופן של תפריטים ופקדים
-settings-font-system = מערכת
 settings-reset = איפוס לברירת מחדל
 settings-accent-custom = מותאם אישית

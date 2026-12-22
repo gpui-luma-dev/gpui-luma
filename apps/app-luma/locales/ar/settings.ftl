@@ -33,6 +33,5 @@ settings-foreground = لون الواجهة الأمامي
 settings-foreground-desc = اختر لون النص الرئيسي
 settings-font = الخط
 settings-font-desc = حدد الخط للقوائم وعناصر التحكم
-settings-font-system = النظام
 settings-reset = إعادة التعيين إلى الافتراضي
 settings-accent-custom = مخصص

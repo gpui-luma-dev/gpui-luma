@@ -33,6 +33,5 @@ settings-foreground = Vordergrund
 settings-foreground-desc = Haupttextfarbe wählen
 settings-font = Schriftart
 settings-font-desc = Schriftart für Menüs und Steuerelemente festlegen
-settings-font-system = System
 settings-reset = Auf Standard zurücksetzen
 settings-accent-custom = Benutzerdefiniert

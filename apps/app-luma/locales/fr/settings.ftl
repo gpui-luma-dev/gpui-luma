@@ -33,6 +33,5 @@ settings-foreground = Premier plan
 settings-foreground-desc = Choisir la couleur du texte principal
 settings-font = Police
 settings-font-desc = Définir la police des menus et des contrôles
-settings-font-system = Système
 settings-reset = Rétablir les valeurs par défaut
 settings-accent-custom = Personnalisé
