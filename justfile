@@ -60,10 +60,6 @@ shell-vscode *args:
 shell-2026 *args:
     {{ app-run }} -p luma-shell-2026 "${app_args[@]}"
 
-# Run photolab, the GPU photo develop prototype.
-photolab *args:
-    {{ app-run }} -p luma-photolab "${app_args[@]}"
-
 # --- Profiling ---
 
 # Run Luma Studio with the macOS Metal HUD enabled.
@@ -124,7 +120,7 @@ workspace-clippy *args:
 
 # Build all native app binaries without launching them.
 apps-build *args:
-    cargo build {{ run-options }} --bins -p luma-studio -p luma-radix-studio -p luma-plot-viz -p luma-neumorphic-demo -p luma-shell-detached -p luma-shell-split-titlebar -p luma-shell-vscode -p luma-shell-2026 -p luma-photolab -p luma-sdk-perf -p xgpui-lab --features luma-sdk-perf/native "$@"
+    cargo build {{ run-options }} --bins -p luma-studio -p luma-radix-studio -p luma-plot-viz -p luma-neumorphic-demo -p luma-shell-detached -p luma-shell-split-titlebar -p luma-shell-vscode -p luma-shell-2026 -p luma-sdk-perf -p xgpui-lab --features luma-sdk-perf/native "$@"
 
 # --- Formatting ---
 
