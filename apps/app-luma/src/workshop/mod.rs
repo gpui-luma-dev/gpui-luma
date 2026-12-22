@@ -124,6 +124,9 @@ pub(crate) struct Workshop {
     sidebar_hidden: bool,
 }
 
+/// The control shown at startup: the first of the Luma controls in the sidebar.
+const START_CONTROL: &str = "accordion";
+
 impl Workshop {
     pub(crate) fn new(shell_look: Arc<Look>, cx: &mut Context<Self>) -> Self {
         language::install_messages(cx).expect("validated messages");
@@ -137,7 +140,7 @@ impl Workshop {
                 let id = entry.id;
                 let label = entry.label;
                 let title = entry.title;
-                let selected = Arc::new(AtomicBool::new(id == "color-field"));
+                let selected = Arc::new(AtomicBool::new(id == START_CONTROL));
                 let paint_selected = selected.clone();
                 let row_look = shell_look.clone();
                 let label_look = shell_look.clone();
@@ -197,14 +200,14 @@ impl Workshop {
             controls_sidebar,
             other_sidebar,
             color_sidebar,
-            selected: "color-field",
+            selected: START_CONTROL,
             navigation,
             samples: HashMap::new(),
             shell_look,
             page_look,
             sidebar_hidden: false,
         };
-        this.select("color-field", cx);
+        this.select(START_CONTROL, cx);
         this
     }
 
@@ -387,13 +390,15 @@ mod tests {
         let (view, cx) = app.add_window_view(|_, cx| Workshop::new(crate::theme::default_look(), cx));
         cx.update(|_, cx| {
             let workshop = view.read(cx);
-            assert_eq!(workshop.selected, "color-field");
+            assert_eq!(workshop.selected, START_CONTROL);
+            let start = workshop.navigation.iter().find(|n| n.id == START_CONTROL).unwrap();
+            assert_eq!(workshop.controls_sidebar.first(), Some(&start.button), "it heads the Luma controls");
             assert_eq!(workshop.page_look.mode(), ThemeMode::Light);
             assert_eq!(workshop.color_sidebar.len(), 7);
             assert_eq!(workshop.other_sidebar.len(), 1, "the prototype");
             assert_eq!(workshop.controls_sidebar.len() + 8, workshop.navigation.len());
         });
-        let field = cx.update(|_, cx| view.read(cx).samples["color-field"].view().entity_id());
+        let first = cx.update(|_, cx| view.read(cx).samples[START_CONTROL].view().entity_id());
         for group in COMPONENT_CATALOG {
             for entry in group.entries {
                 let button = cx
@@ -414,7 +419,7 @@ mod tests {
             }
         }
         view.update(cx, |v, cx| {
-            v.select("color-field", cx);
+            v.select(START_CONTROL, cx);
             v.sync_theme(ThemeMode::Dark, cx);
             assert_eq!(v.page_look.mode(), ThemeMode::Light);
             v.sync_theme(ThemeMode::Light, cx);
@@ -422,7 +427,7 @@ mod tests {
         cx.update(|_, cx| {
             assert_eq!(view.read(cx).page_look.mode(), ThemeMode::Light);
             assert_eq!(view.read(cx).samples.len(), 52);
-            assert_eq!(view.read(cx).samples["color-field"].view().entity_id(), field);
+            assert_eq!(view.read(cx).samples[START_CONTROL].view().entity_id(), first);
             assert_eq!(view.read(cx).shell_look.mode(), ThemeMode::Light);
         });
     }
