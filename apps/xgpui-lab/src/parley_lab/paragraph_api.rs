@@ -114,7 +114,8 @@ impl ParagraphApiPage {
             .horizontal()
             .single_required()
             .items(SAMPLES.map(|(label, _)| label).iter().enumerate().map(|(index, label)| {
-                xgpui_luma::controls::control_group::ControlGroupItem::new(index.to_string()).label(*label)
+                xgpui_luma::controls::control_group::ControlGroupItem::new(index.to_string())
+                    .label(crate::language::ui(*label))
             }))
             .selected_ids([(0).to_string()])
             .spawn(cx);
@@ -135,7 +136,8 @@ impl ParagraphApiPage {
             .horizontal()
             .single_required()
             .items(DIRECTIONS.map(|(label, _)| label).iter().enumerate().map(|(index, label)| {
-                xgpui_luma::controls::control_group::ControlGroupItem::new(index.to_string()).label(*label)
+                xgpui_luma::controls::control_group::ControlGroupItem::new(index.to_string())
+                    .label(crate::language::ui(*label))
             }))
             .selected_ids([(0).to_string()])
             .spawn(cx);
@@ -156,7 +158,8 @@ impl ParagraphApiPage {
             .horizontal()
             .single_required()
             .items(WIDTHS.iter().enumerate().map(|(index, label)| {
-                xgpui_luma::controls::control_group::ControlGroupItem::new(index.to_string()).label(*label)
+                xgpui_luma::controls::control_group::ControlGroupItem::new(index.to_string())
+                    .label(crate::language::ui(*label))
             }))
             .selected_ids([(0).to_string()])
             .spawn(cx);
@@ -336,9 +339,9 @@ impl Render for ParagraphApiPage {
                 "Running on the native text backend. Paragraphs use the native fallback; mixed text has no full paragraph bidi reordering."
             })
             .caption(format!("{backend} backend · paragraph_support(): {support:?} · {support_note}"))
-            .control(labeled_control(&self.look, div().flex().items_center().gap_2().child("Sample").child(self.sample_choice.clone())))
-            .control(labeled_control(&self.look, div().flex().items_center().gap_2().child("Direction").child(self.direction_choice.clone())))
-            .control(labeled_control(&self.look, div().flex().items_center().gap_2().child("Width").child(self.width_choice.clone())));
+            .control(labeled_control(&self.look, div().flex().items_center().gap_2().child(crate::language::display("Sample")).child(self.sample_choice.clone())))
+            .control(labeled_control(&self.look, div().flex().items_center().gap_2().child(crate::language::display("Direction")).child(self.direction_choice.clone())))
+            .control(labeled_control(&self.look, div().flex().items_center().gap_2().child(crate::language::display("Width")).child(self.width_choice.clone())));
 
         let readout = match self.lay_out(window) {
             Err(error) => {

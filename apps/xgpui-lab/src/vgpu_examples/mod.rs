@@ -7,10 +7,11 @@
 //!
 //! Lifecycle: the worker starts in `enter` and is dropped in `leave`, so nothing renders while a
 //! page is hidden. Dropping the command sender stops the thread, which releases its buffers.
+use crate::language::LabLabel as _;
 use crate::lab_controls::{Choice, labels};
 use crate::screen::{ComparePane, Hero, LabCard, LabScreen};
 use lucide_svg_static::Icon;
-use xgpui_luma::{controls::switch::Switch, prelude::HasPresenter};
+use xgpui_luma::{controls::switch::Switch};
 use xgpui_luma_look_radix::{self as radix, Badge, BadgeVariant};
 use anyhow::{Context as _, Result};
 use futures::{
@@ -916,7 +917,7 @@ impl Page {
         );
         let fit_switch = radix::Switch::new("vgpu-fit-workspace")
             .look(&look)
-            .label("Fit to workspace")
+            .lab_label("Fit to workspace")
             .checked(false)
             .on_value_changed(cx, |this: &mut Self, fit, cx| {
                 // The next frame tells the engine, which keeps running.

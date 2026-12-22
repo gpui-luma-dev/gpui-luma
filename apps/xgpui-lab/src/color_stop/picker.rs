@@ -43,6 +43,7 @@ pub(crate) struct InlineColorPicker {
     sync: ColorCompositionSync,
     field: Entity<ColorFieldState>,
     hue_slider: Entity<SliderControl>,
+    show_alpha: bool,
     alpha_slider: Entity<SliderControl>,
     alpha_domain: Arc<ColorSliderDomainRenderer>,
     _subscriptions: Vec<Subscription>,
@@ -61,6 +62,11 @@ impl InlineColorPicker {
         let id = id.into();
         let radius = px(look.radii().small);
         cx.new(|cx| Self::new(id, radius, color, gamut, cx))
+    }
+
+    pub(crate) fn set_show_alpha(&mut self, show: bool, cx: &mut Context<Self>) {
+        self.show_alpha = show;
+        cx.notify();
     }
 
     fn new(id: SharedString, radius: gpui::Pixels, color: ColorValue, gamut: RgbSpace, cx: &mut Context<Self>) -> Self {
@@ -131,6 +137,7 @@ impl InlineColorPicker {
             sync: ColorCompositionSync::new(),
             field,
             hue_slider,
+            show_alpha: true,
             alpha_slider,
             alpha_domain,
             _subscriptions: subscriptions,
@@ -192,7 +199,7 @@ impl Render for InlineColorPicker {
             .gap(px(10.0))
             .child(div().w_full().h(px(FIELD_HEIGHT)).child(self.field.clone()))
             .child(div().w_full().child(self.hue_slider.clone()))
-            .child(div().w_full().child(self.alpha_slider.clone()))
+            .when(self.show_alpha, |root| root.child(div().w_full().child(self.alpha_slider.clone())))
     }
 }
 

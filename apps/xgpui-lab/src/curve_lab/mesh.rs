@@ -1,6 +1,7 @@
 //! Mesh Lattice: a 3 × 4 Hermite mesh gradient (`xgpui_shader::MeshGradient`) under its exact
 //! curved wireframe from `xgpui_curve::mesh::MeshLattice`, with node dragging and cursor-exact wire
 //! dragging. Ported from `xgpui-ext-lab`'s curve lab (`mesh.rs`).
+use crate::language::LabLabel as _;
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 use gpui::{
@@ -14,7 +15,6 @@ use xgpui_curve::{
     mesh::{Axis, MeshControl, MeshLattice, Tangent},
 };
 use xgpui_luma::controls::{button::Button, switch::Switch};
-use xgpui_luma::prelude::HasPresenter as _;
 use xgpui_luma_look_radix::{self as radix, Look};
 use xgpui_shader::{ControlPoint, MeshGradient, MeshGrid};
 
@@ -305,7 +305,7 @@ impl Controls {
         });
         let tangents = radix::Switch::new("mesh-tangents")
             .look(look)
-            .label("Show tangents")
+            .lab_label("Show tangents")
             .checked(false)
             .on_value_changed(cx, |lab: &mut MeshLab, on, cx| {
                 lab.tangents = on;
@@ -316,7 +316,7 @@ impl Controls {
             radix::Button::new(format!("mesh-{id}"))
                 .look(look)
                 .outline()
-                .label(label)
+                .lab_label(label)
                 .on_activate(cx, move |lab: &mut MeshLab, cx| {
                     action(lab);
                     cx.notify();

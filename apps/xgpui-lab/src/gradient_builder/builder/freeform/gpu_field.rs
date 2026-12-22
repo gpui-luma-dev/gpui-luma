@@ -30,9 +30,11 @@ impl Renderer {
 pub(in super::super) fn renderer_items() -> Vec<xgpui_luma::controls::selector::SelectorItem> {
     use xgpui_luma::controls::selector::SelectorItem;
     vec![
-        SelectorItem::new("cpu").label("CPU"),
-        SelectorItem::new("wgpu").label("wgpu interop"),
-        SelectorItem::new("metal").label("Metal (macOS)").enabled(cfg!(target_os = "macos")),
+        SelectorItem::new("cpu").label(crate::language::ui("CPU")),
+        SelectorItem::new("wgpu").label(crate::language::ui("wgpu interop")),
+        SelectorItem::new("metal")
+            .label(crate::language::ui("Metal (macOS)"))
+            .enabled(cfg!(target_os = "macos")),
     ]
 }
 #[derive(Default)]
@@ -101,7 +103,10 @@ impl Cache {
         #[cfg(not(target_os = "macos"))]
         {
             let _ = (field, wide);
-            div().p_3().child("Native Metal is available only on macOS.").into_any_element()
+            div()
+                .p_3()
+                .child(crate::language::display("Native Metal is available only on macOS."))
+                .into_any_element()
         }
     }
 }

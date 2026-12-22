@@ -4,6 +4,7 @@ mod input;
 #[path = "paragraph/labels.rs"]
 mod labels;
 
+use crate::language::LabLabel as _;
 use anyhow::{Result, ensure};
 use crate::screen::{Hero, LabScreen, PanelShell, properties, labeled_control, text as label_text, TextRole};
 use super::palette;
@@ -163,7 +164,6 @@ impl ParagraphLab {
         look: Arc<xgpui_luma_look_radix::Look>,
         cx: &mut Context<Self>,
     ) -> Self {
-        use xgpui_luma::prelude::HasPresenter;
         let sample_choice = crate::lab_controls::Choice::new(
             "text-paragraph-sample",
             "Sample",
@@ -219,7 +219,7 @@ impl ParagraphLab {
             xgpui_luma_look_radix::Button::new("paragraph-control-width")
                 .look(look.as_ref())
                 .outline()
-                .label("Narrow / Wide")
+                .lab_label("Narrow / Wide")
                 .on_activate(cx, |this: &mut Self, cx| {
                     this.wide = !this.wide;
                     this.geometry = None;

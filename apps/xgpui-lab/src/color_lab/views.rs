@@ -196,7 +196,7 @@ impl ColorPage {
 
     /// `Soft` for a positive state, `Outline` otherwise.
     fn badge(&self, label: &'static str, positive: bool) -> Badge {
-        Badge::new(&self.look, label).variant(if positive {
+        Badge::new(&self.look, crate::language::ui(label)).variant(if positive {
             BadgeVariant::Soft
         } else {
             BadgeVariant::Outline

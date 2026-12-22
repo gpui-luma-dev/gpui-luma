@@ -2,6 +2,7 @@
 //! tests use too, so the painted and the pickable area can be compared under caps, joins, dashes,
 //! variable width and a nonuniform scale. Ported from `xgpui-ext-lab`'s curve lab
 //! (`stroke_pick.rs`).
+use crate::language::LabLabel as _;
 use std::sync::Arc;
 
 use gpui::{Bounds, Context, IntoElement, MouseMoveEvent, Pixels, Point, Render, Window, canvas, div, prelude::*, px, rgb};
@@ -13,7 +14,6 @@ use xgpui_curve::{
     stroke::{Cap, Join, StrokeFootprint, StrokeProfile, StrokeSpace, StrokeStyle},
 };
 use xgpui_luma::controls::switch::Switch;
-use xgpui_luma::prelude::HasPresenter as _;
 use xgpui_luma_look_radix::{self as radix, Look};
 
 use super::{
@@ -171,7 +171,7 @@ impl Controls {
         let mut switch = |id: &str, label: &str, on: bool, set: fn(&mut Options, bool)| {
             radix::Switch::new(format!("stroke-pick-{id}"))
                 .look(look)
-                .label(label)
+                .lab_label(label)
                 .checked(on)
                 .on_value_changed(cx, move |lab: &mut StrokePickLab, on, cx| {
                     set(&mut lab.options, on);

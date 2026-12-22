@@ -48,7 +48,7 @@ pub(super) fn control_label_sized(look: &Look, label: &'static str, text_size: T
         .font_weight(FontWeight::MEDIUM)
         .text_color(look.chrome().muted_text)
         .whitespace_nowrap()
-        .child(label)
+        .child(crate::language::display(label))
         .into_any_element()
 }
 

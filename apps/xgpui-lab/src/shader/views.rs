@@ -6,7 +6,10 @@ impl Render for ShaderPage {
     fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_choices(_cx);
         if self.requires_sdr() && window.color_status().effective() != gpui::WindowColorMode::Default {
-            return div().p_4().child("Preparing SDR presentation for captured effects…").into_any_element();
+            return div()
+                .p_4()
+                .child(crate::language::display("Preparing SDR presentation for captured effects…"))
+                .into_any_element();
         }
         if self.active_tab == "Brushes" {
             return gallery::gallery(self, _cx).into_any_element();

@@ -35,7 +35,7 @@ use xgpui_luma_look_radix as radix;
 
 use crate::theme::Look;
 
-use picker::{InlineColorPicker, InlineColorPickerEvent};
+pub(crate) use picker::{InlineColorPicker, InlineColorPickerEvent};
 pub(crate) use template::{
     ColorStopRenderModel, ColorStopTemplate, ColorStopTemplateHandlers, DEFAULT_LINE_HEIGHT,
     default_color_stop_template, make_color_stop_template,
@@ -156,7 +156,7 @@ impl ColorStop {
                 .size(radix::ButtonSize::One)
                 .radius(radix::Radius::Medium)
                 .spawn(cx)
-                .tooltip(Tooltip::new("Remove color"), cx);
+                .tooltip(Tooltip::new(crate::language::ui("Remove color")), cx);
             subscriptions.push(cx.subscribe(&button, |_, _, event: &ButtonEvent, cx| {
                 if matches!(event, ButtonEvent::Activate) {
                     cx.emit(ColorStopEvent::RemoveRequested);

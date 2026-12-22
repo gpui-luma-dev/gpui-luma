@@ -31,7 +31,7 @@ pub(super) fn compact_slider_row(
                 .flex_shrink_0()
                 .typography_style(style)
                 .text_color(chrome.muted_text)
-                .child(label),
+                .child(crate::language::display(label)),
         )
         .child(div().flex_1().min_w_0().child(slider))
         .child(
@@ -268,7 +268,7 @@ impl Render for GradientBuilder {
                                 .bg(chrome.panel_background)
                                 .text_color(chrome.body_text)
                                 .text_size(px(11.))
-                                .child(native_label),
+                                .child(crate::language::display(native_label)),
                         )
                     })
                     .child(
@@ -420,7 +420,9 @@ impl Render for GradientBuilder {
                                         .bg(chrome.panel_background)
                                         .text_color(chrome.body_text)
                                         .text_size(px(11.))
-                                        .child(format!("{half_label} · raster {raster_ms:.1} ms")),
+                                        .child(crate::language::display(format!(
+                                            "{half_label} · raster {raster_ms:.1} ms"
+                                        ))),
                                 )
                             })
                             .child(

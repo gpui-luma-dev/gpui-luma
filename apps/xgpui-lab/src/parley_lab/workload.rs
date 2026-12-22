@@ -1,4 +1,5 @@
 //! A virtualized list using ordinary GPUI text layout and atlas rendering.
+use crate::language::LabLabel as _;
 use gpui::{
     Context, Font, FontWeight, FrameDurationSnapshot, Render, ScrollStrategy, SharedString, StyledText, TextRun,
     TextSystem, UniformListScrollHandle, Window, WindowTextSystem, div, prelude::*, px, rgb, uniform_list,
@@ -97,7 +98,6 @@ pub struct ScrollLab {
 
 impl ScrollLab {
     pub fn init_controls(&mut self, look: std::sync::Arc<xgpui_luma_look_radix::Look>, cx: &mut Context<Self>) {
-        use xgpui_luma::prelude::HasPresenter;
         self.look = look.clone();
         self.controls = ["Run 600 frames", "Pause", "Size 18 / 24", "Weight 400 / 900"]
             .into_iter()
@@ -106,7 +106,7 @@ impl ScrollLab {
                 xgpui_luma_look_radix::Button::new(format!("scroll-{id}"))
                     .look(look.as_ref())
                     .outline()
-                    .label(label)
+                    .lab_label(label)
                     .on_activate(cx, move |this: &mut Self, cx| {
                         if id == 0 {
                             this.pending_start = true;
@@ -349,7 +349,9 @@ impl Render for ScrollLab {
                 self.seen.iter().filter(|v| **v).count(),
                 memory(self.rss_now)
             ))
-            .child("Draw = full CPU view; submit interval includes pacing. GPU memory/time not measured.")
+            .child(crate::language::display(
+                "Draw = full CPU view; submit interval includes pacing. GPU memory/time not measured.",
+            ))
             .child(list)
             .into_any_element()
     }

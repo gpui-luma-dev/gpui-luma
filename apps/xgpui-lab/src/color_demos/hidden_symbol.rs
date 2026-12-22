@@ -1,4 +1,5 @@
 //! Gamut-reveal demonstration using the shared lab page and SDK controls.
+use crate::language::LabLabel as _;
 use std::sync::Arc;
 use gpui::{prelude::*, *};
 use xgpui_luma::{controls::button::Button, prelude::HasPresenter, vstack, hstack};
@@ -27,7 +28,7 @@ impl HiddenSymbolLab {
         let attribution = radix::Button::new("hidden-symbol-reference")
             .look(&look)
             .outline()
-            .label("WebKit reference ↗")
+            .lab_label("WebKit reference ↗")
             .on_activate(cx, |_: &mut Self, cx| cx.open_url("https://webkit.org/blog-files/color-gamut/"))
             .spawn(cx);
         let thumbnails = VIEWS

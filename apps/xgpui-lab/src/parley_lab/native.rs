@@ -1,4 +1,5 @@
 //! Separate native diagnostic process: every glyph uses GPUI's actual text atlas.
+use crate::language::LabLabel as _;
 use super::*;
 use std::borrow::Cow;
 
@@ -122,7 +123,7 @@ impl NativeText {
                 radix::Button::new(format!("native-text-{id}"))
                     .look(look.as_ref())
                     .outline()
-                    .label(label)
+                    .lab_label(label)
                     .on_activate(cx, move |this: &mut Self, cx| this.show(id, cx))
                     .spawn(cx)
             })
@@ -174,7 +175,10 @@ impl Render for NativeText {
             .font_family("IBM Plex Sans")
             .bg(self.look.chrome().content_background)
             .text_color(self.look.chrome().body_text)
-            .child(format!("{} backend · real GPUI shaping / glyph atlas · independent process", self.backend))
+            .child(crate::language::display(format!(
+                "{} backend · real GPUI shaping / glyph atlas · independent process",
+                self.backend
+            )))
             .child(div().flex().gap_3().children(self.buttons.clone()));
         match self.active {
             1 => root = root.child(div().flex_1().min_h_0().child(self.paragraph.clone())),

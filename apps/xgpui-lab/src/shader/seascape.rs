@@ -1,4 +1,5 @@
 //! App-side host for TDM's Seascape. The adapted WGSL retains CC BY-NC-SA 3.0.
+use crate::language::LabLabel as _;
 use super::*;
 use crate::screen::Number;
 use crate::screen::{ComparePane, Hero, LabScreen, PanelShell, ParametersPanel, properties};
@@ -161,7 +162,7 @@ impl SeaPane {
                 radix::Button::new(format!("seascape-action-{i}"))
                     .look(look.as_ref())
                     .outline()
-                    .label(*label)
+                    .lab_label(*label)
                     .on_activate(cx, move |this: &mut Self, cx| {
                         match i {
                             0 => {
@@ -190,7 +191,7 @@ impl SeaPane {
             .map(|(i, label)| {
                 radix::Switch::new(format!("seascape-switch-{i}"))
                     .look(&look)
-                    .label(label)
+                    .lab_label(label)
                     .checked(i == 2)
                     .on_value_changed(cx, move |this: &mut Self, on, cx| {
                         match i {

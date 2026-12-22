@@ -141,7 +141,7 @@ impl LinearPage {
         .detach();
         let background_switch = radix::Switch::new("gradient-cpu-background")
             .look(look)
-            .label("Background thread")
+            .lab_label("Background thread")
             .checked(false)
             .enabled(false)
             .on_value_changed(cx, |this: &mut GradientBuilder, on, cx| {
@@ -151,7 +151,7 @@ impl LinearPage {
             .spawn(cx);
         let compare_switch = radix::Switch::new("gradient-compare-native")
             .look(look)
-            .label("Compare with native")
+            .lab_label("Compare with native")
             .checked(false)
             .enabled(false)
             .on_value_changed(cx, |this: &mut GradientBuilder, on, cx| {

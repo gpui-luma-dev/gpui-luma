@@ -1,6 +1,7 @@
 //! Lab page: Parley text fields and text areas, on five screens. In the
 //! standalone Parley window each screen is one of the window's own tabs; in
 //! XGPUI Lab's "Text Field" tab a tab bar on the page chooses them.
+use crate::language::LabLabel as _;
 use std::sync::Arc;
 
 use gpui::{Context, Entity, Font, FontFallbacks, Render, Window, div, prelude::*, px};
@@ -8,7 +9,6 @@ use xgpui_luma::controls::{
     button as radix_button,
     tabs::{Tabs, TabsItem},
 };
-use xgpui_luma::prelude::HasPresenter;
 use xgpui_luma_look_radix::{self as radix, Look};
 
 use super::{ParleyTextField, ParleyTextFieldEvent};
@@ -164,8 +164,8 @@ impl TextFieldPage {
                     .font(font())
                     .full_width(true)
                     .value(*value)
-                    .placeholder(*placeholder)
-                    .aria_label(label)
+                    .placeholder(crate::language::ui(*placeholder))
+                    .aria_label(crate::language::ui(label))
                     .enabled(index != DISABLED)
                     .invert_colors(invert_colors)
                     .on_event(cx, move |this: &mut Self, event, cx| {
@@ -196,7 +196,7 @@ impl TextFieldPage {
         let toggle = radix::Button::new("parley-text-field-toggle-enabled")
             .look(look.as_ref())
             .outline()
-            .label("Enable / disable")
+            .lab_label("Enable / disable")
             .on_activate(cx, |this: &mut Self, cx| {
                 let field = this.fields[DISABLED].clone();
                 field.update(cx, |field, cx| field.set_enabled(!field.is_enabled(), cx));
@@ -206,7 +206,7 @@ impl TextFieldPage {
             radix::Tabs::new("parley-text-field-screens")
                 .look(look.as_ref())
                 .line()
-                .items(Screen::ALL.iter().map(|(_, id, label)| TabsItem::new(*id).label(*label)))
+                .items(Screen::ALL.iter().map(|(_, id, label)| TabsItem::new(*id).label(crate::language::ui(*label))))
                 .active(Screen::ALL[0].1)
                 .on_selection_changed(cx, |this: &mut Self, id, _, cx| {
                     this.screen = Screen::from_id(id);

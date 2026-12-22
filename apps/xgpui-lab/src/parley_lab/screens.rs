@@ -76,7 +76,7 @@ impl ParleyPage {
                                 div()
                                     .text_size(px(self.font_size))
                                     .font(row.font.clone())
-                                    .child(format!("Native reference: {}", row.text)),
+                                    .child(crate::language::display(format!("Native reference: {}", row.text))),
                             );
                     }
                     if index != first {

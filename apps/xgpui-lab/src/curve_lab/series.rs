@@ -1,6 +1,7 @@
 //! Series Curves: every `xgpui_curve::series` curve on the same samples, with an optional missing
 //! sample, area fills and viewport clipping, then the closed curves on a radar outline. Ported
 //! from `xgpui-ext-lab`'s curve lab (`series.rs`).
+use crate::language::LabLabel as _;
 use std::{
     f64::consts::{FRAC_PI_2, TAU},
     sync::Arc,
@@ -12,7 +13,6 @@ use xgpui_curve::{
     series::{Baseline, ClosedCurve, SeriesCurve, series_area, series_path, series_path_clipped, series_path_closed},
 };
 use xgpui_luma::controls::switch::Switch;
-use xgpui_luma::prelude::HasPresenter as _;
 use xgpui_luma_look_radix::{self as radix, Look};
 
 use super::{
@@ -167,7 +167,7 @@ impl Controls {
         let mut switch = |id: &str, label: &str, on: bool, set: fn(&mut Options, bool)| {
             radix::Switch::new(format!("series-{id}"))
                 .look(look)
-                .label(label)
+                .lab_label(label)
                 .checked(on)
                 .on_value_changed(cx, move |lab: &mut SeriesLab, on, cx| {
                     set(&mut lab.options, on);

@@ -149,7 +149,7 @@ impl TextRole {
 
 /// A text element in the given role.
 pub(crate) fn text(look: &Look, role: TextRole, content: impl Into<SharedString>) -> Div {
-    role.apply(look, div()).child(content.into())
+    role.apply(look, div()).child(crate::language::display(content))
 }
 
 /// Key/value pairs: keys in `Label` (UI, muted), values in `Value` (mono). An empty key shows the value alone.

@@ -171,7 +171,7 @@ impl FreeformPage {
         .detach();
         let compare_switch = radix::Switch::new("freeform-compare-cpu")
             .look(look)
-            .label("Compare with CPU raster")
+            .lab_label("Compare with CPU raster")
             .checked(false)
             .enabled(false)
             .on_value_changed(cx, |this: &mut GradientBuilder, on, cx| {

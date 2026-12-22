@@ -109,7 +109,13 @@ pub(super) fn preview_notice(text: impl Into<gpui::SharedString>) -> AnyElement 
         .px(gpui::px(32.))
         .pt(gpui::px(48.))
         .pb(gpui::px(16.))
-        .child(div().max_w(gpui::px(420.)).text_center().text_size(gpui::px(13.)).child(text.into()))
+        .child(
+            div()
+                .max_w(gpui::px(420.))
+                .text_center()
+                .text_size(gpui::px(13.))
+                .child(crate::language::display(text)),
+        )
         .into_any_element()
 }
 

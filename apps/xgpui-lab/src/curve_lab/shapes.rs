@@ -1,6 +1,7 @@
 //! Shapes & Strokes: squircle corner smoothing against circular corners, padded arc sectors with
 //! analytic hit testing, and freehand drawing fitted with Schneider's algorithm and outlined as a
 //! tapered stroke. Ported from `xgpui-ext-lab`'s curve lab (`shapes.rs`).
+use crate::language::LabLabel as _;
 use std::{f64::consts::TAU, sync::Arc};
 
 use gpui::{
@@ -16,7 +17,6 @@ use xgpui_curve::{
     svg_path,
 };
 use xgpui_luma::controls::button::Button;
-use xgpui_luma::prelude::HasPresenter as _;
 use xgpui_luma_look_radix::{self as radix, Look};
 
 use super::{
@@ -180,7 +180,7 @@ impl Controls {
             radix::Button::new(format!("shapes-{id}"))
                 .look(look)
                 .outline()
-                .label(label)
+                .lab_label(label)
                 .on_activate(cx, move |lab: &mut ShapesLab, cx| {
                     action(lab);
                     cx.notify();

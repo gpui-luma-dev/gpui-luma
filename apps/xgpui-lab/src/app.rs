@@ -2,33 +2,24 @@ pub(crate) mod navigation_regression;
 use gpui::{Context, Entity, FocusHandle, Render, Window, div, prelude::*, px};
 use xgpui_luma_color::style::{ColorControlTheme, set_active_color_control_theme};
 use xgpui_luma::focus::LumaFocusScopeExt;
-use xgpui_luma::theme::ThemeMode;
+use xgpui_luma::theme::{LumaThemeSyncExt, ThemeMode};
 use xgpui_luma_look_radix::Look;
 use crate::theme::ColorVizLookExt;
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
+use std::{collections::HashMap, sync::Arc, time::Duration};
+use gpui::Pixels;
+use xgpui_luma::motion::{Easing, Transition};
+use xgpui_luma::controls::sidebar::SidebarControl;
+use xgpui_luma::controls::resizable_panels::{
+    PanelHideMode, ResizablePanelSpec, ResizablePanels, ResizablePanelsEvent, ResizeCollapseBehavior,
+    ResizeCollapseDirection, ResizeCollapseMode, ResizeHandleVisibility,
 };
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
-use xgpui_luma::controls::{
-    resizable_panels::{
-        ResizablePanels, ResizablePanelSpec, ResizablePanelsEvent, ResizeHandleVisibility, ResizeCollapseBehavior,
-        ResizeCollapseMode, ResizeCollapseDirection, PanelHideMode,
-    },
-    accordion::{Accordion, AccordionContent, AccordionItem, AccordionTrigger},
-};
-use xgpui_luma::controls::resizable_panels::ResizablePanelsEventExt;
-
 use crate::mini_app::{ColorOverride, Definition, Group, Mounted, Presentation, Services, Workspace};
 #[cfg(all(test, feature = "test-support"))]
 use crate::shader::ShaderLab;
 
-pub(crate) mod nav_accordion;
-mod nav_section;
-use nav_section::{NavSection, NavigationEntry};
-mod shell_style;
+mod navigation;
 mod titlebar;
-use shell_style::*;
+const SIDEBAR_WIDTH: Pixels = px(340.);
 pub(crate) use titlebar::{TestWindow, open_shell, open_shell_test_window};
 
 /// Every mini app the shell hosts, in navigation order. Adding a mini app is one line here; its
@@ -120,45 +111,28 @@ impl Route {
     }
 }
 
-/// Stands in for the content area until the first page is mounted.
-struct Blank;
-
-impl Render for Blank {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-    }
-}
-
 pub struct XgpuiLabApp {
-    rail_navigation: Entity<xgpui_luma::controls::sidebar::SidebarControl>,
     focus_scope: FocusHandle,
     look: Arc<Look>,
-    nav_look: Arc<Look>,
-    navigation: Vec<NavigationEntry>,
-    /// Each section's lazily built buttons, so tests and the shell can force them.
-    #[cfg_attr(not(all(test, feature = "test-support")), allow(dead_code))]
-    sections: Vec<(Workspace, Entity<NavSection>)>,
+    toolbar: titlebar::Toolbar,
+    sidebar: Entity<SidebarControl>,
     panels: Entity<ResizablePanels>,
-    rail: Entity<xgpui_luma::controls::frame::FrameControl>,
-    sidebar_width: gpui::Pixels,
-    body_origin: gpui::Pixels,
-    _activation_subscription: gpui::Subscription,
-    content: Rc<RefCell<gpui::AnyView>>,
-    active_page: &'static str,
+    sidebar_width: Pixels,
+    expanded_width: Pixels,
+    preview: bool,
+    /// Settings has no mini app.
+    active: Option<Route>,
+    pub(crate) settings: Option<Entity<crate::settings::SettingsScreen>>,
+    ui_scale: u32,
     /// Mini apps built so far, keyed by workspace. A workspace is built on its first visit and
     /// then retained, with its state, for the life of the window.
     mounted: HashMap<Workspace, Box<dyn Mounted>>,
     p3_error: Option<String>,
-    active: Workspace,
     color: ColorOverride,
     /// Whether the window is opted into three-finger zoom (see `Presentation::three_finger_zoom`).
     three_finger_zoom: bool,
     presentation_pending: bool,
     hide_nav_pending: bool,
-}
-
-fn explorer_heading(label: &'static str, look: &Look) -> impl IntoElement {
-    div().px_2().py_3().text_size(px(11.)).text_color(look.chrome().muted_text).child(label)
 }
 
 impl XgpuiLabApp {
@@ -169,156 +143,133 @@ impl XgpuiLabApp {
 
     /// Start on the page, theme and navigation state the command line asked for (see `launch.rs`).
     pub fn with_launch(launch: &crate::launch::LaunchOptions, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        crate::language::install_messages(cx).expect("validated lab messages");
         let p3_error = window.set_color_mode(gpui::WindowColorMode::WideGamutSdr).err().map(|error| error.to_string());
         let focus_scope = cx.focus_handle();
-        let activation_subscription = cx.observe_window_activation(window, |_, _, cx| cx.notify());
+
         let look = crate::theme::default_look();
         let start = launch.start();
         let hide_nav = launch.hide_nav;
         if let Some(theme) = launch.theme {
             look.set_mode(theme);
         }
-        let start_workspace = start.workspace;
-        let nav_look = look.clone();
         sync_color_control_theme(&look);
-        let mut navigation = Vec::new();
-        let mut sections = Vec::new();
-        let mut items = Vec::new();
-        let mut extension_items = Vec::new();
-        for app in REGISTRY {
-            let (workspace, label, entries) = (app.id, app.label, app.pages);
-            let rows: Vec<NavigationEntry> = entries
-                .iter()
-                .map(|&(page, _)| NavigationEntry {
-                    workspace,
-                    page,
-                    selected: Arc::new(AtomicBool::new(workspace == start.workspace && page == start.page)),
-                    button: Rc::default(),
-                })
-                .collect();
-            // The section builds its buttons when it is first shown, not at launch.
-            let shell = cx.weak_entity();
-            let section = cx.new(|_| NavSection::new(workspace, label, entries, &rows, shell, nav_look.clone()));
-            navigation.extend(rows);
-            sections.push((workspace, section.clone()));
-            let list = match app.group {
-                Group::Lab => &mut items,
-                Group::Extension => &mut extension_items,
-            };
-            list.push(
-                AccordionItem::new(
-                    label,
-                    AccordionTrigger::new(label),
-                    AccordionContent::custom(move |_, _| section.clone().into_any_element()),
-                )
-                .expanded(workspace == start_workspace),
-            );
-        }
-        // Radix size 1 is the compact navigation size.
-        let nav_size_look = nav_look.with_size(xgpui_luma_look_radix::RadixSize::One);
-        let make_accordion = |id, items, cx: &mut Context<Self>| -> Accordion {
-            xgpui_luma_look_radix::accordion_builder(&nav_size_look, id)
-                .template(nav_accordion::template(&nav_size_look))
-                .multiple()
-                .collapsible(true)
-                .item_dividers(false)
-                .content_padding_y(4.)
-                .items(items)
-                .spawn(cx)
+        let mut this = Self {
+            focus_scope,
+            toolbar: titlebar::Toolbar::new(&look, cx),
+            sidebar: navigation::sidebar(&look, start, cx),
+            panels: Self::panels(&look, cx),
+            look,
+            mounted: HashMap::new(),
+            p3_error,
+            active: None,
+            settings: None,
+            ui_scale: 100,
+            color: ColorOverride::default(),
+            three_finger_zoom: false,
+            presentation_pending: false,
+            hide_nav_pending: hide_nav,
+            sidebar_width: SIDEBAR_WIDTH,
+            expanded_width: SIDEBAR_WIDTH,
+            preview: false,
         };
-        let accordion = make_accordion("lab-explorer", items, cx);
-        let extension_accordion = make_accordion("xgpui-lab-explorer", extension_items, cx);
-        let content: Rc<RefCell<gpui::AnyView>> = Rc::new(RefCell::new(cx.new(|_| Blank).into()));
-        let content_view = content.clone();
-        let sidebar_look = nav_look.clone();
-        let content_look = look.clone();
-        let panels = xgpui_luma_look_radix::resizable_panels_builder(
-            // Radix size 1: the compact handle, matching the former SDK builder default.
+        this.activate(start.workspace, start.page, cx);
+        this
+    }
+
+    fn panels(look: &Look, cx: &mut Context<Self>) -> Entity<ResizablePanels> {
+        let shell = cx.weak_entity();
+        let navigation = ResizablePanelSpec::new_render_with(move |cx| {
+            // Slide the rows with the seam instead of reflowing them during collapse.
+            let Some(app) = shell.upgrade() else { return div() };
+            let app = app.read(cx);
+            let width = app.expanded_width;
+            div().relative().size_full().bg(app.look.chrome().panel_background).child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .right_0()
+                    .size_full()
+                    .when(!cx.has_active_drag(), |row| row.min_w(width))
+                    .pt(app.toolbar.inset())
+                    .px_2()
+                    .pb_2()
+                    .child(app.sidebar.clone()),
+            )
+        })
+        .size(SIDEBAR_WIDTH)
+        .min(px(220.))
+        .max(px(480.));
+        let shell = cx.weak_entity();
+        let workspace = ResizablePanelSpec::new_render_with(move |cx| {
+            let Some(shell) = shell.upgrade() else { return div() };
+            let app = shell.read(cx);
+            let workspace = div().debug_selector(|| "lab-workspace".into()).size_full().pt(app.toolbar.inset());
+            if let Some(page) = app.active_app() {
+                workspace.child(page.view())
+            } else {
+                workspace.children(app.settings.clone())
+            }
+        })
+        .min(px(380.));
+        xgpui_luma_look_radix::resizable_panels_builder(
             &look.with_size(xgpui_luma_look_radix::RadixSize::One),
-            "shell-2026-panels",
+            "lab-panels",
         )
-        // The shell's rail and sidebar background are anchored to the left edge.
         .layout_direction(xgpui_luma::infra::popup_placement::LayoutDirection::LeftToRight)
         .show_border(false)
-        .motion_enabled(true)
+        .motion(|motion| motion.extent = Transition::timed(Duration::from_millis(260), Easing::InOutCubic))
         .handle_visibility(ResizeHandleVisibility::Hover)
         .double_click_collapse(Some(ResizeCollapseBehavior::new(
             ResizeCollapseMode::Completely,
             ResizeCollapseDirection::Left,
         )))
-        .panel(
-            ResizablePanelSpec::new_render(move || {
-                div()
-                    .id("lab-explorer-scroll")
-                    .size_full()
-                    .overflow_y_scroll()
-                    .p(px(8.))
-                    .text_color(sidebar_look.chrome().body_text)
-                    .child(explorer_heading("LAB EXPLORER", &sidebar_look))
-                    .child(accordion.clone())
-                    .child(explorer_heading("XGPUI LAB EXPLORER", &sidebar_look))
-                    .child(extension_accordion.clone())
-                    .into_any_element()
-            })
-            .size(INITIAL_SIDEBAR_WIDTH)
-            .min(MIN_SIDEBAR_WIDTH)
-            .max(MAX_SIDEBAR_WIDTH),
-        )
-        .panel(
-            ResizablePanelSpec::new_render(move || {
-                div()
-                    .debug_selector(|| "shell-2026-workspace".into())
-                    .size_full()
-                    .min_w_0()
-                    .bg(content_look.chrome().content_background)
-                    .child(content_view.borrow().clone())
-            })
-            .weight(1.)
-            .min(MIN_WORKSPACE_WIDTH),
-        )
-        .spawn(cx);
-        let (rail, rail_navigation) = spawn_rail(&nav_look, cx);
-        panels.clone().on_event(cx, |this: &mut Self, event, cx| {
-            if let ResizablePanelsEvent::SizesChanged { sizes_px } = event
-                && let Some(width) = sizes_px.first()
-            {
-                this.sidebar_width = px(*width);
-                cx.notify();
+        .panels([navigation, workspace])
+        .on_event(cx, |app, event, cx| {
+            match event {
+                ResizablePanelsEvent::SizesChanged { sizes_px } => {
+                    app.sidebar_width = px(sizes_px[0]);
+                    if std::mem::take(&mut app.hide_nav_pending) {
+                        app.panels.update(cx, |panels, cx| panels.hide_panel(0, PanelHideMode::Completely, cx));
+                    }
+                }
+                ResizablePanelsEvent::ResizeEnded { sizes_px } if sizes_px[0] > 0. => {
+                    app.expanded_width = px(sizes_px[0])
+                }
+                ResizablePanelsEvent::ResizeEnded { .. } => app.preview = false,
+                _ => return,
             }
-            // `--hide-nav`: hiding needs the measured width, which the first size event brings.
-            if matches!(event, ResizablePanelsEvent::SizesChanged { .. }) && std::mem::take(&mut this.hide_nav_pending)
-            {
-                this.panels.update(cx, |panels, cx| panels.hide_panel(0, PanelHideMode::Completely, cx));
-            }
-        });
-        let mut this = Self {
-            rail_navigation,
-            focus_scope,
-            look,
-            nav_look,
-            navigation,
-            sections,
-            mounted: HashMap::new(),
-            p3_error,
-            active: crate::gradient_builder::APP.id,
-            color: ColorOverride::default(),
-            three_finger_zoom: false,
-            presentation_pending: false,
-            hide_nav_pending: hide_nav,
-            panels,
-            rail,
-            sidebar_width: INITIAL_SIDEBAR_WIDTH,
-            body_origin: px(0.0),
-            _activation_subscription: activation_subscription,
-            content,
-            active_page: "gradients",
-        };
-        this.activate(start.workspace, start.page, cx);
-        this
+            cx.notify();
+        })
+        .spawn(cx)
     }
+
+    fn preview_sidebar(&mut self, cx: &mut Context<Self>) {
+        if self.sidebar_width == px(0.) {
+            self.preview = true;
+            self.panels.update(cx, |panels, cx| panels.show_panel(0, cx));
+        }
+    }
+
+    fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
+        if !std::mem::take(&mut self.preview) {
+            self.panels.update(cx, |panels, cx| panels.toggle_panel_hidden(0, PanelHideMode::Completely, cx));
+        }
+    }
+
+    fn dismiss_preview(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.preview) {
+            self.panels.update(cx, |panels, cx| panels.hide_panel(0, PanelHideMode::Completely, cx));
+        }
+    }
+
+    fn active_app(&self) -> Option<&dyn Mounted> {
+        self.mounted.get(&self.active?.workspace).map(Box::as_ref)
+    }
+
     #[cfg(all(test, feature = "test-support"))]
     pub(crate) fn route(&self) -> Route {
-        Route { workspace: self.active, page: self.active_page }
+        self.active.unwrap()
     }
     #[cfg(all(test, feature = "test-support"))]
     pub(crate) fn look_mode(&self) -> ThemeMode {
@@ -332,7 +283,7 @@ impl XgpuiLabApp {
     /// The index always stops the previous page before replacing its view,
     /// including navigation between pages within the same workspace.
     fn leave_active_demo(&mut self, cx: &mut Context<Self>) {
-        if let Some(app) = self.mounted.get(&self.active) {
+        if let Some(app) = self.active_app() {
             app.leave(cx);
         }
     }
@@ -349,69 +300,41 @@ impl XgpuiLabApp {
     }
 
     fn activate(&mut self, workspace: Workspace, page: &'static str, cx: &mut Context<Self>) {
+        self.show(Some(Route { workspace, page }), cx);
+    }
+
+    pub(crate) fn set_theme_mode(&mut self, mode: ThemeMode, cx: &mut Context<Self>) {
+        self.look.set_mode(mode);
+        self.refresh_theme(cx);
+    }
+
+    pub(crate) fn set_ui_scale(&mut self, percent: u32, cx: &mut Context<Self>) {
+        self.ui_scale = percent;
+        self.refresh_theme(cx);
+    }
+
+    pub(crate) fn refresh_theme(&mut self, cx: &mut Context<Self>) {
+        sync_color_control_theme(&self.look);
+        let template = navigation::sidebar_template(&self.look, self.ui_scale);
+        self.sidebar.update(cx, |sidebar, cx| sidebar.set_panel_template(template, cx));
+        cx.bump_luma_theme_revision();
+        self.panels.update(cx, |_, cx| cx.notify());
+        cx.notify();
+    }
+
+    fn show(&mut self, route: Option<Route>, cx: &mut Context<Self>) {
+        self.dismiss_preview(cx);
         self.leave_active_demo(cx);
-        self.rail_navigation.update(cx, |rail, cx| rail.set_selected_id("home", cx));
-        self.active = workspace;
-        self.active_page = page;
-        let app = self.mounted_app(workspace, page, cx);
-        app.enter(page, cx);
-        let view = app.view();
-        *self.content.borrow_mut() = view;
-        for entry in &self.navigation {
-            entry.selected.store(entry.workspace == workspace && entry.page == page, Ordering::Relaxed);
-            if let Some(button) = entry.button.get() {
-                button.update(cx, |_, cx| cx.notify());
-            }
+        self.active = route;
+        if let Some(Route { workspace, page }) = route {
+            self.mounted_app(workspace, page, cx).enter(page, cx);
+        } else if self.settings.is_none() {
+            let app = cx.weak_entity();
+            self.settings = Some(cx.new(|cx| crate::settings::SettingsScreen::new(self.look.clone(), app, cx)));
         }
         self.panels.update(cx, |_, cx| cx.notify());
         cx.notify();
     }
-}
-
-// Preserve shell-2026's complete destination rail and footer.
-fn spawn_rail(
-    look: &Look,
-    cx: &mut Context<XgpuiLabApp>,
-) -> (
-    Entity<xgpui_luma::controls::frame::FrameControl>,
-    Entity<xgpui_luma::controls::sidebar::SidebarControl>,
-) {
-    use xgpui_luma::controls::sidebar::*;
-    use lucide_svg_static::Icon;
-    let mut menu = SidebarMenuBuilder::new("shell-2026-destinations");
-    for (id, label, icon) in [
-        ("home", "Lab Explorer", Icon::House),
-        ("history", "History", Icon::Clock),
-        ("library", "Library", Icon::BookOpen),
-        ("gallery", "Gallery", Icon::Image),
-        ("activity", "Activity", Icon::AtSign),
-        ("more", "More", Icon::Ellipsis),
-    ] {
-        menu = menu.item(SidebarMenuItemBuilder::new(id, label).icon(icon).help(label));
-    }
-    let navigation = xgpui_luma_look_radix::sidebar_builder(look, "shell-2026-rail")
-        .selected_id("home")
-        .presentation(SidebarPresentation::Icons)
-        .motion_enabled(false)
-        .auto_hide_scrollbar(true)
-        .sidebar(
-            SidebarBuilder::new("shell-2026-rail-panel")
-                .content(SidebarContentBuilder::new().group(SidebarGroupBuilder::new().menu(menu)))
-                .footer(
-                    SidebarFooterBuilder::new()
-                        .child(SidebarMenuItemBuilder::new("help", "Help").icon(Icon::CircleQuestionMark))
-                        .child(SidebarMenuItemBuilder::new("profile", "Profile").icon(Icon::CircleUser)),
-                ),
-        )
-        .spawn(cx);
-    // shell-2026's transparent, square sidebar frame has an 8 px inset.
-    let frame = xgpui_luma::controls::frame::FrameBuilder::new("shell-2026-rail-frame")
-        .p(px(8.0))
-        .bg(gpui::transparent_black())
-        .rounded(px(0.0))
-        .child(navigation.clone())
-        .spawn(cx);
-    (frame, navigation)
 }
 
 fn sync_color_control_theme(look: &Look) {
@@ -428,7 +351,7 @@ impl Render for XgpuiLabApp {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         // The shell is the only code that changes the window's colour mode: it applies the visible
         // mini app's requirement and restores the user's negotiated mode when none applies.
-        let presentation = match self.mounted.get(&self.active) {
+        let presentation = match self.active_app() {
             Some(app) => app.presentation(_cx),
             None => Presentation::default(),
         };
@@ -446,73 +369,30 @@ impl Render for XgpuiLabApp {
             });
         }
         let chrome = self.look.chrome();
-        let sans_family = "System UI".to_string();
-
-        let app_entity = _cx.entity().downgrade();
-        let body = div()
-            .size_full()
-            .bg(shell_background(&self.look, _window.is_window_active()))
-            .relative()
-            .child(
-                gpui::canvas(
-                    move |bounds, _, cx| {
-                        let _ = app_entity.update(cx, |app, cx| {
-                            if app.body_origin != bounds.origin.x {
-                                app.body_origin = bounds.origin.x;
-                                cx.notify();
-                            }
-                        });
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .size_full(),
-            )
-            .flex()
-            .child(
-                div()
-                    .debug_selector(|| "shell-2026-rail-bounds".into())
-                    .w(RAIL_WIDTH)
-                    .flex_none()
-                    .h_full()
-                    .child(self.rail.clone()),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .mt(CANVAS_TOP_INSET)
-                    .mr(CANVAS_EDGE_INSET)
-                    .mb(CANVAS_EDGE_INSET)
-                    .relative()
-                    .rounded(CANVAS_RADIUS)
-                    .overflow_hidden()
-                    .border(CANVAS_BORDER)
-                    .border_color(canvas_border_color(&self.look))
-                    .bg(chrome.content_background)
-                    .child(
-                        div()
-                            .debug_selector(|| "shell-2026-sidebar-fill".into())
-                            .absolute()
-                            .top_0()
-                            .bottom_0()
-                            .left_0()
-                            .w(self.sidebar_width)
-                            .rounded_tl(CANVAS_RADIUS - CANVAS_BORDER)
-                            .rounded_bl(CANVAS_RADIUS - CANVAS_BORDER)
-                            .bg(self.nav_look.chrome().panel_background),
-                    )
-                    .child(div().relative().size_full().child(self.panels.clone())),
-            );
+        _window.set_rem_size(px(16. * self.ui_scale as f32 / 100.));
+        let title = self.toolbar.render(&self.look, _window, _cx);
         div()
+            .id("lab-shell")
+            .on_hover(_cx.listener(|app, hovered: &bool, _, cx| {
+                if !hovered {
+                    app.dismiss_preview(cx);
+                }
+            }))
+            .on_mouse_move(_cx.listener(|app, event: &gpui::MouseMoveEvent, _, cx| {
+                if event.position.x >= app.expanded_width {
+                    app.dismiss_preview(cx);
+                }
+            }))
             .luma_focus_scope(&self.focus_scope)
             .size_full()
-            .flex()
-            .flex_col()
-            .font_family(sans_family)
-            .bg(shell_background(&self.look, _window.is_window_active()))
+            .relative()
+            .font_family(self.look.typography().font.sans.family)
             .text_color(chrome.body_text)
-            .child(div().flex_1().min_h_0().child(body))
+            .bg(chrome.content_background)
+            .child(self.panels.clone())
+            .when_some(title, |root, title| {
+                root.child(div().absolute().top_0().left_0().w_full().h(titlebar::HEIGHT).child(title))
+            })
     }
 }
 
@@ -521,42 +401,15 @@ mod tests {
     use super::*;
     use gpui::TestAppContext;
 
-    #[test]
-    fn sidebar_buttons_are_built_only_for_sections_that_are_shown() {
-        let mut app = TestAppContext::single();
-        app.update(|cx| xgpui_luma::init(cx).unwrap());
-        let (view, cx) = app.add_window_view(XgpuiLabApp::new);
-        cx.run_until_parked();
-        let built = |workspace: Workspace, cx: &mut gpui::VisualTestContext| {
-            cx.update(|_, cx| {
-                let shell = view.read(cx);
-                let entries: Vec<_> = shell.navigation.iter().filter(|entry| entry.workspace == workspace).collect();
-                (entries.iter().filter(|entry| entry.button.get().is_some()).count(), entries.len())
-            })
-        };
-        let start = crate::color_gamut_page::APP.id;
-        let (built_start, total_start) = built(start, cx);
-        assert_eq!(built_start, total_start, "the section holding the start page is expanded and built");
-        let other = crate::shader::APP.id;
-        assert_eq!(built(other, cx).0, 0, "a collapsed section builds nothing at launch");
-        cx.update(|_, cx| drop(lazy_nav_button(&view, other, "Typography", cx)));
-        let (built_other, total_other) = built(other, cx);
-        assert_eq!(built_other, total_other, "opening a section builds all of its rows");
-    }
+    use std::{cell::RefCell, rc::Rc};
     #[test]
     fn sidebar_routes_duplicate_labels_and_retains_workspaces() {
         let mut app = TestAppContext::single();
         app.update(|cx| xgpui_luma::init(cx).expect("initialize SDK"));
         let (view, cx) = app.add_window_view(XgpuiLabApp::new);
         cx.run_until_parked();
-        cx.update(|_, cx| {
-            let shell = view.read(cx);
-            let color_pages: Vec<_> = shell
-                .navigation
-                .iter()
-                .filter(|entry| entry.workspace == crate::color_lab::APP.id)
-                .map(|entry| entry.page)
-                .collect();
+        {
+            let color_pages: Vec<_> = crate::color_lab::APP.pages.iter().map(|&(id, _)| id).collect();
             assert_eq!(
                 color_pages,
                 [
@@ -569,7 +422,7 @@ mod tests {
                     "Flowers Photo Comparison"
                 ]
             );
-        });
+        }
         let mut retained = std::collections::HashMap::new();
         for (workspace, page) in [
             (crate::compositions::APP.id, "harmonies"),
@@ -596,20 +449,17 @@ mod tests {
             (crate::gradient_builder::APP.id, "mesh"),
             (crate::color_gamut_page::APP.id, "Chromaticity & Gamut"),
         ] {
-            let button = cx.update(|_, cx| lazy_nav_button(&view, workspace, page, cx));
-            button.update(cx, |_, cx| cx.emit(xgpui_luma::controls::button::ButtonEvent::Activate));
+            cx.update(|_, cx| select_page(&view, workspace, page, cx));
             cx.run_until_parked();
             cx.update(|_, cx| {
                 let shell = view.read(cx);
-                assert_eq!((shell.active, shell.active_page), (workspace, page));
+                assert_eq!((shell.route().workspace, shell.route().page), (workspace, page));
                 let mounted = shell.mounted[&workspace].view().entity_id();
                 assert_eq!(*retained.entry(workspace).or_insert(mounted), mounted, "{workspace:?} keeps its mini app");
-                assert_eq!(shell.navigation.iter().filter(|entry| entry.selected.load(Ordering::Relaxed)).count(), 1);
             });
         }
     }
 
-    use super::titlebar::{CLOSED_TITLEBAR_WIDTH, titlebar_compartment_width};
     use gpui::{MouseButton, MouseDownEvent, VisualTestContext, point};
 
     fn shell_test_window(app: &TestAppContext) -> (Entity<XgpuiLabApp>, VisualTestContext) {
@@ -622,6 +472,7 @@ mod tests {
     ) -> (Entity<XgpuiLabApp>, VisualTestContext) {
         let (window, view) = app.update(|cx| {
             xgpui_luma::init(cx).unwrap();
+            xgpui_luma::key_handling::bind_default_control_keys(cx);
             super::titlebar::open_shell_window(cx, launch).unwrap()
         });
         let visual = VisualTestContext::from_window(window.into(), app);
@@ -630,32 +481,21 @@ mod tests {
     }
 
     fn assert_aligned(cx: &mut VisualTestContext) {
-        cx.run_until_parked();
-        let separator = cx.debug_bounds("shell-2026-separator").unwrap();
-        let title = cx.debug_bounds("lab-title-label").unwrap();
-        let toggle = cx.debug_bounds("shell-2026-toggle-sidebar").unwrap();
-        assert!((title.center().y - toggle.center().y).abs() <= px(1.0), "title {title:?}, toggle {toggle:?}");
-        let workspace = cx.debug_bounds("shell-2026-workspace").unwrap();
-        assert!(
-            (separator.origin.x - workspace.origin.x).abs() <= px(1.0),
-            "separator {separator:?}, workspace {workspace:?}"
-        );
-        assert_eq!(cx.debug_bounds("shell-2026-sidebar-fill").unwrap().right(), workspace.left());
-        assert!(separator.bottom() < workspace.top(), "the two separators must remain disconnected");
-        assert_eq!(cx.debug_bounds("shell-2026-rail-bounds").unwrap().size.width, RAIL_WIDTH);
-        assert_eq!(
-            cx.debug_bounds("shell-2026-rail-bounds").unwrap().top(),
-            cx.debug_bounds("shell-titlebar-bounds").unwrap().bottom()
-        );
+        let workspace = cx.debug_bounds("lab-workspace").unwrap();
+        let toggle = cx.debug_bounds("lab-toggle-sidebar").unwrap();
+        let theme = cx.debug_bounds("lab-theme").unwrap();
+        assert!(toggle.right() < workspace.left());
+        assert_eq!(toggle.center().y, theme.center().y);
+        assert!((theme.center().y - titlebar::HEIGHT / 2.).abs() <= px(0.5));
     }
 
     #[test]
-    fn rendered_separator_tracks_drag_and_restores_from_both_collapse_paths() {
+    fn sidebar_tracks_drag_and_restores_from_both_collapse_paths() {
         let app = TestAppContext::single();
         let (view, mut visual) = shell_test_window(&app);
         let cx = &mut visual;
         assert_aligned(cx);
-        let workspace = cx.debug_bounds("shell-2026-workspace").unwrap();
+        let workspace = cx.debug_bounds("lab-workspace").unwrap();
         let start = point(workspace.left(), workspace.top() + px(100.0));
         let end = start + point(px(60.0), px(0.0));
         cx.simulate_mouse_down(start, MouseButton::Left, Default::default());
@@ -664,7 +504,7 @@ mod tests {
         cx.simulate_mouse_up(end, MouseButton::Left, Default::default());
         assert_aligned(cx);
         let resized_width = cx.update(|_, cx| view.read(cx).sidebar_width);
-        assert!(resized_width > INITIAL_SIDEBAR_WIDTH, "drag must resize the sidebar");
+        assert!(resized_width > SIDEBAR_WIDTH, "drag must resize the sidebar");
         let samples = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let _subscription = cx.update(|_, cx| {
             let panels = view.read(cx).panels.clone();
@@ -675,29 +515,21 @@ mod tests {
                 }
             })
         });
-        let toggle = cx.debug_bounds("shell-2026-toggle-sidebar").unwrap().center();
+        let toggle = cx.debug_bounds("lab-toggle-sidebar").unwrap().center();
         cx.simulate_click(toggle, Default::default());
         cx.run_until_parked();
         assert!(
             samples.borrow().iter().any(|&width| width > 0.0 && width < resized_width.as_f32()),
             "collapse must publish intermediate animated widths"
         );
-        let closed_separator = cx.debug_bounds("shell-2026-separator").unwrap();
-        assert_eq!(
-            closed_separator.left(),
-            cx.debug_bounds("lab-toolbar-bounds").unwrap().left() + CLOSED_TITLEBAR_WIDTH - px(1.0)
-        );
-        assert_eq!(
-            cx.debug_bounds("shell-2026-workspace").unwrap().left(),
-            cx.debug_bounds("shell-2026-rail-bounds").unwrap().left() + RAIL_WIDTH + CANVAS_BORDER
-        );
-        assert_eq!(cx.debug_bounds("shell-2026-rail-bounds").unwrap().size.width, RAIL_WIDTH);
+        assert_eq!(cx.debug_bounds("lab-workspace").unwrap().left(), px(0.));
+        assert_eq!(cx.debug_bounds("lab-toggle-sidebar").unwrap().center(), toggle);
         cx.simulate_click(toggle, Default::default());
         cx.run_until_parked();
         assert_aligned(cx);
         assert_eq!(cx.update(|_, cx| view.read(cx).sidebar_width), resized_width);
 
-        let workspace = cx.debug_bounds("shell-2026-workspace").unwrap();
+        let workspace = cx.debug_bounds("lab-workspace").unwrap();
         let seam = point(workspace.left(), workspace.top() + px(100.0));
         samples.borrow_mut().clear();
         cx.simulate_event(MouseDownEvent {
@@ -712,67 +544,61 @@ mod tests {
             "double-click collapse must also animate"
         );
         cx.run_until_parked();
-        assert_eq!(cx.debug_bounds("shell-2026-separator").unwrap(), closed_separator);
+        assert_eq!(cx.debug_bounds("lab-workspace").unwrap().left(), px(0.));
         cx.simulate_click(toggle, Default::default());
         cx.run_until_parked();
         assert_aligned(cx);
         assert_eq!(cx.update(|_, cx| view.read(cx).sidebar_width), resized_width);
     }
 
+    fn click(cx: &mut gpui::VisualTestContext, selector: &'static str) {
+        let row = cx.debug_bounds(selector).unwrap_or_else(|| panic!("missing {selector}"));
+        cx.simulate_click(row.center(), Default::default());
+        cx.run_until_parked();
+    }
+
     #[test]
-    fn separator_tracks_the_body_seam_including_native_and_fullscreen_insets() {
-        for origin in [px(12.0), px(80.0), px(92.0)] {
-            for width in [px(200.0), px(260.0), px(379.5), px(480.0)] {
-                let separator_x = origin + titlebar_compartment_width(width, origin) - px(1.0);
-                assert_eq!(separator_x, RAIL_WIDTH + CANVAS_BORDER + width);
+    fn sidebar_branches_keep_pages_lazy_and_support_keyboard_selection() {
+        let app = TestAppContext::single();
+        let (view, mut cx) = shell_test_window(&app);
+        assert!(cx.debug_bounds("sidebar-row-Compositions/picker").is_none());
+        click(&mut cx, "sidebar-row-Compositions");
+        cx.update(|_, cx| assert_eq!(view.read(cx).mounted.len(), 1));
+        click(&mut cx, "sidebar-row-Compositions/picker");
+        cx.update(|_, cx| assert_eq!(view.read(cx).route().page, "picker"));
+        cx.simulate_keystrokes("down enter");
+        cx.run_until_parked();
+        cx.update(|_, cx| assert_eq!(view.read(cx).route().page, "hsv-plane"));
+        click(&mut cx, "sidebar-row-lab-settings");
+        cx.update(|_, cx| assert!(view.read(cx).active.is_none()));
+        click(&mut cx, "sidebar-row-Compositions/picker");
+        cx.update(|_, cx| assert_eq!(view.read(cx).route().page, "picker"));
+    }
+
+    #[test]
+    fn sidebar_preview_dismisses_on_exit_or_selection_and_can_be_pinned() {
+        let app = TestAppContext::single();
+        let (_view, mut visual) = shell_test_window(&app);
+        let cx = &mut visual;
+        let toggle = cx.debug_bounds("lab-toggle-sidebar").unwrap().center();
+        let outside = cx.debug_bounds("lab-workspace").unwrap().center();
+        click(cx, "lab-toggle-sidebar");
+        for action in ["exit", "select", "pin"] {
+            assert_eq!(cx.debug_bounds("lab-workspace").unwrap().left(), px(0.));
+            cx.simulate_mouse_move(outside, None, Default::default());
+            cx.simulate_mouse_move(toggle, None, Default::default());
+            cx.run_until_parked();
+            assert_eq!(cx.debug_bounds("lab-workspace").unwrap().left(), SIDEBAR_WIDTH);
+            match action {
+                "select" => click(cx, "sidebar-row-lab-settings"),
+                "pin" => click(cx, "lab-toggle-sidebar"),
+                _ => {}
             }
+            cx.simulate_mouse_move(outside, None, Default::default());
+            cx.run_until_parked();
         }
-    }
-
-    #[test]
-    fn closed_separator_has_a_fixed_position_after_the_navigation_controls() {
-        assert_eq!(titlebar_compartment_width(px(0.0), px(80.0)), CLOSED_TITLEBAR_WIDTH);
-        assert_eq!(titlebar_compartment_width(px(0.0), px(92.0)), CLOSED_TITLEBAR_WIDTH);
-    }
-
-    #[test]
-    fn explorer_focus_does_not_move_following_accordion_sections() {
-        use gpui::Focusable;
-        let mut app = TestAppContext::single();
-        app.update(|cx| xgpui_luma::init(cx).expect("initialize SDK"));
-        let (view, cx) = app.add_window_view(XgpuiLabApp::new);
-        cx.run_until_parked();
-        let bounds = cx.debug_bounds("accordion-trigger-Compositions").unwrap();
-        let button =
-            cx.update(|_, cx| lazy_nav_button(&view, crate::color_gamut_page::APP.id, "Chromaticity & Gamut", cx));
-        cx.update(|window, cx| button.read(cx).focus_handle(cx).focus(window, cx));
-        cx.run_until_parked();
-        assert_eq!(cx.debug_bounds("accordion-trigger-Compositions").unwrap(), bounds);
-        cx.update(|window, cx| window.blur(cx));
-        cx.run_until_parked();
-        assert_eq!(cx.debug_bounds("accordion-trigger-Compositions").unwrap(), bounds);
-    }
-
-    #[test]
-    fn folder_icon_precedes_label_and_tracks_expansion_without_changing_page() {
-        let mut app = TestAppContext::single();
-        app.update(|cx| xgpui_luma::init(cx).expect("initialize SDK"));
-        let (view, cx) = app.add_window_view(XgpuiLabApp::new);
-        cx.run_until_parked();
-        let label = cx.debug_bounds("nav-label-Color & Gamut").unwrap();
-        let folder = cx.debug_bounds("nav-folder-Color & Gamut-open").unwrap();
-        assert!((label.left() - folder.right() - px(6.)).abs() < px(1.));
-        let header = cx.debug_bounds("accordion-trigger-Color & Gamut").unwrap();
-        cx.simulate_click(header.center(), Default::default());
-        cx.run_until_parked();
-        assert!(cx.debug_bounds("nav-folder-Color & Gamut-closed").is_some());
-        cx.simulate_click(header.center(), Default::default());
-        cx.run_until_parked();
-        assert!(cx.debug_bounds("nav-folder-Color & Gamut-open").is_some());
-        cx.update(|_, cx| {
-            let shell = view.read(cx);
-            assert_eq!((shell.active, shell.active_page), (crate::color_gamut_page::APP.id, "Chromaticity & Gamut"));
-        });
+        assert_eq!(cx.debug_bounds("lab-workspace").unwrap().left(), SIDEBAR_WIDTH);
+        assert!(cx.debug_bounds("visual-style").is_some());
     }
 
     #[test]
@@ -781,14 +607,14 @@ mod tests {
         let (view, mut visual) = shell_test_window(&app);
         let cx = &mut visual;
         for mode in [ThemeMode::Light, ThemeMode::Dark] {
-            let toggle = cx.debug_bounds("shell-2026-theme").unwrap().center();
+            let toggle = cx.debug_bounds("lab-theme").unwrap().center();
             cx.simulate_click(toggle, Default::default());
             cx.run_until_parked();
             cx.update(|_, cx| {
                 let shell = view.read(cx);
                 assert_eq!(shell.look.mode(), mode);
                 assert_eq!(
-                    (shell.active, shell.active_page),
+                    (shell.route().workspace, shell.route().page),
                     (crate::color_gamut_page::APP.id, "Chromaticity & Gamut")
                 );
             });
@@ -804,11 +630,11 @@ mod tests {
         });
         let (view, mut visual) = shell_test_window(&app);
         let cx = &mut visual;
-        let root = cx.update(|window, _| window.root::<xgpui_shell::ShellWindow>().flatten().unwrap());
+        let root = cx.update(|window, _| window.root::<XgpuiLabApp>().flatten().unwrap());
 
         for mode in [ThemeMode::Dark, ThemeMode::Light, ThemeMode::Dark] {
             if cx.update(|_, cx| view.read(cx).look.mode()) != mode {
-                let toggle = cx.debug_bounds("shell-2026-theme").unwrap().center();
+                let toggle = cx.debug_bounds("lab-theme").unwrap().center();
                 cx.simulate_click(toggle, Default::default());
                 cx.run_until_parked();
             }
@@ -823,26 +649,17 @@ mod tests {
                     focus.focus(window, cx);
                 });
                 cx.run_until_parked();
-                let toolbar = cx.debug_bounds("lab-toolbar-bounds").unwrap();
                 cx.update(|window, cx| {
-                    assert_eq!(window.root::<xgpui_shell::ShellWindow>().flatten().unwrap(), root);
+                    assert_eq!(window.root::<XgpuiLabApp>().flatten().unwrap(), root);
                     assert!(view.read(cx).focus_scope.is_focused(window), "color updates retain content focus");
-                    let expected = shell_background(&view.read(cx).look, active);
-                    assert_eq!(window.is_window_active(), active);
-                    if mode == ThemeMode::Light {
-                        assert_eq!(
-                            expected,
-                            gpui::Hsla::from(gpui::rgb(if active { 0xececed } else { 0xf0f0f0 })),
-                            "light shell must use the requested off-white"
-                        );
-                    }
+                    let chrome = view.read(cx).look.chrome();
                     let quads = window.painted_quads();
                     let scale = window.scale_factor();
-                    for sample in [
-                        point(px(2.), toolbar.center().y),
-                        point(window.viewport_size().width - px(2.), toolbar.center().y),
-                        point(window.viewport_size().width / 2., toolbar.bottom() + px(0.5)),
+                    for (x, expected) in [
+                        (px(2.), chrome.panel_background),
+                        (window.viewport_size().width - px(2.), chrome.content_background),
                     ] {
+                        let sample = point(x, titlebar::HEIGHT / 2.);
                         let point = sample.scale(scale);
                         let top = quads
                             .iter()
@@ -854,19 +671,6 @@ mod tests {
                             .max_by_key(|quad| quad.order)
                             .expect("titlebar background painted");
                         assert_eq!(top.background.as_solid(), Some(expected), "sample {sample:?} in {mode:?}");
-                        if sample.y > toolbar.bottom() {
-                            let border = quads
-                                .iter()
-                                .rev()
-                                .find(|quad| {
-                                    quad.bounds.contains(&point)
-                                        && quad.content_mask.bounds.contains(&point)
-                                        && point.y >= quad.bounds.bottom() - quad.border_widths.bottom
-                                        && quad.border_color.a > 0.
-                                })
-                                .expect("shell-owned bottom border");
-                            assert_eq!(border.border_color, expected, "shell-owned bottom seam");
-                        }
                     }
                 });
             }
@@ -881,12 +685,12 @@ mod tests {
         let cx = &mut visual;
         let split = cx.update(|_, cx| view.read(cx).panels.clone());
         cx.update(|_, cx| assert!(split.read(cx).is_panel_hidden(0), "--hide-nav starts closed"));
-        let toggle = cx.debug_bounds("shell-2026-toggle-sidebar").unwrap().center();
+        let toggle = cx.debug_bounds("lab-toggle-sidebar").unwrap().center();
         cx.simulate_click(toggle, Default::default());
         cx.run_until_parked();
         cx.update(|_, cx| {
             assert!(!split.read(cx).is_panel_hidden(0));
-            assert!((split.read(cx).panel_sizes_px()[0] - f32::from(INITIAL_SIDEBAR_WIDTH)).abs() < 1.);
+            assert!((split.read(cx).panel_sizes_px()[0] - f32::from(SIDEBAR_WIDTH)).abs() < 1.);
         });
     }
 
@@ -898,7 +702,7 @@ mod tests {
         let split = cx.update(|_, cx| view.read(cx).panels.clone());
         let width = cx.update(|_, cx| split.read(cx).panel_sizes_px()[0]);
         for collapsed in [true, false] {
-            let toggle = cx.debug_bounds("shell-2026-toggle-sidebar").unwrap().center();
+            let toggle = cx.debug_bounds("lab-toggle-sidebar").unwrap().center();
             cx.simulate_click(toggle, Default::default());
             cx.run_until_parked();
             cx.update(|_, cx| {
@@ -908,7 +712,7 @@ mod tests {
                 }
                 let shell = view.read(cx);
                 assert_eq!(
-                    (shell.active, shell.active_page),
+                    (shell.route().workspace, shell.route().page),
                     (crate::color_gamut_page::APP.id, "Chromaticity & Gamut")
                 );
                 assert_eq!(
@@ -931,12 +735,21 @@ mod tests {
         app.update(|cx| xgpui_luma::init(cx).unwrap());
         let (view, cx) = app.add_window_view(XgpuiLabApp::new);
         cx.run_until_parked();
-        for spec in Route::all() {
-            go(&view, &spec, cx);
-            cx.update(|_, cx| {
-                let route = view.read(cx).route();
-                assert_eq!(format!("{}/{}", definition(route.workspace).label, route.page), spec);
-            });
+        for language in [1, 0] {
+            cx.update(|_, cx| crate::language::set_language_index(language, cx));
+            for spec in Route::all() {
+                go(&view, &spec, cx);
+                cx.update(|_, cx| {
+                    let route = view.read(cx).route();
+                    let app = definition(route.workspace);
+                    assert_eq!(format!("{}/{}", app.label, route.page), spec);
+                    let (_, page) = app.pages.iter().find(|(id, _)| *id == route.page).unwrap();
+                    for name in [app.label, *page] {
+                        let resolved = crate::language::ui(name).resolve(cx);
+                        assert_eq!(resolved.as_str() == name, language == 0, "{name}: {resolved}");
+                    }
+                });
+            }
         }
         cx.update(|_, cx| assert_eq!(view.read(cx).mounted.len(), REGISTRY.len(), "every mini app mounted"));
     }
@@ -1119,8 +932,7 @@ mod tests {
         let (view, cx) = app.add_window_view(XgpuiLabApp::new);
         cx.run_until_parked();
         let select = |workspace, page, cx: &mut gpui::VisualTestContext| {
-            let button = cx.update(|_, cx| lazy_nav_button(&view, workspace, page, cx));
-            button.update(cx, |_, cx| cx.emit(xgpui_luma::controls::button::ButtonEvent::Activate));
+            cx.update(|_, cx| select_page(&view, workspace, page, cx));
         };
         let mut retained = None;
         for (workspace, page) in [
@@ -1158,23 +970,14 @@ mod tests {
     }
 }
 
-/// A page's sidebar button, building its section's buttons first if they do not exist yet.
 #[cfg(all(test, feature = "test-support"))]
-pub(crate) fn lazy_nav_button(
-    view: &Entity<XgpuiLabApp>,
-    workspace: Workspace,
-    page: &'static str,
-    cx: &mut gpui::App,
-) -> Entity<xgpui_luma::controls::button::Button> {
-    let section = view.read(cx).sections.iter().find(|(id, _)| *id == workspace).unwrap().1.clone();
-    section.update(cx, |section, cx| section.ensure_built(cx));
-    let shell = view.read(cx);
-    shell
-        .navigation
-        .iter()
-        .find(|entry| entry.workspace == workspace && entry.page == page)
-        .and_then(|entry| entry.button.get().cloned())
-        .expect("page has a button")
+fn select_page(view: &Entity<XgpuiLabApp>, workspace: Workspace, page: &'static str, cx: &mut gpui::App) {
+    let sidebar = view.read(cx).sidebar.clone();
+    sidebar.update(cx, |_, cx| {
+        cx.emit(xgpui_luma::controls::sidebar::SidebarEvent::Activate {
+            item_id: Route { workspace, page }.sidebar_id().into(),
+        })
+    });
 }
 
 /// Start the start page's warm-up work (see [`Definition::warm`]) on a spare thread, so it overlaps

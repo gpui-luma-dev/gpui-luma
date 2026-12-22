@@ -21,6 +21,7 @@
 //! Colors are source `ColorValue`s here; every render path encodes through
 //! `gradient_builder/encode.rs` for its output.
 
+use crate::language::LabLabel as _;
 use xgpui_luma::infra::attachments::TooltipEntityExt;
 use xgpui_luma::controls::tooltip::Tooltip;
 use std::collections::HashMap;
@@ -31,7 +32,6 @@ use std::time::Instant;
 use gpui::{AppContext, Bounds, Context, Entity, Pixels, RenderImage, Size, Subscription, px, size};
 use xgpui_luma_color::color_slider::{ColorSliderBuilder, ColorSliderDomainRenderer, ColorSliderTrackContext};
 use xgpui_luma::controls::button::{Button, ButtonEvent};
-use xgpui_luma::prelude::HasPresenter;
 use xgpui_luma::controls::selector::{Selector, SelectorEvent};
 use xgpui_luma::controls::slider::{SliderControl, SliderEvent, SliderThumbPolicy, ThumbId};
 use xgpui_luma::controls::tabs::{Tabs, TabsEvent, TabsWidthMode};
@@ -196,7 +196,7 @@ impl GradientBuilder {
             (&self.mesh_palette_animate_button, "Start"),
             (&self.spread_animate_button, "Animate spread"),
         ] {
-            button.update(cx, |button, cx| button.set_label(label, cx));
+            button.update(cx, |button, cx| button.set_label(crate::language::ui(label), cx));
         }
     }
 
@@ -247,13 +247,13 @@ impl GradientBuilder {
             .content_only()
             .radius(radix::Radius::Medium)
             .spawn(cx)
-            .tooltip(Tooltip::new("Reset canvas"), cx);
+            .tooltip(Tooltip::new(crate::language::ui("Reset canvas")), cx);
 
         let export_button = radix::Button::new("color-viz-export")
             .look(look.as_ref())
             .outline()
             .icon(LucideIcon::Download)
-            .label("Export PNG")
+            .lab_label("Export PNG")
             .spawn(cx);
         let rotation_slider = radix::Slider::new("color-viz-gradient-rotation")
             .look(look.as_ref())
@@ -299,8 +299,8 @@ impl GradientBuilder {
         let blend_selector = radix::Selector::new("color-viz-freeform-blend")
             .look(look.as_ref())
             .items(vec![
-                xgpui_luma::controls::selector::SelectorItem::new("rgb").label("RGB"),
-                xgpui_luma::controls::selector::SelectorItem::new("hsl").label("HSL"),
+                xgpui_luma::controls::selector::SelectorItem::new("rgb").label(crate::language::ui("RGB")),
+                xgpui_luma::controls::selector::SelectorItem::new("hsl").label(crate::language::ui("HSL")),
             ])
             .selected_id("rgb")
             .spawn(cx);
@@ -324,14 +324,14 @@ impl GradientBuilder {
             .selected_id("quads")
             .spawn(cx);
         let mesh_palette_animate_button =
-            radix::Button::new("mesh-animate-palette").look(&look).outline().label("Start").spawn(cx);
+            radix::Button::new("mesh-animate-palette").look(&look).outline().lab_label("Start").spawn(cx);
         let mesh_palette_speed_slider =
             radix::Slider::new("mesh-palette-speed").look(&look).range(0.1..2.0).step(0.1).value(0.5).spawn(cx);
         let mesh_renderer_selector = radix::Selector::new("mesh-preview-renderer")
             .look(look.as_ref())
             .items(vec![
-                xgpui_luma::controls::selector::SelectorItem::new("cpu").label("CPU"),
-                xgpui_luma::controls::selector::SelectorItem::new("shader").label("Shader paint"),
+                xgpui_luma::controls::selector::SelectorItem::new("cpu").label(crate::language::ui("CPU")),
+                xgpui_luma::controls::selector::SelectorItem::new("shader").label(crate::language::ui("Shader paint")),
             ])
             .selected_id("cpu")
             .spawn(cx);
@@ -350,11 +350,11 @@ impl GradientBuilder {
 
         let visibility_button = radix::Switch::new("color-viz-point-visibility")
             .look(&look)
-            .label("Show points")
+            .lab_label("Show points")
             .size(radix::SwitchSize::One)
             .checked(true)
             .spawn(cx)
-            .tooltip(Tooltip::new("Hide/show points (right-click canvas)"), cx);
+            .tooltip(Tooltip::new(crate::language::ui("Hide/show points (right-click canvas)")), cx);
         let angle_speed_slider = radix::Slider::new("gradient-angle-speed")
             .look(&look)
             .range(1.0..180.0)
@@ -362,7 +362,7 @@ impl GradientBuilder {
             .value(30.0)
             .spawn(cx);
         let animate_angle_button =
-            radix::Button::new("gradient-animate-angle").look(&look).outline().label("Animate").spawn(cx);
+            radix::Button::new("gradient-animate-angle").look(&look).outline().lab_label("Animate").spawn(cx);
         let spread_speed_slider = radix::Slider::new("freeform-spread-speed")
             .look(&look)
             .range(0.1..2.0)
@@ -372,7 +372,7 @@ impl GradientBuilder {
         let spread_animate_button = radix::Button::new("freeform-animate-spread")
             .look(&look)
             .outline()
-            .label("Animate spread")
+            .lab_label("Animate spread")
             .spawn(cx);
         let freeform_renderer_selector = radix::Selector::new("freeform-renderer")
             .look(&look)
@@ -382,8 +382,9 @@ impl GradientBuilder {
         let freeform_mixing_selector = radix::Selector::new("freeform-mixing")
             .look(&look)
             .items(vec![
-                xgpui_luma::controls::selector::SelectorItem::new("ordered").label("Ordered"),
-                xgpui_luma::controls::selector::SelectorItem::new("normalized").label("Normalized"),
+                xgpui_luma::controls::selector::SelectorItem::new("ordered").label(crate::language::ui("Ordered")),
+                xgpui_luma::controls::selector::SelectorItem::new("normalized")
+                    .label(crate::language::ui("Normalized")),
             ])
             .selected_id("ordered")
             .spawn(cx);
@@ -395,7 +396,7 @@ impl GradientBuilder {
             .spawn(cx);
         let freeform_p3_switch = radix::Switch::new("freeform-display-p3")
             .look(&look)
-            .label("Display P3")
+            .lab_label("Display P3")
             .checked(false)
             .on_value_changed(cx, |this: &mut Self, on, cx| {
                 this.freeform_p3 = on;
@@ -405,7 +406,7 @@ impl GradientBuilder {
             .spawn(cx);
         let mesh_p3_switch = radix::Switch::new("mesh-display-p3")
             .look(&look)
-            .label("Display P3")
+            .lab_label("Display P3")
             .checked(false)
             .on_value_changed(cx, |this: &mut Self, on, cx| {
                 this.mesh_p3 = on;
@@ -415,7 +416,7 @@ impl GradientBuilder {
             .spawn(cx);
         let p3_switch = radix::Switch::new("gradient-preview-color-space")
             .look(&look)
-            .label("Display P3")
+            .lab_label("Display P3")
             .checked(false)
             .on_value_changed(cx, |this: &mut Self, on, cx| {
                 this.preview_p3 = on;
@@ -426,7 +427,7 @@ impl GradientBuilder {
             .look(&look)
             .content_only()
             .spawn(cx)
-            .tooltip(Tooltip::new("Copy gradient CSS"), cx);
+            .tooltip(Tooltip::new(crate::language::ui("Copy gradient CSS")), cx);
         let [mesh_point_list, freeform_point_list] = Self::spawn_point_lists(look.clone(), cx);
         let point_extras = Self::spawn_point_extras(look.clone(), point_spread_slider.clone(), cx);
         let linear = linear_page::LinearPage::new(&look, cx);
@@ -644,7 +645,7 @@ impl GradientBuilder {
                     this.angle_animation = !this.angle_animation;
                     this.angle_last_frame = Instant::now();
                     button.update(cx, |button, cx| {
-                        button.set_label(if this.angle_animation { "Stop" } else { "Animate" }, cx)
+                        button.set_label(crate::language::ui(if this.angle_animation { "Stop" } else { "Animate" }), cx)
                     });
                     cx.notify();
                 }
@@ -666,7 +667,10 @@ impl GradientBuilder {
                     this.mesh_palette_animation = !this.mesh_palette_animation;
                     this.mesh_palette_last_frame = Instant::now();
                     button.update(cx, |button, cx| {
-                        button.set_label(if this.mesh_palette_animation { "Stop" } else { "Start" }, cx)
+                        button.set_label(
+                            crate::language::ui(if this.mesh_palette_animation { "Stop" } else { "Start" }),
+                            cx,
+                        )
                     });
                     cx.notify();
                 }
@@ -730,11 +734,11 @@ impl GradientBuilder {
                     }
                     button.update(cx, |button, cx| {
                         button.set_label(
-                            if this.spread_animation {
+                            crate::language::ui(if this.spread_animation {
                                 "Stop spread"
                             } else {
                                 "Animate spread"
-                            },
+                            }),
                             cx,
                         )
                     });

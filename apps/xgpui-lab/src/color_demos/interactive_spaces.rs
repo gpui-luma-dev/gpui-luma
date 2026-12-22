@@ -1,4 +1,5 @@
 //! Interactive source-space comparisons using Luma controls and xgpui-color.
+use crate::language::LabLabel as _;
 use std::sync::Arc;
 use crate::screen::{
     Hero, LabCard, LabMetrics, LabScreen, Param, ParametersPanel, PreviewPanel, TextRole, labeled_control, text,
@@ -11,7 +12,6 @@ use gpui::{App, Context, Div, Entity, IntoElement, Render, Rgba, Subscription, W
 use xgpui_luma::{
     controls::{button::Button, slider::Slider, switch::Switch, textfield::TextField},
     infra::{ElementExt, icon::lucide_icon},
-    prelude::HasPresenter,
 };
 use xgpui_luma_color::{
     color_field::{ColorFieldBackgroundPainter, ColorFieldEvent, ColorFieldState},
@@ -229,7 +229,7 @@ impl InteractiveSpaces {
         );
         let contour_toggle = radix::Switch::new("interactive-spaces-contour")
             .look(&look)
-            .label("sRGB out of gamut")
+            .lab_label("sRGB out of gamut")
             .checked(true)
             .on_value_changed(cx, |this: &mut Self, enabled, cx| {
                 this.field_settings.set_contour(enabled);
@@ -249,7 +249,7 @@ impl InteractiveSpaces {
         let reset_button = radix::Button::new("interactive-spaces-reset")
             .look(&look)
             .outline()
-            .label("Reset")
+            .lab_label("Reset")
             .on_activate(cx, |this: &mut Self, cx| {
                 if let Ok(rgb) =
                     source_field::convert_rgb(INITIAL, source_field::SPACES[0], this.field_settings.source_space())

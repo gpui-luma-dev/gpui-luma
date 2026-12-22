@@ -3,11 +3,11 @@
 mod display;
 mod views;
 
+use crate::language::LabLabel as _;
 use std::sync::Arc;
 use gpui::{Context, Entity, SharedString};
 use xgpui_luma::{
     controls::{button::Button, slider::Slider, textfield::TextField},
-    prelude::HasPresenter,
 };
 use xgpui_luma_look_radix::{self as radix, Look};
 use xgpui_color::{
@@ -213,7 +213,7 @@ impl ColorPage {
                     radix::Button::new(format!("color-lab-{action:?}"))
                         .look(look.as_ref())
                         .outline()
-                        .label(label)
+                        .lab_label(label)
                         .on_activate(cx, move |this: &mut Self, cx| this.action(action, cx))
                         .spawn(cx),
                 )
@@ -221,7 +221,7 @@ impl ColorPage {
             .to_vec();
         let transparency = radix::Switch::new("color-lab-transparency")
             .look(look.as_ref())
-            .label("Endpoint transparency")
+            .lab_label("Endpoint transparency")
             .on_value_changed(cx, |this: &mut Self, on, cx| {
                 this.translucent = on;
                 cx.notify();

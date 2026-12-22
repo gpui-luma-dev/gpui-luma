@@ -3,6 +3,7 @@
 //! are picked by their actual geometry, grouped, moved with alignment snapping, locked, hidden and
 //! re-centered, with an overview that follows geometry and appearance. Ported from
 //! `xgpui-ext-lab`'s canvas lab (`editor.rs`).
+use crate::language::LabLabel as _;
 use std::{collections::BTreeSet, sync::Arc};
 
 use gpui::{
@@ -20,7 +21,6 @@ use xgpui_curve::{
     gpui_paint,
 };
 use xgpui_luma::controls::button::Button;
-use xgpui_luma::prelude::HasPresenter as _;
 use xgpui_luma_look_radix::{self as radix, Look};
 
 use super::{interaction, palette};
@@ -447,7 +447,7 @@ impl ShapeEditor {
                 radix::Button::new(format!("shape-editor-{id}"))
                     .look(&look)
                     .outline()
-                    .label(label)
+                    .lab_label(label)
                     .on_activate(cx, move |this: &mut Self, cx| {
                         this.editor.run(action);
                         cx.notify();

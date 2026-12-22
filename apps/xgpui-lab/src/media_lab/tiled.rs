@@ -1,4 +1,5 @@
 // Shared native/Wasm view; the library owns provider scheduling and page caches.
+use crate::language::LabLabel as _;
 use gpui::{prelude::*, *};
 use std::sync::Arc;
 #[cfg(not(target_arch = "wasm32"))]
@@ -42,7 +43,6 @@ impl TiledDemo {
         self.blur_index > 0
     }
     pub fn new(look: std::sync::Arc<xgpui_luma_look_radix::Look>, cx: &mut Context<Self>) -> Self {
-        use xgpui_luma::prelude::HasPresenter;
         let blur_choice = crate::lab_controls::Choice::new(
             "tile-blur",
             "Blur radius",
@@ -62,7 +62,7 @@ impl TiledDemo {
                 xgpui_luma_look_radix::Button::new(format!("tile-control-{index}"))
                     .look(look.as_ref())
                     .outline()
-                    .label(label)
+                    .lab_label(label)
                     .on_activate(cx, move |s: &mut Self, cx| {
                         let scale = s.render_scale;
                         match index {
@@ -95,7 +95,7 @@ impl TiledDemo {
             .collect();
         let pressure_switch = xgpui_luma_look_radix::Switch::new("tile-pressure")
             .look(look.as_ref())
-            .label("2 MiB cache")
+            .lab_label("2 MiB cache")
             .checked(false)
             .on_value_changed(cx, |this: &mut Self, on, cx| {
                 this.pressure = on;
@@ -112,7 +112,7 @@ impl TiledDemo {
             .spawn(cx);
         let quality_switch = xgpui_luma_look_radix::Switch::new("tile-quality")
             .look(look.as_ref())
-            .label("Full blur quality")
+            .lab_label("Full blur quality")
             .checked(false)
             .on_value_changed(cx, |this: &mut Self, on, cx| {
                 this.full_quality = on;

@@ -1,5 +1,6 @@
 //! App-only import of Christian Helgeson's Grid Shader (BSD-3-Clause).
 //! Copyright 2019 WebGPU Samples Contributors; see licenses/ShaderDepot-BSD-3-Clause.txt.
+use crate::language::LabLabel as _;
 use super::*;
 use crate::screen::Number;
 use crate::screen::{ComparePane, Hero, LabScreen, PanelShell, ParametersPanel, properties};
@@ -145,7 +146,7 @@ impl GridPane {
                 radix::Button::new(format!("grid-action-{i}"))
                     .look(look.as_ref())
                     .outline()
-                    .label(*label)
+                    .lab_label(*label)
                     .on_activate(cx, move |this: &mut Self, cx| {
                         match i {
                             0 => {
@@ -166,7 +167,7 @@ impl GridPane {
             .collect();
         let pulse_switch = radix::Switch::new("grid-pulse")
             .look(&look)
-            .label("Pulse width")
+            .lab_label("Pulse width")
             .checked(true)
             .on_value_changed(cx, |this: &mut Self, on, cx| {
                 this.settings.pulse = on;

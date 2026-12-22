@@ -1,9 +1,9 @@
 //! Remaining xgpui text-lab bidi examples (#332). Only the specimen text uses
 //! raw GPUI elements; interactive targets and tooltip lifecycle belong to Luma.
+use crate::language::LabLabel as _;
 use gpui::{Context, Div, Entity, IntoElement, SharedString, div, prelude::*, px};
 use xgpui_luma::{
     controls::{button::Button, tooltip::Tooltip},
-    prelude::HasPresenter,
     infra::attachments::TooltipEntityExt,
 };
 use xgpui_luma_look_radix::Look;
@@ -45,7 +45,7 @@ pub(super) fn tooltip_buttons<M: 'static>(look: &Look, cx: &mut Context<M>) -> V
             xgpui_luma_look_radix::Button::new(format!("rtl-tooltip-{kind}"))
                 .look(look)
                 .outline()
-                .label(format!("{kind} RTL tooltip"))
+                .lab_label(format!("{kind} RTL tooltip"))
                 .spawn(cx)
                 .tooltip(
                     Tooltip::new(WRAPPED).template(move |model| {

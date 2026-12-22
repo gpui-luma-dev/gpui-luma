@@ -155,46 +155,46 @@ pub(super) fn mesh_preview_content_size(container_size: Size<Pixels>) -> Size<Pi
 
 pub(super) fn type_items() -> Vec<SelectorItem> {
     vec![
-        SelectorItem::new("linear").label("Linear"),
-        SelectorItem::new("radial").label("Radial"),
-        SelectorItem::new("conic").label("Conic"),
+        SelectorItem::new("linear").label(crate::language::ui("Linear")),
+        SelectorItem::new("radial").label(crate::language::ui("Radial")),
+        SelectorItem::new("conic").label(crate::language::ui("Conic")),
     ]
 }
 
 pub(super) fn renderer_items() -> Vec<SelectorItem> {
     vec![
-        SelectorItem::new("quads").label("Quads"),
-        SelectorItem::new("render").label("Render (Sync)"),
-        SelectorItem::new("render_async").label("Render (Async)"),
-        SelectorItem::new("shader_paint").label("Shader paint"),
-        SelectorItem::new("shader_brush").label("Shader brush"),
+        SelectorItem::new("quads").label(crate::language::ui("Quads")),
+        SelectorItem::new("render").label(crate::language::ui("Render (Sync)")),
+        SelectorItem::new("render_async").label(crate::language::ui("Render (Async)")),
+        SelectorItem::new("shader_paint").label(crate::language::ui("Shader paint")),
+        SelectorItem::new("shader_brush").label(crate::language::ui("Shader brush")),
     ]
 }
 
 pub(super) fn mesh_grid_items() -> Vec<SelectorItem> {
     vec![
-        SelectorItem::new("3x4").label("3 x 4"),
-        SelectorItem::new("2x2").label("2 x 2"),
-        SelectorItem::new("3x3").label("3 x 3"),
-        SelectorItem::new("4x4").label("4 x 4"),
+        SelectorItem::new("3x4").label(crate::language::ui("3 x 4")),
+        SelectorItem::new("2x2").label(crate::language::ui("2 x 2")),
+        SelectorItem::new("3x3").label(crate::language::ui("3 x 3")),
+        SelectorItem::new("4x4").label(crate::language::ui("4 x 4")),
     ]
 }
 
 pub(super) fn mesh_aspect_ratio_items() -> Vec<SelectorItem> {
     vec![
-        SelectorItem::new("fill").label("Full"),
-        SelectorItem::new("9:19").label("9:19"),
-        SelectorItem::new("3:4").label("3:4"),
-        SelectorItem::new("1:1").label("1:1"),
-        SelectorItem::new("2:3").label("2:3"),
+        SelectorItem::new("fill").label(crate::language::ui("Full")),
+        SelectorItem::new("9:19").label(crate::language::ui("9:19")),
+        SelectorItem::new("3:4").label(crate::language::ui("3:4")),
+        SelectorItem::new("1:1").label(crate::language::ui("1:1")),
+        SelectorItem::new("2:3").label(crate::language::ui("2:3")),
     ]
 }
 
 pub(super) fn builder_tab_items() -> Vec<TabsItem> {
     vec![
-        TabsItem::new("gradients").label("Linear"),
-        TabsItem::new("mesh").label("Mesh"),
-        TabsItem::new("freeform").label("Freeform"),
+        TabsItem::new("gradients").label(crate::language::ui("Linear")),
+        TabsItem::new("mesh").label(crate::language::ui("Mesh")),
+        TabsItem::new("freeform").label(crate::language::ui("Freeform")),
     ]
 }
 

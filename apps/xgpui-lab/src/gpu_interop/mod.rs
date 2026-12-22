@@ -1,5 +1,6 @@
 //! Ports of xgpui-ext-lab's GPU interop, boids, and GPU canvas workbench.
 //! Engines and shaders retain the upstream algorithms; chrome uses the Lab's Radix look.
+use crate::language::LabLabel as _;
 use gpui::{
     prelude::*, AnyElement, Bounds, ContentMask, Context, Corners, CustomGeometry, Entity, MouseButton, MouseDownEvent,
     MouseMoveEvent, Pixels, Point, Render, ScrollEvent, Window, canvas, div, point, px, size,
@@ -137,7 +138,7 @@ impl Page {
             radix::Button::new(format!("interop-action-{index}"))
                 .look(&look)
                 .outline()
-                .label(label)
+                .lab_label(label)
                 .on_activate(cx, move |this: &mut Self, cx| {
                     match index {
                         0 => this.start(cx),
@@ -167,7 +168,7 @@ impl Page {
         .collect();
         let pause = radix::Switch::new("interop-pause")
             .look(&look)
-            .label(if kind == Kind::Workbench {
+            .lab_label(if kind == Kind::Workbench {
                 "Demo strokes"
             } else {
                 "Paused"
@@ -270,7 +271,7 @@ impl Page {
         }
         let compare_control = radix::Switch::new("workbench-compare")
             .look(&look)
-            .label("Compare wide | sRGB")
+            .lab_label("Compare wide | sRGB")
             .checked(false)
             .on_value_changed(cx, |this: &mut Self, compare, cx| {
                 this.compare = compare;
@@ -865,7 +866,7 @@ impl Render for Page {
                     .child(
                         div()
                             .w(px(160.))
-                            .child(format!("Speed {:.2}×", self.settings.speed))
+                            .child(crate::language::display(format!("Speed {:.2}×", self.settings.speed)))
                             .child(self.sliders[0].clone()),
                     )
                     .child(self.buttons[6].clone()),

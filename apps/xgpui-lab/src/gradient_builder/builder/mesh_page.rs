@@ -134,7 +134,7 @@ impl MeshPage {
         .detach();
         let compare_switch = radix::Switch::new("mesh-compare-cpu")
             .look(look)
-            .label("Compare with CPU raster")
+            .lab_label("Compare with CPU raster")
             .checked(false)
             .enabled(false)
             .on_value_changed(cx, |this: &mut GradientBuilder, on, cx| {
@@ -156,7 +156,7 @@ impl MeshPage {
                 MESH_PALETTE_NAMES
                     .iter()
                     .enumerate()
-                    .map(|(index, name)| SelectorItem::new(index.to_string()).label(*name))
+                    .map(|(index, name)| SelectorItem::new(index.to_string()).label(crate::language::ui(*name)))
                     .collect::<Vec<_>>(),
             )
             .selected_id("0")

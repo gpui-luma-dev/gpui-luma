@@ -5,12 +5,12 @@ mod palette;
 mod compositing_checks;
 pub(crate) mod benchmarks;
 
+use crate::language::LabLabel as _;
 use std::sync::Arc;
 
 use gpui::{Context, CustomGeometry, Render, Rgba, Window, WindowColorMode, canvas, div, prelude::*, px};
 use xgpui_luma_look_radix::{self as radix, Look};
 use xgpui_luma::controls::button::{Button, ButtonEvent};
-use xgpui_luma::prelude::HasPresenter;
 use gpui::{Entity, Subscription, SharedString};
 use xgpui_gamut::color::GamutMapping;
 use xgpui_gamut::instanced::WidePainter;
@@ -181,7 +181,11 @@ impl GamutPage {
         .map(|(action, label)| {
             (
                 action,
-                radix::Button::new(format!("gamut-{action:?}")).look(look.as_ref()).outline().label(label).spawn(cx),
+                radix::Button::new(format!("gamut-{action:?}"))
+                    .look(look.as_ref())
+                    .outline()
+                    .lab_label(label)
+                    .spawn(cx),
             )
         })
         .to_vec();
@@ -191,7 +195,7 @@ impl GamutPage {
                     action,
                     radix::Switch::new(format!("gamut-{action:?}"))
                         .look(look.as_ref())
-                        .label(label)
+                        .lab_label(label)
                         .checked(checked)
                         .on_value_changed(cx, move |this: &mut Self, on, cx| {
                             match action {

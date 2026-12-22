@@ -1,6 +1,7 @@
 //! Node Editor: anchors, handles and segment dragging on an `xgpui_curve::node::NodePath`, with
 //! every node mode (corner, smooth, symmetric, Catmull-Rom, natural and Hobby), shape-preserving
 //! insertion and a curvature comb. Ported from `xgpui-ext-lab`'s curve lab (`nodes.rs`).
+use crate::language::LabLabel as _;
 use std::sync::Arc;
 
 use gpui::{Bounds, Context, Entity, IntoElement, Pixels, Point, Render, Window, canvas, prelude::*, px, rgb};
@@ -11,7 +12,6 @@ use xgpui_curve::{
     node::{AutoSmooth, Node, NodeMode, NodePath, Side},
 };
 use xgpui_luma::controls::{button::Button, switch::Switch};
-use xgpui_luma::prelude::HasPresenter as _;
 use xgpui_luma_look_radix::{self as radix, Look};
 
 use super::{
@@ -233,7 +233,7 @@ impl Controls {
         let mut switch = |id: &str, label: &str, on: bool, set: fn(&mut NodeEditorLab, bool)| {
             radix::Switch::new(format!("node-editor-{id}"))
                 .look(look)
-                .label(label)
+                .lab_label(label)
                 .checked(on)
                 .on_value_changed(cx, move |lab: &mut NodeEditorLab, on, cx| {
                     set(lab, on);
@@ -247,7 +247,7 @@ impl Controls {
             radix::Button::new(format!("node-editor-{id}"))
                 .look(look)
                 .outline()
-                .label(label)
+                .lab_label(label)
                 .on_activate(cx, move |lab: &mut NodeEditorLab, cx| {
                     action(lab);
                     cx.notify();

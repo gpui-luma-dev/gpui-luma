@@ -1,24 +1,20 @@
 //! Lab shell composition: window setup, toolbar layout, controls and callbacks.
 #[cfg(target_os = "macos")]
 mod native_appearance;
-use std::collections::HashMap;
 use gpui::{prelude::*, *};
-use xgpui_shell::{ShellApp, ShellColors, ShellOptions, ShellWindow, ShellWindowTitle, ShellDragRegion};
-use xgpui_luma::focus::LumaFocusScopeExt;
-use xgpui_luma_look_radix::Look;
+use xgpui_shell::{ShellApp, ShellOptions, ShellWindowTitle, ShellDragRegion};
+use xgpui_luma::shell::{TITLE_BAR_HEIGHT, TitleBar};
+use xgpui_luma::controls::button::Button;
 use xgpui_luma::prelude::HasPresenter;
-use xgpui_luma::theme::{LumaThemeSyncExt, ThemeMode};
-use xgpui_luma::controls::resizable_panels::PanelHideMode;
+use xgpui_luma::theme::ThemeMode;
+use crate::language::{label, text, messages::*, toggle_language};
+use xgpui_luma_look_radix::Look;
 use crate::launch::LaunchOptions;
 use crate::theme::ColorVizLookExt;
 use lucide_svg_static::Icon;
-use super::{XgpuiLabApp, shell_style::*};
+use super::XgpuiLabApp;
 
-const BUTTON_SIZE: f32 = 28.0;
-const BUTTON_GAP: f32 = 6.0;
-const NAVIGATION_LEADING_INSET: f32 = 4.0;
-pub(super) const CLOSED_TITLEBAR_WIDTH: Pixels = px(BUTTON_SIZE + NAVIGATION_LEADING_INSET + 12.0);
-
+pub(super) const HEIGHT: Pixels = px(44.);
 pub(crate) fn open_shell(cx: &mut App, launch: &LaunchOptions) -> anyhow::Result<()> {
     open_shell_window(cx, launch)?;
     cx.activate(true);
@@ -29,8 +25,27 @@ pub(crate) fn open_shell(cx: &mut App, launch: &LaunchOptions) -> anyhow::Result
 pub(super) fn open_shell_window(
     cx: &mut App,
     launch: &LaunchOptions,
-) -> anyhow::Result<(WindowHandle<ShellWindow>, Entity<XgpuiLabApp>)> {
-    open_configured_shell_window(cx, launch, &TestWindow::default())
+) -> anyhow::Result<(WindowHandle<XgpuiLabApp>, Entity<XgpuiLabApp>)> {
+    let bounds = Bounds::centered(None, launch.size.unwrap_or(size(px(1400.), px(1000.))), cx);
+    let mut titlebar = TitleBar::title_bar_options();
+    if let Some(position) = &mut titlebar.traffic_light_position {
+        position.y += (HEIGHT - TITLE_BAR_HEIGHT) / 2.;
+    }
+    let handle = cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_min_size: Some(size(px(720.), px(480.))),
+            titlebar: Some(titlebar),
+            app_owns_titlebar_drag: true,
+            ..Default::default()
+        },
+        |window, cx| {
+            window.set_window_title("XGPUI Lab");
+            cx.new(|cx| XgpuiLabApp::with_launch(launch, window, cx))
+        },
+    )?;
+    let app = handle.update(cx, |_, _, cx| cx.entity())?;
+    Ok((handle, app))
 }
 
 /// A separate Lab window opened from the Shell Lab page.
@@ -43,156 +58,37 @@ pub(crate) struct TestWindow {
     pub(crate) bounds: Option<Bounds<Pixels>>,
 }
 
-fn open_configured_shell_window(
-    cx: &mut App,
-    launch: &LaunchOptions,
-    request: &TestWindow,
-) -> anyhow::Result<(WindowHandle<ShellWindow>, Entity<XgpuiLabApp>)> {
-    let fixed_size = request.fixed_size;
-    let window_size = launch.size.unwrap_or(size(px(1400.0), px(1000.0)));
-    let bounds = request.bounds.unwrap_or_else(|| Bounds::centered(None, window_size, cx));
-    let mut content = None;
-    let window = cx.open_shell_window_with_titlebar(
-        WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            #[cfg(target_os = "macos")]
-            window_background: WindowBackgroundAppearance::Opaque,
-            window_min_size: Some(size(px(720.0), px(480.0))),
-            is_resizable: !fixed_size,
-            ..Default::default()
-        },
-        ShellOptions { windows_titlebar_height: request.windows_titlebar_height, ..Default::default() },
-        |window, cx| {
-            window.set_shell_title("XGPUI Lab");
-            let app = cx.new(|cx| XgpuiLabApp::with_launch(launch, window, cx));
-            content = Some(app.clone());
-            let titlebar = cx.new(|cx| {
-                LabTitlebar::new(&app, window, cx, |titlebar, app, window, cx| {
-                    let shell = window.root::<ShellWindow>().flatten();
-                    let chrome = app.look.chrome();
-                    let compartment_width =
-                        titlebar_compartment_width(app.sidebar_width, titlebar.content_origin - app.body_origin);
-                    div()
-                        .size_full()
-                        // The app chooses its toolbar background from Radix.
-                        .bg(shell_background(&app.look, window.is_window_active()))
-                        // Optical alignment with the native macOS traffic lights.
-                        // Bottom padding raises the row center without shifting its background.
-                        .pb(if cx.platform_info().os == OperatingSystem::Mac && !window.is_fullscreen() {
-                            px(4.)
-                        } else {
-                            px(0.)
-                        })
-                        .flex()
-                        .items_center()
-                        .child(
-                            div()
-                                .h_full()
-                                .w(compartment_width)
-                                .flex_none()
-                                .flex()
-                                .items_center()
-                                .child(
-                                    div()
-                                        .pl(px(NAVIGATION_LEADING_INSET))
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(BUTTON_GAP))
-                                        .child(titlebar.button("shell-2026-toggle-sidebar", cx, |cx| {
-                                            icon_button("shell-2026-toggle-sidebar", Icon::PanelLeft, &app.look)
-                                                .on_activate(cx, |app: &mut XgpuiLabApp, cx| {
-                                                    app.panels.update(cx, |panels, cx| {
-                                                        panels.toggle_panel_hidden(0, PanelHideMode::Completely, cx)
-                                                    });
-                                                })
-                                                .spawn(cx)
-                                        })),
-                                )
-                                .child(ShellDragRegion::new("lab-navigation-drag", div().size_full()))
-                                // The short separator is independent of the full-height body splitter.
-                                .child(
-                                    div()
-                                        .debug_selector(|| "shell-2026-separator".into())
-                                        .flex_none()
-                                        .w(px(1.0))
-                                        .h(px(20.0))
-                                        .bg(chrome.border),
-                                ),
-                        )
-                        .child(ShellDragRegion::new(
-                            "lab-title-drag",
-                            div()
-                                .size_full()
-                                .flex()
-                                .items_center()
-                                .px_3()
-                                .text_size(px(13.0))
-                                .text_color(chrome.title_text)
-                                .child(
-                                    div()
-                                        .debug_selector(|| "lab-title-label".into())
-                                        .min_w_0()
-                                        .overflow_hidden()
-                                        .text_ellipsis()
-                                        .child(window.shell_title()),
-                                ),
-                        ))
-                        .child(div().flex_none().flex().items_center().gap(px(BUTTON_GAP)).pr_2().child(
-                            titlebar.button("shell-2026-theme", cx, |cx| {
-                                icon_button("shell-2026-theme", Icon::Sun, &app.look)
-                                    .content({
-                                        let look = app.look.clone();
-                                        move |model, _| {
-                                            let icon = if look.mode() == ThemeMode::Dark {
-                                                Icon::Sun
-                                            } else {
-                                                Icon::Moon
-                                            };
-                                            xgpui_luma::infra::icon::lucide_icon(
-                                                icon,
-                                                model.foreground(),
-                                                model.icon_size(),
-                                            )
-                                        }
-                                    })
-                                    .on_activate(cx, move |app: &mut XgpuiLabApp, cx| {
-                                        let mode = match app.look.mode() {
-                                            ThemeMode::Light => ThemeMode::Dark,
-                                            ThemeMode::Dark => ThemeMode::Light,
-                                        };
-                                        app.look.set_mode(mode);
-                                        super::sync_color_control_theme(&app.look);
-                                        cx.bump_luma_theme_revision();
-                                        cx.notify();
-                                        // Recolor the shell in this same update. Updated after the next
-                                        // render instead, the shell-painted traffic-light gutter and right
-                                        // inset change a frame after everything else (xgpui #565). A click
-                                        // means the window is active; the render below corrects it if not.
-                                        if let Some(shell) = &shell {
-                                            let colors = shell_colors(&app.look, true, cx.platform_info().os);
-                                            set_shell_colors(shell, colors, cx);
-                                        }
-                                    })
-                                    .spawn(cx)
-                            }),
-                        ))
-                        .into_any_element()
-                })
-            });
-            (titlebar, app)
-        },
-    )?;
-    // The shell invokes its content builder synchronously on successful open.
-    let content = content.ok_or_else(|| anyhow::anyhow!("shell did not construct Lab content"))?;
-    Ok((window, content))
-}
-
 /// Open another full Lab with independent view/theme/preview state, directly on Shell Lab.
 pub(crate) fn open_shell_test_window(cx: &mut App, request: TestWindow) -> anyhow::Result<()> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static NEXT_WINDOW: AtomicUsize = AtomicUsize::new(1);
-    let (handle, app) = open_configured_shell_window(cx, &LaunchOptions::default(), &request)?;
-    app.update(cx, |app, cx| app.activate(crate::shell_lab::APP.id, "Shell Lab", cx));
+    // These probes exercise xgpui-shell's native caption and resizing options.
+    let bounds = request.bounds.unwrap_or_else(|| Bounds::centered(None, size(px(1400.), px(1000.)), cx));
+    let handle = cx.open_shell_window_with_titlebar(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_min_size: Some(size(px(720.), px(480.))),
+            is_resizable: !request.fixed_size,
+            ..Default::default()
+        },
+        ShellOptions { windows_titlebar_height: request.windows_titlebar_height, ..Default::default() },
+        |window, cx| {
+            let launch = LaunchOptions {
+                route: Some(super::Route { workspace: crate::shell_lab::APP.id, page: "Shell Lab" }),
+                ..Default::default()
+            };
+            let app = cx.new(|cx| {
+                let mut app = XgpuiLabApp::with_launch(&launch, window, cx);
+                app.toolbar.external = true;
+                app
+            });
+            let header = cx.new(|cx| {
+                cx.observe(&app, |_, _, cx| cx.notify()).detach();
+                TestHeader(app.clone())
+            });
+            (header, app)
+        },
+    )?;
     let number = NEXT_WINDOW.fetch_add(1, Ordering::Relaxed);
     let kind = if request.fixed_size { "Fixed-size" } else { "Resizable" };
     let caption = request
@@ -205,171 +101,146 @@ pub(crate) fn open_shell_test_window(cx: &mut App, request: TestWindow) -> anyho
     Ok(())
 }
 
-// The splitter's one-pixel stroke starts at the panel boundary. The titlebar
-// stroke occupies the last pixel of its compartment, hence the extra pixel.
-pub(super) fn titlebar_compartment_width(sidebar_width: Pixels, content_origin: Pixels) -> Pixels {
-    // Follow the shrinking pane until reaching the parked position, keeping
-    // the separator clear of the navigation controls throughout the transition.
-    (RAIL_WIDTH + CANVAS_BORDER + sidebar_width - content_origin + px(1.0)).max(CLOSED_TITLEBAR_WIDTH)
-}
+struct TestHeader(Entity<XgpuiLabApp>);
 
-fn icon_button(id: &'static str, icon: Icon, look: &Look) -> xgpui_luma_look_radix::Button {
+impl Render for TestHeader {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let app = self.0.read(cx);
+        let chrome = app.look.chrome();
+        div()
+            .size_full()
+            .flex()
+            .items_center()
+            .px_2()
+            .gap_2()
+            .bg(chrome.app_background)
+            .text_color(chrome.title_text)
+            .child(app.toolbar.toggle.clone())
+            .child(ShellDragRegion::new(
+                "lab-title-drag",
+                div().size_full().flex().items_center().child(window.shell_title()),
+            ))
+            .child(app.toolbar.language.clone())
+            .child(app.toolbar.theme.clone())
+    }
+}
+fn toolbar_button(id: &'static str, look: &Look) -> xgpui_luma_look_radix::Button {
     xgpui_luma_look_radix::Button::new(id)
         .role(xgpui_luma::controls::button_family::ButtonFamilyRole::Icon)
-        .content(move |model, _| xgpui_luma::infra::icon::lucide_icon(icon, model.foreground(), model.icon_size()))
         .look(look)
         .content_only()
+        .compact()
         .size(xgpui_luma_look_radix::ButtonSize::Two)
-        .with_template_modifier(move |root, _| root.debug_selector(move || id.into()).size(px(BUTTON_SIZE)))
+        .with_template_modifier(move |root, _| root.debug_selector(move || id.into()).size(px(28.)))
 }
 
-type Button = xgpui_luma::controls::button::Button;
-type TitlebarTemplate =
-    Box<dyn Fn(&mut TitlebarState, &mut XgpuiLabApp, &mut Window, &mut Context<XgpuiLabApp>) -> AnyElement>;
-
-/// Retain controls across renders, so inline declarations bind callbacks only once.
-#[derive(Default)]
-struct TitlebarState {
-    buttons: HashMap<&'static str, Entity<Button>>,
-    content_origin: Pixels,
-}
-
-impl TitlebarState {
-    fn button(
-        &mut self,
-        id: &'static str,
-        cx: &mut Context<XgpuiLabApp>,
-        build: impl FnOnce(&mut Context<XgpuiLabApp>) -> Entity<Button>,
-    ) -> Entity<Button> {
-        self.buttons.entry(id).or_insert_with(|| build(cx)).clone()
-    }
-}
-
-/// The shell's header colors for the Lab's look.
-fn shell_colors(look: &Look, active: bool, os: OperatingSystem) -> ShellColors {
-    let background = shell_rgb(shell_background(look, active));
-    let chrome = look.chrome();
-    ShellColors {
-        header: background,
-        text: shell_rgb(chrome.title_text),
-        // Preserve the seamless macOS header without painting over shell chrome.
-        border: if os == OperatingSystem::Mac {
-            background
-        } else {
-            shell_rgb(chrome.border)
-        },
-        hover: shell_rgb(look.interaction_colors().hovered),
-    }
-}
-
-/// The shell paints the whole header, including the native-control gutters.
-fn set_shell_colors(shell: &Entity<ShellWindow>, colors: ShellColors, cx: &mut App) {
-    shell.update(cx, |shell, cx| {
-        shell.set_options(
-            ShellOptions { titlebar_background: Some(colors.header), colors: Some(colors), ..Default::default() },
-            cx,
-        );
-    });
-}
-
-/// Rendering/lifecycle adapter; all application UI is declared above at the shell call.
-struct LabTitlebar {
-    app: WeakEntity<XgpuiLabApp>,
-    state: TitlebarState,
-    template: TitlebarTemplate,
-    focus_scope: FocusHandle,
-    colors: Option<ShellColors>,
-    _subscription: Subscription,
-    _activation_subscription: Subscription,
+pub(super) struct Toolbar {
+    toggle: Entity<Button>,
+    theme: Entity<Button>,
+    language: Entity<Button>,
+    external: bool,
     #[cfg(target_os = "macos")]
     native_mode: Option<ThemeMode>,
 }
 
-impl LabTitlebar {
-    fn new(
-        app: &Entity<XgpuiLabApp>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-        template: impl Fn(&mut TitlebarState, &mut XgpuiLabApp, &mut Window, &mut Context<XgpuiLabApp>) -> AnyElement
-        + 'static,
-    ) -> Self {
+impl Toolbar {
+    pub(super) fn inset(&self) -> Pixels {
+        if self.external { px(0.) } else { HEIGHT }
+    }
+
+    pub(super) fn new(look: &Look, cx: &mut Context<XgpuiLabApp>) -> Self {
+        let toggle = toolbar_button("lab-toggle-sidebar", look)
+            .content(|face, _| xgpui_luma::infra::icon::lucide_icon(Icon::PanelLeft, face.foreground(), 18.))
+            .on_hover_changed(cx, |app, hovered, cx| {
+                if hovered {
+                    app.preview_sidebar(cx);
+                }
+            })
+            .on_activate(cx, |app, cx| app.toggle_sidebar(cx))
+            .spawn(cx);
+        let language = toolbar_button("lab-language", look)
+            .content(|face, _| {
+                div().text_size(px(13.)).text_color(face.foreground()).child(label(msg_titlebar_language_code))
+            })
+            .on_activate(cx, |_, cx| toggle_language(cx))
+            .spawn(cx);
+        language.update(cx, |button, cx| button.set_aria_label(Some(text(msg_titlebar_toggle_language)), cx));
+        let theme_look = look.clone();
+        let theme = toolbar_button("lab-theme", look)
+            .content(move |face, _| {
+                let icon = if theme_look.mode() == ThemeMode::Dark {
+                    Icon::Sun
+                } else {
+                    Icon::Moon
+                };
+                xgpui_luma::infra::icon::lucide_icon(icon, face.foreground(), 18.)
+            })
+            .on_activate(cx, |app, cx| {
+                let mode = match app.look.mode() {
+                    ThemeMode::Light => ThemeMode::Dark,
+                    ThemeMode::Dark => ThemeMode::Light,
+                };
+                app.set_theme_mode(mode, cx);
+            })
+            .spawn(cx);
+        for (button, label) in [(&toggle, "Toggle sidebar"), (&theme, "Toggle theme")] {
+            button.update(cx, |button, cx| button.set_aria_label(Some(crate::language::ui(label)), cx));
+        }
         Self {
-            app: app.downgrade(),
-            state: TitlebarState::default(),
-            template: Box::new(template),
-            focus_scope: cx.focus_handle(),
-            colors: None,
-            _subscription: cx.observe(app, |_, _, cx| cx.notify()),
-            _activation_subscription: cx.observe_window_activation(window, |_, _, cx| cx.notify()),
+            toggle,
+            theme,
+            language,
+            external: false,
             #[cfg(target_os = "macos")]
             native_mode: None,
         }
     }
-}
 
-impl Render for LabTitlebar {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(app) = self.app.upgrade() else {
-            return div().into_any_element();
-        };
+    pub(super) fn render(
+        &mut self,
+        look: &Look,
+        _window: &mut Window,
+        _cx: &mut Context<XgpuiLabApp>,
+    ) -> Option<TitleBar> {
         #[cfg(target_os = "macos")]
-        {
-            let mode = app.read(cx).look.mode();
-            if !cx.is_test() && self.native_mode != Some(mode) {
-                self.native_mode = Some(mode);
-                // Apply after rendering, outside AppKit's layout callbacks. This changes
-                // this window's native controls, never the system or other app windows.
-                _window.defer(cx, move |window, _cx| {
-                    if let Err(error) = native_appearance::sync(window, mode) {
-                        log::warn!("could not synchronize Lab native appearance: {error:#}");
-                    }
-                    window.refresh();
-                });
-            }
-        }
-        let colors = shell_colors(&app.read(cx).look, _window.is_window_active(), cx.platform_info().os);
-        if self.colors != Some(colors) {
-            self.colors = Some(colors);
-            // Update the shell after rendering, when its root entity is available.
-            // The shell owns the entire header, including native-control gutters.
-            _window.defer(cx, move |window, cx| {
-                if let Some(shell) = window.root::<ShellWindow>().flatten() {
-                    set_shell_colors(&shell, colors, cx);
+        if !_cx.is_test() && self.native_mode != Some(look.mode()) {
+            let mode = look.mode();
+            self.native_mode = Some(mode);
+            _window.defer(_cx, move |window, _| {
+                if let Err(error) = native_appearance::sync(window, mode) {
+                    log::warn!("could not synchronize native appearance: {error:#}");
                 }
+                window.refresh();
             });
         }
-        let composition = app.update(cx, |app, cx| (self.template)(&mut self.state, app, _window, cx));
-        let header = cx.entity().downgrade();
-        div()
-            .luma_focus_scope(&self.focus_scope)
-            .size_full()
-            .font_family("System UI")
-            .relative()
-            .debug_selector(|| "lab-toolbar-bounds".into())
-            .child(composition)
-            .child(
-                canvas(
-                    move |bounds, _, cx| {
-                        let _ = header.update(cx, |header, cx| {
-                            if header.state.content_origin != bounds.origin.x {
-                                header.state.content_origin = bounds.origin.x;
-                                cx.notify();
-                            }
-                        });
-                    },
-                    |_, _, _, _| {},
+        if self.external {
+            return None;
+        }
+        Some(
+            TitleBar::new()
+                .window_control_labels(
+                    crate::language::ui("Minimize"),
+                    crate::language::ui("Maximize"),
+                    crate::language::ui("Restore"),
+                    crate::language::ui("Close"),
                 )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-            )
-            .into_any_element()
+                .height(HEIGHT)
+                .background_color(transparent_black())
+                .border_color(transparent_black())
+                .text_color(look.chrome().title_text)
+                .child(
+                    div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .pl_1()
+                        .pr_4()
+                        .gap_1()
+                        .child(self.toggle.clone())
+                        .child(div().flex_1())
+                        .child(self.language.clone())
+                        .child(self.theme.clone()),
+                ),
+        )
     }
-}
-
-/// The shell API accepts opaque sRGB 0xRRGGBB values.
-fn shell_rgb(color: Hsla) -> u32 {
-    let color = color.to_rgb();
-    ((color.r * 255.).round() as u32) << 16 | ((color.g * 255.).round() as u32) << 8 | (color.b * 255.).round() as u32
 }

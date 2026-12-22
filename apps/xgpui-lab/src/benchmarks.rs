@@ -7,9 +7,10 @@ mod svg_chart;
 mod svg_export;
 mod svg_model;
 mod svg_screen;
+use crate::language::LabLabel as _;
 use anyhow::{Context as _, Result, ensure};
 use gpui::{prelude::*, *};
-use xgpui_luma::{controls::button::Button, prelude::HasPresenter};
+use xgpui_luma::{controls::button::Button};
 use xgpui_luma_look_radix::{self as radix, Look};
 use serde_json::{Value, json};
 use std::{
@@ -341,7 +342,7 @@ impl Page {
                 radix::Button::new(format!("bench-{suite:?}-{index}"))
                     .look(&look)
                     .outline()
-                    .label(label)
+                    .lab_label(label)
                     .on_activate(cx, move |this: &mut Self, cx| this.start(job, None, cx))
                     .spawn(cx)
             })
@@ -349,14 +350,14 @@ impl Page {
         let cancel_button = radix::Button::new("bench-cancel")
             .look(&look)
             .outline()
-            .label("Stop")
+            .lab_label("Stop")
             .enabled(false)
             .on_activate(cx, |this: &mut Self, cx| this.stop(cx))
             .spawn(cx);
         let reveal = radix::Button::new("bench-reveal")
             .look(&look)
             .outline()
-            .label("Reveal results")
+            .lab_label("Reveal results")
             .on_activate(cx, |this: &mut Self, cx| {
                 if let Some(path) = &this.output {
                     cx.reveal_path(path);
@@ -366,14 +367,15 @@ impl Page {
         let export_button = radix::Button::new("svg-export")
             .look(&look)
             .outline()
-            .label("Export…")
+            .lab_label("Export…")
             .on_activate(cx, |this: &mut Self, cx| this.export_svg(cx))
             .spawn(cx);
         let svg_raster_view = crate::lab_controls::toggle_group(&look, "svg-raster-view", look.size())
             .horizontal()
             .single_required()
             .items(["Facets", "Merged"].iter().enumerate().map(|(index, label)| {
-                xgpui_luma::controls::control_group::ControlGroupItem::new(index.to_string()).label(*label)
+                xgpui_luma::controls::control_group::ControlGroupItem::new(index.to_string())
+                    .label(crate::language::ui(*label))
             }))
             .selected_ids([(0).to_string()])
             .spawn(cx);
@@ -394,7 +396,8 @@ impl Page {
             .horizontal()
             .single_required()
             .items(svg_screen::ZOOM_LABELS.iter().enumerate().map(|(index, label)| {
-                xgpui_luma::controls::control_group::ControlGroupItem::new(index.to_string()).label(*label)
+                xgpui_luma::controls::control_group::ControlGroupItem::new(index.to_string())
+                    .label(crate::language::ui(*label))
             }))
             .selected_ids([(0).to_string()])
             .spawn(cx);
@@ -415,7 +418,8 @@ impl Page {
             .horizontal()
             .single_required()
             .items(svg_screen::BUDGET_LABELS.iter().enumerate().map(|(index, label)| {
-                xgpui_luma::controls::control_group::ControlGroupItem::new(index.to_string()).label(*label)
+                xgpui_luma::controls::control_group::ControlGroupItem::new(index.to_string())
+                    .label(crate::language::ui(*label))
             }))
             .selected_ids([(svg_screen::DEFAULT_BUDGET_CHOICE).to_string()])
             .spawn(cx);
@@ -436,7 +440,7 @@ impl Page {
         let svg_baseline = baseline_flag(&std::env::args().collect::<Vec<_>>());
         let svg_baseline_toggle = radix::Toggle::new("svg-baseline")
             .look(&look)
-            .label("256 MiB baseline")
+            .lab_label("256 MiB baseline")
             .selected(svg_baseline)
             .on_value_changed(cx, |this: &mut Self, on, cx| {
                 this.svg_baseline = on;
@@ -447,11 +451,9 @@ impl Page {
         let svg_tabs = radix::Tabs::new("svg-benchmark-tabs")
             .look(&look)
             .line()
-            .items(
-                svg_screen::Tab::ALL
-                    .iter()
-                    .map(|(_, id, label)| xgpui_luma::controls::tabs::TabsItem::new(*id).label(*label)),
-            )
+            .items(svg_screen::Tab::ALL.iter().map(|(_, id, label)| {
+                xgpui_luma::controls::tabs::TabsItem::new(*id).label(crate::language::ui(*label))
+            }))
             .active(svg_screen::Tab::ALL[0].1)
             .on_selection_changed(cx, |this: &mut Self, id, _, cx| {
                 this.svg_tab = svg_screen::Tab::from_id(id);
@@ -666,7 +668,7 @@ impl Page {
         }
         self.status = "Stopping active workers…".into();
         self.cancel_button.update(cx, |button, cx| {
-            button.set_label("Stopping…", cx);
+            button.set_label(crate::language::ui("Stopping…"), cx);
             button.set_enabled(false, cx);
         });
         cx.notify();
@@ -705,7 +707,7 @@ impl Page {
         self.svg_started = Some(Instant::now());
         self.busy = true;
         self.cancel_button.update(cx, |button, cx| {
-            button.set_label("Stop", cx);
+            button.set_label(crate::language::ui("Stop"), cx);
             button.set_enabled(true, cx);
         });
         self.status = "Preparing benchmark…".into();
@@ -858,7 +860,7 @@ impl Page {
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
                 this.cancel_button.update(cx, |button, cx| {
-                    button.set_label("Stop", cx);
+                    button.set_label(crate::language::ui("Stop"), cx);
                     button.set_enabled(false, cx);
                 });
                 if in_memory {
@@ -939,13 +941,13 @@ impl Render for Page {
         }
         let body=div().id("embedded-benchmarks").flex_1().min_h_0().overflow_y_scroll().p_4().flex().flex_col().gap_4().text_color(self.look.chrome().body_text)
             .child(div().flex().flex_wrap().gap_2().children(self.buttons.clone()))
-            .child(match self.suite{Suite::Parley=>"Both text backends use the same embedded samples and fonts. Scroll cases run 600 frames in a temporary window. Backend isolation uses this app’s executable.",Suite::Shader=>"Native pixel checks cover geometry, gradients, alpha, clipping, replay, resize, source reuse and portable WGSL. Timings include readback, not GPU-only time.",Suite::Svg=>""})
-            .child(self.status.clone()).when_some(self.output.as_ref(),|root,output|root.child(format!("Results: {}",output.display())).child(self.reveal.clone()))
+            .child(crate::language::display(match self.suite{Suite::Parley=>"Both text backends use the same embedded samples and fonts. Scroll cases run 600 frames in a temporary window. Backend isolation uses this app’s executable.",Suite::Shader=>"Native pixel checks cover geometry, gradients, alpha, clipping, replay, resize, source reuse and portable WGSL. Timings include readback, not GPU-only time.",Suite::Svg=>""}))
+            .child(crate::language::display(self.status.clone())).when_some(self.output.as_ref(),|root,output|root.child(crate::language::display(format!("Results: {}",output.display()))).child(self.reveal.clone()))
             .children(self.results.iter().map(|result|{
-                let mut row=div().flex().flex_col().gap_2().child(format!("{} · {}",result["label"].as_str().unwrap_or("Workload"),result["outcome"].as_str().unwrap_or("unknown")));
+                let mut row=div().flex().flex_col().gap_2().child(crate::language::display(format!("{} · {}",result["label"].as_str().unwrap_or("Workload"),result["outcome"].as_str().unwrap_or("unknown"))));
                 for key in ["error","summary","measurement","stats"]{if let Some(text)=result[key].as_str(){row=row.child(text.to_owned());}}
                 if let Some(errors)=result["errors"].as_array(){for error in errors{row=row.child(error.to_string());}}
-                if let Some(ms)=result["raster"]["median_ms"].as_f64(){row=row.child(format!("Raster median: {ms:.3} ms · {}×{} pixels",result["pixel_width"],result["pixel_height"]));}
+                if let Some(ms)=result["raster"]["median_ms"].as_f64(){row=row.child(crate::language::display(format!("Raster median: {ms:.3} ms · {}×{} pixels",result["pixel_width"],result["pixel_height"])));}
                 if let Some(previews)=result["previews"].as_array(){for path in previews.iter().filter_map(Value::as_str){row=row.child(img(PathBuf::from(path)).max_w(px(760.)));}}row
             }));
         div()
