@@ -2,7 +2,7 @@
 use std::{collections::HashMap, env, fs, path::PathBuf};
 use xgpui_luma_l10n::build_support::Catalog;
 
-const LANGUAGES: [&str; 3] = ["en", "ar", "he"];
+const LANGUAGES: [&str; 5] = ["en", "ar", "he", "fr", "zh-Hans"];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=locales");

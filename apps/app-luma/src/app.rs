@@ -607,7 +607,7 @@ mod tests {
         cx.update(|_, cx| {
             let code = text(msg_titlebar_language_code);
             assert_eq!(code.resolve(cx).as_ref(), "AR");
-            for next in ["HE", "EN", "AR"] {
+            for next in ["HE", "FR", "中", "EN", "AR"] {
                 crate::language::toggle_language(cx);
                 assert_eq!(code.resolve(cx).as_ref(), next);
             }
