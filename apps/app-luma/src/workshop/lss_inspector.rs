@@ -7,7 +7,11 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
 
-use gpui::{AnyElement, Context, Div, Entity, Hsla, Render, SharedString, WeakEntity, Window, div, prelude::*, px};
+use xgpui_parley::{TextDirection, typeset::typeset};
+use gpui::{
+    AnyElement, Context, Div, Entity, HighlightStyle, Hsla, StrikethroughStyle, Render, SharedString, WeakEntity,
+    Window, div, prelude::*, px,
+};
 use xgpui_luma::controls::accordion::{Accordion, AccordionContent, AccordionEvent, AccordionItem, AccordionTrigger};
 use xgpui_luma::controls::button::Button;
 use xgpui_luma::controls::control_group::{ControlGroup, ControlGroupEvent, ControlGroupItem};
@@ -904,7 +908,6 @@ impl LssInspector {
         unmarked: LineMark,
     ) -> AnyElement {
         let chrome = self.look.chrome();
-        let accent_soft = self.look.accent(4);
         div()
             .flex_1()
             .min_h_0()
@@ -934,41 +937,79 @@ impl LssInspector {
                     .overflow_y_scroll()
                     .py(px(self.look.space(6.)))
                     .font_family(pane_type::MONO)
-                    .children(file.text.lines().enumerate().map(|(index, text)| {
-                        let number = index as u32 + 1;
-                        let mark = marks.get(&number).copied().unwrap_or(unmarked);
-                        let color = if text.trim_start().starts_with("//") {
-                            chrome.muted_text
-                        } else {
-                            chrome.body_text
-                        };
-                        div()
-                            .flex()
-                            .items_center()
-                            .whitespace_nowrap()
-                            .when(mark.highlight, |d| d.bg(accent_soft))
-                            .child(
-                                div()
-                                    .w(px(30.))
-                                    .flex_shrink_0()
-                                    .pr(px(self.look.space(10.)))
-                                    .text_right()
-                                    .text_color(chrome.muted_text)
-                                    .child(number.to_string()),
-                            )
-                            .child(div().w(px(16.)).flex_shrink_0().children(mark.swatch.map(|c| self.swatch(c))))
-                            .child(
-                                div()
-                                    .text_color(color)
-                                    .when(mark.strike, |d| d.line_through())
-                                    .when(mark.dim, |d| d.opacity(0.45))
-                                    .child(if text.is_empty() {
-                                        " ".to_string()
-                                    } else {
-                                        text.to_string()
-                                    }),
-                            )
-                    })),
+                    .child(self.file_body(id, file, marks, unmarked)),
+            )
+            .into_any_element()
+    }
+
+    /// The numbered lines of a style file. The text is one selectable Parley paragraph, so a drag selects
+    /// across lines and copy keeps the line breaks; the numbers, swatches and highlight bars are rows of the
+    /// same height behind and beside it, so they stay out of the copied text.
+    fn file_body(
+        &self,
+        id: &'static str,
+        file: &Source,
+        marks: &HashMap<u32, LineMark>,
+        unmarked: LineMark,
+    ) -> AnyElement {
+        const GUTTER: f32 = 46.;
+        let chrome = self.look.chrome();
+        let accent_soft = self.look.accent(4);
+        let line_height = px(pane_type::body(&self.look).line_height);
+        let mark_of = |number: u32| marks.get(&number).copied().unwrap_or(unmarked);
+
+        let mut highlights: Vec<(std::ops::Range<usize>, HighlightStyle)> = Vec::new();
+        let mut start = 0;
+        for (index, text) in file.text.split('\n').enumerate() {
+            let end = start + text.len();
+            let mark = mark_of(index as u32 + 1);
+            let comment = text.trim_start().starts_with("//");
+            if start < end && (comment || mark.strike || mark.dim) {
+                highlights.push((
+                    start..end,
+                    HighlightStyle {
+                        color: Some(if comment { chrome.muted_text } else { chrome.body_text }),
+                        strikethrough: mark.strike.then(StrikethroughStyle::default),
+                        fade_out: mark.dim.then_some(0.55),
+                        ..HighlightStyle::default()
+                    },
+                ));
+            }
+            start = end + 1;
+        }
+
+        let rows = file.text.split('\n').enumerate().map(|(index, _)| {
+            let number = index as u32 + 1;
+            let mark = mark_of(number);
+            div()
+                .h(line_height)
+                .flex()
+                .items_center()
+                .when(mark.highlight, |d| d.bg(accent_soft))
+                .child(
+                    div()
+                        .w(px(30.))
+                        .flex_shrink_0()
+                        .pr(px(self.look.space(10.)))
+                        .text_right()
+                        .text_color(chrome.muted_text)
+                        .child(number.to_string()),
+                )
+                .child(div().w(px(16.)).flex_shrink_0().children(mark.swatch.map(|c| self.swatch(c))))
+        });
+        div()
+            .relative()
+            .line_height(line_height)
+            .text_color(chrome.body_text)
+            .whitespace_nowrap()
+            .child(div().flex().flex_col().children(rows))
+            .child(
+                div().absolute().top_0().left(px(GUTTER)).right_0().child(
+                    typeset(file.text.to_string())
+                        .direction(TextDirection::LeftToRight)
+                        .with_highlights(highlights)
+                        .selectable(id),
+                ),
             )
             .into_any_element()
     }
