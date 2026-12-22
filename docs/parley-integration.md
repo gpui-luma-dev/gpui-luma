@@ -79,7 +79,7 @@ SDK code that calls `shape_line` stays on flat lines at every level: `TextField`
 
 ## Application setup
 
-`apps/parley` (`luma-app-parley`) is used by Luma Studio, Radix Studio, Photolab, Plot Viz, the neumorphic demo and the four shells:
+`apps/parley` (`luma-app-parley`) is used by Luma Studio, Radix Studio, Plot Viz, the neumorphic demo and the four shells:
 
 ```rust
 luma_app_parley::application().with_assets(Assets).run(|cx| {
