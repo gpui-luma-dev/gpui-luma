@@ -96,7 +96,7 @@ impl ComponentCatalogEntry {
 pub(super) struct ComponentCatalogGroup {
     pub(super) id: &'static str,
     /// The English name; tests check that `title` matches it.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(not(all(test, feature = "test-support")), allow(dead_code))]
     pub(super) label: &'static str,
     pub(super) title: fn() -> Message<'static>,
     pub(super) entries: &'static [ComponentCatalogEntry],

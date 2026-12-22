@@ -1470,17 +1470,6 @@ impl gpui::RenderOnce for Uppercase {
     }
 }
 
-trait AccentExt {
-    /// A step of the look's accent scale.
-    fn accent(&self, step: u8) -> Hsla;
-}
-
-impl AccentExt for Look {
-    fn accent(&self, step: u8) -> Hsla {
-        self.resolve_step(crate::theme::ScaleFamily::Color, step).hsla()
-    }
-}
-
 /// The lines of `file` that an inspection's values read (through any chain of references), each with
 /// the color defined there, if it is one.
 fn collect_lines(inspection: &Inspection, file: &str, lines: &mut HashMap<u32, Option<Hsla>>) {

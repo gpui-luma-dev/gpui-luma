@@ -39,7 +39,7 @@ pub(crate) fn set_language_index(index: usize, cx: &mut App) {
     l10n::set_locale(LANGUAGES[index.min(LANGUAGES.len() - 1)].parse().expect("known locale"), cx);
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test-support"))]
 pub(crate) fn set_language(index: usize, cx: &mut App) {
     install_messages(cx).expect("validated messages");
     l10n::set_locale(LANGUAGES[index].parse().expect("known locale"), cx);

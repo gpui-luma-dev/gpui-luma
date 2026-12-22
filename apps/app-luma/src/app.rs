@@ -586,7 +586,8 @@ mod tests {
             window.focus_next(cx);
         });
         cx.run_until_parked();
-        cx.simulate_keystrokes("down down enter");
+        // The rail reads Controls, Custom, Color.
+        cx.simulate_keystrokes("down enter");
         cx.run_until_parked();
         cx.update(|_, cx| assert_eq!(view.read(cx).destination, Destination::CustomControls));
         cx.simulate_keystrokes("up enter");
@@ -595,10 +596,10 @@ mod tests {
 
         cx.update(|_, cx| {
             let label = text(msg_nav_control_workshop);
-            assert_eq!(label.resolve(cx).as_ref(), "Control Workshop");
+            assert_eq!(label.resolve(cx).as_ref(), "Controls");
             assert!(l10n::set_locale("ar".parse().unwrap(), cx));
             assert_eq!(label.resolve(cx).as_ref(), cx.tr_message(msg_nav_control_workshop()).as_ref());
-            assert_ne!(label.resolve(cx).as_ref(), "Control Workshop");
+            assert_ne!(label.resolve(cx).as_ref(), "Controls");
         });
         cx.run_until_parked();
 
@@ -606,10 +607,10 @@ mod tests {
         cx.update(|_, cx| {
             let code = text(msg_titlebar_language_code);
             assert_eq!(code.resolve(cx).as_ref(), "AR");
-            crate::language::toggle_language(cx);
-            assert_eq!(code.resolve(cx).as_ref(), "EN");
-            crate::language::toggle_language(cx);
-            assert_eq!(code.resolve(cx).as_ref(), "AR");
+            for next in ["HE", "EN", "AR"] {
+                crate::language::toggle_language(cx);
+                assert_eq!(code.resolve(cx).as_ref(), next);
+            }
         });
         cx.run_until_parked();
     }

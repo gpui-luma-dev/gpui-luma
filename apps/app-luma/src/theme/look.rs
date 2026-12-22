@@ -29,7 +29,6 @@ impl Step {
 #[derive(Clone, Copy)]
 pub(crate) struct Radii {
     pub small: f32,
-    pub medium: f32,
     pub large: f32,
     pub xl: f32,
 }
@@ -153,11 +152,6 @@ impl Look {
         self.with_profile(Profile::Studio)
     }
 
-    /// The app-level profile: title bar, rail, navigation and page headers.
-    pub(crate) fn shell(&self) -> Self {
-        self.with_profile(Profile::Shell)
-    }
-
     /// A literal layout length (padding or gap) scaled for this profile: the Studio condenses it,
     /// the Shell tightens it a little. Rounded to half a pixel.
     pub(crate) fn space(&self, value: f32) -> f32 {
@@ -191,7 +185,7 @@ impl Look {
 
     pub(crate) fn radii(&self) -> Radii {
         let r = self.metrics().radius();
-        Radii { small: r * 0.5, medium: r, large: r * 1.5, xl: r * 2.0 }
+        Radii { small: r * 0.5, large: r * 1.5, xl: r * 2.0 }
     }
 
     fn scale(colors: &Colors, family: ScaleFamily, step: u8) -> Hsla {

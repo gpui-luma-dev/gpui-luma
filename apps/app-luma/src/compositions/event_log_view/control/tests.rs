@@ -24,7 +24,7 @@ impl Render for Page {
 fn setup(app: &mut TestAppContext, populated: bool) -> (Entity<Page>, &mut VisualTestContext) {
     let (page, cx) = app.add_window_view(|window, cx| {
         window.activate_window();
-        let log = Arc::new(Look::built_in()).event_log_view("test-log").rows(3).full_width(true).spawn(cx);
+        let log = Arc::new(Look::sdk_default()).event_log_view("test-log").rows(3).full_width(true).spawn(cx);
         if populated {
             log.update(cx, |log, cx| {
                 for i in 0..80 {

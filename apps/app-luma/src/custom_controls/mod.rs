@@ -44,6 +44,9 @@ pub(crate) struct Pages {
 /// The destination's page entity.
 pub(crate) type Page = Pages;
 
+/// Builds one gallery page from the look.
+type BuildPage = fn(&Arc<Look>, &mut Context<kit::Gallery>) -> kit::PageSpec;
+
 /// Builds the destination's pages. `selected` is the sidebar's copy of the selected index.
 pub(crate) fn page(look: Arc<Look>, selected: Arc<AtomicUsize>, cx: &mut Context<Page>) -> Page {
     let button = cx.new(|cx| {
@@ -58,7 +61,7 @@ pub(crate) fn page(look: Arc<Look>, selected: Arc<AtomicUsize>, cx: &mut Context
         let spec = pages::switch_styles::page(&look, cx);
         kit::Gallery::new(look.clone(), spec)
     });
-    let look_pages: [fn(&Arc<Look>, &mut Context<kit::Gallery>) -> kit::PageSpec; 4] = [
+    let look_pages: [BuildPage; 4] = [
         pages::look_styles::buttons_page,
         pages::look_styles::choices_page,
         pages::look_styles::fields_page,

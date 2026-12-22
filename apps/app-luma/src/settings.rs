@@ -15,7 +15,7 @@ use xgpui_luma_l10n::{L10nExt, Localizer, Message};
 
 use crate::app::LumaApp;
 use crate::color_stop::{InlineColorPicker, InlineColorPickerEvent};
-use crate::language::{self, label, messages::*};
+use crate::language::{self, MessageFn, label, messages::*};
 use crate::screen::TextRole;
 use crate::theme::{ColorVizLookExt, Look, Scale, hex};
 use gpui::{Hsla, Subscription};
@@ -48,7 +48,7 @@ enum Field {
 }
 
 /// Accent presets: id, name and color. "default" keeps the SDK's own accent.
-const ACCENTS: [(&str, fn() -> Message<'static>, u32); 9] = [
+const ACCENTS: [(&str, MessageFn, u32); 9] = [
     ("blue", msg_settings_accent_blue, 0x0090ff),
     ("cyan", msg_settings_accent_cyan, 0x00a2c7),
     ("teal", msg_settings_accent_teal, 0x12a594),

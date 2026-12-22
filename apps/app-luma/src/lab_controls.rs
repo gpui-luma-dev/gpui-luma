@@ -110,7 +110,7 @@ impl Choice {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "test-support"))]
     pub fn select(&self, index: usize, cx: &mut gpui::App) {
         let label = self.labels.borrow()[index].clone();
         self.selector.update(cx, |selector, cx| {

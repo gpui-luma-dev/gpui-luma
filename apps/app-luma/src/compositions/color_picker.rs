@@ -285,7 +285,7 @@ mod tests {
         });
         let (gallery, cx) = app.add_window_view(|window, cx| {
             window.activate_window();
-            ColorCompositions::new(Arc::new(Look::built_in()), cx)
+            ColorCompositions::new(Arc::new(Look::sdk_default()), cx)
         });
         cx.run_until_parked();
         let picker = cx.update(|_, cx| {

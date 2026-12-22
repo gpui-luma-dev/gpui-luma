@@ -102,7 +102,7 @@ mod tests {
         });
         let (page, cx) = app.add_window_view(|window, cx| {
             window.activate_window();
-            ColorHarmoniesControlExposition::new(cx, Arc::new(Look::built_in()))
+            ColorHarmoniesControlExposition::new(cx, Arc::new(Look::sdk_default()))
         });
         cx.run_until_parked();
         let state = page.read_with(cx, |p, _| p.state.clone());

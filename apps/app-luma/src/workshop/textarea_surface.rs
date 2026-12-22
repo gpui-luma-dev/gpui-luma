@@ -75,7 +75,7 @@ impl Render for CompareAreas {
 }
 
 impl TextAreaSurface {
-    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
         let area = TextAreaBuilder::new("workshop-sdk-textarea")
             .placeholder(msg_textarea_prompt())
             .aria_label(msg_textarea_notes())

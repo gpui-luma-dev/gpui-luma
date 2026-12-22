@@ -233,7 +233,7 @@ mod tests {
         });
         let (page, cx) = app.add_window_view(|window, cx| {
             window.activate_window();
-            ColorStopListExposition::new(cx, Arc::new(Look::built_in()))
+            ColorStopListExposition::new(cx, Arc::new(Look::sdk_default()))
         });
         cx.run_until_parked();
         let stop = page.read_with(cx, |page, _| page.background.clone());
