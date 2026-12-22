@@ -1,4 +1,4 @@
-use super::{ColorFieldBackgroundPainter, Hsv, Model};
+use super::{ColorFieldBackgroundPainter, ColorFieldState, Hsv, Model, Space};
 use std::sync::Arc;
 use xgpui_shader::{
     WindowShaderExt,
@@ -12,11 +12,22 @@ struct Parameters {
     hue: f32,
     saturation: f32,
     value: f32,
+    space: f32,
+    preview: f32,
+    thumb_uv: [f32; 2],
 }
 
 impl Parameters {
-    fn new(model: Model, hsv: Hsv) -> Self {
-        Self { model: model as u8 as f32, hue: hsv.h, saturation: hsv.s, value: hsv.v }
+    fn new(model: Model, hsv: Hsv, space: Space) -> Self {
+        Self {
+            model: model as u8 as f32,
+            hue: hsv.h,
+            saturation: hsv.s,
+            value: hsv.v,
+            space: space as u8 as f32,
+            preview: 0.,
+            thumb_uv: [-1.; 2],
+        }
     }
 }
 
@@ -26,23 +37,61 @@ impl ShaderInstance for Parameters {
         InstanceField { name: "hue", offset: 4, components: 1 },
         InstanceField { name: "saturation", offset: 8, components: 1 },
         InstanceField { name: "value", offset: 12, components: 1 },
+        InstanceField { name: "space", offset: 16, components: 1 },
+        InstanceField { name: "preview", offset: 20, components: 1 },
+        InstanceField { name: "thumb_uv", offset: 24, components: 2 },
     ];
 }
 
-/// All models share one compiled program, including after changing the field shape.
-pub(super) struct FieldShader(ShaderProgram<Parameters>);
+/// The encoded program also handles clipped previews on SDR windows.
+pub(super) struct FieldShader {
+    srgb: ShaderProgram<Parameters>,
+    p3: Result<ShaderProgram<Parameters>, String>,
+}
 
 impl FieldShader {
     pub fn new() -> anyhow::Result<Self> {
         let code = format!("{}\n{}", xgpui_color::WGSL_COLOR_MATH, include_str!("field.wgsl"));
-        ShaderProgram::new(&code).map(Self)
+        Ok(Self {
+            srgb: ShaderProgram::new(&code)?,
+            p3: ShaderProgram::new_linear_p3(&code).map_err(|err| err.to_string()),
+        })
     }
 
-    pub fn painter(&self, model: Model) -> ColorFieldBackgroundPainter {
-        let program = self.0.clone();
-        Arc::new(move |bounds, hsv, window, _| {
-            window.paint_custom_shader(bounds, &program, Parameters::new(model, hsv))
-        })
+    pub fn attach(
+        &self,
+        state: ColorFieldState,
+        model: Model,
+        space: Space,
+        watch: impl Fn(ColorFieldBackgroundPainter) -> ColorFieldBackgroundPainter,
+    ) -> ColorFieldState {
+        let painter = |thumb: bool| -> ColorFieldBackgroundPainter {
+            let srgb = self.srgb.clone();
+            let wide = self.p3.clone();
+            Arc::new(move |bounds, hsv, window, _| {
+                let mut params = Parameters::new(model, hsv, space);
+                if thumb {
+                    params.thumb_uv = model.sdk().uv_from_hsv(&hsv).into();
+                }
+                let program = match space {
+                    Space::Srgb => &srgb,
+                    Space::P3 if window.color_status().effective() == gpui::WindowColorMode::WideGamutSdr => {
+                        wide.as_ref().map_err(|err| anyhow::anyhow!("{err}"))?
+                    }
+                    Space::P3 => {
+                        params.preview = 1.;
+                        &srgb
+                    }
+                };
+                window.paint_custom_shader(bounds, program, params)
+            })
+        };
+        let state = state.background_painter(watch(painter(false)));
+        if space == Space::P3 {
+            state.thumb_painter(watch(painter(true)))
+        } else {
+            state
+        }
     }
 }
 
@@ -50,6 +99,85 @@ impl FieldShader {
 mod tests {
     use super::*;
     use gpui::{Bounds, ContentMask, DevicePixels, PlatformHeadlessRenderer, ScaledPixels, Scene, ShaderDraw, point, size};
+
+    fn scene(
+        program: &ShaderProgram<Parameters>,
+        params: Parameters,
+        bounds: Bounds<ScaledPixels>,
+        scale: f32,
+    ) -> Scene {
+        let mut data = [[0.; 4]; gpui::SHADER_DATA_SLOTS];
+        data[..2].copy_from_slice(&bytemuck::cast::<_, [[f32; 4]; 2]>(params));
+        let mut scene = Scene::default();
+        scene.insert_primitive(gpui::Primitive::Shader(ShaderDraw {
+            order: 0,
+            bounds,
+            content_mask: ContentMask { bounds },
+            opacity: 1.,
+            scale_factor: scale,
+            program: program.scene_program(),
+            data,
+            path_mask: None,
+            glyph_mask: None,
+        }));
+        scene.finish();
+        scene
+    }
+
+    #[test]
+    #[ignore = "requires a native Metal device"]
+    fn native_p3_fields_thumbs_and_clipped_previews_match_cpu() -> anyhow::Result<()> {
+        use xgpui_color::{EncodedRgb, GamutMapping, Oklch, RgbSpace};
+        let mut renderer = gpui_apple::metal_renderer::MetalHeadlessRenderer::new()?;
+        let shader = FieldShader::new()?;
+        let p3 = shader.p3.map_err(anyhow::Error::msg)?;
+        let bounds =
+            Bounds::new(point(ScaledPixels(0.), ScaledPixels(0.)), size(ScaledPixels(101.), ScaledPixels(101.)));
+        let extent = size(DevicePixels(101), DevicePixels(101));
+        let space = RgbSpace::DisplayP3;
+        for model in Model::ALL {
+            let sdk = model.sdk();
+            let mut hsv = model.initial();
+            let uv = if model.is_wheel() {
+                (95.5 / 101., 0.5)
+            } else {
+                (35.5 / 101., 45.5 / 101.)
+            };
+            sdk.apply_uv(&mut hsv, uv);
+            let expected = if model == Model::Oklch {
+                let radius = f64::from(hsv.s);
+                let l = 1. - radius * (0.65 - 0.5 * f64::from(hsv.v));
+                Oklch::new(l, radius * 0.33, f64::from(hsv.h))?
+                    .to_oklab()?
+                    .to_linear(space)?
+                    .map_gamut(space, GamutMapping::ReduceChroma)?
+            } else {
+                let rgb = sdk.color_at_uv(&hsv, uv).to_rgb();
+                EncodedRgb::new(space, [rgb.r, rgb.g, rgb.b].map(f64::from))?.decode()?
+            };
+            let params = Parameters::new(model, hsv, Space::P3);
+            let mut thumb = params;
+            thumb.thumb_uv = sdk.uv_from_hsv(&hsv).into();
+            renderer.set_color_mode(gpui::WindowColorMode::WideGamutSdr)?;
+            let x = (uv.0 * 101.) as usize;
+            let y = (uv.1 * 101.) as usize;
+            for (data, index) in [(params, y * 101 + x), (thumb, 50 * 101 + 50)] {
+                let image = renderer.render_scene_to_linear_p3(&scene(&p3, data, bounds, 1.), extent)?;
+                let actual = image.pixels[index].map(crate::color_demos::half);
+                for (a, b) in actual.into_iter().zip(expected.components()) {
+                    assert!((a - b).abs() < 0.005, "{model:?} P3 channel {a} != {b}");
+                }
+            }
+            renderer.set_color_mode(gpui::WindowColorMode::Default)?;
+            thumb.preview = 1.;
+            let image = renderer.render_scene_to_image(&scene(&shader.srgb, thumb, bounds, 1.), extent)?;
+            let expected = expected.map_gamut(RgbSpace::Srgb, GamutMapping::Clip)?.encode()?.components();
+            for (a, b) in image.get_pixel(50, 50).0.into_iter().zip(expected) {
+                assert!(a.abs_diff((b * 255.).round() as u8) <= 3, "{model:?} preview {a} != {b}");
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     #[ignore = "requires a native Metal device"]
@@ -71,21 +199,7 @@ mod tests {
                     size(ScaledPixels(width as f32), ScaledPixels(height as f32)),
                 );
                 for hsv in [model.initial(), Hsv { h: 35., s: 0.5, v: 0.3, a: 1. }] {
-                    let mut data = [[0.; 4]; gpui::SHADER_DATA_SLOTS];
-                    data[0] = bytemuck::cast(Parameters::new(model, hsv));
-                    let mut scene = Scene::default();
-                    scene.insert_primitive(gpui::Primitive::Shader(ShaderDraw {
-                        order: 0,
-                        bounds,
-                        content_mask: ContentMask { bounds },
-                        opacity: 1.,
-                        scale_factor: scale,
-                        program: program.0.scene_program(),
-                        data,
-                        path_mask: None,
-                        glyph_mask: None,
-                    }));
-                    scene.finish();
+                    let scene = scene(&program.srgb, Parameters::new(model, hsv, Space::Srgb), bounds, scale);
                     let image = renderer
                         .render_scene_to_image(&scene, size(DevicePixels(width as i32), DevicePixels(height as i32)))?;
                     for x in [0, width / 6, width / 3, width / 2, width * 2 / 3, width - 1] {

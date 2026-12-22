@@ -35,7 +35,7 @@ pub(super) fn pixels(selection: usize) -> anyhow::Result<Vec<[f32; 4]>> {
         .collect()
 }
 
-pub(super) fn half(bits: u16) -> f64 {
+pub(crate) fn half(bits: u16) -> f64 {
     let sign = if bits & 0x8000 == 0 { 1. } else { -1. };
     let exponent = (bits >> 10) & 31;
     let fraction = f64::from(bits & 1023);

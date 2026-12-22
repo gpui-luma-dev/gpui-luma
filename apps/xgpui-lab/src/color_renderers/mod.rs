@@ -1,4 +1,4 @@
-//! Compare the SDK's color fields with the Lab's sRGB shader.
+//! Compare the SDK's color fields with the Lab's sRGB and Display P3 shaders.
 mod benchmark;
 mod model;
 mod shader;
@@ -18,7 +18,7 @@ use xgpui_luma_look_radix::{self as radix, Look};
 use crate::{
     lab_controls::{Choice, labels},
     language::LabLabel as _,
-    mini_app::{Definition, Group, MiniApp, Workspace},
+    mini_app::{Definition, Group, MiniApp, Presentation, Workspace},
     screen::{ComparePane, Hero, LabScreen, labeled_control},
 };
 
@@ -33,7 +33,26 @@ pub(crate) const APP: Definition = Definition {
 
 const RENDERERS: [&str; 3] = ["Vector", "Raster", "Shader"];
 
+/// Values match the color spaces in xgpui-color's WGSL helpers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+enum Space {
+    Srgb = 0,
+    P3 = 1,
+}
+
+impl Space {
+    fn headings(self) -> [&'static str; 3] {
+        match self {
+            Self::Srgb => RENDERERS,
+            Self::P3 => ["Vector · sRGB", "Raster · sRGB", "Shader · Display P3"],
+        }
+    }
+}
+
 struct FieldDemo {
+    space: Space,
+    space_picker: Choice,
     look: Arc<Look>,
     fields: [Entity<ColorFieldState>; 3],
     model: Model,
@@ -60,9 +79,20 @@ impl FieldDemo {
             cx,
             |this: &mut Self, index, cx| this.set_model(Model::ALL[index], cx),
         );
+        let space_picker = Choice::new(
+            "color-renderers-space",
+            "Shader gamut",
+            &look,
+            labels(&["sRGB", "Display P3"]),
+            0,
+            cx,
+            |this: &mut Self, index, cx| {
+                this.set_space(if index == 0 { Space::Srgb } else { Space::P3 }, cx);
+            },
+        );
         let shader = FieldShader::new().map_err(|error| error.to_string());
         let shader_error = shader.as_ref().err().cloned();
-        let fields = Self::fields(model, model.initial(), shader.as_ref().ok(), cx);
+        let fields = Self::fields(model, model.initial(), Space::Srgb, shader.as_ref().ok(), cx);
         let parameter = Self::parameter(model, model.initial(), &look, cx);
         let renderer = Choice::new(
             "color-renderers-mode",
@@ -90,6 +120,8 @@ impl FieldDemo {
             .spawn(cx);
         Self {
             fields,
+            space: Space::Srgb,
+            space_picker,
             model,
             model_picker,
             benchmarks: benchmark::Benchmarks::new(&look, cx),
@@ -108,13 +140,23 @@ impl FieldDemo {
         self.colors[self.model as usize]
     }
 
+    fn set_space(&mut self, space: Space, cx: &mut Context<Self>) {
+        if self.space != space {
+            self.benchmarks.change_space(cx);
+            self.space = space;
+            self.shader_error = self.shader.as_ref().err().cloned();
+            self.fields[2] = Self::gpu_field(self.model, self.hsv(), space, self.shader.as_ref().ok(), cx);
+            cx.notify();
+        }
+    }
+
     fn set_model(&mut self, model: Model, cx: &mut Context<Self>) {
         if self.model == model {
             return;
         }
         self.model = model;
         self.shader_error = self.shader.as_ref().err().cloned();
-        self.fields = Self::fields(model, self.hsv(), self.shader.as_ref().ok(), cx);
+        self.fields = Self::fields(model, self.hsv(), self.space, self.shader.as_ref().ok(), cx);
         self.parameter = Self::parameter(model, self.hsv(), &self.look, cx);
         cx.notify();
     }
@@ -146,28 +188,46 @@ impl FieldDemo {
     fn fields(
         model: Model,
         hsv: Hsv,
+        space: Space,
         shader: Option<&FieldShader>,
         cx: &mut Context<Self>,
     ) -> [Entity<ColorFieldState>; 3] {
-        let [vector, raster, mut gpu] = RENDERERS.map(|name| Self::field(model, hsv, name));
+        [
+            Self::mount_field(Self::field(model, hsv, RENDERERS[0]), cx),
+            Self::mount_field(Self::field(model, hsv, RENDERERS[1]).raster_image(), cx),
+            Self::gpu_field(model, hsv, space, shader, cx),
+        ]
+    }
+
+    fn gpu_field(
+        model: Model,
+        hsv: Hsv,
+        space: Space,
+        shader: Option<&FieldShader>,
+        cx: &mut Context<Self>,
+    ) -> Entity<ColorFieldState> {
+        let mut state = Self::field(model, hsv, RENDERERS[2]);
         if let Some(shader) = shader {
-            gpu = gpu.background_painter(Self::report_errors(shader.painter(model), model, cx));
+            state = shader.attach(state, model, space, |paint| Self::report_errors(paint, model, space, cx));
         }
-        [vector, raster.raster_image(), gpu].map(|state| {
-            let field = cx.new(|_| state);
-            cx.subscribe(&field, |this, _, event, cx| {
-                if let ColorFieldEvent::ValueChanged(hsv) | ColorFieldEvent::Commit(hsv) = event {
-                    this.select_color(*hsv, cx);
-                }
-            })
-            .detach();
-            field
+        Self::mount_field(state, cx)
+    }
+
+    fn mount_field(state: ColorFieldState, cx: &mut Context<Self>) -> Entity<ColorFieldState> {
+        let field = cx.new(|_| state);
+        cx.subscribe(&field, |this, _, event, cx| {
+            if let ColorFieldEvent::ValueChanged(hsv) | ColorFieldEvent::Commit(hsv) = event {
+                this.select_color(*hsv, cx);
+            }
         })
+        .detach();
+        field
     }
 
     fn report_errors(
         painter: ColorFieldBackgroundPainter,
         model: Model,
+        space: Space,
         cx: &Context<Self>,
     ) -> ColorFieldBackgroundPainter {
         let page = cx.weak_entity();
@@ -178,11 +238,11 @@ impl FieldDemo {
                 let message = error.to_string();
                 cx.defer(move |cx| {
                     let _ = page.update(cx, |this, cx| {
-                        if this.model != model {
+                        if this.model != model || this.space != space || this.shader_error.is_some() {
                             return;
                         }
                         this.shader_error = Some(message);
-                        this.fields[2].update(cx, |field, cx| field.set_background_painter(None, cx));
+                        this.fields[2] = Self::gpu_field(model, this.hsv(), space, None, cx);
                         cx.notify();
                     });
                 });
@@ -207,12 +267,13 @@ impl FieldDemo {
         cx.notify();
     }
 
-    fn pane(&self, index: usize) -> ComparePane {
-        let name = RENDERERS[index];
+    fn pane(&self, index: usize, preview: bool) -> ComparePane {
         let title = if index == 2 && self.shader_error.is_some() {
             "Vector fallback"
+        } else if index == 2 && preview {
+            "Shader · sRGB preview"
         } else {
-            name
+            self.space.headings()[index]
         };
         let mut visual = div().w_full().h(px(240.));
         if self.model.is_wheel() {
@@ -226,23 +287,36 @@ impl FieldDemo {
 }
 
 impl Render for FieldDemo {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let status = window.color_status();
+        let preview = self.space == Space::P3 && status.effective() != gpui::WindowColorMode::WideGamutSdr;
         let hero = match self.solo {
-            Some(index) => Hero::stage(self.pane(index)),
-            None => Hero::compare_all((0..self.fields.len()).map(|index| self.pane(index))),
+            Some(index) => Hero::stage(self.pane(index, preview)),
+            None => Hero::compare_all((0..self.fields.len()).map(|index| self.pane(index, preview))),
         };
         let sdk = self.fields[0].read(cx).model.as_ref();
+        let notice = if let Some(error) = &self.shader_error {
+            Some(format!("Shader unavailable. Using vector rendering. {error}"))
+        } else if preview {
+            Some("Display P3 unavailable. The shader shows a clipped sRGB preview.".into())
+        } else if self.space == Space::P3 {
+            crate::display_output::clamp_warning(&status).or_else(|| crate::display_output::depth_warning(&status))
+        } else {
+            None
+        };
         let screen = LabScreen::new("color-renderers", self.look.clone())
             .crumb(APP.label, "Color Fields")
             .title(APP.label)
-            .lede("Drag in any field to compare the same color across renderers. Choose one renderer to inspect it on its own.")
+            .lede("Drag in any field to compare the same coordinates. Vector and raster use sRGB. The shader can also render in Display P3.")
             .hero(hero)
             .caption(self.model.caption(sdk, self.hsv()))
             .control(labeled_control(&self.look, self.model_picker.clone().into_element()))
             .control(labeled_control(&self.look, self.renderer.clone().into_element()))
+            .control(labeled_control(&self.look, self.space_picker.clone().into_element()))
             .action(self.reset.clone())
-            .section(self.benchmarks.panel(self.model, &self.look))
-            .notice(self.shader_error.as_ref().map(|error| format!("Shader unavailable. Using vector rendering. {error}")))
+            .section(self.benchmarks.panel(self.model, self.space, &self.look))
+            .section(crate::display_output::panel(&self.look, &status))
+            .notice(notice)
             .note("Each model remembers its selection. Reset restores the current model’s starting color.");
         match &self.parameter {
             Some(choice) => screen.control(labeled_control(&self.look, choice.clone().into_element())),
@@ -252,6 +326,13 @@ impl Render for FieldDemo {
 }
 
 impl MiniApp for FieldDemo {
+    fn presentation(&self, _: &gpui::App) -> Presentation {
+        match self.space {
+            Space::Srgb => Presentation::SDR,
+            Space::P3 => Presentation::WIDE_GAMUT,
+        }
+    }
+
     fn enter(&mut self, _: &'static str, _: &mut Context<Self>) {}
     fn leave(&mut self, cx: &mut Context<Self>) {
         self.benchmarks.cancel(cx);
@@ -269,9 +350,9 @@ mod tests {
         let mut app = TestAppContext::single();
         app.update(|cx| xgpui_luma::init(cx).unwrap());
         let (page, cx) = app.add_window_view(|_, cx| FieldDemo::new(crate::theme::default_look(), cx));
-        let (picker, mode) = cx.update(|_, cx| {
+        let (picker, mode, space) = cx.update(|_, cx| {
             let demo = page.read(cx);
-            (demo.model_picker.clone(), demo.renderer.clone())
+            (demo.model_picker.clone(), demo.renderer.clone(), demo.space_picker.clone())
         });
         cx.update(|_, cx| mode.select(3, cx));
         cx.run_until_parked();
@@ -303,11 +384,22 @@ mod tests {
             assert_ne!(color, model.initial(), "{model:?} accepts pointer input");
             colors.push(color);
         }
+        cx.update(|_, cx| space.select(1, cx));
+        cx.run_until_parked();
         for (index, color) in colors.into_iter().enumerate() {
             cx.update(|_, cx| picker.select(index, cx));
             cx.run_until_parked();
-            cx.update(|_, cx| assert_eq!(page.read(cx).hsv(), color));
+            cx.update(|_, cx| {
+                let demo = page.read(cx);
+                assert_eq!(demo.presentation(cx), Presentation::WIDE_GAMUT);
+                assert_eq!(demo.shader_error, None);
+                assert_eq!(demo.hsv(), color);
+                assert_eq!(demo.fields[2].read(cx).hsv, color);
+            });
         }
+        cx.update(|_, cx| space.select(0, cx));
+        cx.run_until_parked();
+        cx.update(|_, cx| assert_eq!(page.read(cx).presentation(cx), Presentation::SDR));
     }
 
     #[test]
@@ -366,8 +458,12 @@ mod tests {
         page.update(cx, |demo, cx| {
             assert_eq!(demo.hsv().s, 0.5);
             assert_eq!(demo.fields[1].read(cx).hsv.s, 1., "hidden raster stays idle");
-            let failing =
-                FieldDemo::report_errors(Arc::new(|_, _, _, _| anyhow::bail!("test failure")), demo.model, cx);
+            let failing = FieldDemo::report_errors(
+                Arc::new(|_, _, _, _| anyhow::bail!("test failure")),
+                demo.model,
+                demo.space,
+                cx,
+            );
             demo.fields[2].update(cx, |field, cx| field.set_background_painter(Some(failing), cx));
         });
         cx.run_until_parked();

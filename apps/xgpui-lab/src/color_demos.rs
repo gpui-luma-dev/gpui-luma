@@ -13,6 +13,8 @@ mod flowers;
 mod flowers_model;
 mod italy;
 mod italy_model;
+#[cfg(all(test, feature = "test-support", target_os = "macos"))]
+pub(crate) use italy_model::half;
 
 pub(crate) use chromaticity::ChromaticityLab;
 pub(crate) use interactive_spaces::InteractiveSpaces;

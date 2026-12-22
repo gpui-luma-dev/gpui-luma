@@ -1,9 +1,12 @@
-// Straight-alpha encoded sRGB. Model numbers match Model in model.rs.
+// Field math uses encoded components in the selected primaries. Model numbers match Model in model.rs.
 struct Parameters {
     model: f32,
     hue: f32,
     saturation: f32,
     value: f32,
+    space: f32,
+    preview: f32,
+    thumb_uv: vec2<f32>,
 }
 
 fn spectrum(turn: f32) -> vec3<f32> {
@@ -11,9 +14,9 @@ fn spectrum(turn: f32) -> vec3<f32> {
     return clamp(wave - 1.0, vec3(0.0), vec3(1.0));
 }
 
-fn shade(input: ShaderInput, p: Parameters) -> vec4<f32> {
+fn field_color(input: ShaderInput, p: Parameters, uv: vec2<f32>) -> vec4<f32> {
     let size = max(input.size, vec2(1.0));
-    let uv = clamp(input.position / size, vec2(0.0), vec2(1.0));
+    let space = u32(p.space);
     let model = u32(p.model);
     let white = vec3(1.0);
     let v = 1.0 - uv.y;
@@ -32,7 +35,7 @@ fn shade(input: ShaderInput, p: Parameters) -> vec4<f32> {
         case 2u: { return vec4(p.value * mix(white, spectrum(uv.x), v), 1.0); }
         case 3u: {
             // The SDK reserves six logical pixels for the white and black endpoints.
-            if input.position.x >= size.x - 6.0 {
+            if p.thumb_uv.x < 0.0 && input.position.x >= size.x - 6.0 {
                 return vec4(select(vec3(0.0), white, uv.y < 0.5), 1.0);
             }
             return vec4(mix(white, spectrum(uv.x), min(2.0 * uv.y, 1.0)) * min(2.0 * v, 1.0), 1.0);
@@ -50,15 +53,35 @@ fn shade(input: ShaderInput, p: Parameters) -> vec4<f32> {
     var rgb = mix(white, hue, s);
     switch model {
         case 5u: { rgb *= p.value; }
-        case 6u: {} // White mix in encoded sRGB.
+        case 6u: {} // White mix in encoded RGB.
         case 7u: { rgb = vec3(p.value) + (hue * 2.0 - 1.0) * s * min(p.value, 1.0 - p.value); }
-        case 8u: { rgb = gamut_encode(mix(white, gamut_decode(hue, 0u), s), 0u); }
+        case 8u: { rgb = gamut_encode(mix(white, gamut_decode(hue, space), s), space); }
         default: {
             let lightness = mix(1.0, 0.35 + 0.5 * p.value, s);
             let lab = gamut_from_oklch(vec3(lightness, s * 0.33, degrees(angle)));
             // Match OklchWheelModel's fixed-lightness chroma reduction.
-            rgb = gamut_encode(gamut_map(gamut_from_oklab(lab, 0u), 0u, 1u), 0u);
+            rgb = gamut_encode(gamut_map(gamut_from_oklab(lab, space), space, 1u), space);
         }
     }
     return vec4(rgb, alpha);
+}
+
+fn shade(input: ShaderInput, p: Parameters) -> vec4<f32> {
+    let thumb = p.thumb_uv.x >= 0.0;
+    let uv = select(input.position / max(input.size, vec2(1.0)), p.thumb_uv, thumb);
+    let color = field_color(input, p, clamp(uv, vec2(0.0), vec2(1.0)));
+    if p.space == 0.0 { return color; }
+
+    var alpha = color.a;
+    if thumb {
+        let radius = min(input.size.x, input.size.y) * 0.5;
+        let inset = radius - length(input.position - input.size * 0.5);
+        alpha = clamp(0.5 + inset * input.scale_factor, 0.0, 1.0);
+    }
+    let linear = gamut_decode(color.rgb, 1u);
+    if p.preview > 0.5 {
+        let srgb = clamp(gamut_convert(linear, 1u, 0u), vec3(0.0), vec3(1.0));
+        return vec4(gamut_encode(srgb, 0u), alpha);
+    }
+    return vec4(linear, alpha);
 }

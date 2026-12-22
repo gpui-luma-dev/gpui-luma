@@ -59,17 +59,24 @@ impl Render for Stage {
     }
 }
 
-fn measure(model: Model, renderer: usize, shader: Option<&FieldShader>, cx: &mut App) -> anyhow::Result<Report> {
+fn measure(
+    model: Model,
+    renderer: usize,
+    space: Space,
+    shader: Option<&FieldShader>,
+    cx: &mut App,
+) -> anyhow::Result<Report> {
     let failed = Arc::new(AtomicBool::new(false));
     let mut state = FieldDemo::field(model, model.initial(), RENDERERS[renderer]);
     if renderer == 1 {
         state = state.raster_image();
     } else if renderer == 2 {
-        let paint = shader.context("Shader unavailable")?.painter(model);
-        let error = failed.clone();
-        state = state.background_painter(Arc::new(move |bounds, hsv, window, cx| {
-            paint(bounds, hsv, window, cx).inspect_err(|_| error.store(true, Ordering::Relaxed))
-        }));
+        state = shader.context("Shader unavailable")?.attach(state, model, space, |paint| {
+            let error = failed.clone();
+            Arc::new(move |bounds, hsv, window, cx| {
+                paint(bounds, hsv, window, cx).inspect_err(|_| error.store(true, Ordering::Relaxed))
+            })
+        });
     }
     let field = cx.new(|_| state);
     let bounds = Bounds::centered(None, size(px(SIDE), px(SIDE)), cx);
@@ -84,6 +91,15 @@ fn measure(model: Model, renderer: usize, shader: Option<&FieldShader>, cx: &mut
         |_, cx| cx.new(|_| Stage(None)),
     )?;
     let result = cx.update_window(handle.into(), |root, window, cx| -> anyhow::Result<Report> {
+        // Negotiate the same output for all three columns before timing the first field draw.
+        let mode = match space {
+            Space::Srgb => gpui::WindowColorMode::Default,
+            Space::P3 => gpui::WindowColorMode::WideGamutSdr,
+        };
+        window.set_color_mode(mode)?;
+        window.refresh();
+        window.draw(cx).clear(cx);
+        ensure!(window.color_status().effective() == mode, "Requested benchmark output is unavailable");
         let stage = root.downcast::<Stage>().ok().context("Missing field benchmark stage")?;
         stage.update(cx, |stage, cx| {
             stage.0 = Some(field.clone());
@@ -99,7 +115,9 @@ fn measure(model: Model, renderer: usize, shader: Option<&FieldShader>, cx: &mut
                     state.set_hsv(hsv, cx);
                 }
                 // Include image generation in CPU time and avoid timing a blank first frame.
-                state.prewarm_raster_cache_square_in_place(SIDE);
+                if rebuild || state.bounds.size.width == px(0.) {
+                    state.prewarm_raster_cache_square_in_place(SIDE);
+                }
                 cx.notify();
             });
             window.refresh();
@@ -107,9 +125,11 @@ fn measure(model: Model, renderer: usize, shader: Option<&FieldShader>, cx: &mut
             let cpu = start.elapsed().as_secs_f64() * 1000.;
             ensure!(!failed.load(Ordering::Relaxed), "Shader painting fell back to vector");
             let start = Instant::now();
-            let image = window.render_to_image()?;
+            match space {
+                Space::Srgb => ensure!(!window.render_to_image()?.is_empty(), "Empty readback"),
+                Space::P3 => ensure!(!window.render_to_linear_p3()?.pixels.is_empty(), "Empty P3 readback"),
+            }
             let readback = start.elapsed().as_secs_f64() * 1000.;
-            ensure!(image.width() > 0 && image.height() > 0, "Empty readback");
             Ok(Frame { cpu, readback })
         };
         let first = frame(false, None)?;
@@ -134,7 +154,7 @@ type Results = [Option<Result<Report, String>>; 3];
 
 pub(super) struct Benchmarks {
     buttons: [Entity<Button>; 3],
-    reports: [Results; Model::ALL.len()],
+    reports: [[Results; Model::ALL.len()]; 2],
     running: Option<Task<()>>,
     progress: String,
 }
@@ -150,7 +170,7 @@ impl Benchmarks {
                     if label == "Cancel" {
                         page.benchmarks.cancel(cx);
                     } else {
-                        page.benchmarks.start(page.model, label == "Run all", cx);
+                        page.benchmarks.start(page.model, page.space, label == "Run all", cx);
                     }
                 })
                 .spawn(cx)
@@ -158,13 +178,13 @@ impl Benchmarks {
         Self { buttons, reports: Default::default(), running: None, progress: String::new() }
     }
 
-    fn start(&mut self, current: Model, all: bool, cx: &mut Context<FieldDemo>) {
+    fn start(&mut self, current: Model, space: Space, all: bool, cx: &mut Context<FieldDemo>) {
         if self.running.is_some() {
             return;
         }
         let models = if all { Model::ALL.to_vec() } else { vec![current] };
         for model in &models {
-            self.reports[*model as usize] = Default::default();
+            self.reports[space as usize][*model as usize] = Default::default();
         }
         self.progress = "Preparing benchmark…".into();
         self.running = Some(cx.spawn(async move |this, cx| {
@@ -185,8 +205,8 @@ impl Benchmarks {
                     cx.background_executor().timer(Duration::from_millis(20)).await;
                     if this
                         .update(cx, |page, cx| {
-                            let result = measure(model, renderer, page.shader.as_ref().ok(), cx);
-                            page.benchmarks.reports[model as usize][renderer] =
+                            let result = measure(model, renderer, space, page.shader.as_ref().ok(), cx);
+                            page.benchmarks.reports[space as usize][model as usize][renderer] =
                                 Some(result.map_err(|e| format!("{e:#}")));
                             cx.notify();
                         })
@@ -198,15 +218,24 @@ impl Benchmarks {
             }
             let _ = this.update(cx, |page, cx| {
                 page.benchmarks.running = None;
-                page.benchmarks.progress = if all {
+                let completed =
+                    page.benchmarks.reports[space as usize].iter().flatten().flatten().filter(|r| r.is_ok()).count();
+                page.benchmarks.progress = if all && completed < count {
+                    format!("{completed} / {count} · Some measurements failed. Select a model for details.")
+                } else if all {
                     "Run complete. Select a model to see its results.".into()
                 } else {
-                    current.label().into()
+                    String::new()
                 };
                 cx.notify();
             });
         }));
         cx.notify();
+    }
+
+    pub fn change_space(&mut self, cx: &mut Context<FieldDemo>) {
+        self.cancel(cx);
+        self.progress.clear();
     }
 
     pub fn cancel(&mut self, cx: &mut Context<FieldDemo>) {
@@ -216,8 +245,8 @@ impl Benchmarks {
         }
     }
 
-    pub fn panel(&self, model: Model, look: &Look) -> Div {
-        let results = &self.reports[model as usize];
+    pub fn panel(&self, model: Model, space: Space, look: &Look) -> Div {
+        let results = &self.reports[space as usize][model as usize];
         let mut heading = crate::screen::control_row()
             .child(text(look, TextRole::Name, "Field benchmark"))
             .child(div().flex_1());
@@ -238,7 +267,7 @@ impl Benchmarks {
                     .child(text(look, TextRole::Detail, label.to_owned()).flex_1())
                     .children(values.map(|v| text(look, role, v).flex_1().text_right()))
             };
-            panel = panel.child(row("Milliseconds", RENDERERS.map(str::to_owned), TextRole::Label));
+            panel = panel.child(row("Milliseconds", space.headings().map(str::to_owned), TextRole::Label));
             let metrics =
                 results.each_ref().map(|report| report.as_ref().and_then(|r| r.as_ref().ok()).map(Report::metrics));
             for (i, label) in [
@@ -265,11 +294,15 @@ impl Benchmarks {
                 }
             }
             if let Some(report) = results.iter().flatten().find_map(|r| r.as_ref().ok()) {
+                let output = match space {
+                    Space::Srgb => "sRGB · RGBA8",
+                    Space::P3 => "Display P3 · RGBA16F",
+                };
                 let profile = if cfg!(debug_assertions) { "Debug" } else { "Release" };
                 panel = panel.child(text(
                     look,
                     TextRole::Caption,
-                    format!("{} · {SIDE} × {SIDE} · {}× · {profile}", model.label(), report.scale),
+                    format!("{} · {SIDE} × {SIDE} · {}× · {output} · {profile}", model.label(), report.scale),
                 ));
             }
         }
@@ -304,9 +337,9 @@ mod tests {
         page.update(cx, |demo, cx| {
             // GPUI's test platform has no native readback.
             for renderer in 0..3 {
-                assert!(measure(Model::HueValue, renderer, demo.shader.as_ref().ok(), cx).is_err());
+                assert!(measure(Model::HueValue, renderer, demo.space, demo.shader.as_ref().ok(), cx).is_err());
             }
-            demo.benchmarks.start(demo.model, true, cx);
+            demo.benchmarks.start(demo.model, demo.space, true, cx);
             demo.leave(cx);
             assert!(demo.benchmarks.running.is_none());
             assert_eq!(demo.hsv(), demo.model.initial());

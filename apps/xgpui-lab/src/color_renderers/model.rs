@@ -141,6 +141,6 @@ impl Model {
             Self::WhiteMix | Self::Gamma | Self::Oklch => format!("{hue} · Radius {:.0}%", hsv.s * 100.),
             _ => format!("{hue} · Saturation {:.0}% · Value {:.0}%", hsv.s * 100., hsv.v * 100.),
         };
-        format!("{selection} · #{r:02X}{g:02X}{b:02X}")
+        format!("{selection} · sRGB #{r:02X}{g:02X}{b:02X}")
     }
 }
