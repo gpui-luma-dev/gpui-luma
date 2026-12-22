@@ -6,7 +6,7 @@ use crate::theme::{Look};
 use crate::language::{self, messages::*};
 use xgpui_luma_l10n::Message;
 
-use super::event_log_view::{EventLogView, EventLogViewLookExt, radix_event_log_theme};
+use super::event_log_view::{EventLogView, EventLogViewLookExt, look_event_log_theme};
 
 pub struct ControlEventStream {
     look: Arc<Look>,
@@ -48,7 +48,7 @@ impl ControlEventStream {
     pub fn sync_look(&mut self, look: Arc<Look>, cx: &mut Context<Self>) {
         self.look = look.clone();
         self.event_log.update(cx, |log, cx| {
-            log.set_theme(radix_event_log_theme(look), cx);
+            log.set_theme(look_event_log_theme(look), cx);
             log.set_font_family(crate::theme::MONO_FAMILY, cx);
         });
         cx.notify();

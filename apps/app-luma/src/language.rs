@@ -13,7 +13,7 @@ pub(crate) mod messages {
 include!(concat!(env!("OUT_DIR"), "/resources.rs"));
 const LANGUAGES: [&str; 2] = ["en", "ar"];
 
-fn language_index(cx: &App) -> usize {
+pub(crate) fn language_index(cx: &App) -> usize {
     LANGUAGES.iter().position(|tag| cx.locale().is_some_and(|l| l.language_tag() == *tag)).unwrap_or(0)
 }
 
@@ -32,6 +32,11 @@ pub(crate) fn install_messages(cx: &mut App) -> Result<(), l10n::Error> {
 pub(crate) fn toggle_language(cx: &mut App) {
     let next = LANGUAGES[(language_index(cx) + 1) % LANGUAGES.len()];
     l10n::set_locale(next.parse().expect("known locale"), cx);
+}
+
+/// Switch to the language at `index` in the supported list (English, then Arabic).
+pub(crate) fn set_language_index(index: usize, cx: &mut App) {
+    l10n::set_locale(LANGUAGES[index.min(LANGUAGES.len() - 1)].parse().expect("known locale"), cx);
 }
 
 #[cfg(test)]

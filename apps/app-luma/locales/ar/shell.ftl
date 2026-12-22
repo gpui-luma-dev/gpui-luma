@@ -1,9 +1,9 @@
 app-title = Luma
 menu-quit = إنهاء
 
-nav-home = الرئيسية
-nav-control-workshop = ورشة عناصر التحكم
-nav-custom-controls = أمثلة عناصر تحكم مخصصة
+nav-control-workshop = عناصر التحكم
+nav-custom-controls = مخصص
+nav-color = الألوان
 nav-history = السجل
 nav-library = المكتبة
 nav-gallery = المعرض

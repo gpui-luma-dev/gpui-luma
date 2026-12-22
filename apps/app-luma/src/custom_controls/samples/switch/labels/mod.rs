@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use xgpui_luma_l10n::Message;
 use gpui::{prelude::*, *};
-use xgpui_luma_look_radix::{self as radix, Look, SwitchSize};
+use crate::theme::Look;
 
 use crate::language::{self, messages::*};
 use xgpui_luma_l10n::L10nExt;
@@ -19,10 +19,9 @@ pub(crate) fn sample(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) 
         [("OFF", msg_cc_off, msg_cc_on, msg_cc_power), ("DAY", msg_cc_day, msg_cc_night, msg_cc_day_night)];
     let rows = rows.map(|(key, off, on, spoken)| {
         [false, true].map(|checked| {
-            let switch = radix::Switch::new(format!("custom-controls-labels-{key}-{checked}"))
-                .look(look)
-                .size(SwitchSize::Three)
-                .checked(checked)
+            let switch = xgpui_luma::controls::switch::new(format!("custom-controls-labels-{key}-{checked}"))
+                .template(look.switch_template())
+                .with_data(checked)
                 .aria_label(language::text(spoken))
                 .on_value_changed(cx, move |this: &mut Gallery, _, cx| this.activate_index(index, cx))
                 .spawn(cx);

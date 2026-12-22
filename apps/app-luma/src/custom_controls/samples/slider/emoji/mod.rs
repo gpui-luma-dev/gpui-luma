@@ -4,7 +4,7 @@ mod template;
 use std::sync::Arc;
 
 use gpui::{prelude::*, *};
-use xgpui_luma_look_radix::Look;
+use crate::theme::Look;
 
 use crate::language::{self, messages::*};
 use xgpui_luma_l10n::L10nExt;
@@ -16,6 +16,7 @@ use crate::theme::ColorVizLookExt;
 fn body(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Body {
     let chrome = look.chrome();
     let slider = xgpui_luma::controls::slider::new("custom-controls-emoji")
+        .template(look.slider_template())
         .template(template::EmojiTemplate::new(chrome.content_background, chrome.border))
         .aria_label(language::text(msg_cc_emoji_title))
         .value_text(|value| language::text(template::FACES[template::face_index(value / 100.)].1))

@@ -19,7 +19,6 @@ use xgpui_luma::controls::control_group::{ControlGroup, ControlGroupEvent, Contr
 use xgpui_luma::controls::slider::{self, Slider};
 use xgpui_luma::infra::label::UiText;
 use xgpui_luma_l10n::{L10nExt, Message};
-use xgpui_luma_look_radix::{SliderSize, slider_template_for};
 use super::choice_labels::{messages::*};
 use crate::language;
 use xgpui_luma::style::lss::{PartId, Theme};
@@ -244,7 +243,7 @@ pub(super) struct ColorFieldSurface<K: FieldShape> {
     picked: Rc<Picked>,
     /// The State matrix cells' fields, by cell id.
     cells: RefCell<HashMap<SharedString, Entity<ColorFieldState>>>,
-    /// Radix toggle groups: Raster · Vector, the shape's models, and the thumb's positions.
+    /// Toggle groups: Raster · Vector, the shape's models, and the thumb's positions.
     draw_picker: ControlGroup<ControlGroupItem>,
     model_picker: ControlGroup<ControlGroupItem>,
     thumb_picker: ControlGroup<ControlGroupItem>,
@@ -292,17 +291,13 @@ impl<K: FieldShape> ColorFieldSurface<K> {
             field
         });
         let mut toggle_group = |option: &str, name: UiText, items: Vec<ControlGroupItem>, selected: &'static str| {
-            crate::lab_controls::toggle_group(
-                look.as_ref(),
-                format!("workshop-surface-color-{}-{option}", K::ID),
-                xgpui_luma_look_radix::RadixSize::One,
-            )
-            .horizontal()
-            .single_required()
-            .aria_label(name)
-            .items(items)
-            .selected_ids([selected])
-            .spawn(cx)
+            crate::lab_controls::toggle_group(look.as_ref(), format!("workshop-surface-color-{}-{option}", K::ID))
+                .horizontal()
+                .single_required()
+                .aria_label(name)
+                .items(items)
+                .selected_ids([selected])
+                .spawn(cx)
         };
         let draw_picker = toggle_group(
             "renderer",
@@ -346,11 +341,10 @@ impl<K: FieldShape> ColorFieldSurface<K> {
 
         let rotation_slider = {
             let (field, picked) = (field.clone(), picked.clone());
-            let size = SliderSize::One;
-            let look = look.with_size(size.control_size());
+            let look = look.clone();
             slider::new(format!("workshop-surface-color-{}-rotation", K::ID))
+                .template(look.slider_template())
                 .motion_defaults(look.motion_defaults().slider)
-                .template(slider_template_for(&look, Default::default(), size))
                 .aria_label(msg_field_rotation())
                 .value_text(msg_color_degrees)
                 .range(ROTATION_RANGE)
@@ -541,7 +535,7 @@ impl<K: FieldShape> SurfaceControl for ColorFieldSurface<K> {
                         .items_center()
                         .gap(px(8.))
                         .child(FieldText(msg_field_rotation()))
-                        .child(div().w(px(160.)).child(self.rotation_slider.clone()))
+                        .child(div().w(px(160.)).px(px(8.)).child(self.rotation_slider.clone()))
                         .child(div().font_family(MONO).child(FieldText(msg_color_degrees(degrees.round()))))
                         .child("*"),
                 )

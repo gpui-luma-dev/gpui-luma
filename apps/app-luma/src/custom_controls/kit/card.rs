@@ -10,7 +10,8 @@ use gpui::{
     Animation, AnimationExt, AnyElement, App, BoxShadow, Div, FontWeight, MouseDownEvent, Window, div, ease_out_quint,
     point, prelude::*, px, Role, SharedString,
 };
-use xgpui_luma_look_radix::{Look, ScaleFamily};
+use crate::theme::Look;
+use crate::theme::ScaleFamily;
 
 use super::type_scale::{CARD_SUBTITLE, CARD_TITLE, FIELD_LABEL, card_text};
 use crate::screen::{TextRole, card_surface};

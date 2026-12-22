@@ -320,7 +320,7 @@ impl ColorSliderSurface {
 
         let toggle_group =
             |id: String, name: UiText, items: Vec<ControlGroupItem>, selected: &str, cx: &mut Context<ControlSide>| {
-                crate::lab_controls::toggle_group(look.as_ref(), id, xgpui_luma_look_radix::RadixSize::One)
+                crate::lab_controls::toggle_group(look.as_ref(), id)
                     .horizontal()
                     .single_required()
                     .aria_label(name)
@@ -334,20 +334,21 @@ impl ColorSliderSurface {
                 .map(|&(id, label)| ControlGroupItem::new(id).label(language::text(label)))
                 .collect::<Vec<_>>()
         };
-        let background = xgpui_luma_look_radix::Selector::new("workshop-surface-color-slider-background")
-            .look(look.as_ref())
-            .aria_label(language::text(msg_wsc_background))
-            .placeholder(language::text(msg_wsc_background))
-            .items(BACKGROUNDS.iter().map(|&(space, _, id, label)| {
-                let item = SelectorItem::new(id);
-                if space == Space::Gradient {
-                    item.label(msg_color_blend(label))
-                } else {
-                    item.label(label)
-                }
-            }))
-            .selected_id(BACKGROUNDS[0].2)
-            .spawn(cx);
+        let background =
+            xgpui_luma::controls::selector::SelectorBuilder::new("workshop-surface-color-slider-background")
+                .template(look.selector_template())
+                .aria_label(language::text(msg_wsc_background))
+                .placeholder(language::text(msg_wsc_background))
+                .items(BACKGROUNDS.iter().map(|&(space, _, id, label)| {
+                    let item = SelectorItem::new(id);
+                    if space == Space::Gradient {
+                        item.label(msg_color_blend(label))
+                    } else {
+                        item.label(label)
+                    }
+                }))
+                .selected_id(BACKGROUNDS[0].2)
+                .spawn(cx);
         let (shared, shared_sources) = (picked.clone(), sources.clone());
         cx.subscribe(&background, move |_: &mut ControlSide, _, event: &SelectorEvent, cx| {
             let SelectorEvent::SelectionChanged { item_id, .. } = event else {

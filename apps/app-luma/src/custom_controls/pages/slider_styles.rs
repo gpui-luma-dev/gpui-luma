@@ -1,13 +1,13 @@
 //! Slider Styles: eight looks for one Slider (issue #489, `docs/mockups/slider-styles-mockup.html`).
 //!
-//! The Radix look's `Slider` builder has no `.angular()`, `.template()` or `.domain_track()`, so the
+//! The look's `Slider` builder has no `.angular()`, `.template()` or `.domain_track()`, so the
 //! samples that need those use the SDK's builder with the look's own template or theme (a finding
 //! for #489).
 use std::sync::Arc;
 
 use gpui::Context;
 use crate::language::messages::*;
-use xgpui_luma_look_radix::Look;
+use crate::theme::Look;
 
 use crate::custom_controls::kit::{Gallery, PageSpec, Sample};
 use crate::custom_controls::samples::slider::{bubble, color, emoji, knob, range, scrubber, steps, vertical};

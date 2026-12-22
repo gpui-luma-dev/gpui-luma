@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use gpui::Context;
 use crate::language::messages::*;
-use xgpui_luma_look_radix::Look;
+use crate::theme::Look;
 
 use crate::custom_controls::kit::{Gallery, PageSpec, Sample};
 use crate::custom_controls::samples::switch::{flat, labels, outline, radii, segmented, thumb_icon, track_icon};

@@ -8,7 +8,7 @@ use lucide_svg_static::Icon;
 use xgpui_luma::controls::button::{ButtonEvent, ButtonEventExt};
 use xgpui_luma::prelude::UiText;
 use xgpui_luma_l10n::L10nExt;
-use xgpui_luma_look_radix::{self as radix, Look};
+use crate::theme::Look;
 
 use crate::custom_controls::kit::type_scale::sample_header;
 use crate::custom_controls::kit::{CardSize, Gallery, Rung, Sample};
@@ -25,8 +25,8 @@ impl RenderOnce for Customized {
 }
 
 pub(crate) fn sample(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Sample {
-    let button = radix::Button::new("custom-controls-button-content")
-        .look(look)
+    let button = look
+        .button("custom-controls-button-content")
         .spawn(cx)
         .named(language::text(msg_cc_button_layout), cx);
     button.update(cx, |button, cx| {

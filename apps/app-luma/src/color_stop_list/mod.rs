@@ -34,7 +34,6 @@ use xgpui_luma::controls::listbox::{
 use xgpui_luma::controls::tooltip::Tooltip;
 use xgpui_luma::infra::attachments::TooltipEntityExt;
 use xgpui_luma_l10n::{L10nExt, Message};
-use xgpui_luma_look_radix as radix;
 
 use crate::color_stop::{
     ColorStop, ColorStopBuilder, ColorStopEvent, ColorStopTemplate, DEFAULT_LINE_HEIGHT, default_color_stop_template,
@@ -48,7 +47,7 @@ pub(crate) use model::{CountLimits, StopData, StopKey};
 use model::StopModel;
 pub(crate) use template::{ColorStopListRenderModel, ColorStopListTemplate, default_color_stop_list_template};
 
-/// The Radix ListBox row draws a 1px border around each stop.
+/// The SDK ListBox row draws a 1px border around each stop.
 const ROW_BORDER: f32 = 1.0;
 const ROW_GAP: f32 = 2.0;
 
@@ -248,12 +247,9 @@ impl ColorStopList {
                                  action: fn(&mut Self, &mut Context<Self>),
                                  cx: &mut Context<Self>| {
             enabled.then(|| {
-                let button = crate::theme::icon_button(format!("{}-{name}", builder.id), icon)
-                    .look(look.as_ref())
-                    .content_only()
-                    .radius(radix::Radius::Medium)
+                let button = crate::theme::icon_button(&look, format!("{}-{name}", builder.id), icon)
                     .spawn(cx)
-                    .tooltip(Tooltip::new(tip()), cx)
+                    .tooltip(Tooltip::new(tip()).theme(look.tooltip_theme()), cx)
                     .named(crate::language::text(tip), cx);
                 subscriptions.push(cx.subscribe(&button, move |this, _, event: &ButtonEvent, cx| {
                     if matches!(event, ButtonEvent::Activate) {
@@ -634,26 +630,26 @@ impl Render for ColorStopList {
     }
 }
 
-/// Radix list chrome with a neutral selection. The Radix row fills a selected row with the
+/// SDK list chrome with a neutral selection. The SDK row fills a selected row with the
 /// accent; a stop row opens its color editor when selected, so the fill would sit behind the
 /// picker. Here the selected row takes a quiet gray instead.
 struct StopRowsTemplate {
-    radix: Arc<dyn ListBoxTemplate>,
+    base: Arc<dyn ListBoxTemplate>,
     selected: gpui::Hsla,
 }
 
 impl StopRowsTemplate {
     fn new(look: &Look) -> Self {
         Self {
-            radix: radix::listbox_surface_template(look),
-            selected: look.resolve_step(radix::ScaleFamily::Gray, 3).hsla(),
+            base: look.listbox_template(),
+            selected: look.resolve_step(crate::theme::ScaleFamily::Gray, 3).hsla(),
         }
     }
 }
 
 impl ListBoxTemplate for StopRowsTemplate {
     fn render(&self, model: &ListBoxRenderModel, cx: &mut App) -> gpui::Stateful<gpui::Div> {
-        self.radix.render(model, cx)
+        self.base.render(model, cx)
     }
 
     fn render_row(&self, model: &ListBoxRowRenderModel, cx: &mut App) -> gpui::Stateful<gpui::Div> {
@@ -664,15 +660,15 @@ impl ListBoxTemplate for StopRowsTemplate {
             content_sized: model.content_sized,
         };
         let selected = model.state.selected;
-        self.radix.render_row(&unselected, cx).when(selected, |row| row.bg(self.selected))
+        self.base.render_row(&unselected, cx).when(selected, |row| row.bg(self.selected))
     }
 
     fn drag_look(&self) -> ListBoxDragLook {
-        self.radix.drag_look()
+        self.base.drag_look()
     }
 
     fn motion_defaults(&self) -> ListBoxMotion {
-        self.radix.motion_defaults()
+        self.base.motion_defaults()
     }
 }
 

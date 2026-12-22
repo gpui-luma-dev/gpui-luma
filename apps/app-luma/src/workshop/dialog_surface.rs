@@ -126,7 +126,7 @@ pub(super) struct DialogSurface {
     host: Entity<DialogHost>,
     dialog: OverlayWindow,
     position: Choice,
-    /// Radix toggle group: Modeless · Modal (the `.lss` variant).
+    /// Toggle group: Modeless · Modal (the `.lss` variant).
     variant_picker: ControlGroup<ControlGroupItem>,
 }
 
@@ -206,19 +206,15 @@ impl DialogSurface {
             theme: None,
             mode: OverlayWindowMode::Modeless,
         });
-        let variant_picker = crate::lab_controls::toggle_group(
-            look.as_ref(),
-            "workshop-surface-dialog-variant",
-            xgpui_luma_look_radix::RadixSize::One,
-        )
-        .horizontal()
-        .single_required()
-        .items([
-            ControlGroupItem::new(MODELESS).label(crate::language::messages::msg_wss_modeless()),
-            ControlGroupItem::new(MODAL).label(crate::language::messages::msg_wss_modal()),
-        ])
-        .selected_ids([MODELESS])
-        .spawn(cx);
+        let variant_picker = crate::lab_controls::toggle_group(look.as_ref(), "workshop-surface-dialog-variant")
+            .horizontal()
+            .single_required()
+            .items([
+                ControlGroupItem::new(MODELESS).label(crate::language::messages::msg_wss_modeless()),
+                ControlGroupItem::new(MODAL).label(crate::language::messages::msg_wss_modal()),
+            ])
+            .selected_ids([MODELESS])
+            .spawn(cx);
         let target = host.clone();
         cx.subscribe(&variant_picker, move |_: &mut ControlSide, _, event: &ControlGroupEvent, cx| {
             if let ControlGroupEvent::SelectionChanged { selected_ids, .. } = event

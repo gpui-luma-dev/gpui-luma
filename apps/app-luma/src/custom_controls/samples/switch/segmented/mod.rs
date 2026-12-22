@@ -10,7 +10,7 @@ use gpui::{prelude::*, *};
 use xgpui_luma::controls::button::ButtonTemplate;
 use xgpui_luma::controls::switch::{self, StyledSwitchTemplate, SwitchData};
 use xgpui_luma::style::lss::Source;
-use xgpui_luma_look_radix::Look;
+use crate::theme::Look;
 
 use crate::language::{self, messages::*};
 use xgpui_luma_l10n::L10nExt;
@@ -21,7 +21,7 @@ use crate::custom_controls::kit::{CardSize, Gallery, Rung, Sample};
 const SEGMENTED: &str = "
 switch {
   track_radius = 18
-  part track { background := radix.role.primary  border := radix.role.primary }
+  part track { background := accent[9]  border := accent[9] }
   part thumb { background := transparent  border := transparent }
   part label { foreground := white  :checked { foreground = white } }
 }";

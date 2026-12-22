@@ -10,7 +10,7 @@ use gpui::{prelude::*, *};
 use xgpui_luma::controls::button::ButtonTemplate;
 use xgpui_luma::controls::switch::{StyledSwitchTemplate, SwitchData};
 use xgpui_luma::style::lss::Source;
-use xgpui_luma_look_radix::{self as radix, Look, SwitchSize};
+use crate::theme::Look;
 
 use crate::language::{self, messages::*};
 use xgpui_luma_l10n::L10nExt;
@@ -50,10 +50,8 @@ pub(crate) fn sample(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) 
         .attr("size", "3"),
     );
     let switches = [false, true].map(|on| {
-        let switch = radix::Switch::new(format!("custom-controls-flat-{on}"))
-            .look(look)
-            .size(SwitchSize::Three)
-            .checked(on)
+        let switch = xgpui_luma::controls::switch::new(format!("custom-controls-flat-{on}"))
+            .with_data(on)
             .aria_label(language::text(msg_cc_dark_mode))
             .on_value_changed(cx, move |this: &mut Gallery, _, cx| this.activate_index(index, cx))
             .spawn(cx);

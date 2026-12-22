@@ -4,7 +4,7 @@
 //! keep each role's family and color. Samples take their sizes from here, so every card reads at the
 //! same scale.
 use gpui::{Div, FontWeight, SharedString, div, prelude::*, px, relative};
-use xgpui_luma_look_radix::Look;
+use crate::theme::Look;
 
 use crate::screen::{TextRole, text};
 

@@ -88,8 +88,7 @@ impl TextFieldSurface {
             .placeholder(msg_textfield_prompt())
             .validator(no_digits())
             .spawn(cx);
-        let parley = xgpui_luma_look_radix::ParleyTextField::new("workshop-parley-textfield")
-            .look(look)
+        let parley = xgpui_luma::controls::parley_text::ParleyTextFieldBuilder::new("workshop-parley-textfield")
             .full_width(true)
             .prefix_icon(Icon::MessageSquare)
             .aria_label(msg_textfield_reply())

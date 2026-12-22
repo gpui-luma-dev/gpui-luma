@@ -4,7 +4,7 @@ use gpui::{prelude::*, App, Context, Entity, SharedString, Window, div};
 use xgpui_luma::controls::control_group::{ControlGroupBuilder, ControlGroupItemLike};
 use xgpui_luma::controls::selector::{Selector, SelectorItem};
 use xgpui_luma::prelude::UiText;
-use xgpui_luma_look_radix::{ButtonSize, Look, RadixSize, Selector as RadixSelector};
+use crate::theme::Look;
 
 #[derive(Clone)]
 pub(crate) struct Choice {
@@ -13,15 +13,24 @@ pub(crate) struct Choice {
     labels: Rc<RefCell<Vec<String>>>,
 }
 
-/// Joined Radix segments showing each item's resolved title. Add `.single_required()` and the items.
-pub(crate) fn toggle_group<T>(look: &Look, id: impl Into<SharedString>, size: RadixSize) -> ControlGroupBuilder<T>
+/// A joined toggle face per item; `content` receives the item and its label resolved for this render.
+pub(crate) fn labeled_group_item_template<T>(
+    look: &Look,
+    content: impl Fn(&T, &xgpui_luma::infra::label::ResolvedLabel) -> gpui::AnyElement + Send + Sync + 'static,
+) -> xgpui_luma::controls::control_group::ControlGroupItemTemplate<T>
 where
     T: ControlGroupItemLike + Clone + 'static,
 {
-    xgpui_luma_look_radix::icon_group_builder(look, id).item_template(
-        xgpui_luma_look_radix::labeled_group_item_template(look, size, |_, label| {
-            div().child(label.title.clone()).into_any_element()
-        }),
+    look.group_item_template(content)
+}
+
+/// SDK toggle segments showing each item's resolved title. Add `.single_required()` and the items.
+pub(crate) fn toggle_group<T>(look: &Look, id: impl Into<SharedString>) -> ControlGroupBuilder<T>
+where
+    T: ControlGroupItemLike + Clone + 'static,
+{
+    xgpui_luma::controls::icon_group::new(id).template(look.control_group_template()).item_template(
+        labeled_group_item_template(look, |_, label| div().child(label.title.clone()).into_any_element()),
     )
 }
 
@@ -47,16 +56,15 @@ impl Choice {
         cx: &mut Context<M>,
         on_change: impl Fn(&mut M, usize, &mut Context<M>) + 'static,
     ) -> Self {
-        Self::sized(id, label, look, ButtonSize::default(), options, selected, cx, on_change)
+        Self::sized(id, label, look, options, selected, cx, on_change)
     }
 
-    /// Like [`Self::new`], at an explicit Radix size.
+    /// Like [`Self::new`], with the same arguments.
     #[allow(clippy::too_many_arguments)]
     pub fn sized<M: 'static>(
         id: impl Into<SharedString>,
         label: impl Into<UiText>,
         look: &Look,
-        size: ButtonSize,
         options: Vec<String>,
         selected: usize,
         cx: &mut Context<M>,
@@ -65,9 +73,8 @@ impl Choice {
         let label = label.into();
         let labels = Rc::new(RefCell::new(options));
         let callback_labels = labels.clone();
-        let selector = RadixSelector::new(id)
-            .look(look)
-            .size(size)
+        let selector = xgpui_luma::controls::selector::SelectorBuilder::new(id)
+            .template(look.selector_template())
             .aria_label(label.clone())
             .enabled(!labels.borrow().is_empty())
             .items(items(&labels.borrow()))

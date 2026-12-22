@@ -306,7 +306,7 @@ impl ListBoxSurface {
 
 impl SurfaceControl for ListBoxSurface {
     fn title(&self) -> &'static str {
-        "ListBox"
+        "List Box"
     }
 
     fn view(&self) -> AnyView {

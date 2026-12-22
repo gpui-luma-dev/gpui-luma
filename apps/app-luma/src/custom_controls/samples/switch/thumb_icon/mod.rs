@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use gpui::{prelude::*, *};
-use xgpui_luma_look_radix::{self as radix, Look, SwitchSize};
+use crate::theme::Look;
 
 use crate::language::{self, messages::*};
 use xgpui_luma_l10n::L10nExt;
@@ -17,10 +17,9 @@ pub(crate) fn sample(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) 
     // Horizontal, then vertical; each off and on.
     let rows = [false, true].map(|vertical| {
         [false, true].map(|checked| {
-            let switch = radix::Switch::new(format!("custom-controls-thumb-{vertical}-{checked}"))
-                .look(look)
-                .size(SwitchSize::Three)
-                .checked(checked)
+            let switch = xgpui_luma::controls::switch::new(format!("custom-controls-thumb-{vertical}-{checked}"))
+                .template(look.switch_template())
+                .with_data(checked)
                 .aria_label(language::text(if vertical {
                     msg_cc_dark_mode_vertical
                 } else {

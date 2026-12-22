@@ -1,4 +1,4 @@
-//! Lab sample layout: color-gallery card spacing with Radix colors, radii, and typography.
+//! Lab sample layout: color-gallery card spacing with the look's colors, radii, and typography.
 use gpui::{AnyElement, FontWeight, div, prelude::*, px};
 use crate::theme::{ColorVizLookExt, Look, TextSize, TypographyExt};
 use xgpui_luma::infra::label::UiText;
@@ -113,7 +113,7 @@ pub(super) fn page(id: &'static str, content: impl IntoElement) -> AnyElement {
         .min_w_0()
         .min_h_0()
         .overflow_y_scroll()
-        .p(px(16.))
+        .p(px(9.))
         .child(content)
         .into_any_element()
 }
@@ -135,12 +135,12 @@ pub(super) fn card(
         .min_w_0()
         .flex()
         .flex_col()
-        .gap(px(14.))
+        .gap(px(look.space(14.)))
         .rounded(px(look.radii().xl))
         .border_1()
         .border_color(chrome.border)
         .bg(chrome.panel_background)
-        .p(px(18.))
+        .p(px(look.space(18.)))
         .child(
             div()
                 .flex()
@@ -182,7 +182,7 @@ pub(super) fn section(
         .min_w_0()
         .flex()
         .flex_col()
-        .gap(px(14.))
+        .gap(px(look.space(14.)))
         .child(
             div()
                 .flex()

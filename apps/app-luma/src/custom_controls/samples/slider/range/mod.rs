@@ -6,7 +6,8 @@ use std::sync::Arc;
 use gpui::{prelude::*, *};
 use xgpui_luma::prelude::UiText;
 use xgpui_luma::controls::slider::SliderThumbPolicy;
-use xgpui_luma_look_radix::{Look, ScaleFamily};
+use crate::theme::Look;
+use crate::theme::ScaleFamily;
 
 use crate::language::{self, messages::*};
 use xgpui_luma_l10n::{L10nExt, LayoutDirection};
@@ -26,6 +27,7 @@ fn body(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Body {
     let selection = template::Selection::default();
     selection.set(0.2, 0.8);
     let slider = xgpui_luma::controls::slider::new("custom-controls-range")
+        .template(look.slider_template())
         .thumb_policy(SliderThumbPolicy {
             min_count: 2,
             max_count: 2,

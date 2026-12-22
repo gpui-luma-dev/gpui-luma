@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use gpui::{Context, Div, IntoElement, ParentElement, Render, Styled, Window, div, px};
-use xgpui_luma_look_radix::Look;
+use crate::theme::Look;
 
 use super::backdrop::Backdrop;
 use super::card::{Card, GRID_GAP};

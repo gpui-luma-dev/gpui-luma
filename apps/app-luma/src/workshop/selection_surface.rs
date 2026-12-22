@@ -530,7 +530,7 @@ impl AutocompleteSurface {
 
 impl SurfaceControl for AutocompleteSurface {
     fn title(&self) -> &'static str {
-        "Autocomplete TextBox"
+        "Autocomplete Text Field"
     }
 
     fn stage_width(&self) -> Option<f32> {
@@ -662,7 +662,7 @@ impl ComboBoxSurface {
 
 impl SurfaceControl for ComboBoxSurface {
     fn title(&self) -> &'static str {
-        "ComboBox"
+        "Combo Box"
     }
 
     fn stage_width(&self) -> Option<f32> {
@@ -807,7 +807,7 @@ impl SearchSelectorSurface {
 
 impl SurfaceControl for SearchSelectorSurface {
     fn title(&self) -> &'static str {
-        "SearchSelector"
+        "Search Selector"
     }
 
     fn stage_width(&self) -> Option<f32> {

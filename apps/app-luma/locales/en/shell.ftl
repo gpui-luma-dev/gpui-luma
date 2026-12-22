@@ -1,9 +1,9 @@
 app-title = Luma
 menu-quit = Quit
 
-nav-home = Home
-nav-control-workshop = Control Workshop
-nav-custom-controls = Custom Control Examples
+nav-control-workshop = Controls
+nav-custom-controls = Custom
+nav-color = Color
 nav-history = History
 nav-library = Library
 nav-gallery = Gallery

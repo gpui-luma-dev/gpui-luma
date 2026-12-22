@@ -153,16 +153,12 @@ impl SliderSurface {
                 side.set_root_property("minimum_position", POSITIONS[index], cx);
             },
         );
-        let shape_picker = crate::lab_controls::toggle_group(
-            look.as_ref(),
-            "workshop-surface-slider-shape",
-            xgpui_luma_look_radix::RadixSize::One,
-        )
-        .horizontal()
-        .single_required()
-        .items(Shape::ALL.map(|shape| ControlGroupItem::new(shape.id()).label(shape.label()())))
-        .selected_ids([Shape::Linear.id()])
-        .spawn(cx);
+        let shape_picker = crate::lab_controls::toggle_group(look.as_ref(), "workshop-surface-slider-shape")
+            .horizontal()
+            .single_required()
+            .items(Shape::ALL.map(|shape| ControlGroupItem::new(shape.id()).label(shape.label()())))
+            .selected_ids([Shape::Linear.id()])
+            .spawn(cx);
         let current = shape.clone();
         cx.subscribe(&shape_picker, move |side: &mut ControlSide, _, event: &ControlGroupEvent, cx| {
             if let ControlGroupEvent::SelectionChanged { selected_ids, .. } = event

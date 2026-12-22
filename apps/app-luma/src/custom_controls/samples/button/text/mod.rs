@@ -9,17 +9,14 @@ use std::sync::Arc;
 use xgpui_luma::controls::button::{ButtonEvent, ButtonEventExt};
 use xgpui_luma::prelude::UiText;
 use xgpui_luma_l10n::L10nExt;
-use xgpui_luma_look_radix::{self as radix, Look};
+use crate::theme::Look;
 
 use crate::custom_controls::kit::type_scale::sample_header;
 use crate::custom_controls::kit::{CardSize, Gallery, Rung, Sample};
 use crate::language::{self, Named, messages::*};
 
 pub(crate) fn sample(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Sample {
-    let button = radix::Button::new("custom-controls-button-text")
-        .look(look)
-        .spawn(cx)
-        .named(language::text(msg_cc_button_new), cx);
+    let button = look.button("custom-controls-button-text").spawn(cx).named(language::text(msg_cc_button_new), cx);
     button.update(cx, |button, cx| button.set_label(language::text(msg_cc_button_new), cx));
     let clicks = Rc::new(Cell::new(0usize));
     let target = button.clone();

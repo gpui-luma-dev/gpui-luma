@@ -18,10 +18,10 @@ use xgpui_luma::controls::resizable_panels::{
 };
 use xgpui_luma::controls::sidebar::*;
 use xgpui_luma::focus::LumaFocusScopeExt;
-use xgpui_luma::theme::ThemeMode;
+use xgpui_luma::theme::{LumaThemeSyncExt, ThemeMode};
 use xgpui_luma_color::style::{ColorControlTheme, set_active_color_control_theme};
 use xgpui_luma_l10n::Message;
-use xgpui_luma_look_radix::Look;
+use crate::theme::Look;
 
 use crate::language::messages::*;
 use crate::language::{label, text};
@@ -42,6 +42,7 @@ enum Destination {
     Home,
     Workshop,
     CustomControls,
+    Settings,
 }
 
 impl Destination {
@@ -50,11 +51,12 @@ impl Destination {
             Self::Home => "home",
             Self::Workshop => "control-workshop",
             Self::CustomControls => "custom-controls",
+            Self::Settings => "settings",
         }
     }
 
     fn from_rail_id(id: &str) -> Option<Self> {
-        [Self::Home, Self::Workshop, Self::CustomControls]
+        [Self::Home, Self::Workshop, Self::CustomControls, Self::Settings]
             .into_iter()
             .find(|destination| destination.rail_id() == id)
     }
@@ -82,6 +84,10 @@ impl Render for Blank {
 
 pub(crate) struct LumaApp {
     destination: Destination,
+    /// The shell window, kept so settings can recolor the title bar like the theme button does.
+    shell_window: Option<Entity<xgpui_shell::ShellWindow>>,
+    /// The settings screen, built the first time it is opened.
+    settings: Option<Entity<crate::settings::SettingsScreen>>,
     /// The destination again, for the sidebar panel's render closure.
     sidebar_destination: Rc<Cell<Destination>>,
     content: Rc<RefCell<gpui::AnyView>>,
@@ -129,9 +135,8 @@ impl LumaApp {
             .collect();
         let shell = cx.weak_entity();
         let section = cx.new(|_| NavSection::new(COMPOSITIONS, pages, &navigation, shell, look.clone()));
-        // Radix size 1 is the compact navigation size.
-        let nav_size_look = look.with_size(xgpui_luma_look_radix::RadixSize::One);
-        let accordion: Accordion = xgpui_luma_look_radix::accordion_builder(&nav_size_look, "shell-explorer")
+        let nav_size_look = look.clone();
+        let accordion: Accordion = xgpui_luma::controls::accordion::new("shell-explorer")
             .template(nav_accordion::template(&nav_size_look))
             .multiple()
             .collapsible(true)
@@ -161,67 +166,66 @@ impl LumaApp {
         let content_view = content.clone();
         let sidebar_look = look.clone();
         let content_look = look.clone();
-        let panels = xgpui_luma_look_radix::resizable_panels_builder(
-            // Radix size 1: the compact handle.
-            &look.with_size(xgpui_luma_look_radix::RadixSize::One),
-            "shell-panels",
-        )
-        // The shell's rail and sidebar background are anchored to the left edge.
-        .layout_direction(xgpui_luma::infra::popup_placement::LayoutDirection::LeftToRight)
-        .show_border(false)
-        .motion_enabled(true)
-        .handle_visibility(ResizeHandleVisibility::Hover)
-        .double_click_collapse(Some(ResizeCollapseBehavior::new(
-            ResizeCollapseMode::Completely,
-            ResizeCollapseDirection::Left,
-        )))
-        .panel(
-            ResizablePanelSpec::new_render(move || match panel_destination.get() {
-                Destination::Workshop => {
-                    let rows = panel_sidebars.borrow();
-                    let group = |buttons: &[Entity<Button>]| div().flex().flex_col().gap_1().children(buttons.to_vec());
-                    div()
-                        .id("control-workshop-scroll")
+        let panels = xgpui_luma::controls::resizable_panels::ResizablePanelsBuilder::new("shell-panels")
+            .theme(look.resizable_panels_theme())
+            // The shell's rail and sidebar background are anchored to the left edge.
+            .layout_direction(xgpui_luma::infra::popup_placement::LayoutDirection::LeftToRight)
+            .show_border(false)
+            .motion_enabled(true)
+            .handle_visibility(ResizeHandleVisibility::Hover)
+            .double_click_collapse(Some(ResizeCollapseBehavior::new(
+                ResizeCollapseMode::Completely,
+                ResizeCollapseDirection::Left,
+            )))
+            .panel(
+                ResizablePanelSpec::new_render(move || match panel_destination.get() {
+                    Destination::Workshop => {
+                        let rows = panel_sidebars.borrow();
+                        let group =
+                            |buttons: &[Entity<Button>]| div().flex().flex_col().gap_1().children(buttons.to_vec());
+                        div()
+                            .id("control-workshop-scroll")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .p(px(8.))
+                            .text_color(sidebar_look.chrome().body_text)
+                            .child(explorer_heading(msg_heading_luma_controls, &sidebar_look))
+                            .child(group(&rows.controls))
+                            .child(explorer_heading(msg_heading_other_controls, &sidebar_look))
+                            .child(group(&rows.other))
+                            .child(explorer_heading(msg_heading_color_controls, &sidebar_look))
+                            .child(group(&rows.color))
+                            .into_any_element()
+                    }
+                    Destination::CustomControls => crate::custom_controls::sidebar(&sidebar_look, &custom_rows),
+                    Destination::Settings => crate::settings::sidebar(&sidebar_look),
+                    Destination::Home => div()
+                        .id("explorer-scroll")
                         .size_full()
                         .overflow_y_scroll()
                         .p(px(8.))
                         .text_color(sidebar_look.chrome().body_text)
-                        .child(explorer_heading(msg_heading_luma_controls, &sidebar_look))
-                        .child(group(&rows.controls))
-                        .child(explorer_heading(msg_heading_other_controls, &sidebar_look))
-                        .child(group(&rows.other))
-                        .child(explorer_heading(msg_heading_color_controls, &sidebar_look))
-                        .child(group(&rows.color))
-                        .into_any_element()
-                }
-                Destination::CustomControls => crate::custom_controls::sidebar(&sidebar_look, &custom_rows),
-                Destination::Home => div()
-                    .id("explorer-scroll")
-                    .size_full()
-                    .overflow_y_scroll()
-                    .p(px(8.))
-                    .text_color(sidebar_look.chrome().body_text)
-                    .child(explorer_heading(msg_heading_explorer, &sidebar_look))
-                    .child(accordion.clone())
-                    .into_any_element(),
-            })
-            .size(INITIAL_SIDEBAR_WIDTH)
-            .min(MIN_SIDEBAR_WIDTH)
-            .max(MAX_SIDEBAR_WIDTH),
-        )
-        .panel(
-            ResizablePanelSpec::new_render(move || {
-                div()
-                    .debug_selector(|| "shell-workspace".into())
-                    .size_full()
-                    .min_w_0()
-                    .bg(content_look.chrome().content_background)
-                    .child(content_view.borrow().clone())
-            })
-            .weight(1.)
-            .min(MIN_WORKSPACE_WIDTH),
-        )
-        .spawn(cx);
+                        .child(explorer_heading(msg_heading_explorer, &sidebar_look))
+                        .child(accordion.clone())
+                        .into_any_element(),
+                })
+                .size(INITIAL_SIDEBAR_WIDTH)
+                .min(MIN_SIDEBAR_WIDTH)
+                .max(MAX_SIDEBAR_WIDTH),
+            )
+            .panel(
+                ResizablePanelSpec::new_render(move || {
+                    div()
+                        .debug_selector(|| "shell-workspace".into())
+                        .size_full()
+                        .min_w_0()
+                        .bg(content_look.chrome().content_background)
+                        .child(content_view.borrow().clone())
+                })
+                .weight(1.)
+                .min(MIN_WORKSPACE_WIDTH),
+            )
+            .spawn(cx);
         panels.clone().on_event(cx, |this: &mut Self, event, cx| {
             if let ResizablePanelsEvent::PanelHiddenChanged { panel_index: 0, hidden } = event {
                 this.sidebar_hidden = *hidden;
@@ -240,6 +244,8 @@ impl LumaApp {
         let (rail, rail_navigation) = spawn_rail(&look, destination, cx);
         let mut this = Self {
             destination,
+            shell_window: None,
+            settings: None,
             sidebar_destination,
             content,
             compositions: None,
@@ -264,6 +270,63 @@ impl LumaApp {
     }
 
     /// Screens that keep their own theme state follow the shell's.
+    /// The settings screen, built on first use and then retained.
+    fn settings(&mut self, cx: &mut Context<Self>) -> Entity<crate::settings::SettingsScreen> {
+        if let Some(settings) = &self.settings {
+            return settings.clone();
+        }
+        let (look, app) = (Arc::new(self.look.studio()), cx.weak_entity());
+        let settings = cx.new(|cx| crate::settings::SettingsScreen::new(look, app, cx));
+        self.settings = Some(settings.clone());
+        settings
+    }
+
+    /// Switch between light and dark, recoloring the shell in the same update. Updated after the next
+    /// render instead, the shell-painted traffic-light gutter and right inset change a frame after
+    /// everything else (xgpui #565).
+    pub(super) fn set_theme_mode(&mut self, mode: ThemeMode, cx: &mut Context<Self>) {
+        self.look.set_mode(mode);
+        self.refresh_theme(cx);
+    }
+
+    /// Redraw everything after the theme changed: the mode, a chosen color or the font.
+    pub(super) fn refresh_theme(&mut self, cx: &mut Context<Self>) {
+        let mode = self.look.mode();
+        self.sync_theme(mode, cx);
+        sync_color_control_theme(&self.look);
+        cx.bump_luma_theme_revision();
+        cx.notify();
+        // A click means the window is active; the render corrects it if not.
+        if let Some(shell) = &self.shell_window {
+            let colors = titlebar::shell_colors(&self.look, true, cx.platform_info().os);
+            titlebar::set_shell_colors(shell, colors, cx);
+        }
+        self.sync_settings(cx);
+    }
+
+    /// Tell the settings screen that a setting changed elsewhere (the title bar, a language switch).
+    pub(super) fn sync_settings(&mut self, cx: &mut Context<Self>) {
+        // Deferred: the change may come from the settings screen itself, which is being updated.
+        let settings = self.settings.clone();
+        cx.defer(move |cx| {
+            if let Some(settings) = settings {
+                settings.update(cx, |settings, cx| settings.sync(cx));
+            }
+        });
+    }
+
+    /// Apply the text-and-layout size the user picked in Settings.
+    pub(super) fn set_ui_scale(&mut self, scale: crate::theme::Scale, cx: &mut Context<Self>) {
+        if self.look.ui_scale() == scale {
+            return;
+        }
+        self.look.set_ui_scale(scale);
+        self.sync_theme(self.look.mode(), cx);
+        cx.bump_luma_theme_revision();
+        cx.notify();
+        self.sync_settings(cx);
+    }
+
     fn sync_theme(&mut self, mode: ThemeMode, cx: &mut Context<Self>) {
         if let Some(workshop) = &self.workshop {
             workshop.update(cx, |workshop, cx| workshop.sync_theme(mode, cx));
@@ -297,6 +360,7 @@ impl LumaApp {
             }
             Destination::Workshop => self.workshop(cx).into(),
             Destination::CustomControls => self.custom_controls(cx).into(),
+            Destination::Settings => self.settings(cx).into(),
         };
         *self.content.borrow_mut() = view;
         self.rail_navigation.update(cx, |rail, cx| rail.set_selected_id(destination.rail_id(), cx));
@@ -321,7 +385,7 @@ impl LumaApp {
         if let Some(workshop) = &self.workshop {
             return workshop.clone();
         }
-        let workshop = cx.new(|cx| crate::workshop::Workshop::new(self.look.clone(), cx));
+        let workshop = cx.new(|cx| crate::workshop::Workshop::new(Arc::new(self.look.studio()), cx));
         // It was not around for the theme and sidebar changes made before its first visit.
         let (mode, hidden) = (self.look.mode(), self.sidebar_hidden);
         workshop.update(cx, |workshop, cx| {
@@ -343,7 +407,7 @@ impl LumaApp {
         if let Some(page) = &self.custom_controls {
             return page.clone();
         }
-        let (look, selected) = (self.look.clone(), self.custom_selected.clone());
+        let (look, selected) = (Arc::new(self.look.studio()), self.custom_selected.clone());
         let page = cx.new(|cx| crate::custom_controls::page(look, selected, cx));
         self.custom_controls = Some(page.clone());
         page
@@ -360,7 +424,7 @@ impl LumaApp {
 
 fn explorer_heading(message: fn() -> Message<'static>, look: &Look) -> impl IntoElement {
     let color = look.chrome().muted_text;
-    div().px_2().py_3().text_size(px(11.)).text_color(color).child(label(message))
+    div().px_2().py_2().text_size(px(12.)).text_color(color).child(label(message))
 }
 
 // The complete destination rail and footer of the 2026 shell.
@@ -374,18 +438,13 @@ fn spawn_rail(
     };
     let mut menu = SidebarMenuBuilder::new("shell-destinations");
     for (id, label, icon) in [
-        ("home", msg_nav_home as fn() -> _, Icon::House),
-        ("control-workshop", msg_nav_control_workshop, Icon::PanelsTopLeft),
+        ("control-workshop", msg_nav_control_workshop as fn() -> _, Icon::PanelsTopLeft),
         ("custom-controls", msg_nav_custom_controls, Icon::SlidersHorizontal),
-        ("history", msg_nav_history, Icon::Clock),
-        ("library", msg_nav_library, Icon::BookOpen),
-        ("gallery", msg_nav_gallery, Icon::Image),
-        ("activity", msg_nav_activity, Icon::AtSign),
-        ("more", msg_nav_more, Icon::Ellipsis),
+        ("home", msg_nav_color, Icon::Palette),
     ] {
         menu = menu.item(item(id, label, icon));
     }
-    let navigation = xgpui_luma_look_radix::sidebar_builder(look, "shell-rail")
+    let navigation = xgpui_luma::controls::sidebar::new("shell-rail")
         .selected_id(selected.rail_id())
         .on_activate(cx, |app: &mut LumaApp, id, cx| {
             if let Some(destination) = Destination::from_rail_id(id.as_ref()) {
@@ -393,16 +452,13 @@ fn spawn_rail(
             }
         })
         .presentation(SidebarPresentation::Icons)
+        .panel_template(look.sidebar_template())
         .motion_enabled(false)
         .auto_hide_scrollbar(true)
         .sidebar(
             SidebarBuilder::new("shell-rail-panel")
                 .content(SidebarContentBuilder::new().group(SidebarGroupBuilder::new().menu(menu)))
-                .footer(
-                    SidebarFooterBuilder::new()
-                        .child(item("help", msg_nav_help, Icon::CircleQuestionMark))
-                        .child(item("profile", msg_nav_profile, Icon::CircleUser)),
-                ),
+                .footer(SidebarFooterBuilder::new().child(item("settings", msg_nav_settings, Icon::Settings))),
         )
         .spawn(cx);
     // A transparent, square sidebar frame with an 8 px inset.
@@ -499,7 +555,7 @@ impl Render for LumaApp {
             .size_full()
             .flex()
             .flex_col()
-            .font_family("System UI")
+            .font_family(self.look.font().unwrap_or_else(|| "System UI".into()))
             .bg(background)
             .text_color(chrome.body_text)
             .child(div().flex_1().min_h_0().child(body))

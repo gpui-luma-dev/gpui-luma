@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use gpui::{Bounds, Corners, Hsla, Pixels, RenderImage, Window, fill, point, px, size};
 use xgpui_luma::theme::ThemeMode;
-use xgpui_luma_look_radix::{Look, ScaleFamily};
+use crate::theme::Look;
+use crate::theme::ScaleFamily;
 
 /// The page's colors: its base gray, the glow's center and the dots. Gray step 1 is almost white in
 /// light mode and washes the glow out, so light mode takes darker steps.

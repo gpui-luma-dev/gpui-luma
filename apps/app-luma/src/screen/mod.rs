@@ -12,7 +12,7 @@ use gpui::{
 };
 use gpui::prelude::FluentBuilder;
 use xgpui_luma::hstack;
-use xgpui_luma_look_radix::Look;
+use crate::theme::Look;
 
 use crate::theme::{ColorVizLookExt, TypographyExt};
 
@@ -216,8 +216,8 @@ impl LabScreen {
 
 impl RenderOnce for LabScreen {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        let metrics = LabMetrics::STANDARD;
         let look = &*self.look;
+        let metrics = LabMetrics::of(look);
         let id = self.id;
         let slot = move |element: Div, name: &'static str| element.debug_selector(move || format!("{id}-{name}"));
         let caption = |text: SharedString, name| slot(metrics::text(look, TextRole::Caption, text), name);
@@ -290,7 +290,7 @@ impl RenderOnce for LabScreen {
                 )
             })
             .child(
-                container()
+                container(look)
                     .when(self.full_width, |container| container.max_w_full())
                     .children(crumb)
                     .children(header)
@@ -306,7 +306,7 @@ fn sized(panel: Div, width: metrics::PanelWidth) -> Div {
 /// Rows of panels for content inside a section (e.g. one tab of a tabbed section). Panels in a row
 /// share its width equally and wrap below the panel minimum. Each row's selector is `"{id}-row-{n}"`.
 pub(crate) fn panel_rows(id: &'static str, look: &Look, rows: Vec<Vec<Panel>>) -> Div {
-    let metrics = LabMetrics::STANDARD;
+    let metrics = LabMetrics::of(look);
     div()
         .flex()
         .flex_col()
@@ -334,8 +334,8 @@ pub(crate) fn page(id: &'static str, look: &Look) -> Stateful<Div> {
 }
 
 /// Centered content column.
-pub(crate) fn container() -> Div {
-    let metrics = LabMetrics::STANDARD;
+pub(crate) fn container(look: &Look) -> Div {
+    let metrics = LabMetrics::of(look);
     div()
         .flex()
         .flex_col()
@@ -351,14 +351,11 @@ pub(crate) fn control_row() -> Div {
     div().flex().flex_wrap().items_center().gap(LabMetrics::STANDARD.control_gap)
 }
 
-/// Apply the reference switch label typography (the Radix `.lss` switch label) to a labeled control.
+/// Apply the reference switch label typography (the SDK `.lss` switch label) to a labeled control.
 pub(crate) fn labeled_control(look: &Look, element: Div) -> Div {
-    use xgpui_luma::style::lss::{AttrValue, ControlId, PartId, StyleKey, Value};
+    use xgpui_luma::style::lss::{ControlId, PartId, StyleKey, Value};
     let theme = look.style_theme();
-    let mut key = StyleKey::new(ControlId::new("switch"));
-    if let Some(size) = theme.stylesheet().config().attribute("size") {
-        key = key.attr(size, AttrValue::named(look.size().key()));
-    }
+    let key = StyleKey::new(ControlId::new("switch"));
     let resolved = theme.resolve(&key);
     let label = resolved.part(PartId::new("label"));
     let typography = xgpui_luma::theme::LumaTextStyle {

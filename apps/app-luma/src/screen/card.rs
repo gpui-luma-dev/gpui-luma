@@ -5,7 +5,7 @@ use gpui::{
 };
 use lucide_svg_static::Icon;
 use xgpui_luma::{hstack, infra::icon::lucide_icon, vstack};
-use xgpui_luma_look_radix::Look;
+use crate::theme::Look;
 
 use crate::theme::ColorVizLookExt;
 
@@ -117,7 +117,7 @@ impl LabCard {
     /// The card's content without its surface, for hosts that draw the surface themselves
     /// (e.g. `card_button`, where the card is a Luma button).
     pub fn contents(self, look: &Look) -> Div {
-        let metrics = LabMetrics::STANDARD;
+        let metrics = LabMetrics::of(look);
         // A status icon is a plain line icon, not a box, so it never reads as a button.
         let icon = self.icon.map(|icon| {
             div()

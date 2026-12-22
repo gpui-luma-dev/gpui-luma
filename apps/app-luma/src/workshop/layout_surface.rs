@@ -233,7 +233,7 @@ impl DockPanelSurface {
 
 impl SurfaceControl for DockPanelSurface {
     fn title(&self) -> &'static str {
-        "DockPanel"
+        "Dock Panel"
     }
 
     fn view(&self) -> AnyView {
