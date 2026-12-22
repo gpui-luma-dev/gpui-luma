@@ -1,4 +1,5 @@
 //! Compare the SDK's color fields with the Lab's sRGB shader.
+mod benchmark;
 mod model;
 mod shader;
 
@@ -37,6 +38,7 @@ struct FieldDemo {
     fields: [Entity<ColorFieldState>; 3],
     model: Model,
     model_picker: Choice,
+    benchmarks: benchmark::Benchmarks,
     shader: Result<FieldShader, String>,
     colors: [Hsv; Model::ALL.len()],
     solo: Option<usize>,
@@ -87,10 +89,10 @@ impl FieldDemo {
             })
             .spawn(cx);
         Self {
-            look,
             fields,
             model,
             model_picker,
+            benchmarks: benchmark::Benchmarks::new(&look, cx),
             shader,
             colors: Model::ALL.map(Model::initial),
             solo: None,
@@ -98,6 +100,7 @@ impl FieldDemo {
             parameter,
             reset,
             shader_error,
+            look,
         }
     }
 
@@ -130,21 +133,23 @@ impl FieldDemo {
         ))
     }
 
+    fn field(model: Model, hsv: Hsv, name: &str) -> ColorFieldState {
+        let [first, second] = model.axes().map(crate::language::ui);
+        ColorFieldState::new(format!("color-renderers-{name}"), hsv, model.domain(), model.sdk())
+            .aria_label(crate::language::ui(name))
+            .axis_labels(first, second)
+            .rounded(px(0.))
+            .inside_field()
+            .vector()
+    }
+
     fn fields(
         model: Model,
         hsv: Hsv,
         shader: Option<&FieldShader>,
         cx: &mut Context<Self>,
     ) -> [Entity<ColorFieldState>; 3] {
-        let [first, second] = model.axes().map(crate::language::ui);
-        let [vector, raster, mut gpu] = RENDERERS.map(|name| {
-            ColorFieldState::new(format!("color-renderers-{name}"), hsv, model.domain(), model.sdk())
-                .aria_label(crate::language::ui(name))
-                .axis_labels(first.clone(), second.clone())
-                .rounded(px(0.))
-                .inside_field()
-                .vector()
-        });
+        let [vector, raster, mut gpu] = RENDERERS.map(|name| Self::field(model, hsv, name));
         if let Some(shader) = shader {
             gpu = gpu.background_painter(Self::report_errors(shader.painter(model), model, cx));
         }
@@ -236,6 +241,7 @@ impl Render for FieldDemo {
             .control(labeled_control(&self.look, self.model_picker.clone().into_element()))
             .control(labeled_control(&self.look, self.renderer.clone().into_element()))
             .action(self.reset.clone())
+            .section(self.benchmarks.panel(self.model, &self.look))
             .notice(self.shader_error.as_ref().map(|error| format!("Shader unavailable. Using vector rendering. {error}")))
             .note("Each model remembers its selection. Reset restores the current model’s starting color.");
         match &self.parameter {
@@ -247,7 +253,9 @@ impl Render for FieldDemo {
 
 impl MiniApp for FieldDemo {
     fn enter(&mut self, _: &'static str, _: &mut Context<Self>) {}
-    fn leave(&mut self, _: &mut Context<Self>) {}
+    fn leave(&mut self, cx: &mut Context<Self>) {
+        self.benchmarks.cancel(cx);
+    }
 }
 
 #[cfg(all(test, feature = "test-support"))]
