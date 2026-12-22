@@ -14,6 +14,7 @@ settings-language-ar = العربية
 settings-language-he = עברית
 settings-language-fr = Français
 settings-language-zh = 简体中文
+settings-language-de = Deutsch
 settings-accent = צבע הדגשה
 settings-accent-desc = קביעת הצבע של הדגשות ושל פקדים שנבחרו
 settings-accent-default = ברירת מחדל

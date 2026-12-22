@@ -1235,12 +1235,22 @@ impl Render for LssInspector {
                                 .items_center()
                                 .gap(px(self.look.space(12.)))
                                 .child(
+                                    // The label goes above the choices when both don't fit on one row.
                                     div()
+                                        .min_w_0()
+                                        .max_w_full()
                                         .flex()
+                                        .flex_wrap()
                                         .items_center()
                                         .gap_2()
                                         .child(language::label(msg_wsc_show))
-                                        .child(self.filter_tabs.clone()),
+                                        .child(
+                                            div()
+                                                .debug_selector(|| "lss-inspector-show".into())
+                                                .min_w_0()
+                                                .max_w_full()
+                                                .child(self.filter_tabs.clone()),
+                                        ),
                                 )
                                 .child(
                                     div()

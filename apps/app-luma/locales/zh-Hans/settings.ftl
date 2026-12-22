@@ -14,6 +14,7 @@ settings-language-ar = العربية
 settings-language-he = עברית
 settings-language-fr = Français
 settings-language-zh = 简体中文
+settings-language-de = Deutsch
 settings-accent = 强调色
 settings-accent-desc = 设置高亮和选中控件的颜色
 settings-accent-default = 默认

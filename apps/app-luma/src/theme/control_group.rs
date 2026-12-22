@@ -40,6 +40,8 @@ impl Look {
                 .relative()
                 .flex()
                 .items_center()
+                // A row too narrow for its faces (long translations) continues on the next one.
+                .when(model.layout != ControlGroupLayout::Vertical, |shell| shell.flex_wrap().max_w_full())
                 .when(model.layout == ControlGroupLayout::Vertical, |shell| shell.flex_col())
                 .when(reverse_row(model.layout, cx), |shell| shell.flex_row_reverse())
                 .rounded(px(RADIUS))

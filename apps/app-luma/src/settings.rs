@@ -153,6 +153,7 @@ impl SettingsScreen {
                 ControlGroupItem::new("lang-2").label(msg_settings_language_he()),
                 ControlGroupItem::new("lang-3").label(msg_settings_language_fr()),
                 ControlGroupItem::new("lang-4").label(msg_settings_language_zh()),
+                ControlGroupItem::new("lang-5").label(msg_settings_language_de()),
             ])
             .selected("lang-0")
             .aria_label(language::text(msg_settings_language))

@@ -1108,14 +1108,15 @@ impl ControlSide {
     }
 
     /// The stage toolbar, as tall as the inspector's tab row: Test · Design, the zoom (Control stage
-    /// only) and the stage tabs.
+    /// only) and the stage tabs. Longer translations or a larger size wrap it onto more rows.
     fn tab_row(&self) -> AnyElement {
         let chrome = self.look.chrome();
         div()
             .debug_selector(|| "workshop-surface-tab-row".into())
             .flex_none()
-            .h(px(TAB_ROW_HEIGHT))
+            .min_h(px(TAB_ROW_HEIGHT))
             .flex()
+            .flex_wrap()
             .items_end()
             .gap(px(self.look.space(16.)))
             .px(px(self.look.space(12.)))
@@ -1158,7 +1159,13 @@ impl ControlSide {
                         ),
                 )
             }))
-            .child(self.stage_tabs.clone())
+            .child(
+                div()
+                    .debug_selector(|| "workshop-surface-view-tabs".into())
+                    .flex_none()
+                    .ml_auto()
+                    .child(self.stage_tabs.clone()),
+            )
             .into_any_element()
     }
 
@@ -2266,6 +2273,32 @@ mod tests {
         side.update(cx, |side, cx| side.show_matrix(cx));
         cx.run_until_parked();
         assert!(cx.debug_bounds("workshop-surface-matrix").is_some(), "state matrix rendered");
+    }
+
+    /// Long German labels at the largest size wrap onto more rows instead of running out of their pane.
+    #[test]
+    fn long_labels_stay_inside_their_pane() {
+        let mut app = TestAppContext::single();
+        app.update(|cx| {
+            xgpui_luma::init(cx).unwrap();
+            crate::language::set_language(5, cx);
+        });
+        let look = crate::theme::default_look();
+        look.set_ui_scale(crate::theme::Scale::ALL[3]);
+        let (workshop, cx) = app.add_window_view(|_, cx| Workshop::new(look, cx));
+        cx.simulate_resize(gpui::size(px(1100.), px(900.)));
+        workshop.update(cx, |workshop, cx| workshop.select("color-field", cx));
+        cx.run_until_parked();
+        for (inner, outer) in [
+            ("workshop-surface-view-tabs", "workshop-surface-tab-row"),
+            ("lss-inspector-show", "style-inspector"),
+        ] {
+            let (inner_bounds, outer_bounds) = (cx.debug_bounds(inner).unwrap(), cx.debug_bounds(outer).unwrap());
+            assert!(
+                inner_bounds.right() <= outer_bounds.right() && inner_bounds.bottom() <= outer_bounds.bottom(),
+                "{inner} {inner_bounds:?} leaves {outer} {outer_bounds:?}"
+            );
+        }
     }
 
     #[test]

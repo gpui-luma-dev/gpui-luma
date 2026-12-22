@@ -14,6 +14,7 @@ settings-language-ar = العربية
 settings-language-he = עברית
 settings-language-fr = Français
 settings-language-zh = 简体中文
+settings-language-de = Deutsch
 settings-accent = Accent
 settings-accent-desc = Set the color for highlights and selected controls
 settings-accent-default = Default
