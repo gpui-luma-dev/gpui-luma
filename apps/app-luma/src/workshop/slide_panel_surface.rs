@@ -312,10 +312,8 @@ impl SlidePanelSurface {
             },
         );
         let target = host.clone();
-        let replay = xgpui_luma_look_radix::Button::new("workshop-surface-slide-panel-replay")
-            .look(look.as_ref())
-            .soft()
-            .size(xgpui_luma_look_radix::ButtonSize::One)
+        let replay = look
+            .button("workshop-surface-slide-panel-replay")
             .content(|_, _| div().child(crate::language::label(crate::language::messages::msg_wss_replay)))
             .on_activate(cx, move |_: &mut ControlSide, cx| target.update(cx, |host, cx| host.replay(cx)))
             .spawn(cx);

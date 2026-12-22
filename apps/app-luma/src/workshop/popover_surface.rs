@@ -111,7 +111,7 @@ pub(super) struct PopoverSurface {
     attached: Entity<PopoverButton>,
     design: Cell<bool>,
     host: Entity<PanelHost>,
-    /// Radix checkbox: open or close the panel.
+    /// Checkbox: open or close the panel.
     panel_option: Checkbox,
 }
 
@@ -135,9 +135,9 @@ impl PopoverSurface {
         let presence = OverlayPresence::with_motion(true, true, PopoverMotion::default().presence);
         let host = cx.new(|_| PanelHost { theme: None, presence, size: None });
         let target = host.clone();
-        let panel_option = xgpui_luma_look_radix::Checkbox::new("workshop-surface-popover-panel")
-            .look(look.as_ref())
-            .checked(true)
+        let panel_option = xgpui_luma::controls::checkbox::new("workshop-surface-popover-panel")
+            .template(look.checkbox_template())
+            .with_data(true)
             .aria_label(crate::language::messages::msg_wss_panel())
             .content(|_, _| {
                 div().child(crate::language::label(crate::language::messages::msg_wss_panel)).into_any_element()

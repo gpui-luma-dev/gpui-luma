@@ -13,7 +13,6 @@ use xgpui_luma::controls::control_group::{
 use xgpui_luma::controls::switch::Switch;
 use xgpui_luma::prelude::{HasPresenter, Label, UiText};
 use super::choice_labels::{POSITIONS, messages::*};
-use xgpui_luma_look_radix::RadixSize;
 
 use super::state_icons::icon_in_text_color;
 use super::surface_control::StateSet;
@@ -111,7 +110,7 @@ pub(super) fn picker(
     cx: &mut Context<ControlSide>,
     pick: impl Fn(&str, &mut App) + 'static,
 ) -> ControlGroup<ControlGroupItem> {
-    let picker = crate::lab_controls::toggle_group(look, id, RadixSize::One)
+    let picker = crate::lab_controls::toggle_group(look, id)
         .horizontal()
         .single_required()
         .items(choices.iter().map(|(id, label)| ControlGroupItem::new(*id).label(label())))
@@ -135,12 +134,11 @@ pub(super) fn disabled_item_switch(
     cx: &mut Context<ControlSide>,
     set: impl Fn(bool, &mut App) + 'static,
 ) -> Switch {
-    xgpui_luma_look_radix::Switch::new(id)
-        .look(look)
-        .size(xgpui_luma_look_radix::SwitchSize::One)
+    xgpui_luma::controls::switch::new(id)
+        .template(look.switch_template())
         .aria_label(crate::language::messages::msg_wss_disabled_item())
         .content(|_, _| div().child(language::label(crate::language::messages::msg_wss_disabled_item)))
-        .checked(false)
+        .with_data(false)
         .on_value_changed(cx, move |_: &mut ControlSide, on, cx| {
             set(on, cx);
             cx.notify();

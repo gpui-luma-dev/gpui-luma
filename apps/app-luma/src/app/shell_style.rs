@@ -1,6 +1,6 @@
 // Shell geometry from xgpui-luma/apps/shells/shell-2026.
 use gpui::{Hsla, PathBuilder, Pixels, Point, Styled as _, point, px};
-use xgpui_luma_look_radix::Look;
+use crate::theme::Look;
 use crate::theme::ColorVizLookExt;
 
 pub(super) const RAIL_WIDTH: Pixels = px(52.0);

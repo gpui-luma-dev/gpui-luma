@@ -35,11 +35,10 @@ use crate::language::Named;
 use crate::language::messages::{
     msg_comp_stop_remove, msg_swatch_close, msg_swatch_color, msg_swatch_edit, msg_swatch_invalid,
 };
-use xgpui_luma_look_radix as radix;
 
 use crate::theme::Look;
 
-use picker::{InlineColorPicker, InlineColorPickerEvent};
+pub(crate) use picker::{InlineColorPicker, InlineColorPickerEvent};
 pub(crate) use template::{
     ColorStopRenderModel, ColorStopTemplate, ColorStopTemplateHandlers, DEFAULT_LINE_HEIGHT,
     default_color_stop_template, make_color_stop_template,
@@ -153,14 +152,10 @@ impl ColorStop {
         let mut subscriptions = Vec::new();
 
         let remove_button = builder.removable.then(|| {
-            let button = crate::theme::icon_button(format!("{id}-remove"), LucideIcon::Trash)
-                .look(look.as_ref())
-                .content_only()
-                // Smallest Radix size: the row only needs room for the glyph.
-                .size(radix::ButtonSize::One)
-                .radius(radix::Radius::Medium)
+            let button = crate::theme::icon_button(&look, format!("{id}-remove"), LucideIcon::Trash)
+                // The row only needs room for the glyph.
                 .spawn(cx)
-                .tooltip(Tooltip::new(msg_comp_stop_remove()), cx)
+                .tooltip(Tooltip::new(msg_comp_stop_remove()).theme(look.tooltip_theme()), cx)
                 .named(crate::language::text(msg_comp_stop_remove), cx);
             subscriptions.push(cx.subscribe(&button, |_, _, event: &ButtonEvent, cx| {
                 if matches!(event, ButtonEvent::Activate) {
@@ -187,8 +182,7 @@ impl ColorStop {
                 row.flex_shrink_0().debug_selector(move || selector.clone())
             })
             .spawn(cx)
-            .with_tooltip_theme(radix::tooltip_theme(&look), cx)
-            .tooltip(Tooltip::new(msg_swatch_edit()), cx);
+            .tooltip(Tooltip::new(msg_swatch_edit()).theme(look.tooltip_theme()), cx);
         let picker =
             InlineColorPicker::spawn(format!("{id}-picker"), look.as_ref(), builder.color, builder.edit_gamut, cx);
         subscriptions.push(cx.subscribe(&picker, |this, _, event: &InlineColorPickerEvent, cx| {
@@ -369,7 +363,7 @@ impl ColorStop {
             button.set_data(ColorSwatchData { open, ..button.data().clone() }, cx);
         });
         let help = if open { msg_swatch_close() } else { msg_swatch_edit() };
-        self.swatch_button.clone().tooltip(Tooltip::new(help), cx);
+        self.swatch_button.clone().tooltip(Tooltip::new(help).theme(self.look.tooltip_theme()), cx);
         true
     }
 

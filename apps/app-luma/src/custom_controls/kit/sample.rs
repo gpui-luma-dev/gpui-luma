@@ -1,6 +1,6 @@
 //! What a sample hands the gallery.
 use gpui::{AnyElement, App};
-use xgpui_luma_look_radix::Look;
+use crate::theme::Look;
 
 use super::CardSize;
 use crate::language::messages::*;
@@ -13,6 +13,8 @@ pub(crate) enum Rung {
     Modifier,
     DomainTrack,
     Template,
+    /// A look the app specializes, drawn by its `Look` helpers.
+    Look,
 }
 
 impl Rung {
@@ -22,6 +24,7 @@ impl Rung {
             Self::Modifier => msg_cc_rung_modifier,
             Self::DomainTrack => msg_cc_rung_domain_track,
             Self::Template => msg_cc_rung_template,
+            Self::Look => msg_cc_rung_look,
         }
     }
 }

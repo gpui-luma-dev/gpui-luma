@@ -93,7 +93,7 @@ impl Sample {
         }
     }
 
-    /// Converted pages: their chrome is the app's Radix look and follows its light/dark, and they paint
+    /// Converted pages: their chrome is the app's look and follows its light/dark, and they paint
     /// their own background (design surface pages round it to meet the canvas).
     fn uses_shell_look(&self) -> bool {
         matches!(self, Self::Surface(_) | Self::Mixer(_))
@@ -124,6 +124,9 @@ pub(crate) struct Workshop {
     sidebar_hidden: bool,
 }
 
+/// The control shown at startup: the first of the Luma controls in the sidebar.
+const START_CONTROL: &str = "accordion";
+
 impl Workshop {
     pub(crate) fn new(shell_look: Arc<Look>, cx: &mut Context<Self>) -> Self {
         language::install_messages(cx).expect("validated messages");
@@ -137,23 +140,20 @@ impl Workshop {
                 let id = entry.id;
                 let label = entry.label;
                 let title = entry.title;
-                let selected = Arc::new(AtomicBool::new(id == "color-field"));
+                let selected = Arc::new(AtomicBool::new(id == START_CONTROL));
                 let paint_selected = selected.clone();
                 let row_look = shell_look.clone();
                 let label_look = shell_look.clone();
                 let label_selected = selected.clone();
-                let button = xgpui_luma_look_radix::Button::new(format!("workshop-{id}"))
-                    .look(shell_look.as_ref())
-                    .ghost()
-                    .gray()
-                    .size(xgpui_luma_look_radix::ButtonSize::One)
+                let button = shell_look
+                    .button(format!("workshop-{id}"))
                     .content(move |_, _| {
                         div()
                             .debug_selector(move || format!("workshop-label-{id}"))
                             .text_color(
                                 label_look
                                     .resolve_step(
-                                        xgpui_luma_look_radix::ScaleFamily::Gray,
+                                        crate::theme::ScaleFamily::Gray,
                                         if label_selected.load(Ordering::Relaxed) { 12 } else { 11 },
                                     )
                                     .hsla(),
@@ -166,12 +166,7 @@ impl Workshop {
                     .named(language::text(title), cx);
                 // Like Explorer, modify the SDK's inner button surface so content
                 // alignment and selected paint apply to the actual interactive row.
-                let template = xgpui_luma_look_radix::button_template_for::<()>(
-                    &shell_look,
-                    xgpui_luma_look_radix::ButtonVariant::Ghost,
-                    xgpui_luma_look_radix::Paint::gray(),
-                )
-                .with_modifier(move |row, model| {
+                let template = shell_look.ghost_button_template::<()>().with_modifier(move |row, model| {
                     row.debug_selector(move || format!("workshop-{id}"))
                         .w_full()
                         .justify_start()
@@ -199,20 +194,20 @@ impl Workshop {
         }
         controls.sort_by_key(|(label, _)| label.to_lowercase());
         let controls_sidebar = controls.into_iter().map(|(_, button)| button).collect();
-        let page_look = crate::theme::default_look();
+        let page_look = Arc::new(crate::theme::default_look().studio());
         page_look.set_mode(ThemeMode::Light);
         let mut this = Self {
             controls_sidebar,
             other_sidebar,
             color_sidebar,
-            selected: "color-field",
+            selected: START_CONTROL,
             navigation,
             samples: HashMap::new(),
             shell_look,
             page_look,
             sidebar_hidden: false,
         };
-        this.select("color-field", cx);
+        this.select(START_CONTROL, cx);
         this
     }
 
@@ -223,7 +218,7 @@ impl Workshop {
         self.selected = id;
         if !self.samples.contains_key(id) {
             let looks = catalog::SampleLooks { page: self.page_look.clone(), shell: self.shell_look.clone() };
-            // A design surface page's own chrome (Radix) follows the app's light/dark; only its control
+            // A design surface page's own chrome follows the app's light/dark; only its control
             // and State matrix render with the SDK theme.
             if let Some(sample) = sdk_sample::with_sdk_defaults(|| entry.sample.build(&looks, cx)) {
                 if let Sample::Surface(page) = &sample {
@@ -395,13 +390,15 @@ mod tests {
         let (view, cx) = app.add_window_view(|_, cx| Workshop::new(crate::theme::default_look(), cx));
         cx.update(|_, cx| {
             let workshop = view.read(cx);
-            assert_eq!(workshop.selected, "color-field");
+            assert_eq!(workshop.selected, START_CONTROL);
+            let start = workshop.navigation.iter().find(|n| n.id == START_CONTROL).unwrap();
+            assert_eq!(workshop.controls_sidebar.first(), Some(&start.button), "it heads the Luma controls");
             assert_eq!(workshop.page_look.mode(), ThemeMode::Light);
             assert_eq!(workshop.color_sidebar.len(), 7);
             assert_eq!(workshop.other_sidebar.len(), 1, "the prototype");
             assert_eq!(workshop.controls_sidebar.len() + 8, workshop.navigation.len());
         });
-        let field = cx.update(|_, cx| view.read(cx).samples["color-field"].view().entity_id());
+        let first = cx.update(|_, cx| view.read(cx).samples[START_CONTROL].view().entity_id());
         for group in COMPONENT_CATALOG {
             for entry in group.entries {
                 let button = cx
@@ -422,7 +419,7 @@ mod tests {
             }
         }
         view.update(cx, |v, cx| {
-            v.select("color-field", cx);
+            v.select(START_CONTROL, cx);
             v.sync_theme(ThemeMode::Dark, cx);
             assert_eq!(v.page_look.mode(), ThemeMode::Light);
             v.sync_theme(ThemeMode::Light, cx);
@@ -430,7 +427,7 @@ mod tests {
         cx.update(|_, cx| {
             assert_eq!(view.read(cx).page_look.mode(), ThemeMode::Light);
             assert_eq!(view.read(cx).samples.len(), 52);
-            assert_eq!(view.read(cx).samples["color-field"].view().entity_id(), field);
+            assert_eq!(view.read(cx).samples[START_CONTROL].view().entity_id(), first);
             assert_eq!(view.read(cx).shell_look.mode(), ThemeMode::Light);
         });
     }

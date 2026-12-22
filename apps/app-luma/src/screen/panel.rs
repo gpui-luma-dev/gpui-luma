@@ -5,7 +5,7 @@ use gpui::{
     AnyElement, App, Div, Hsla, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div, relative,
 };
 use xgpui_luma::{hstack, vstack};
-use xgpui_luma_look_radix::Look;
+use crate::theme::Look;
 
 use super::{LabMetrics, TextRole, panel_surface, readout, text};
 use crate::theme::ColorVizLookExt;
@@ -388,7 +388,7 @@ pub(crate) fn properties<K: Into<SharedString>, V: Into<SharedString>>(
     look: &Look,
     rows: impl IntoIterator<Item = (K, V)>,
 ) -> Div {
-    let key_width = LabMetrics::STANDARD.property_key_width;
+    let key_width = LabMetrics::of(look).property_key_width;
     div().flex().flex_col().gap_1().children(rows.into_iter().map(|(key, value)| {
         // Keys align with a value's first line, also when the value wraps.
         div()
@@ -417,7 +417,7 @@ impl FormRow {
 /// following a default) show a muted label; set rows show it in foreground.
 /// Groups placed in one wrapping row read as a compact form.
 pub(crate) fn form_group(look: &Look, title: impl Into<SharedString>, rows: impl IntoIterator<Item = FormRow>) -> Div {
-    let metrics = LabMetrics::STANDARD;
+    let metrics = LabMetrics::of(look);
     let chrome = look.chrome();
     vstack! {}
         .flex_1()

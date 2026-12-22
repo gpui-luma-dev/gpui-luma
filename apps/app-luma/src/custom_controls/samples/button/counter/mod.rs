@@ -8,7 +8,7 @@ use gpui::{Context, Entity, IntoElement, ParentElement, Styled, div, px};
 use xgpui_luma::controls::button::{Button, ButtonEvent, ButtonEventExt};
 use xgpui_luma::prelude::UiText;
 use xgpui_luma_l10n::L10nExt;
-use xgpui_luma_look_radix::{self as radix, Look};
+use crate::theme::Look;
 
 use crate::custom_controls::kit::type_scale::sample_header;
 use crate::custom_controls::kit::{CardSize, Gallery, Rung, Sample};
@@ -35,9 +35,11 @@ pub(super) fn sample_with_handle(
     index: usize,
     cx: &mut Context<Gallery>,
 ) -> (Sample, Entity<Button<CounterState>>) {
-    let button = radix::Button::new("custom-controls-button-counter")
-        .look(look)
+    let button = look
+        .button("custom-controls-button-counter")
         .typed(CounterState::default())
+        // `typed` resets the template for the new data type; follow the look's mode again.
+        .template(Arc::new(look.button_template::<CounterState>()))
         .spawn(cx);
     button.update(cx, |button, cx| {
         button.set_presenter(

@@ -5,9 +5,9 @@ use std::collections::HashMap;
 use gpui::{prelude::*, *};
 use xgpui_shell::{ShellApp, ShellColors, ShellOptions, ShellWindow, ShellWindowTitle, ShellDragRegion};
 use xgpui_luma::focus::LumaFocusScopeExt;
-use xgpui_luma_look_radix::Look;
+use crate::theme::Look;
 use xgpui_luma::prelude::HasPresenter;
-use xgpui_luma::theme::{LumaThemeSyncExt, ThemeMode};
+use xgpui_luma::theme::ThemeMode;
 use xgpui_luma::controls::resizable_panels::PanelHideMode;
 use xgpui_luma_l10n::{L10nExt, Localizer};
 use crate::language::messages::*;
@@ -16,7 +16,7 @@ use crate::theme::ColorVizLookExt;
 use lucide_svg_static::Icon;
 use super::{LumaApp, shell_style::*};
 
-// The Radix size-two icon button's own face. A modifier cannot shrink it: modifiers apply to the
+// The icon button's own face. A modifier cannot shrink it: modifiers apply to the
 // button root, so a smaller root clips nothing and the face overflows it, shifting the glyph.
 const BUTTON_SIZE: f32 = 32.0;
 const BUTTON_GAP: f32 = 6.0;
@@ -40,12 +40,13 @@ pub(crate) fn open_shell(cx: &mut App) -> anyhow::Result<()> {
             let titlebar = cx.new(|cx| {
                 AppTitlebar::new(&app, window, cx, |titlebar, app, window, cx| {
                     let shell = window.root::<ShellWindow>().flatten();
+                    app.shell_window = shell.clone();
                     let chrome = app.look.chrome();
                     let compartment_width =
                         titlebar_compartment_width(app.sidebar_width, titlebar.content_origin - app.body_origin);
                     div()
                         .size_full()
-                        // The app chooses its toolbar background from Radix.
+                        // The app chooses its toolbar background from the look.
                         .bg(shell_background(&app.look, window.is_window_active()))
                         // Optical alignment with the native macOS traffic lights.
                         // Bottom padding raises the row center without shifting its background.
@@ -98,7 +99,7 @@ pub(crate) fn open_shell(cx: &mut App) -> anyhow::Result<()> {
                                 .flex()
                                 .items_center()
                                 .px_3()
-                                .text_size(px(13.0))
+                                .text_size(px(14.0))
                                 .text_color(chrome.title_text)
                                 .child(
                                     div()
@@ -120,7 +121,7 @@ pub(crate) fn open_shell(cx: &mut App) -> anyhow::Result<()> {
                                     icon_button("shell-language", Icon::Languages, &app.look)
                                         .content(|model, _| {
                                             div()
-                                                .text_size(px(12.0))
+                                                .text_size(px(13.0))
                                                 .text_color(model.foreground())
                                                 .child(label(msg_titlebar_language_code))
                                         })
@@ -145,24 +146,12 @@ pub(crate) fn open_shell(cx: &mut App) -> anyhow::Result<()> {
                                                 )
                                             }
                                         })
-                                        .on_activate(cx, move |app: &mut LumaApp, cx| {
+                                        .on_activate(cx, |app: &mut LumaApp, cx| {
                                             let mode = match app.look.mode() {
                                                 ThemeMode::Light => ThemeMode::Dark,
                                                 ThemeMode::Dark => ThemeMode::Light,
                                             };
-                                            app.look.set_mode(mode);
-                                            app.sync_theme(mode, cx);
-                                            super::sync_color_control_theme(&app.look);
-                                            cx.bump_luma_theme_revision();
-                                            cx.notify();
-                                            // Recolor the shell in this same update. Updated after the next
-                                            // render instead, the shell-painted traffic-light gutter and right
-                                            // inset change a frame after everything else (xgpui #565). A click
-                                            // means the window is active; the render below corrects it if not.
-                                            if let Some(shell) = &shell {
-                                                let colors = shell_colors(&app.look, true, cx.platform_info().os);
-                                                set_shell_colors(shell, colors, cx);
-                                            }
+                                            app.set_theme_mode(mode, cx);
                                         })
                                         .spawn(cx)
                                         .named(text(msg_titlebar_toggle_theme), cx)
@@ -186,16 +175,15 @@ pub(super) fn titlebar_compartment_width(sidebar_width: Pixels, content_origin: 
     (RAIL_WIDTH + CANVAS_BORDER + sidebar_width - content_origin + px(1.0)).max(CLOSED_TITLEBAR_WIDTH)
 }
 
-fn icon_button(id: &'static str, icon: Icon, look: &Look) -> xgpui_luma_look_radix::Button {
-    xgpui_luma_look_radix::Button::new(id)
+fn icon_button(id: &'static str, icon: Icon, look: &Look) -> xgpui_luma::controls::button::ButtonBuilder {
+    // A ghost: no fill in any state.
+    xgpui_luma::controls::button::Button::new(id)
+        .template(std::sync::Arc::new(look.ghost_button_template::<()>()))
         .role(xgpui_luma::controls::button_family::ButtonFamilyRole::Icon)
         .content(move |model, _| xgpui_luma::infra::icon::lucide_icon(icon, model.foreground(), model.icon_size()))
-        .look(look)
-        .content_only()
         // Dense: the focus ring paints inside the face. A ring gutter would make the button taller
         // than the 32 px title bar row, and layout would top-align it instead of centering it.
         .compact()
-        .size(xgpui_luma_look_radix::ButtonSize::Two)
         .with_template_modifier(move |root, _| root.debug_selector(move || id.into()))
 }
 
@@ -222,7 +210,7 @@ impl TitlebarState {
 }
 
 /// The shell's header colors for the app's look.
-fn shell_colors(look: &Look, active: bool, os: OperatingSystem) -> ShellColors {
+pub(super) fn shell_colors(look: &Look, active: bool, os: OperatingSystem) -> ShellColors {
     let background = shell_rgb(shell_background(look, active));
     let chrome = look.chrome();
     ShellColors {
@@ -239,7 +227,7 @@ fn shell_colors(look: &Look, active: bool, os: OperatingSystem) -> ShellColors {
 }
 
 /// The shell paints the whole header, including the native-control gutters.
-fn set_shell_colors(shell: &Entity<ShellWindow>, colors: ShellColors, cx: &mut App) {
+pub(super) fn set_shell_colors(shell: &Entity<ShellWindow>, colors: ShellColors, cx: &mut App) {
     shell.update(cx, |shell, cx| {
         shell.set_options(
             ShellOptions { titlebar_background: Some(colors.header), colors: Some(colors), ..Default::default() },

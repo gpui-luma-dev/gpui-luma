@@ -5,7 +5,7 @@ use std::sync::Arc;
 use gpui::{Context, Entity, Render, Subscription, Window, prelude::*};
 use xgpui_luma_color::color_field::ColorFieldEvent;
 use xgpui_luma::controls::slider::SliderEvent;
-use xgpui_luma_look_radix::Look;
+use crate::theme::Look;
 
 use crate::language::messages::*;
 use super::color_compositions::hsv_wheel::HsvWheelDemo;

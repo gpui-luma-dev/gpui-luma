@@ -38,7 +38,7 @@ const STYLES: [(&str, MessageFn, PagerStyle); 3] = [
 pub(super) struct PagerSurface {
     pager: Pager,
     navigation: Choice,
-    /// Radix toggle group: Minimal · Edge · Numeric.
+    /// Toggle group: Minimal · Edge · Numeric.
     style_picker: ControlGroup<ControlGroupItem>,
 }
 
@@ -96,16 +96,12 @@ impl PagerSurface {
         cx.observe_global::<Localizer>(move |_, cx| target.update(cx, |_, cx| cx.notify())).detach();
         let current = pager.read(cx).style();
         let selected = STYLES.iter().find(|(_, _, style)| *style == current).map_or("edge", |(id, _, _)| *id);
-        let style_picker = crate::lab_controls::toggle_group(
-            look.as_ref(),
-            "workshop-surface-pager-style",
-            xgpui_luma_look_radix::RadixSize::One,
-        )
-        .horizontal()
-        .single_required()
-        .items(STYLES.map(|(id, label, _)| ControlGroupItem::new(id).label(label())))
-        .selected_ids([selected])
-        .spawn(cx);
+        let style_picker = crate::lab_controls::toggle_group(look.as_ref(), "workshop-surface-pager-style")
+            .horizontal()
+            .single_required()
+            .items(STYLES.map(|(id, label, _)| ControlGroupItem::new(id).label(label())))
+            .selected_ids([selected])
+            .spawn(cx);
         let target = pager.clone();
         cx.subscribe(&style_picker, move |_: &mut ControlSide, _, event: &ControlGroupEvent, cx| {
             if let ControlGroupEvent::SelectionChanged { selected_ids, .. } = event

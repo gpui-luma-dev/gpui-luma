@@ -267,6 +267,7 @@ impl MultiMixerDemo {
         }));
 
         let p3_switch = xgpui_luma::controls::switch::new("workshop-multi-mixer-p3")
+            .template(look.switch_template())
             .aria_label(msg_wsc_mixer_p3())
             .template(switch_template(&sdk_theme(&look)))
             .enabled(false)

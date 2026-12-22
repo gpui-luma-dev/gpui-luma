@@ -1,9 +1,9 @@
 app-title = Luma
 menu-quit = Quit
 
-nav-home = Home
-nav-control-workshop = Control Workshop
-nav-custom-controls = Custom Control Examples
+nav-control-workshop = Controls
+nav-custom-controls = Custom
+nav-color = Color
 nav-history = History
 nav-library = Library
 nav-gallery = Gallery
@@ -19,6 +19,6 @@ heading-color-controls = LUMA COLOR CONTROLS
 
 titlebar-toggle-sidebar = Toggle sidebar
 titlebar-toggle-theme = Toggle light or dark theme
-titlebar-toggle-language = Switch between English and Arabic
+titlebar-toggle-language = Switch language
 # The current language, as shown on its title bar toggle.
 titlebar-language-code = EN

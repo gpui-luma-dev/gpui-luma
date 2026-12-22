@@ -5,7 +5,7 @@ use std::sync::Arc;
 use gpui::{prelude::*, *};
 use xgpui_luma::prelude::UiText;
 use xgpui_luma::controls::slider::ThemedAngularDialTemplate;
-use xgpui_luma_look_radix::{self as radix, Look};
+use crate::theme::Look;
 
 use crate::language::{self, messages::*};
 use xgpui_luma_l10n::L10nExt;
@@ -17,9 +17,9 @@ use crate::theme::ColorVizLookExt;
 const ROOM_TEMPERATURE: f32 = 21.;
 
 /// Knob: a 270 degree dial. Builder options only (`.angular`, `.template`); the dial template is
-/// the SDK's, themed by the Radix look.
+/// the SDK's, themed by the look.
 fn body(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Body {
-    let theme = radix::slider_theme_for(look, radix::SliderVariant::Surface, radix::SliderSize::Three);
+    let theme = look.slider_theme();
     let slider = xgpui_luma::controls::slider::new("custom-controls-knob")
         .angular(-1.25 * std::f32::consts::PI, 0.25 * std::f32::consts::PI)
         .template(Arc::new(ThemedAngularDialTemplate::new(theme)))

@@ -530,7 +530,7 @@ impl AutocompleteSurface {
 
 impl SurfaceControl for AutocompleteSurface {
     fn title(&self) -> &'static str {
-        "Autocomplete TextBox"
+        "Autocomplete Text Field"
     }
 
     fn stage_width(&self) -> Option<f32> {
@@ -662,7 +662,7 @@ impl ComboBoxSurface {
 
 impl SurfaceControl for ComboBoxSurface {
     fn title(&self) -> &'static str {
-        "ComboBox"
+        "Combo Box"
     }
 
     fn stage_width(&self) -> Option<f32> {
@@ -807,7 +807,7 @@ impl SearchSelectorSurface {
 
 impl SurfaceControl for SearchSelectorSurface {
     fn title(&self) -> &'static str {
-        "SearchSelector"
+        "Search Selector"
     }
 
     fn stage_width(&self) -> Option<f32> {
@@ -1796,8 +1796,16 @@ mod tests {
             .root()
             .color("focus_border")
         };
+        // Only the stage: the toolbar's switch and zoom slider are edged in the same accent as the ring.
         let ring_painted = |cx: &mut gpui::VisualTestContext| {
-            cx.update(|window, _| window.painted_quads().iter().any(|quad| quad.border_color == ring))
+            let stage = cx.debug_bounds("workshop-surface-stage").expect("the stage");
+            cx.update(|window, _| {
+                let stage = stage.scale(window.scale_factor());
+                window
+                    .painted_quads()
+                    .iter()
+                    .any(|quad| quad.border_color == ring && stage.intersects(&quad.bounds))
+            })
         };
         side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
         cx.run_until_parked();

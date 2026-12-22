@@ -7,7 +7,7 @@ use crate::screen::PanelShell;
 use crate::theme::Look;
 
 use super::template::controls_mono_font;
-use super::event_log_view::{EventLogView, EventLogViewLookExt, radix_event_log_theme};
+use super::event_log_view::{EventLogView, EventLogViewLookExt, look_event_log_theme};
 
 pub struct ControlEventStream {
     intro: fn() -> Message<'static>,
@@ -31,7 +31,7 @@ impl ControlEventStream {
 
     pub fn sync_look(&mut self, look: Arc<Look>, cx: &mut Context<Self>) {
         self.event_log.update(cx, |log, cx| {
-            log.set_theme(radix_event_log_theme(look), cx);
+            log.set_theme(look_event_log_theme(look), cx);
             log.set_font_family(controls_mono_font(), cx);
         });
         cx.notify();

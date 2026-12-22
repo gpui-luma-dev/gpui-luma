@@ -10,7 +10,6 @@ use gpui::{
 use xgpui_luma::controls::button::Button;
 use xgpui_luma::prelude::Label;
 use xgpui_luma_l10n::{L10nExt, Message};
-use xgpui_luma_look_radix::{ButtonVariant, Paint, RadixSize, button_template};
 use xgpui_luma::controls::progress::{ProgressDirection, ProgressOrientation};
 use xgpui_luma::controls::stepper::{
     StepState, Stepper, StepperBuilder, StepperContentRenderer, StepperLabelPlacement, StepperRenderModel,
@@ -162,13 +161,7 @@ impl StepperSurface {
                 cx.notify();
             },
         );
-        let button = |id| {
-            Button::new(id).template(button_template(
-                &look.with_size(RadixSize::One),
-                ButtonVariant::Soft,
-                Paint::accent(),
-            ))
-        };
+        let button = |id| Button::new(id);
         let target = stepper.clone();
         let next = button("workshop-surface-stepper-next")
             .label(msg_stepper_next())

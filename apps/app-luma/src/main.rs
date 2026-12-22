@@ -10,6 +10,7 @@ mod custom_controls;
 mod fonts;
 mod lab_controls;
 mod language;
+mod settings;
 // The lab's screen layout kit, copied whole; not every slot is used here.
 #[allow(dead_code, unused_imports)]
 mod screen;

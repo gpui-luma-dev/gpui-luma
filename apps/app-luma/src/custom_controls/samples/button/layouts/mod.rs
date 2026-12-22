@@ -1,13 +1,13 @@
 //! Basic layouts: icon only, text then icon, and icon then text.
 //!
-//! The icon-only face is the Radix `Icon` role. The other two are presenters laying an icon and a label
+//! The icon-only face is the `Icon` role. The other two are presenters laying an icon and a label
 //! out on one row, in either order.
 use std::sync::Arc;
 
 use gpui::{Context, IntoElement, ParentElement, Styled, div};
 use lucide_svg_static::Icon;
 use xgpui_luma_l10n::L10nExt;
-use xgpui_luma_look_radix::{self as radix, Look};
+use crate::theme::Look;
 
 use crate::custom_controls::kit::type_scale::sample_header;
 use crate::custom_controls::kit::{CardSize, Gallery, Rung, Sample};
@@ -15,14 +15,14 @@ use crate::custom_controls::samples::button::{activates, icon};
 use crate::language::{self, Named, messages::*};
 
 pub(crate) fn sample(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Sample {
-    let icon_only = radix::Button::new("custom-controls-button-icon-only")
-        .look(look)
+    let icon_only = look
+        .button("custom-controls-button-icon-only")
         .role(xgpui_luma::controls::button_family::ButtonFamilyRole::Icon)
         .icon(Icon::FaceGrinning)
         .spawn(cx)
         .named(language::text(msg_cc_button_emoji), cx);
-    let text_icon = radix::Button::new("custom-controls-button-text-icon")
-        .look(look)
+    let text_icon = look
+        .button("custom-controls-button-text-icon")
         .spawn(cx)
         .named(language::text(msg_cc_button_label), cx);
     text_icon.update(cx, |button, cx| {
@@ -39,8 +39,8 @@ pub(crate) fn sample(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) 
             cx,
         );
     });
-    let icon_text = radix::Button::new("custom-controls-button-icon-text")
-        .look(look)
+    let icon_text = look
+        .button("custom-controls-button-icon-text")
         .spawn(cx)
         .named(language::text(msg_cc_button_label), cx);
     icon_text.update(cx, |button, cx| {

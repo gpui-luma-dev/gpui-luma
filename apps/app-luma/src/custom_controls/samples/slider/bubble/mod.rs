@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use gpui::{prelude::*, *};
 use xgpui_luma::prelude::UiText;
-use xgpui_luma_look_radix::{self as radix, Look};
+use crate::theme::Look;
 
 use crate::language::{self, messages::*};
 use xgpui_luma_l10n::L10nExt;
@@ -15,11 +15,10 @@ use crate::theme::ColorVizLookExt;
 /// Value bubble: a readout above the handle while it is pressed. A template modifier over the
 /// themed template, with a brightness preview that follows the value.
 fn body(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Body {
-    let chrome = look.chrome();
-    let (bubble_bg, bubble_fg) = (chrome.body_text, chrome.content_background);
-    // The SDK builder, with the Radix template, because the Radix builder has no accessible name.
+    let bubble_look = look.clone();
+    // The SDK builder, with the look-following template, so the slider can carry an accessible name.
     let slider = xgpui_luma::controls::slider::new("custom-controls-bubble")
-        .template(radix::slider_template_for(look, Default::default(), Default::default()))
+        .template(look.slider_template())
         .motion_defaults(look.motion_defaults().slider)
         .aria_label(language::text(msg_cc_brightness))
         .value_text(|value| UiText::localized(move |cx| cx.tr_message(msg_slider_percent(format!("{value:.0}")))))
@@ -33,6 +32,9 @@ fn body(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Body {
             let value = model.range.value_at(position);
             // Positions are logical; a right-to-left slider draws them mirrored.
             let position = if model.reversed { 1. - position } else { position };
+            // Read per frame, so the bubble follows light and dark.
+            let chrome = bubble_look.chrome();
+            let (bubble_bg, bubble_fg) = (chrome.body_text, chrome.content_background);
             // The same half-thumb inset as the themed template, so the bubble sits over the handle.
             root.when(model.state.pressed, |root| {
                 root.child(

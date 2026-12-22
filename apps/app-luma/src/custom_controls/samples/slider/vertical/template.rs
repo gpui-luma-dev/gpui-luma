@@ -1,9 +1,9 @@
 //! The Vertical design: a thumbless pill that fills from the bottom.
 //!
-//! This is the "full template" rung. The Radix look's themed template draws a thin track and a
+//! This is the "full template" rung. The look's themed template draws a thin track and a
 //! thumb, and no builder option or modifier turns that into a thick rounded bar, so the design
 //! supplies its own `SliderTemplate`. It follows the wrapper pattern of `docs/control-specialization`:
-//! the colors come from the themed template, so the pill follows the Radix look and its light and
+//! the colors come from the themed template, so the pill follows the look and its light and
 //! dark modes; only the geometry is its own. Pointer handling is the SDK's, through
 //! `attach_linear_interaction`.
 use std::sync::Arc;

@@ -75,7 +75,7 @@ impl Render for CompareAreas {
 }
 
 impl TextAreaSurface {
-    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
         let area = TextAreaBuilder::new("workshop-sdk-textarea")
             .placeholder(msg_textarea_prompt())
             .aria_label(msg_textarea_notes())
@@ -83,8 +83,7 @@ impl TextAreaSurface {
             .full_width(true)
             .validator(no_digits())
             .spawn(cx);
-        let parley = xgpui_luma_look_radix::ParleyTextField::new("workshop-parley-textarea")
-            .look(look)
+        let parley = xgpui_luma::controls::parley_text::ParleyTextFieldBuilder::new("workshop-parley-textarea")
             .placeholder(msg_textarea_prompt())
             .aria_label(msg_textarea_notes())
             .rows(ROWS)

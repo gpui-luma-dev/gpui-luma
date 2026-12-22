@@ -7,7 +7,11 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
 
-use gpui::{AnyElement, Context, Div, Entity, Hsla, Render, SharedString, WeakEntity, Window, div, prelude::*, px};
+use xgpui_parley::{TextDirection, typeset::typeset};
+use gpui::{
+    AnyElement, Context, Div, Entity, HighlightStyle, Hsla, StrikethroughStyle, Render, SharedString, WeakEntity,
+    Window, div, prelude::*, px,
+};
 use xgpui_luma::controls::accordion::{Accordion, AccordionContent, AccordionEvent, AccordionItem, AccordionTrigger};
 use xgpui_luma::controls::button::Button;
 use xgpui_luma::controls::control_group::{ControlGroup, ControlGroupEvent, ControlGroupItem};
@@ -165,13 +169,13 @@ pub(super) struct LssInspector {
     grouping: Grouping,
     /// Whether each part shows its box-model diagram (margin › border › padding › content).
     show_box_model: bool,
-    /// Radix tabs: Properties · Source · Palette.
+    /// Tabs: Properties · Source · Palette.
     view_tabs: Entity<xgpui_luma::controls::tabs::Tabs>,
-    /// Radix toggle groups: Part (multiple), Show and Group (one each).
+    /// Toggle groups: Part (multiple), Show and Group (one each).
     part_tabs: ControlGroup<ControlGroupItem>,
     filter_tabs: ControlGroup<ControlGroupItem>,
     grouping_tabs: ControlGroup<ControlGroupItem>,
-    /// Radix switch: Box model on or off.
+    /// Switch: Box model on or off.
     box_model_switch: xgpui_luma::controls::switch::Switch,
     /// Each property's row, as a button that opens its rules and references.
     row_buttons: HashMap<RowId, Entity<Button>>,
@@ -187,8 +191,8 @@ impl LssInspector {
         let parts: Vec<SharedString> = inspection.parts.iter().map(|p| p.part.name().to_string().into()).collect();
         let palette = theme.stylesheet().sources().find(|(_, s)| s.name.contains("palette")).map(|(_, s)| s.clone());
 
-        let view_tabs = xgpui_luma_look_radix::Tabs::new("lss-inspector-view")
-            .look(look.as_ref())
+        let view_tabs = xgpui_luma::controls::tabs::TabsBuilder::new("lss-inspector-view")
+            .template(look.tabs_template())
             .items([
                 TabsItem::new("properties").label(language::text(msg_wsc_tab_properties)),
                 TabsItem::new("source").label(language::text(msg_wsc_tab_source)),
@@ -205,9 +209,9 @@ impl LssInspector {
                 cx.notify();
             })
             .spawn(cx);
-        // Part, Show and Group are Radix toggle groups at the small size (Radix size 1).
-        let small = look.with_size(xgpui_luma_look_radix::RadixSize::One);
-        let part_tabs = crate::lab_controls::toggle_group(&small, "lss-inspector-part", small.size())
+        // Part, Show and Group are Toggle groups at the small size.
+        let small = look.clone();
+        let part_tabs = crate::lab_controls::toggle_group(&small, "lss-inspector-part")
             .horizontal()
             .multiple()
             // Each click turns one part on or off; without this a plain click selects only that part.
@@ -228,7 +232,7 @@ impl LssInspector {
         let inspector = cx.weak_entity();
         let part_bodies =
             (0..parts.len()).map(|part| cx.new(|_| PartBody { inspector: inspector.clone(), part })).collect();
-        let filter_tabs = crate::lab_controls::toggle_group(&small, "lss-inspector-filter", small.size())
+        let filter_tabs = crate::lab_controls::toggle_group(&small, "lss-inspector-filter")
             .horizontal()
             .single_required()
             .aria_label(language::text(msg_wsc_show))
@@ -250,18 +254,17 @@ impl LssInspector {
             }
         })
         .detach();
-        let box_model_switch = xgpui_luma_look_radix::Switch::new("lss-inspector-box-model")
-            .look(&small)
-            .size(xgpui_luma_look_radix::SwitchSize::One)
+        let box_model_switch = xgpui_luma::controls::switch::new("lss-inspector-box-model")
+            .template(look.switch_template())
             .content(|_, _| div().child(language::label(msg_wsc_box_model)))
             .aria_label(language::text(msg_wsc_box_model))
-            .checked(false)
+            .with_data(false)
             .on_value_changed(cx, |this: &mut Self, on, cx| {
                 this.show_box_model = on;
                 cx.notify();
             })
             .spawn(cx);
-        let grouping_tabs = crate::lab_controls::toggle_group(&small, "lss-inspector-grouping", small.size())
+        let grouping_tabs = crate::lab_controls::toggle_group(&small, "lss-inspector-grouping")
             .horizontal()
             .single_required()
             .aria_label(language::text(msg_wsc_group))
@@ -358,7 +361,8 @@ impl LssInspector {
                 Some(AccordionItem::new(name, trigger, content).expanded(self.open_parts.contains(&index)))
             })
             .collect();
-        let accordion = xgpui_luma_look_radix::accordion_builder(&self.look, "lss-inspector-parts")
+        let accordion = xgpui_luma::controls::accordion::new("lss-inspector-parts")
+            .template(self.look.accordion_template())
             .multiple()
             .collapsible(true)
             .items(items)
@@ -490,7 +494,12 @@ impl LssInspector {
                 d.child(accordion)
             })
             .when(self.picked.is_empty(), |d| {
-                d.child(div().p(px(16.)).text_color(chrome.muted_text).child(language::label(msg_wsc_pick_parts)))
+                d.child(
+                    div()
+                        .p(px(self.look.space(16.)))
+                        .text_color(chrome.muted_text)
+                        .child(language::label(msg_wsc_pick_parts)),
+                )
             })
             .into_any_element()
     }
@@ -512,11 +521,11 @@ impl LssInspector {
         rows.sort_by_key(|(row, _)| row.explanation.winner.as_ref().map_or(u32::MAX, |w| w.line));
         let diagram = || {
             let id = format!("style-inspector-box-{}", part.part.name());
-            div().pl(px(ROW_INDENT)).pr(px(12.)).py(px(6.)).child(box_model::diagram(
-                id.into(),
-                &part.box_model,
-                self.look.mode(),
-            ))
+            div()
+                .pl(px(ROW_INDENT))
+                .pr(px(self.look.space(12.)))
+                .py(px(self.look.space(6.)))
+                .child(box_model::diagram(id.into(), &part.box_model, self.look.mode()))
         };
         // The column header sits inside each part's section, above its rows, so it lines up with them
         // whatever the accordion's content inset.
@@ -546,8 +555,8 @@ impl LssInspector {
             .flex_col()
             .child(
                 div()
-                    .px(px(12.))
-                    .py(px(6.))
+                    .px(px(self.look.space(12.)))
+                    .py(px(self.look.space(6.)))
                     .text_color(chrome.muted_text)
                     .child(part.doc.clone().map_or_else(String::new, |d| format!("/// {d}"))),
             )
@@ -575,8 +584,8 @@ impl LssInspector {
                 div()
                     .flex()
                     .items_baseline()
-                    .gap(px(8.))
-                    .px(px(12.))
+                    .gap(px(self.look.space(8.)))
+                    .px(px(self.look.space(12.)))
                     .py(px(5.))
                     .border_t_1()
                     .border_color(chrome.border)
@@ -663,7 +672,7 @@ impl LssInspector {
                     .flex()
                     .flex_col()
                     .pl(px(ROW_INDENT))
-                    .pr(px(12.))
+                    .pr(px(self.look.space(12.)))
                     .when(changed, |d| d.child(self.dot()))
                     // Values a state rule sets for the current key stand out; the rest dim, unless open.
                     .child(
@@ -686,11 +695,11 @@ impl LssInspector {
         // rather than being cut off in side-by-side columns.
         div()
             .pl(px(ROW_INDENT))
-            .pr(px(12.))
+            .pr(px(self.look.space(12.)))
             .pb(px(10.))
             .flex()
             .flex_col()
-            .gap(px(8.))
+            .gap(px(self.look.space(8.)))
             .children(row.doc.clone().map(|d| div().text_color(chrome.body_text).child(format!("/// {d}"))))
             .child(
                 div()
@@ -754,7 +763,7 @@ impl LssInspector {
             .child(
                 div()
                     .flex()
-                    .gap(px(8.))
+                    .gap(px(self.look.space(8.)))
                     .child(div().flex_none().child(format!(":{}", rule.line)))
                     .child(div().flex_1().min_w_0().child(if rule.states.is_empty() && rule.scope.is_empty() {
                         language::label(msg_wsc_matrix_base).into_any_element()
@@ -883,7 +892,7 @@ impl LssInspector {
 
     fn missing(&self, text: fn() -> Message<'static>) -> AnyElement {
         div()
-            .p(px(12.))
+            .p(px(self.look.space(12.)))
             .text_color(self.look.chrome().muted_text)
             .child(language::label(text))
             .into_any_element()
@@ -899,7 +908,6 @@ impl LssInspector {
         unmarked: LineMark,
     ) -> AnyElement {
         let chrome = self.look.chrome();
-        let accent_soft = self.look.accent(4);
         div()
             .flex_1()
             .min_h_0()
@@ -908,9 +916,9 @@ impl LssInspector {
             .child(
                 div()
                     .flex()
-                    .gap(px(14.))
-                    .px(px(12.))
-                    .py(px(6.))
+                    .gap(px(self.look.space(14.)))
+                    .px(px(self.look.space(12.)))
+                    .py(px(self.look.space(6.)))
                     .border_b_1()
                     .border_color(chrome.border)
                     .text_color(chrome.muted_text)
@@ -927,43 +935,81 @@ impl LssInspector {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .py(px(6.))
+                    .py(px(self.look.space(6.)))
                     .font_family(pane_type::MONO)
-                    .children(file.text.lines().enumerate().map(|(index, text)| {
-                        let number = index as u32 + 1;
-                        let mark = marks.get(&number).copied().unwrap_or(unmarked);
-                        let color = if text.trim_start().starts_with("//") {
-                            chrome.muted_text
-                        } else {
-                            chrome.body_text
-                        };
-                        div()
-                            .flex()
-                            .items_center()
-                            .whitespace_nowrap()
-                            .when(mark.highlight, |d| d.bg(accent_soft))
-                            .child(
-                                div()
-                                    .w(px(30.))
-                                    .flex_shrink_0()
-                                    .pr(px(10.))
-                                    .text_right()
-                                    .text_color(chrome.muted_text)
-                                    .child(number.to_string()),
-                            )
-                            .child(div().w(px(16.)).flex_shrink_0().children(mark.swatch.map(|c| self.swatch(c))))
-                            .child(
-                                div()
-                                    .text_color(color)
-                                    .when(mark.strike, |d| d.line_through())
-                                    .when(mark.dim, |d| d.opacity(0.45))
-                                    .child(if text.is_empty() {
-                                        " ".to_string()
-                                    } else {
-                                        text.to_string()
-                                    }),
-                            )
-                    })),
+                    .child(self.file_body(id, file, marks, unmarked)),
+            )
+            .into_any_element()
+    }
+
+    /// The numbered lines of a style file. The text is one selectable Parley paragraph, so a drag selects
+    /// across lines and copy keeps the line breaks; the numbers, swatches and highlight bars are rows of the
+    /// same height behind and beside it, so they stay out of the copied text.
+    fn file_body(
+        &self,
+        id: &'static str,
+        file: &Source,
+        marks: &HashMap<u32, LineMark>,
+        unmarked: LineMark,
+    ) -> AnyElement {
+        const GUTTER: f32 = 46.;
+        let chrome = self.look.chrome();
+        let accent_soft = self.look.accent(4);
+        let line_height = px(pane_type::body(&self.look).line_height);
+        let mark_of = |number: u32| marks.get(&number).copied().unwrap_or(unmarked);
+
+        let mut highlights: Vec<(std::ops::Range<usize>, HighlightStyle)> = Vec::new();
+        let mut start = 0;
+        for (index, text) in file.text.split('\n').enumerate() {
+            let end = start + text.len();
+            let mark = mark_of(index as u32 + 1);
+            let comment = text.trim_start().starts_with("//");
+            if start < end && (comment || mark.strike || mark.dim) {
+                highlights.push((
+                    start..end,
+                    HighlightStyle {
+                        color: Some(if comment { chrome.muted_text } else { chrome.body_text }),
+                        strikethrough: mark.strike.then(StrikethroughStyle::default),
+                        fade_out: mark.dim.then_some(0.55),
+                        ..HighlightStyle::default()
+                    },
+                ));
+            }
+            start = end + 1;
+        }
+
+        let rows = file.text.split('\n').enumerate().map(|(index, _)| {
+            let number = index as u32 + 1;
+            let mark = mark_of(number);
+            div()
+                .h(line_height)
+                .flex()
+                .items_center()
+                .when(mark.highlight, |d| d.bg(accent_soft))
+                .child(
+                    div()
+                        .w(px(30.))
+                        .flex_shrink_0()
+                        .pr(px(self.look.space(10.)))
+                        .text_right()
+                        .text_color(chrome.muted_text)
+                        .child(number.to_string()),
+                )
+                .child(div().w(px(16.)).flex_shrink_0().children(mark.swatch.map(|c| self.swatch(c))))
+        });
+        div()
+            .relative()
+            .line_height(line_height)
+            .text_color(chrome.body_text)
+            .whitespace_nowrap()
+            .child(div().flex().flex_col().children(rows))
+            .child(
+                div().absolute().top_0().left(px(GUTTER)).right_0().child(
+                    typeset(file.text.to_string())
+                        .direction(TextDirection::LeftToRight)
+                        .with_highlights(highlights)
+                        .selectable(id),
+                ),
             )
             .into_any_element()
     }
@@ -1136,8 +1182,8 @@ impl Render for LssInspector {
             .h(px(TAB_ROW_HEIGHT))
             .flex()
             .items_end()
-            .gap(px(8.))
-            .px(px(12.))
+            .gap(px(self.look.space(8.)))
+            .px(px(self.look.space(12.)))
             .border_b_1()
             .border_color(chrome.border)
             .child(self.view_tabs.clone())
@@ -1156,9 +1202,9 @@ impl Render for LssInspector {
                         .flex_none()
                         .flex()
                         .flex_col()
-                        .gap(px(8.))
-                        .px(px(12.))
-                        .py(px(8.))
+                        .gap(px(self.look.space(8.)))
+                        .px(px(self.look.space(12.)))
+                        .py(px(self.look.space(8.)))
                         .border_b_1()
                         .border_color(chrome.border)
                         .child(
@@ -1187,14 +1233,24 @@ impl Render for LssInspector {
                                 .flex()
                                 .flex_wrap()
                                 .items_center()
-                                .gap(px(12.))
+                                .gap(px(self.look.space(12.)))
                                 .child(
+                                    // The label goes above the choices when both don't fit on one row.
                                     div()
+                                        .min_w_0()
+                                        .max_w_full()
                                         .flex()
+                                        .flex_wrap()
                                         .items_center()
                                         .gap_2()
                                         .child(language::label(msg_wsc_show))
-                                        .child(self.filter_tabs.clone()),
+                                        .child(
+                                            div()
+                                                .debug_selector(|| "lss-inspector-show".into())
+                                                .min_w_0()
+                                                .max_w_full()
+                                                .child(self.filter_tabs.clone()),
+                                        ),
                                 )
                                 .child(
                                     div()
@@ -1216,9 +1272,9 @@ impl Render for LssInspector {
                     div()
                         .flex_none()
                         .flex()
-                        .gap(px(14.))
-                        .px(px(12.))
-                        .py(px(6.))
+                        .gap(px(self.look.space(14.)))
+                        .px(px(self.look.space(12.)))
+                        .py(px(self.look.space(6.)))
                         .border_t_1()
                         .border_color(chrome.border)
                         .text_color(chrome.muted_text)
@@ -1316,7 +1372,7 @@ const CATEGORIES: [(Category, fn() -> Message<'static>); 6] = [
 
 /// A picked part's accordion trigger: its block title, property count and "n set by state".
 fn section_trigger(head: Option<&SectionHead>, cx: &gpui::App) -> Div {
-    let row = div().flex_1().min_w_0().flex().items_baseline().gap(px(8.)).whitespace_nowrap();
+    let row = div().flex_1().min_w_0().flex().items_baseline().gap(px(4.5)).whitespace_nowrap();
     let Some(head) = head else {
         return row;
     };
@@ -1338,9 +1394,8 @@ fn list_button<E: IntoElement + 'static>(
     on_click: impl Fn(&mut LssInspector, &mut Context<LssInspector>) + 'static,
     cx: &mut Context<LssInspector>,
 ) -> Entity<Button> {
-    let button = xgpui_luma_look_radix::Button::new(id)
-        .look(look.as_ref())
-        .content_only()
+    let button = look
+        .button(id)
         // No focus-ring inset, so the columns line up with the header.
         .compact()
         .content(move |_, _| content())
@@ -1350,12 +1405,7 @@ fn list_button<E: IntoElement + 'static>(
     // As the Workshop sidebar does: modify the SDK's inner button surface so the content starts at the
     // left edge in the inspector's small type, with the hover paint on the whole row.
     let (row_look, small) = (look.clone(), pane_type::body(look));
-    let template = xgpui_luma_look_radix::button_template_for::<()>(
-        look.as_ref(),
-        xgpui_luma_look_radix::ButtonVariant::GhostQuiet,
-        xgpui_luma_look_radix::Paint::gray(),
-    )
-    .with_modifier(move |row, model| {
+    let template = look.ghost_button_template::<()>().with_modifier(move |row, model| {
         // A stretching column: the SDK wraps the content in a box sized to it, and this makes that box
         // (and so the row's columns) span the full width.
         row.w_full()
@@ -1398,7 +1448,7 @@ fn row_columns(property: &'static str, head: Option<&RowHead>) -> Div {
                 .max_w(px(VALUE_MAX_WIDTH))
                 .flex()
                 .items_center()
-                .gap(px(6.))
+                .gap(px(3.5))
                 .text_color(c.text)
                 .children(head.swatch.map(|color| {
                     div().size(px(11.)).flex_shrink_0().rounded(px(2.)).border_1().border_color(c.border).bg(color)
@@ -1412,7 +1462,7 @@ fn row_columns(property: &'static str, head: Option<&RowHead>) -> Div {
                 .flex()
                 .items_center()
                 .justify_end()
-                .gap(px(6.))
+                .gap(px(3.5))
                 .children(head.selector.clone().map(|selector| {
                     div().px(px(5.)).rounded(px(4.)).bg(c.accent_soft).text_color(c.accent).child(selector)
                 }))
@@ -1427,17 +1477,6 @@ struct Uppercase(UiText);
 impl gpui::RenderOnce for Uppercase {
     fn render(self, _: &mut Window, cx: &mut gpui::App) -> impl IntoElement {
         self.0.resolve(cx).to_uppercase()
-    }
-}
-
-trait AccentExt {
-    /// A step of the look's accent scale.
-    fn accent(&self, step: u8) -> Hsla;
-}
-
-impl AccentExt for Look {
-    fn accent(&self, step: u8) -> Hsla {
-        self.resolve_step(xgpui_luma_look_radix::ScaleFamily::Color, step).hsla()
     }
 }
 

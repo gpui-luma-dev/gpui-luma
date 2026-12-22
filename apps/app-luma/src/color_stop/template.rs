@@ -171,9 +171,10 @@ pub(crate) fn label(model: &ColorStopRenderModel<'_>) -> impl IntoElement {
 pub(crate) fn gamut_badge(model: &ColorStopRenderModel<'_>) -> Option<impl IntoElement> {
     model.gamut.badge().map(|text| {
         let selector: SharedString = format!("{}-gamut", model.id).into();
-        div().flex_shrink_0().debug_selector(move || selector.to_string()).child(
-            xgpui_luma_look_radix::Badge::new(model.look, text).variant(xgpui_luma_look_radix::BadgeVariant::Outline),
-        )
+        div()
+            .flex_shrink_0()
+            .debug_selector(move || selector.to_string())
+            .child(xgpui_luma::controls::badge::Badge::new(text))
     })
 }
 

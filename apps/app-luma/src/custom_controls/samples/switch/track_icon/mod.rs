@@ -9,7 +9,7 @@ use xgpui_luma_l10n::Message;
 use gpui::{prelude::*, *};
 use xgpui_luma::controls::button::ButtonContentContext;
 use xgpui_luma::controls::switch::{Switch, SwitchData};
-use xgpui_luma_look_radix::{self as radix, Look, SwitchSize};
+use crate::theme::Look;
 
 use crate::language::{self, messages::*};
 use xgpui_luma_l10n::L10nExt;
@@ -37,19 +37,10 @@ fn track_icon(model: &ButtonContentContext<SwitchData>, _: &mut App) -> AnyEleme
         .into_any_element()
 }
 
-fn switch(
-    id: String,
-    size: SwitchSize,
-    travel: Travel,
-    on: bool,
-    look: &Arc<Look>,
-    index: usize,
-    cx: &mut Context<Gallery>,
-) -> Switch {
-    let mut builder = radix::Switch::new(id)
-        .look(look.as_ref())
-        .size(size)
-        .checked(on)
+fn switch(id: String, travel: Travel, on: bool, look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Switch {
+    let mut builder = xgpui_luma::controls::switch::new(id)
+        .template(look.switch_template())
+        .with_data(on)
         .aria_label(language::text(if travel == Travel::Vertical {
             msg_cc_dark_mode_vertical
         } else {
@@ -64,10 +55,10 @@ fn switch(
     switch
 }
 
-fn body(name: &'static str, size: SwitchSize, look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Body {
+fn body(name: &'static str, look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Body {
     let make = |travel: Travel, on: bool, cx: &mut Context<Gallery>| {
         let axis = if travel == Travel::Horizontal { "h" } else { "v" };
-        switch(format!("custom-controls-{name}-{axis}-{on}"), size, travel, on, look, index, cx)
+        switch(format!("custom-controls-{name}-{axis}-{on}"), travel, on, look, index, cx)
     };
     let horizontal = (make(Travel::Horizontal, false, cx), make(Travel::Horizontal, true, cx));
     let vertical = (make(Travel::Vertical, false, cx), make(Travel::Vertical, true, cx));
@@ -95,12 +86,12 @@ fn body(name: &'static str, size: SwitchSize, look: &Arc<Look>, index: usize, cx
     })
 }
 
-/// The sample the page lists, at Radix size 3: the size where the problem can be seen.
+/// The sample the page lists, where the problem can be seen.
 pub(crate) fn sample(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Sample {
     Sample {
         name: msg_cc_track_name,
         rung: Rung::Builder,
         size: CardSize::STANDARD,
-        body: body("track-icon", SwitchSize::Three, look, index, cx),
+        body: body("track-icon", look, index, cx),
     }
 }

@@ -21,7 +21,6 @@ use xgpui_luma::color::gpui_bridge::from_hsla;
 use xgpui_luma::{form_field, vstack};
 use xgpui_luma::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
 use xgpui_luma_l10n::Message;
-use xgpui_luma_look_radix as radix;
 use crate::language::messages::*;
 use crate::language::text;
 use crate::theme::{Look, ColorVizLookExt};
@@ -154,19 +153,17 @@ impl ColorHarmoniesDemo {
         let lightness_renderer = lightness_builder.domain_renderer();
         let lightness_context = lightness_builder.track_context();
         let lightness_ring = lightness_builder.spawn(cx);
-        let harmony_menu = radix::Selector::new("controls-doc-color-harmonies-harmony")
-            .look(look.as_ref())
-            .size(radix::ButtonSize::Two)
+        let harmony_menu = xgpui_luma::controls::selector::SelectorBuilder::new("controls-doc-color-harmonies-harmony")
+            .template(look.selector_template())
             .aria_label(msg_harmony_combination())
             .items(color_combination_items())
             .selected_id(ColorCombination::Tetradic.id())
             .spawn(cx);
-        let color_input = radix::TextField::new("controls-doc-color-harmonies-input")
-            .look(look.as_ref())
+        let color_input = xgpui_luma::controls::textfield::new("controls-doc-color-harmonies-input")
+            .template(look.textfield_template())
             .value(format_hsl_input(color))
             .aria_label(msg_harmony_base())
             .placeholder(msg_harmony_example())
-            .size(radix::TextFieldSize::Two)
             .full_width(true)
             .spawn(cx);
 

@@ -80,7 +80,7 @@ pub(super) fn no_digits() -> Arc<dyn Fn(&str) -> bool + Send + Sync> {
 }
 
 impl TextFieldSurface {
-    pub(super) fn make(look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
+    pub(super) fn make(_look: &Arc<Look>, cx: &mut Context<ControlSide>) -> Box<dyn SurfaceControl> {
         let field = textfield::new("workshop-sdk-textfield")
             .full_width(true)
             .prefix_icon(Icon::MessageSquare)
@@ -88,8 +88,7 @@ impl TextFieldSurface {
             .placeholder(msg_textfield_prompt())
             .validator(no_digits())
             .spawn(cx);
-        let parley = xgpui_luma_look_radix::ParleyTextField::new("workshop-parley-textfield")
-            .look(look)
+        let parley = xgpui_luma::controls::parley_text::ParleyTextFieldBuilder::new("workshop-parley-textfield")
             .full_width(true)
             .prefix_icon(Icon::MessageSquare)
             .aria_label(msg_textfield_reply())

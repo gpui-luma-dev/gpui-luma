@@ -11,9 +11,9 @@ pub(crate) mod messages {
 
 // Every catalog file, as `(tag, source)`; written by `build.rs`.
 include!(concat!(env!("OUT_DIR"), "/resources.rs"));
-const LANGUAGES: [&str; 2] = ["en", "ar"];
+const LANGUAGES: [&str; 6] = ["en", "ar", "he", "fr", "zh-Hans", "de"];
 
-fn language_index(cx: &App) -> usize {
+pub(crate) fn language_index(cx: &App) -> usize {
     LANGUAGES.iter().position(|tag| cx.locale().is_some_and(|l| l.language_tag() == *tag)).unwrap_or(0)
 }
 
@@ -34,7 +34,12 @@ pub(crate) fn toggle_language(cx: &mut App) {
     l10n::set_locale(next.parse().expect("known locale"), cx);
 }
 
-#[cfg(test)]
+/// Switch to the language at `index` in the supported list (English, Arabic, Hebrew, French, Simplified Chinese, then German).
+pub(crate) fn set_language_index(index: usize, cx: &mut App) {
+    l10n::set_locale(LANGUAGES[index.min(LANGUAGES.len() - 1)].parse().expect("known locale"), cx);
+}
+
+#[cfg(all(test, feature = "test-support"))]
 pub(crate) fn set_language(index: usize, cx: &mut App) {
     install_messages(cx).expect("validated messages");
     l10n::set_locale(LANGUAGES[index].parse().expect("known locale"), cx);

@@ -4,32 +4,33 @@ use std::sync::Arc;
 use gpui::{App, Div, Stateful, Window, div, prelude::*, px};
 use xgpui_luma::controls::accordion::*;
 use xgpui_luma::theme::{InteractionState, MetricTokens};
-use xgpui_luma_look_radix::{Look, ScaleFamily};
+use crate::theme::Look;
+use crate::theme::ScaleFamily;
 use lucide_svg_static::Icon;
 
 struct NavigationTheme {
     look: Look,
-    radix: Arc<dyn AccordionTheme>,
+    base: Arc<dyn AccordionTheme>,
 }
 
 impl AccordionTheme for NavigationTheme {
     fn resolve_trigger(&self, state: InteractionState) -> AccordionPalette {
-        let mut palette = self.radix.resolve_trigger(state);
+        let mut palette = self.base.resolve_trigger(state);
         palette.foreground = self.look.resolve_step(ScaleFamily::Gray, 11).hsla();
         palette.icon_color = palette.foreground;
         palette
     }
 
     fn resolve_content(&self, expanded: bool) -> AccordionContentPalette {
-        self.radix.resolve_content(expanded)
+        self.base.resolve_content(expanded)
     }
 
     fn metrics(&self) -> MetricTokens {
-        self.radix.metrics()
+        self.base.metrics()
     }
 
     fn resolve_scale(&self, scale_factor: f32) -> AccordionScale {
-        let mut scale = self.radix.resolve_scale(scale_factor);
+        let mut scale = self.base.resolve_scale(scale_factor);
         // The custom trigger owns the disclosure glyph directly before its label.
         scale.chevron_size = 0.0;
         scale
@@ -121,6 +122,6 @@ impl AccordionTemplate for NavigationTemplate {
 }
 
 pub(super) fn template(look: &Look) -> Arc<dyn AccordionTemplate> {
-    let theme = Arc::new(NavigationTheme { look: look.clone(), radix: xgpui_luma_look_radix::accordion_theme(look) });
+    let theme = Arc::new(NavigationTheme { look: look.clone(), base: look.accordion_theme() });
     Arc::new(NavigationTemplate { look: look.clone(), inner: ThemedAccordionTemplate::new(theme) })
 }

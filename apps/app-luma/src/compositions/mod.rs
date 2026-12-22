@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use gpui::{AnyView, Context, Render, Window, div, prelude::*};
 use xgpui_luma_l10n::Message;
-use xgpui_luma_look_radix::Look;
+use crate::theme::Look;
 
 use crate::language::messages::*;
 

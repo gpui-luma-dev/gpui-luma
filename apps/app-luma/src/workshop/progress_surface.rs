@@ -60,16 +60,12 @@ impl ProgressSurface {
             .value(VALUE)
             .spawn(cx);
         let shape = Rc::new(Cell::new(Shape::Bar));
-        let shape_picker = crate::lab_controls::toggle_group(
-            look.as_ref(),
-            "workshop-surface-progress-shape",
-            xgpui_luma_look_radix::RadixSize::One,
-        )
-        .horizontal()
-        .single_required()
-        .items(SHAPES.map(|(id, label, _)| ControlGroupItem::new(id).label(label())))
-        .selected_ids(["bar"])
-        .spawn(cx);
+        let shape_picker = crate::lab_controls::toggle_group(look.as_ref(), "workshop-surface-progress-shape")
+            .horizontal()
+            .single_required()
+            .items(SHAPES.map(|(id, label, _)| ControlGroupItem::new(id).label(label())))
+            .selected_ids(["bar"])
+            .spawn(cx);
         let current = shape.clone();
         cx.subscribe(&shape_picker, move |side: &mut ControlSide, _, event: &ControlGroupEvent, cx| {
             if let ControlGroupEvent::SelectionChanged { selected_ids, .. } = event
@@ -84,11 +80,7 @@ impl ProgressSurface {
         .detach();
         let target = progress.clone();
         let value_slider = slider::new("workshop-surface-progress-value")
-            .template(xgpui_luma_look_radix::slider_template_for(
-                look,
-                Default::default(),
-                xgpui_luma_look_radix::SliderSize::One,
-            ))
+            .template(look.slider_template())
             .aria_label(msg_progress_download())
             .value_text(msg_progress_percent)
             .value(VALUE)
@@ -309,7 +301,7 @@ impl SurfaceControl for ProgressSurface {
                 .when(!self.indeterminate.get(), |options| {
                     options
                         .when(self.shape.get() != Shape::Ring, |row| row.child(self.thumb.clone()))
-                        .child(div().w(px(160.)).child(self.value_slider.clone()))
+                        .child(div().w(px(160.)).px(px(8.)).child(self.value_slider.clone()))
                 })
                 .into_any_element(),
         )

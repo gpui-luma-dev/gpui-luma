@@ -17,14 +17,22 @@ use std::sync::Arc;
 use gpui::{AnyElement, Context, Entity, ParentElement, Render, Styled, Window, div, prelude::*, px};
 use xgpui_luma::controls::button::Button;
 use xgpui_luma::prelude::HasPresenter;
-use xgpui_luma_look_radix::Look;
+use crate::theme::Look;
 
 use crate::language::{self, Named, messages::*};
 use crate::theme::ColorVizLookExt;
 use xgpui_luma_l10n::Message;
 
 /// The pages of this destination, in order.
-const PAGES: [fn() -> Message<'static>; 3] = [msg_cc_page_buttons, msg_cc_page_sliders, msg_cc_page_switches];
+const PAGES: [fn() -> Message<'static>; 7] = [
+    msg_cc_page_buttons,
+    msg_cc_page_sliders,
+    msg_cc_page_switches,
+    msg_cc_page_look_buttons,
+    msg_cc_page_look_choices,
+    msg_cc_page_look_fields,
+    msg_cc_page_look_collections,
+];
 
 /// The destination's page entity: one gallery per page, showing the selected one.
 pub(crate) struct Pages {
@@ -35,6 +43,9 @@ pub(crate) struct Pages {
 
 /// The destination's page entity.
 pub(crate) type Page = Pages;
+
+/// Builds one gallery page from the look.
+type BuildPage = fn(&Arc<Look>, &mut Context<kit::Gallery>) -> kit::PageSpec;
 
 /// Builds the destination's pages. `selected` is the sidebar's copy of the selected index.
 pub(crate) fn page(look: Arc<Look>, selected: Arc<AtomicUsize>, cx: &mut Context<Page>) -> Page {
@@ -50,7 +61,20 @@ pub(crate) fn page(look: Arc<Look>, selected: Arc<AtomicUsize>, cx: &mut Context
         let spec = pages::switch_styles::page(&look, cx);
         kit::Gallery::new(look.clone(), spec)
     });
-    Pages { galleries: vec![button, slider, switch], selected }
+    let look_pages: [BuildPage; 4] = [
+        pages::look_styles::buttons_page,
+        pages::look_styles::choices_page,
+        pages::look_styles::fields_page,
+        pages::look_styles::collections_page,
+    ];
+    let mut galleries = vec![button, slider, switch];
+    for build in look_pages {
+        galleries.push(cx.new(|cx| {
+            let spec = build(&look, cx);
+            kit::Gallery::new(look.clone(), spec)
+        }));
+    }
+    Pages { galleries, selected }
 }
 
 impl Pages {
@@ -91,11 +115,8 @@ pub(crate) fn sidebar_rows<M: 'static>(
             let (row_look, paint_selected, label_selected) = (look.clone(), selected.clone(), selected.clone());
             let label_look = look.clone();
             let on_select = on_select.clone();
-            let button = xgpui_luma_look_radix::Button::new(format!("custom-controls-page-{index}"))
-                .look(look.as_ref())
-                .ghost()
-                .gray()
-                .size(xgpui_luma_look_radix::ButtonSize::One)
+            let button = look
+                .button(format!("custom-controls-page-{index}"))
                 .content(move |_, _| {
                     let step = if label_selected.load(Ordering::Relaxed) == index {
                         12
@@ -103,19 +124,14 @@ pub(crate) fn sidebar_rows<M: 'static>(
                         11
                     };
                     div()
-                        .text_color(label_look.resolve_step(xgpui_luma_look_radix::ScaleFamily::Gray, step).hsla())
+                        .text_color(label_look.resolve_step(crate::theme::ScaleFamily::Gray, step).hsla())
                         .child(language::label(name))
                 })
                 .with_template_modifier(|row, _| row.w_full())
                 .on_activate(cx, move |this: &mut M, cx| on_select(this, index, cx))
                 .spawn(cx)
                 .named(language::text(name), cx);
-            let template = xgpui_luma_look_radix::button_template_for::<()>(
-                look,
-                xgpui_luma_look_radix::ButtonVariant::Ghost,
-                xgpui_luma_look_radix::Paint::gray(),
-            )
-            .with_modifier(move |row, model| {
+            let template = look.ghost_button_template::<()>().with_modifier(move |row, model| {
                 row.w_full().justify_start().text_align(gpui::TextAlign::Left).when_some(
                     row_look
                         .interaction_colors()

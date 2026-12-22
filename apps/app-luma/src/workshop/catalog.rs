@@ -96,7 +96,7 @@ impl ComponentCatalogEntry {
 pub(super) struct ComponentCatalogGroup {
     pub(super) id: &'static str,
     /// The English name; tests check that `title` matches it.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(not(all(test, feature = "test-support")), allow(dead_code))]
     pub(super) label: &'static str,
     pub(super) title: fn() -> Message<'static>,
     pub(super) entries: &'static [ComponentCatalogEntry],
@@ -196,7 +196,7 @@ const CHOICE_ENTRIES: &[ComponentCatalogEntry] = &[
 const COLLECTION_ENTRIES: &[ComponentCatalogEntry] = &[
     ComponentCatalogEntry::surface(
         "listbox",
-        "ListBox",
+        "List Box",
         msg_wsc_control_listbox,
         "listbox",
         listbox_surface::ListBoxSurface::make,
@@ -337,7 +337,7 @@ const MENU_ENTRIES: &[ComponentCatalogEntry] = &[
 const LAYOUT_ENTRIES: &[ComponentCatalogEntry] = &[
     ComponentCatalogEntry::surface(
         "dock-panel",
-        "DockPanel",
+        "Dock Panel",
         msg_wsc_control_dock_panel,
         "dock_splitter",
         layout_surface::DockPanelSurface::make,
@@ -451,21 +451,21 @@ const FEEDBACK_ENTRIES: &[ComponentCatalogEntry] = &[
 const SELECTION_ENTRIES: &[ComponentCatalogEntry] = &[
     ComponentCatalogEntry::surface(
         "autocomplete-textfield",
-        "Autocomplete TextBox",
+        "Autocomplete Text Field",
         msg_wsc_control_autocomplete_textfield,
         "autocomplete",
         selection_surface::AutocompleteSurface::make,
     ),
     ComponentCatalogEntry::surface(
         "combobox",
-        "ComboBox",
+        "Combo Box",
         msg_wsc_control_combobox,
         "combobox",
         selection_surface::ComboBoxSurface::make,
     ),
     ComponentCatalogEntry::surface(
         "search-selector",
-        "SearchSelector",
+        "Search Selector",
         msg_wsc_control_search_selector,
         "search_selector",
         selection_surface::SearchSelectorSurface::make,

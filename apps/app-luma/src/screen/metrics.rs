@@ -1,7 +1,7 @@
 //! Every size, gap and type role a lab screen uses. Defaults are Color Spaces' values.
 use gpui::{Div, ParentElement, Pixels, Rems, SharedString, Styled, div, px, rems};
 use xgpui_luma::theme::{LumaTextStyle, tokens::TextTokens};
-use xgpui_luma_look_radix::Look;
+use crate::theme::Look;
 
 use crate::theme::{ColorVizLookExt, TypographyExt};
 
@@ -57,6 +57,30 @@ pub(crate) struct PanelWidth {
 }
 
 impl LabMetrics {
+    /// The spacing for the look's profile: roomier for the app-level pages, condensed for the workspace.
+    pub fn of(look: &crate::theme::Look) -> Self {
+        let base = Self::STANDARD;
+        let k = look.ui_scale().factor();
+        match look.profile() {
+            crate::theme::Profile::Shell => Self {
+                page_padding: rems(1.25 * k),
+                part_gap: rems(0.75 * k),
+                header_gap: rems(0.25 * k),
+                section_gap: rems(0.75 * k),
+                control_gap: rems(0.5 * k),
+                ..base
+            },
+            crate::theme::Profile::Studio => Self {
+                page_padding: rems(0.75 * k),
+                part_gap: rems(0.5 * k),
+                header_gap: rems(0.25 * k),
+                section_gap: rems(0.5 * k),
+                control_gap: rems(0.375 * k),
+                ..base
+            },
+        }
+    }
+
     pub const STANDARD: Self = Self {
         max_width: px(1240.),
         page_padding: rems(1.5),

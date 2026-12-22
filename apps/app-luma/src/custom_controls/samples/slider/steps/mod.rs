@@ -4,7 +4,8 @@ mod template;
 use std::sync::Arc;
 
 use gpui::{prelude::*, *};
-use xgpui_luma_look_radix::{Look, ScaleFamily};
+use crate::theme::Look;
+use crate::theme::ScaleFamily;
 
 use crate::language::{self, messages::*};
 use xgpui_luma_l10n::L10nExt;
@@ -21,6 +22,7 @@ fn body(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Body {
     let chrome = look.chrome();
     let accent = look.resolve_step(ScaleFamily::Color, 9).hsla();
     let slider = xgpui_luma::controls::slider::new("custom-controls-steps")
+        .template(look.slider_template())
         .template(template::StepsTemplate::new(template::StepsTemplate {
             track: chrome.border,
             fill: accent,

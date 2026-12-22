@@ -15,7 +15,6 @@ use xgpui_luma_color::composition::ColorCompositionSync;
 use xgpui_luma::controls::selector::{Selector, SelectorEvent, SelectorItem};
 use xgpui_luma::controls::slider::SliderControl;
 use xgpui_luma::prelude::UiText;
-use xgpui_luma_look_radix as radix;
 use crate::theme::{Look, TextSize};
 
 use crate::language::messages::*;
@@ -106,11 +105,10 @@ impl WheelModelsDemo {
                 .aria_label(text(msg_color_wheel))
                 .axis_labels(text(msg_color_hue), text(msg_color_saturation))
         });
-        let model_menu = radix::Selector::new("controls-doc-wheel-models-model")
-            .look(look.as_ref())
+        let model_menu = xgpui_luma::controls::selector::SelectorBuilder::new("controls-doc-wheel-models-model")
+            .template(look.selector_template())
             .placeholder(msg_comp_wheel_model())
             .aria_label(msg_comp_wheel_model())
-            .size(radix::ButtonSize::Two)
             .items(WheelModel::ALL.map(|model| SelectorItem::new(model.id()).label(model.label())).to_vec())
             .selected_id(selected.id())
             .spawn(cx);

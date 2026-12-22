@@ -155,12 +155,11 @@ impl LengthOverrides {
             .enumerate()
             .map(|(index, option)| {
                 let (values, changed, all) = (values.clone(), changed.clone(), all.clone());
-                // The SDK builder, set up as the Radix one does it, so the slider can carry a name.
-                let size = xgpui_luma_look_radix::SliderSize::One;
-                let look = look.with_size(size.control_size());
+                // The SDK builder, so the slider can carry a name.
+                let look = look.clone();
                 xgpui_luma::controls::slider::new(format!("{id_prefix}-{}", option.id))
+                    .template(look.slider_template())
                     .motion_defaults(look.motion_defaults().slider)
-                    .template(xgpui_luma_look_radix::slider_template_for(&look, Default::default(), size))
                     .aria_label(language::text(option.label))
                     .value_text(|value| msg_wsc_length_px(value.round()))
                     .range(values.range(index))

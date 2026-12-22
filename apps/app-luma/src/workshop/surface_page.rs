@@ -221,7 +221,7 @@ fn mode_track_content(model: &ButtonContentContext<SwitchData>, _: &mut gpui::Ap
         .into_any_element()
 }
 
-/// The Radix switch's track border and `track_padding` (see #311).
+/// The Switch's track border and `track_padding` (see #311).
 const MODE_TRACK_BORDER: f32 = 1.;
 const MODE_TRACK_PADDING: f32 = 1.;
 
@@ -297,8 +297,8 @@ impl InspectorColumn {
             std::iter::once(primary.0.clone()).chain(composed.iter().map(|(file, _)| file.clone())).collect();
         let tabs = (!composed.is_empty()).then(|| {
             let ids = files.clone();
-            xgpui_luma_look_radix::Tabs::new("workshop-surface-stylesheets")
-                .look(look.as_ref())
+            xgpui_luma::controls::tabs::TabsBuilder::new("workshop-surface-stylesheets")
+                .template(look.tabs_template())
                 .items(files.iter().map(|file| {
                     // Keep the source path as the ID. Three full paths obscure SearchSelector's inspector.
                     let name = file.rsplit('/').next().unwrap_or(file).trim_end_matches(".lss");
@@ -324,7 +324,7 @@ impl Render for InspectorColumn {
             .flex()
             .flex_col()
             .children(self.tabs.clone().map(|tabs| {
-                div().debug_selector(|| "workshop-surface-stylesheets".into()).flex_none().px(px(12.)).child(tabs)
+                div().debug_selector(|| "workshop-surface-stylesheets".into()).flex_none().px(px(6.5)).child(tabs)
             }))
             .child(div().flex_1().min_h_0().children(self.inspectors.get(self.active).cloned()))
     }
@@ -366,7 +366,8 @@ impl SurfacePage {
         let primary: gpui::SharedString = lss_file_name(&theme, control).unwrap_or_default().into();
         let column = cx.new(|cx| InspectorColumn::new(&look, (primary, inspector.clone()), composed, cx));
         let side_view = side.clone();
-        let split = xgpui_luma_look_radix::resizable_panels_builder(&look, "workshop-surface-split")
+        let split = xgpui_luma::controls::resizable_panels::ResizablePanelsBuilder::new("workshop-surface-split")
+            .theme(look.resizable_panels_theme())
             // Keep the inspector on the right when the specimen switches languages.
             .layout_direction(xgpui_luma::infra::popup_placement::LayoutDirection::LeftToRight)
             .show_border(false)
@@ -410,9 +411,9 @@ impl SurfacePage {
             .flex()
             .flex_wrap()
             .items_baseline()
-            .gap(px(12.))
-            .px(px(18.))
-            .py(px(14.))
+            .gap(px(self.look.space(12.)))
+            .px(px(self.look.space(18.)))
+            .py(px(self.look.space(14.)))
             .border_b_1()
             .border_color(chrome.border)
             .child(text(look, pane_type::TITLE, title))
@@ -476,7 +477,7 @@ pub(super) struct ControlSide {
     look: Arc<Look>,
     /// The inspected theme in the mode chosen with `mode_switch`.
     theme: Theme,
-    /// Light/dark on the stage's top-right: a vertical Radix switch (size 2), on (thumb up) for dark,
+    /// Light/dark on the stage's top-right: a vertical Switch (size 2), on (thumb up) for dark,
     /// with a sun or moon in its track. Only when the stylesheet declares both modes.
     mode_switch: Option<Switch>,
     /// `theme`'s stylesheet plus a probe control reading the stage's colors (see [`STAGE_PROBE`]).
@@ -515,18 +516,18 @@ pub(super) struct ControlSide {
     /// The states the live control draws in Design mode; `None` in Test mode, where it draws as it is.
     pinned: Option<StateSet>,
     stage: Stage,
-    /// Radix tabs: Control · State matrix.
+    /// Tabs: Control · State matrix.
     stage_tabs: Entity<xgpui_luma::controls::tabs::Tabs>,
     /// The key's states, in config order: those the file's rules use, then any the template sets
     /// that no rule uses.
     states: Vec<KeyState>,
     /// Test (live, the key follows the control) or Design (the key is picked and the control draws it).
     work_mode: WorkMode,
-    /// Radix toggle group: Test · Design.
+    /// Toggle group: Test · Design.
     work_mode_picker: ControlGroup<ControlGroupItem>,
     /// The interaction states the key uses (e.g. hover, pressed, disabled), picked in `interaction`.
     interaction_states: Vec<StateId>,
-    /// Radix toggle group: none, or any of `interaction_states`.
+    /// Toggle group: none, or any of `interaction_states`.
     interaction: Option<ControlGroup<ControlGroupItem>>,
     reset: Entity<Button>,
     key: StyleKey,
@@ -570,8 +571,8 @@ impl ControlSide {
             })
             .detach();
 
-        let stage_tabs = xgpui_luma_look_radix::Tabs::new("workshop-surface-stage")
-            .look(look.as_ref())
+        let stage_tabs = xgpui_luma::controls::tabs::TabsBuilder::new("workshop-surface-stage")
+            .template(look.tabs_template())
             .items([
                 xgpui_luma::controls::tabs::TabsItem::new("control").label(language::text(msg_wsc_tab_control)),
                 xgpui_luma::controls::tabs::TabsItem::new("matrix").label(language::text(msg_wsc_tab_matrix)),
@@ -601,10 +602,10 @@ impl ControlSide {
                 // A state the live control can never reach is shown but never settable.
                 let reachable = !unreachable.contains(&name.as_str());
                 let label = surface.state_label(&name).unwrap_or(&name);
-                let switch = xgpui_luma_look_radix::Switch::new(format!("workshop-surface-state-{name}"))
-                    .look(look.as_ref())
+                let switch = xgpui_luma::controls::switch::new(format!("workshop-surface-state-{name}"))
+                    .template(look.switch_template())
                     .label(format!(":{label}"))
-                    .checked(false)
+                    .with_data(false)
                     .enabled(reachable)
                     .on_value_changed(cx, move |this: &mut Self, on, cx| {
                         // Ignore the switch catching up with the key; a person's toggle (Design mode) sets it.
@@ -617,47 +618,41 @@ impl ControlSide {
                 KeyState { template_only: !rule_states.contains(&state), reachable, state, switch }
             })
             .collect();
-        // The SDK builder, set up as the Radix one does it, so the slider can carry a name.
-        let zoom_size = xgpui_luma_look_radix::SliderSize::One;
-        let zoom_look = look.with_size(zoom_size.control_size());
+        // The SDK builder, so the slider can carry a name.
+        let zoom_look = look.clone();
         let zoom_slider = xgpui_luma::controls::slider::new("workshop-surface-zoom")
+            .template(look.slider_template())
             .motion_defaults(zoom_look.motion_defaults().slider)
-            .template(xgpui_luma_look_radix::slider_template_for(&zoom_look, Default::default(), zoom_size))
             .aria_label(language::text(msg_wsc_zoom_name))
             .range(ZOOM_RANGE)
             .step(ZOOM_STEP)
             .value(ZOOM_RANGE.start)
             .on_value_changed(cx, |this: &mut Self, _, zoom, cx| this.set_zoom(zoom, cx))
             .spawn(cx);
-        let guides_switch = xgpui_luma_look_radix::Switch::new("workshop-surface-guides")
-            .look(look.as_ref())
-            .size(xgpui_luma_look_radix::SwitchSize::One)
+        let guides_switch = xgpui_luma::controls::switch::new("workshop-surface-guides")
+            .template(look.switch_template())
             .content(|_, _| div().child(language::label(msg_wsc_guides)))
             .aria_label(language::text(msg_wsc_guides))
-            .checked(true)
+            .with_data(true)
             .on_value_changed(cx, |this: &mut Self, on, cx| {
                 this.show_guides = on;
                 cx.notify();
             })
             .spawn(cx);
-        let work_mode_picker = crate::lab_controls::toggle_group(
-            look.as_ref(),
-            "workshop-surface-work-mode",
-            xgpui_luma_look_radix::RadixSize::One,
-        )
-        .horizontal()
-        .single_required()
-        .aria_label(language::text(msg_wsc_work_mode))
-        .items([WorkMode::Test, WorkMode::Design].map(|m| {
-            let name = if m == WorkMode::Test {
-                msg_wsc_work_test
-            } else {
-                msg_wsc_work_design
-            };
-            ControlGroupItem::new(m.id()).label(language::text(name))
-        }))
-        .selected_ids([WorkMode::Test.id()])
-        .spawn(cx);
+        let work_mode_picker = crate::lab_controls::toggle_group(look.as_ref(), "workshop-surface-work-mode")
+            .horizontal()
+            .single_required()
+            .aria_label(language::text(msg_wsc_work_mode))
+            .items([WorkMode::Test, WorkMode::Design].map(|m| {
+                let name = if m == WorkMode::Test {
+                    msg_wsc_work_test
+                } else {
+                    msg_wsc_work_design
+                };
+                ControlGroupItem::new(m.id()).label(language::text(name))
+            }))
+            .selected_ids([WorkMode::Test.id()])
+            .spawn(cx);
         cx.subscribe(&work_mode_picker, |this: &mut Self, _, event: &ControlGroupEvent, cx| {
             if let ControlGroupEvent::SelectionChanged { selected_ids, .. } = event
                 && let Some(id) = selected_ids.first()
@@ -687,11 +682,11 @@ impl ControlSide {
                         ControlGroupItem::new(name.to_string()).label(format!(":{label}"))
                     }));
             // Each item: its state's icon (the default icon for none), then its label (`:` and the state as
-            // the control names it), on the Radix toggle face.
-            let group = xgpui_luma_look_radix::icon_group_builder(look.as_ref(), "workshop-surface-interaction")
-                .item_template(xgpui_luma_look_radix::labeled_group_item_template(
+            // the control names it), on the toggle face.
+            let group = xgpui_luma::controls::icon_group::new("workshop-surface-interaction")
+                .template(look.control_group_template())
+                .item_template(crate::lab_controls::labeled_group_item_template(
                     look.as_ref(),
-                    xgpui_luma_look_radix::RadixSize::One,
                     |item: &ControlGroupItem, label| {
                         let state = (item.id().as_ref() != NO_INTERACTION).then_some(item.id().as_ref());
                         div()
@@ -719,10 +714,8 @@ impl ControlSide {
             .detach();
             group
         });
-        let reset = xgpui_luma_look_radix::Button::new("workshop-surface-reset")
-            .look(look.as_ref())
-            .outline()
-            .size(xgpui_luma_look_radix::ButtonSize::One)
+        let reset = look
+            .button("workshop-surface-reset")
             .content(|_, _| div().child(language::label(msg_wsc_reset)))
             .on_activate(cx, |this: &mut Self, cx| this.apply(StyleKey::new(this.control), cx))
             .spawn(cx)
@@ -735,7 +728,8 @@ impl ControlSide {
         let side = cx.weak_entity();
         let stage_slot = cx.new(|_| SideSlot { side: side.clone(), slot: Slot::Stage });
         let lower_slot = cx.new(|_| SideSlot { side, slot: Slot::Lower });
-        let split = xgpui_luma_look_radix::resizable_panels_builder(&look, "workshop-surface-side-split")
+        let split = xgpui_luma::controls::resizable_panels::ResizablePanelsBuilder::new("workshop-surface-side-split")
+            .theme(look.resizable_panels_theme())
             .orientation(ResizablePanelsOrientation::Vertical)
             .show_border(false)
             .panel(
@@ -753,12 +747,11 @@ impl ControlSide {
         let mode_names: Vec<String> = theme.stylesheet().modes();
         let has_mode = |name: &str| mode_names.iter().any(|m| m == name);
         let mode_switch = (has_mode(LIGHT) && has_mode(DARK)).then(|| {
-            let switch = xgpui_luma_look_radix::Switch::new("workshop-surface-mode")
-                .look(look.as_ref())
-                .size(xgpui_luma_look_radix::SwitchSize::One)
+            let switch = xgpui_luma::controls::switch::new("workshop-surface-mode")
+                .template(look.switch_template())
                 .vertical()
                 .aria_label(language::text(msg_wsc_dark_mode))
-                .checked(theme.mode() == DARK)
+                .with_data(theme.mode() == DARK)
                 .on_value_changed(cx, |this: &mut Self, dark, cx| this.set_mode(if dark { DARK } else { LIGHT }, cx))
                 .spawn(cx);
             switch.update(cx, |switch, cx| switch.set_switch_track_content(mode_track_content, cx));
@@ -1115,17 +1108,18 @@ impl ControlSide {
     }
 
     /// The stage toolbar, as tall as the inspector's tab row: Test · Design, the zoom (Control stage
-    /// only) and the stage tabs.
+    /// only) and the stage tabs. Longer translations or a larger size wrap it onto more rows.
     fn tab_row(&self) -> AnyElement {
         let chrome = self.look.chrome();
         div()
             .debug_selector(|| "workshop-surface-tab-row".into())
             .flex_none()
-            .h(px(TAB_ROW_HEIGHT))
+            .min_h(px(TAB_ROW_HEIGHT))
             .flex()
+            .flex_wrap()
             .items_end()
-            .gap(px(16.))
-            .px(px(12.))
+            .gap(px(self.look.space(16.)))
+            .px(px(self.look.space(12.)))
             .border_b_1()
             .border_color(chrome.border)
             .child(
@@ -1147,14 +1141,15 @@ impl ControlSide {
                         .flex()
                         .items_center()
                         .justify_end()
-                        .gap(px(10.))
+                        .gap(px(self.look.space(10.)))
                         .child(
                             div()
                                 .font_weight(pane_type::LABEL_WEIGHT)
                                 .text_color(chrome.muted_text)
                                 .child(language::label(msg_wsc_zoom)),
                         )
-                        .child(div().w(px(ZOOM_SLIDER_WIDTH)).child(self.zoom_slider.clone()))
+                        // Room at both ends for the thumb, which overhangs the track.
+                        .child(div().w(px(ZOOM_SLIDER_WIDTH)).px(px(8.)).child(self.zoom_slider.clone()))
                         .child(
                             div()
                                 .debug_selector(|| "workshop-surface-zoom-label".into())
@@ -1164,7 +1159,13 @@ impl ControlSide {
                         ),
                 )
             }))
-            .child(self.stage_tabs.clone())
+            .child(
+                div()
+                    .debug_selector(|| "workshop-surface-view-tabs".into())
+                    .flex_none()
+                    .ml_auto()
+                    .child(self.stage_tabs.clone()),
+            )
             .into_any_element()
     }
 
@@ -1191,7 +1192,7 @@ impl ControlSide {
                     // Clear of the rulers when they show.
                     .top(px(10. + if self.show_guides { RULER_SIZE } else { 0. }))
                     .left(px(12. + if self.show_guides { RULER_SIZE } else { 0. }))
-                    .px(px(8.))
+                    .px(px(self.look.space(8.)))
                     .py(px(2.))
                     .rounded(px(6.))
                     .border_1()
@@ -1423,7 +1424,7 @@ impl ControlSide {
         );
         div()
             .debug_selector(|| "workshop-surface-matrix".into())
-            .p(px(20.))
+            .p(px(self.look.space(20.)))
             .child(grid.build().w_auto())
             .child(settle)
             .into_any_element()
@@ -1449,22 +1450,22 @@ impl ControlSide {
             div()
                 .flex()
                 .items_center()
-                .gap(px(6.))
+                .gap(px(self.look.space(6.)))
                 .children(state_icon(Some(self.label_of(s.state)), chrome.muted_text))
                 .child(div().debug_selector(move || selector.clone()).child(s.switch.clone()))
         };
         let others: Vec<&KeyState> =
             self.states.iter().filter(|s| s.reachable && !self.interaction_states.contains(&s.state)).collect();
         let unreachable: Vec<&KeyState> = self.states.iter().filter(|s| !s.reachable).collect();
-        let row = || div().flex().flex_wrap().items_center().gap(px(14.)).min_h(px(28.));
+        let row = || div().flex().flex_wrap().items_center().gap(px(self.look.space(14.))).min_h(px(28.));
         div()
             .debug_selector(|| "workshop-surface-states".into())
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(8.))
-            .px(px(18.))
-            .py(px(12.))
+            .gap(px(self.look.space(8.)))
+            .px(px(self.look.space(18.)))
+            .py(px(self.look.space(12.)))
             .child(
                 row()
                     .child(div().font_weight(pane_type::LABEL_WEIGHT).child(language::label(msg_wsc_states)))
@@ -1524,9 +1525,9 @@ impl ControlSide {
                 .debug_selector(move || selector.into())
                 .flex()
                 .items_center()
-                .gap(px(10.))
-                .px(px(18.))
-                .py(px(10.))
+                .gap(px(self.look.space(10.)))
+                .px(px(self.look.space(18.)))
+                .py(px(self.look.space(10.)))
                 .border_b_1()
                 .border_color(chrome.border)
                 .child(
@@ -1551,7 +1552,7 @@ impl ControlSide {
                 .flex()
                 .items_center()
                 .gap(px(4.))
-                .px(px(8.))
+                .px(px(self.look.space(8.)))
                 .py(px(2.))
                 .rounded(px(6.))
                 .border_1()
@@ -1581,9 +1582,9 @@ impl ControlSide {
                     .flex()
                     .flex_wrap()
                     .items_center()
-                    .gap(px(10.))
-                    .px(px(18.))
-                    .py(px(10.))
+                    .gap(px(self.look.space(10.)))
+                    .px(px(self.look.space(18.)))
+                    .py(px(self.look.space(10.)))
                     .border_b_1()
                     .border_color(chrome.border)
                     .child(
@@ -1606,7 +1607,7 @@ impl ControlSide {
                     .readout(cx)
                     .map(|readout| labelled_row("workshop-surface-readout", msg_wsc_readout).child(readout)),
             )
-            .child(div().px(px(18.)).py(px(10.)).child(self.events.clone()))
+            .child(div().px(px(self.look.space(18.))).py(px(self.look.space(10.))).child(self.events.clone()))
             .into_any_element()
     }
 
@@ -1935,9 +1936,9 @@ impl ControlSide {
                     .flex()
                     .flex_wrap()
                     .items_center()
-                    .gap(px(10.))
-                    .px(px(18.))
-                    .py(px(10.))
+                    .gap(px(self.look.space(10.)))
+                    .px(px(self.look.space(18.)))
+                    .py(px(self.look.space(10.)))
                     .border_b_1()
                     .border_color(chrome.border)
                     .child(
@@ -1956,8 +1957,8 @@ impl ControlSide {
             .children(self.surface.footnote().map(|note| {
                 div()
                     .debug_selector(|| "workshop-surface-footnote".into())
-                    .px(px(18.))
-                    .py(px(10.))
+                    .px(px(self.look.space(18.)))
+                    .py(px(self.look.space(10.)))
                     .text_color(chrome.muted_text)
                     .child(note.resolve(cx))
             }))
@@ -2274,6 +2275,32 @@ mod tests {
         assert!(cx.debug_bounds("workshop-surface-matrix").is_some(), "state matrix rendered");
     }
 
+    /// Long German labels at the largest size wrap onto more rows instead of running out of their pane.
+    #[test]
+    fn long_labels_stay_inside_their_pane() {
+        let mut app = TestAppContext::single();
+        app.update(|cx| {
+            xgpui_luma::init(cx).unwrap();
+            crate::language::set_language(5, cx);
+        });
+        let look = crate::theme::default_look();
+        look.set_ui_scale(crate::theme::Scale::ALL[3]);
+        let (workshop, cx) = app.add_window_view(|_, cx| Workshop::new(look, cx));
+        cx.simulate_resize(gpui::size(px(1100.), px(900.)));
+        workshop.update(cx, |workshop, cx| workshop.select("color-field", cx));
+        cx.run_until_parked();
+        for (inner, outer) in [
+            ("workshop-surface-view-tabs", "workshop-surface-tab-row"),
+            ("lss-inspector-show", "style-inspector"),
+        ] {
+            let (inner_bounds, outer_bounds) = (cx.debug_bounds(inner).unwrap(), cx.debug_bounds(outer).unwrap());
+            assert!(
+                inner_bounds.right() <= outer_bounds.right() && inner_bounds.bottom() <= outer_bounds.bottom(),
+                "{inner} {inner_bounds:?} leaves {outer} {outer_bounds:?}"
+            );
+        }
+    }
+
     #[test]
     fn checkbox_pane_splits_start_two_thirds_to_a_third_with_a_resizable_lower_panel() {
         let mut app = TestAppContext::single();
@@ -2442,7 +2469,7 @@ mod tests {
         // Below the top ruler, which shows with the guides.
         let top = stage.top() + px(RULER_SIZE);
         assert!(corner.top() >= top && corner.top() < top + px(20.), "top edge, below the ruler");
-        // Vertical. Sizes come from the Radix look, so they're checked as relationships, not pixels.
+        // Vertical. Sizes come from the look, so they're checked as relationships, not pixels.
         assert!(corner.size.height > corner.size.width, "vertical: {corner:?}");
         let inside = |icon: Bounds<Pixels>| {
             icon.left() >= corner.left()

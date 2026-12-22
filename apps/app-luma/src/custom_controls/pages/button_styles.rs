@@ -2,7 +2,7 @@
 use std::sync::Arc;
 
 use gpui::Context;
-use xgpui_luma_look_radix::Look;
+use crate::theme::Look;
 
 use crate::custom_controls::kit::{Gallery, PageSpec, Sample};
 use crate::custom_controls::samples::button::{content, counter, layouts, text};

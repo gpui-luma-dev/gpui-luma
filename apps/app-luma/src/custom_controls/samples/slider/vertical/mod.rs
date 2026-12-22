@@ -9,7 +9,7 @@ use xgpui_luma_l10n::Message;
 use gpui::{prelude::*, *};
 use lucide_svg_static::Icon;
 use xgpui_luma::controls::slider::SliderControl;
-use xgpui_luma_look_radix::{self as radix, Look, ScaleFamily};
+use crate::theme::{Look, ScaleFamily};
 
 use crate::language::{self, messages::*};
 use xgpui_luma_l10n::L10nExt;
@@ -75,10 +75,7 @@ fn body(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Body {
             .aria_label(language::text(spoken))
             .value_text(|value| UiText::localized(move |cx| cx.tr_message(msg_slider_percent(format!("{value:.0}")))))
             .fill()
-            .template(template::PillTemplate::new(
-                radix::slider_template(look, radix::SliderVariant::Surface),
-                pill_style(look, icon),
-            ))
+            .template(template::PillTemplate::new(look.slider_template(), pill_style(look, icon)))
             .range(0.0..100.0)
             .step(1.0)
             .value(f64::from(start))

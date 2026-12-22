@@ -5,7 +5,7 @@ use std::sync::Arc;
 use gpui::{Context, Entity, Render, Subscription, Window, prelude::*};
 use xgpui_luma_color::color_field::ColorFieldEvent;
 use xgpui_luma::controls::slider::SliderEvent;
-use xgpui_luma_look_radix::Look;
+use crate::theme::Look;
 
 use crate::language::messages::*;
 use super::color_compositions::color_harmonies::ColorHarmoniesDemo;
@@ -102,7 +102,7 @@ mod tests {
         });
         let (page, cx) = app.add_window_view(|window, cx| {
             window.activate_window();
-            ColorHarmoniesControlExposition::new(cx, Arc::new(Look::built_in()))
+            ColorHarmoniesControlExposition::new(cx, Arc::new(Look::sdk_default()))
         });
         cx.run_until_parked();
         let state = page.read_with(cx, |p, _| p.state.clone());

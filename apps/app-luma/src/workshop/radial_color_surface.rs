@@ -440,7 +440,7 @@ pub(super) struct RadialColorSurface<K: RadialColor> {
     picked: Rc<Picked>,
     /// The State matrix cells' renderer (the cells are smaller than the live control).
     cell_renderer: Arc<K::Renderer>,
-    /// Radix toggle groups: Raster · Vector, and Hue · Saturation · Lightness.
+    /// Toggle groups: Raster · Vector, and Hue · Saturation · Lightness.
     draw_picker: ControlGroup<ControlGroupItem>,
     channel_picker: ControlGroup<ControlGroupItem>,
     reversal: Choice,
@@ -479,17 +479,13 @@ impl<K: RadialColor> RadialColorSurface<K> {
         );
         let cell_renderer = K::renderer(Channel::Hue, Draw::Raster, K::cell_context(&live[0].context));
         let mut toggle_group = |option: &str, name: UiText, items: Vec<ControlGroupItem>, selected: &'static str| {
-            crate::lab_controls::toggle_group(
-                look.as_ref(),
-                format!("workshop-surface-color-{}-{option}", K::ID),
-                xgpui_luma_look_radix::RadixSize::One,
-            )
-            .horizontal()
-            .single_required()
-            .aria_label(name)
-            .items(items)
-            .selected_ids([selected])
-            .spawn(cx)
+            crate::lab_controls::toggle_group(look.as_ref(), format!("workshop-surface-color-{}-{option}", K::ID))
+                .horizontal()
+                .single_required()
+                .aria_label(name)
+                .items(items)
+                .selected_ids([selected])
+                .spawn(cx)
         };
         let draw_picker = toggle_group(
             "renderer",

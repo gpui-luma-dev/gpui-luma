@@ -10,7 +10,7 @@ use gpui::{prelude::*, *};
 use xgpui_luma::controls::button::ButtonTemplate;
 use xgpui_luma::controls::switch::{self, StyledSwitchTemplate, SwitchData};
 use xgpui_luma::style::lss::Source;
-use xgpui_luma_look_radix::Look;
+use crate::theme::Look;
 
 use crate::language::{self, messages::*};
 use xgpui_luma_l10n::L10nExt;

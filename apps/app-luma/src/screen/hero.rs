@@ -2,7 +2,7 @@
 //!
 //! See `docs/lab-screen-api.md`.
 use gpui::{AnyElement, Div, Hsla, IntoElement, ParentElement, Pixels, SharedString, Styled, div, px};
-use xgpui_luma_look_radix::Look;
+use crate::theme::Look;
 
 use super::{LabMetrics, TextRole, text};
 use crate::theme::ColorVizLookExt;

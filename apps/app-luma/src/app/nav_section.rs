@@ -16,7 +16,7 @@ use std::{
 use gpui::{Context, Entity, IntoElement, Render, WeakEntity, Window, div, prelude::*, px};
 use xgpui_luma::controls::button::Button;
 use xgpui_luma::prelude::HasPresenter as _;
-use xgpui_luma_look_radix::Look;
+use crate::theme::Look;
 
 use super::LumaApp;
 use crate::language::{self, Named};
@@ -64,15 +64,13 @@ impl NavSection {
             let paint_selected = selected.clone();
             let label_selected = selected.clone();
             let (entry_look, label_look) = (self.look.clone(), self.look.clone());
-            let button = xgpui_luma_look_radix::Button::new(format!("index-{}-{page}", self.id))
-                .look(self.look.as_ref())
-                .ghost()
-                .gray()
-                .size(xgpui_luma_look_radix::ButtonSize::One)
+            let button = self
+                .look
+                .button(format!("index-{}-{page}", self.id))
                 .content(move |_, _| {
                     let step = if label_selected.load(Ordering::Relaxed) { 12 } else { 11 };
                     div()
-                        .text_color(label_look.resolve_step(xgpui_luma_look_radix::ScaleFamily::Gray, step).hsla())
+                        .text_color(label_look.resolve_step(crate::theme::ScaleFamily::Gray, step).hsla())
                         .child(language::label(title))
                 })
                 .with_template_modifier(|row, _| row.w_full())
@@ -82,12 +80,7 @@ impl NavSection {
                 .spawn(cx)
                 .named(language::text(title), cx);
             let template =
-                xgpui_luma_look_radix::button_template_for::<()>(
-                    &self.look,
-                    xgpui_luma_look_radix::ButtonVariant::Ghost,
-                    xgpui_luma_look_radix::Paint::gray(),
-                )
-                .with_modifier(move |row, model| {
+                self.look.ghost_button_template::<()>().with_modifier(move |row, model| {
                     use crate::theme::ColorVizLookExt as _;
                     let colors = entry_look.interaction_colors();
                     row.w_full().justify_start().text_align(gpui::TextAlign::Left).when_some(
@@ -109,7 +102,7 @@ impl Render for NavSection {
             .flex()
             .flex_col()
             .pl(px(20.))
-            .gap_1()
+            .gap(px(2.))
             .children(self.rows.iter().filter_map(|(_, slot)| slot.get().cloned()))
     }
 }

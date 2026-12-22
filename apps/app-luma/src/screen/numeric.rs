@@ -9,7 +9,7 @@ use std::{
 };
 use gpui::{App, Context};
 use xgpui_luma::controls::{slider::Slider, textfield::TextField};
-use xgpui_luma_look_radix::{self as radix, Look};
+use crate::theme::Look;
 use crate::screen::{Param, value_field_overrides};
 use xgpui_luma_l10n::{L10nExt, Message};
 
@@ -44,9 +44,8 @@ impl Number {
         let normalize: Normalize = Rc::new(RefCell::new(None));
         let blur = normalize.clone();
         let submit = normalize.clone();
-        let field = radix::TextField::new(format!("{id}-field"))
-            .look(look)
-            .surface()
+        let field = xgpui_luma::controls::textfield::new(format!("{id}-field"))
+            .template(look.textfield_template())
             .overrides(value_field_overrides(look))
             .full_width(true)
             .value(format_value(value, decimals, min, max))
