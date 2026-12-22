@@ -3,6 +3,11 @@ menu-quit = إنهاء
 
 nav-control-workshop = عناصر التحكم
 nav-custom-controls = مخصص
+nav-look = المظهر
+nav-look-buttons = الأزرار
+nav-look-choices = الاختيارات
+nav-look-fields = الحقول
+nav-look-collections = المجموعات
 nav-color = الألوان
 nav-history = السجل
 nav-library = المكتبة
@@ -17,6 +22,10 @@ heading-luma-controls = عناصر تحكم LUMA
 heading-other-controls = عناصر تحكم أخرى
 heading-color-controls = عناصر الألوان في LUMA
 
+titlebar-minimize = تصغير
+titlebar-maximize = تكبير
+titlebar-restore = استعادة
+titlebar-close = إغلاق
 titlebar-toggle-sidebar = إظهار الشريط الجانبي أو إخفاؤه
 titlebar-toggle-theme = التبديل بين السمة الفاتحة والداكنة
 titlebar-toggle-language = تبديل اللغة

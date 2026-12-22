@@ -17,7 +17,7 @@ custom_controls/
       backdrop.rs                  the dot grid and oval glow behind the page
       gallery.rs                   lays the cards out and tracks the active one
       sample.rs                    `Sample` and `Rung`, what a sample hands the gallery
-  mod.rs                        the destination: its pages, sidebar and name lookup
+  mod.rs                        the gallery pages and their sidebar labels
 ```
 
 A dev looking for the Range slider opens `samples/slider/range/`. Everything specific to it is in
@@ -50,8 +50,8 @@ constants), so every card reads at the same scale. Colors come from the look (`l
    to `samples/mod.rs`.
 2. Make `pages/<control>_styles.rs`, copying `pages/slider_styles.rs`: a `PageSpec` with its own
    `id`, `title`, `lede` and the list of samples. Declare it in `pages/mod.rs`.
-3. Add the page's name to `PAGES` in `mod.rs` and build its gallery in `page()` there, at the same
-   position; the sidebar rows follow `PAGES`.
+3. Add the sidebar label to `PAGES` or `LOOK_PAGES` in `mod.rs`. Build the galleries in `page()` in
+   the same order, with Custom first and Look second.
 
 Nothing in `kit/` changes for any of this.
 
@@ -68,4 +68,4 @@ knob stays opaque.
 just app-luma
 ```
 
-Open Custom Control Examples in the rail, then pick a page in the sidebar.
+Expand **Custom** or **Look** in the sidebar and choose a page. Collapse **Controls** to bring both groups into view.

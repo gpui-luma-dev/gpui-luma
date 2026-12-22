@@ -3,6 +3,11 @@ menu-quit = Quitter
 
 nav-control-workshop = Contrôles
 nav-custom-controls = Personnalisés
+nav-look = Apparence
+nav-look-buttons = Boutons
+nav-look-choices = Choix
+nav-look-fields = Champs
+nav-look-collections = Collections
 nav-color = Couleur
 nav-history = Historique
 nav-library = Bibliothèque
@@ -17,6 +22,10 @@ heading-luma-controls = CONTRÔLES LUMA
 heading-other-controls = AUTRES CONTRÔLES
 heading-color-controls = CONTRÔLES DE COULEUR LUMA
 
+titlebar-minimize = Réduire
+titlebar-maximize = Agrandir
+titlebar-restore = Restaurer
+titlebar-close = Fermer
 titlebar-toggle-sidebar = Afficher ou masquer la barre latérale
 titlebar-toggle-theme = Basculer entre thème clair et sombre
 titlebar-toggle-language = Changer de langue

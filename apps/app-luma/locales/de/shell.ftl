@@ -3,6 +3,11 @@ menu-quit = Beenden
 
 nav-control-workshop = Steuerelemente
 nav-custom-controls = Benutzerdefiniert
+nav-look = Aussehen
+nav-look-buttons = Schaltflächen
+nav-look-choices = Auswahlelemente
+nav-look-fields = Eingabefelder
+nav-look-collections = Sammlungen
 nav-color = Farbe
 nav-history = Verlauf
 nav-library = Bibliothek
@@ -17,6 +22,10 @@ heading-luma-controls = LUMA-STEUERELEMENTE
 heading-other-controls = WEITERE STEUERELEMENTE
 heading-color-controls = LUMA-FARBSTEUERELEMENTE
 
+titlebar-minimize = Minimieren
+titlebar-maximize = Maximieren
+titlebar-restore = Wiederherstellen
+titlebar-close = Schließen
 titlebar-toggle-sidebar = Seitenleiste ein- oder ausblenden
 titlebar-toggle-theme = Zwischen hellem und dunklem Design wechseln
 titlebar-toggle-language = Sprache wechseln
