@@ -16,7 +16,6 @@ mod italy_model;
 
 pub(crate) use chromaticity::ChromaticityLab;
 pub(crate) use interactive_spaces::InteractiveSpaces;
-pub(crate) use hv_field_shader::hue_value_painter;
 pub(crate) use flowers::FlowersLab;
 pub(crate) use italy::ItalyLab;
 pub(crate) use hidden_symbol::HiddenSymbolLab;
