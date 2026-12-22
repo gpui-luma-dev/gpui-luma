@@ -96,7 +96,7 @@ pub fn render_title_bar<T: Render + HasShellTheme>(title: &str, app: &T, _cx: &m
         )
 }
 
-fn theme_toggle_icon(mode: ThemeMode) -> LucideIcon {
+pub fn theme_toggle_icon(mode: ThemeMode) -> LucideIcon {
     match mode {
         ThemeMode::Light => LucideIcon::Moon,
         ThemeMode::Dark => LucideIcon::Sun,

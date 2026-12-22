@@ -19,6 +19,7 @@ members = [
   "apps/luma-plot-viz",
   "apps/neumorphic-demo",
   "apps/shells/common",
+  "apps/shells/chat",
   "apps/shells/detached",
   "apps/shells/split-titlebar",
   "apps/shells/vscode",

@@ -1,12 +1,8 @@
 mod app;
 mod app_shell;
 mod column;
-#[cfg(target_os = "macos")]
-mod backdrop;
-#[path = "assets/assets.rs"]
-mod assets;
 
-use assets::Assets;
+use luma_shell_common::assets::Assets;
 use gpui::{actions, App, KeyBinding, Menu, MenuItem};
 use luma_shell_common::{ShellThemeChoice, fonts};
 

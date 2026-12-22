@@ -262,3 +262,38 @@ fn splitter_accessibility_tracks_the_controlled_pane_and_available_range() {
         })
     });
 }
+
+#[test]
+fn workspace_fills_growing_parent_before_split_is_remeasured() {
+    use gpui::Styled;
+    let mut app = TestAppContext::single();
+    let gaps = Rc::new(RefCell::new(Vec::new()));
+    let samples = gaps.clone();
+    let (_, cx) = app.add_window_view(move |window, cx| {
+        let workspace = ResizablePanelSpec::new_render(move || {
+            let samples = samples.clone();
+            gpui::canvas(
+                move |bounds, window, _| samples.borrow_mut().push(window.viewport_size().width - bounds.right()),
+                |_, _, _, _| {},
+            )
+            .size_full()
+        })
+        .weight(1.);
+        let builder = ResizablePanels::horizontal("inner")
+            .show_border(false)
+            .motion_enabled(false)
+            .panel(workspace)
+            .panel(ResizablePanelSpec::new_render(div).size(px(280.)));
+        let mut panels = ResizablePanels::from_builder(builder, cx);
+        // Simulate the previous frame of a collapsing outer sidebar.
+        let mut previous = window.viewport_size();
+        previous.width -= px(40.);
+        panels.set_measured_size(previous, cx);
+        panels.hide_panel(1, PanelHideMode::Completely, cx);
+        panels
+    });
+    cx.run_until_parked();
+    let gaps = gaps.borrow();
+    assert!(!gaps.is_empty());
+    assert!(gaps.iter().all(|gap| *gap == px(0.)), "right edge gaps: {gaps:?}");
+}
