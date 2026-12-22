@@ -2160,3 +2160,14 @@ lab-upstream = { $value } عكس التدفق
 lab-workloads = أعباء العمل: { $value }، { $other }
 lab-zeros-detected-along-this-source-line = عدد الأصفار المكتشفة على خط المصدر: { $value }
 lab-zoom-7 = التكبير { $value }
+
+lab-color-renderers = طرق رسم الألوان
+lab-hue-value-field = حقل الصبغة والقيمة
+lab-renderers-lede = اسحب داخل أي حقل لمقارنة اللون نفسه بين طرق الرسم. اختر طريقة واحدة لعرض الحقل بعرض الصفحة.
+lab-renderers-note = تزداد الصبغة من اليسار إلى اليمين وتتناقص القيمة من الأعلى إلى الأسفل. يؤدي تغيير التشبع إلى إعادة رسم الخلفية.
+lab-renderers-saturation = التشبع { $value }
+lab-renderers-value = القيمة { $value }
+lab-renderers-vector = رسم متجهي
+lab-renderers-shader = برنامج التظليل
+lab-renderers-fallback = رسم متجهي بديل
+lab-renderers-error = تعذّر استخدام برنامج التظليل. يُستخدم الرسم المتجهي. { $value }

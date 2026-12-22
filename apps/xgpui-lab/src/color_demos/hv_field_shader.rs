@@ -35,6 +35,10 @@ impl ShaderInstance for Parameters {
     ];
 }
 impl Parameters {
+    fn hue_value(saturation: f32) -> Self {
+        Self { strip_width: 0., ..Self::field(0, saturation) }
+    }
+
     pub fn field(source: usize, saturation: f32) -> Self {
         Self {
             color: [saturation, 1., 0., 1.],
@@ -71,6 +75,15 @@ pub(super) fn program(source: usize) -> anyhow::Result<ShaderProgram<Parameters>
         3 => ShaderProgram::new_linear_rec2020(&code),
         _ => anyhow::bail!("unsupported source space"),
     }
+}
+
+/// Match the SDK's rectangular hue/value model across the full sRGB field.
+/// Only Color Spaces reserves a strip at the right for black and white.
+pub(crate) fn hue_value_painter() -> anyhow::Result<ColorFieldBackgroundPainter> {
+    let program = program(0)?;
+    Ok(Arc::new(move |bounds, hsv, window, _| {
+        window.paint_custom_shader(bounds, &program, Parameters::hue_value(hsv.s))
+    }))
 }
 
 #[derive(Clone)]
@@ -160,6 +173,40 @@ mod gpu_tests {
     fn assert_pixel(actual: [u16; 4], expected: [f64; 3], tolerance: f64) -> anyhow::Result<()> {
         for (actual, expected) in actual[..3].iter().copied().map(half).zip(expected) {
             anyhow::ensure!((actual - expected).abs() < tolerance, "native P3 pixel {actual} != {expected}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires a native Metal device"]
+    fn color_renderers_matches_sdk_hue_value_through_the_right_edge() -> anyhow::Result<()> {
+        use xgpui_luma_color::{
+            color_field::{ColorFieldModel2D, HvAtSaturationModel},
+            color_slider::color_spec::Hsv,
+        };
+
+        let mut renderer = gpui_apple::metal_renderer::MetalHeadlessRenderer::new()?;
+        renderer.set_color_mode(gpui::WindowColorMode::WideGamutSdr)?;
+        for scale in [1., 2.] {
+            let (w, h) = ((96. * scale) as u32, (48. * scale) as u32);
+            for s in [0., 0.5, 1.] {
+                let hsv = Hsv { h: 0., s, v: 1., a: 1. };
+                let image = renderer.render_scene_to_linear_p3(
+                    &scene(0, Parameters::hue_value(s), w, h, scale)?,
+                    size(DevicePixels(w as i32), DevicePixels(h as i32)),
+                )?;
+                for x in [0, w / 3, w * 2 / 3, w - 1] {
+                    for y in [0, h / 2, h - 1] {
+                        let uv = ((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
+                        let rgb: gpui::Rgba = HvAtSaturationModel.color_at_uv(&hsv, uv).into();
+                        let expected = EncodedRgb::new(RgbSpace::Srgb, [rgb.r, rgb.g, rgb.b].map(f64::from))?
+                            .decode()?
+                            .convert(RgbSpace::DisplayP3)?
+                            .components();
+                        assert_pixel(image.pixels[(y * w + x) as usize], expected, 0.006)?;
+                    }
+                }
+            }
         }
         Ok(())
     }

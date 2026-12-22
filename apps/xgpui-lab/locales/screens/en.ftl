@@ -2160,3 +2160,14 @@ lab-upstream = { $value } Upstream
 lab-workloads = { $value } workloads, { $other }
 lab-zeros-detected-along-this-source-line = { $value } zeros detected along this source line
 lab-zoom-7 = { $value } zoom
+
+lab-color-renderers = Color Renderers
+lab-hue-value-field = Hue & Value Field
+lab-renderers-lede = Drag in any field to compare the same color across renderers. Choose one renderer to see it at full width.
+lab-renderers-note = Hue increases from left to right. Value decreases from top to bottom. Changing saturation redraws the background.
+lab-renderers-saturation = Saturation { $value }
+lab-renderers-value = Value { $value }
+lab-renderers-vector = Vector
+lab-renderers-shader = Shader
+lab-renderers-fallback = Vector fallback
+lab-renderers-error = Shader unavailable. Using vector rendering. { $value }
