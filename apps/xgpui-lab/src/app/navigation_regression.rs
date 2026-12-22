@@ -73,12 +73,11 @@ mod tests {
         cx.simulate_resize(size(px(1400.), px(2200.)));
         for _ in 0..3 {
             for &page in PAGES {
-                let button = cx.update(|_, cx| crate::app::lazy_nav_button(&view, crate::gamut::APP.id, page, cx));
-                button.update(cx, |_, cx| cx.emit(xgpui_luma::controls::button::ButtonEvent::Activate));
+                cx.update(|_, cx| crate::app::select_page(&view, crate::gamut::APP.id, page, cx));
                 cx.run_until_parked();
                 cx.update(|_, cx| {
                     let shell = view.read(cx);
-                    assert_eq!((shell.active, shell.active_page), (crate::gamut::APP.id, page));
+                    assert_eq!((shell.route().workspace, shell.route().page), (crate::gamut::APP.id, page));
                 });
             }
         }
