@@ -33,8 +33,13 @@ pub(super) fn sidebar(look: &Look, start: Route, cx: &mut Context<XgpuiLabApp>) 
         .header(SidebarHeaderBuilder::new().title("XGPUI Lab"))
         .content(content)
         .footer(
-            SidebarFooterBuilder::new()
-                .child(SidebarMenuItemBuilder::new("lab-settings", "Settings").icon(Icon::Settings)),
+            SidebarFooterBuilder::new().child(
+                SidebarMenuItemBuilder::new(
+                    "lab-settings",
+                    crate::language::text(crate::language::messages::msg_nav_settings),
+                )
+                .icon(Icon::Settings),
+            ),
         );
     xgpui_luma_look_radix::sidebar_builder(look, "lab-sidebar")
         .selected_id(start.sidebar_id())

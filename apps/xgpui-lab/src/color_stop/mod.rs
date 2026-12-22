@@ -35,7 +35,7 @@ use xgpui_luma_look_radix as radix;
 
 use crate::theme::Look;
 
-use picker::{InlineColorPicker, InlineColorPickerEvent};
+pub(crate) use picker::{InlineColorPicker, InlineColorPickerEvent};
 pub(crate) use template::{
     ColorStopRenderModel, ColorStopTemplate, ColorStopTemplateHandlers, DEFAULT_LINE_HEIGHT,
     default_color_stop_template, make_color_stop_template,

@@ -6,7 +6,8 @@ use xgpui_shell::{ShellApp, ShellOptions, ShellWindowTitle, ShellDragRegion};
 use xgpui_luma::shell::{TITLE_BAR_HEIGHT, TitleBar};
 use xgpui_luma::controls::button::Button;
 use xgpui_luma::prelude::HasPresenter;
-use xgpui_luma::theme::{LumaThemeSyncExt, ThemeMode};
+use xgpui_luma::theme::ThemeMode;
+use crate::language::{label, text, messages::*, toggle_language};
 use xgpui_luma_look_radix::Look;
 use crate::launch::LaunchOptions;
 use crate::theme::ColorVizLookExt;
@@ -119,13 +120,13 @@ impl Render for TestHeader {
                 "lab-title-drag",
                 div().size_full().flex().items_center().child(window.shell_title()),
             ))
+            .child(app.toolbar.language.clone())
             .child(app.toolbar.theme.clone())
     }
 }
-fn icon_button(id: &'static str, icon: Icon, look: &Look) -> xgpui_luma_look_radix::Button {
+fn toolbar_button(id: &'static str, look: &Look) -> xgpui_luma_look_radix::Button {
     xgpui_luma_look_radix::Button::new(id)
         .role(xgpui_luma::controls::button_family::ButtonFamilyRole::Icon)
-        .content(move |model, _| xgpui_luma::infra::icon::lucide_icon(icon, model.foreground(), 18.))
         .look(look)
         .content_only()
         .compact()
@@ -136,6 +137,7 @@ fn icon_button(id: &'static str, icon: Icon, look: &Look) -> xgpui_luma_look_rad
 pub(super) struct Toolbar {
     toggle: Entity<Button>,
     theme: Entity<Button>,
+    language: Entity<Button>,
     external: bool,
     #[cfg(target_os = "macos")]
     native_mode: Option<ThemeMode>,
@@ -147,7 +149,8 @@ impl Toolbar {
     }
 
     pub(super) fn new(look: &Look, cx: &mut Context<XgpuiLabApp>) -> Self {
-        let toggle = icon_button("lab-toggle-sidebar", Icon::PanelLeft, look)
+        let toggle = toolbar_button("lab-toggle-sidebar", look)
+            .content(|face, _| xgpui_luma::infra::icon::lucide_icon(Icon::PanelLeft, face.foreground(), 18.))
             .on_hover_changed(cx, |app, hovered, cx| {
                 if hovered {
                     app.preview_sidebar(cx);
@@ -155,8 +158,15 @@ impl Toolbar {
             })
             .on_activate(cx, |app, cx| app.toggle_sidebar(cx))
             .spawn(cx);
+        let language = toolbar_button("lab-language", look)
+            .content(|face, _| {
+                div().text_size(px(13.)).text_color(face.foreground()).child(label(msg_titlebar_language_code))
+            })
+            .on_activate(cx, |_, cx| toggle_language(cx))
+            .spawn(cx);
+        language.update(cx, |button, cx| button.set_aria_label(Some(text(msg_titlebar_toggle_language)), cx));
         let theme_look = look.clone();
-        let theme = icon_button("lab-theme", Icon::Sun, look)
+        let theme = toolbar_button("lab-theme", look)
             .content(move |face, _| {
                 let icon = if theme_look.mode() == ThemeMode::Dark {
                     Icon::Sun
@@ -170,10 +180,7 @@ impl Toolbar {
                     ThemeMode::Light => ThemeMode::Dark,
                     ThemeMode::Dark => ThemeMode::Light,
                 };
-                app.look.set_mode(mode);
-                super::sync_color_control_theme(&app.look);
-                cx.bump_luma_theme_revision();
-                cx.notify();
+                app.set_theme_mode(mode, cx);
             })
             .spawn(cx);
         for (button, label) in [(&toggle, "Toggle sidebar"), (&theme, "Toggle theme")] {
@@ -182,6 +189,7 @@ impl Toolbar {
         Self {
             toggle,
             theme,
+            language,
             external: false,
             #[cfg(target_os = "macos")]
             native_mode: None,
@@ -225,6 +233,7 @@ impl Toolbar {
                         .gap_1()
                         .child(self.toggle.clone())
                         .child(div().flex_1())
+                        .child(self.language.clone())
                         .child(self.theme.clone()),
                 ),
         )

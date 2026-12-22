@@ -14,6 +14,7 @@ mod language;
 mod cli;
 mod launch;
 mod screen;
+mod settings;
 mod benchmarks;
 
 mod app_shell;

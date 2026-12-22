@@ -3,7 +3,7 @@ use std::sync::Arc;
 pub(crate) use xgpui_luma_look_radix::Look;
 use xgpui_luma_look_radix::{Accent, Gray, SemanticRole};
 use xgpui_luma::theme::{LumaChrome, LumaTextStyle, LumaTypography, ThemeMode};
-use gpui::{Styled, px};
+use gpui::Styled;
 
 /// Monospace family bundled with the lab (`assets/fonts/ibm-plex-mono`, OFL).
 /// Bundled so values render the same on every platform.
@@ -20,6 +20,7 @@ pub(crate) fn default_look() -> Arc<Look> {
     let look = Look::built_in();
     // The theme's mono token is the lab's one monospace family; text roles read it from here.
     let mut fonts = look.typography().font;
+    fonts.sans.family = "System UI".into();
     fonts.mono.family = MONO_FAMILY.into();
     look.set_fonts(fonts);
     // Named palettes only; `chrome()` keeps the light app background off-white
@@ -70,6 +71,13 @@ pub(crate) enum TextSize {
 impl ColorVizLookExt for Look {
     fn chrome(&self) -> LumaChrome {
         let color = |role| self.resolve_role(role).hsla();
+        // Settings uses the foreground as the neutral seed. Keep the exact user-picked
+        // endpoints for page paint while Radix derives the intermediate control colors.
+        let custom = self.custom_inputs();
+        let preview =
+            |value| xgpui_luma::color::gpui_bridge::to_hsla(value, xgpui_color::GamutMapping::CssLocalMinde).ok();
+        let background = custom.and_then(|c| preview(c.background)).unwrap_or_else(|| color(SemanticRole::Background));
+        let foreground = custom.and_then(|c| preview(c.gray)).unwrap_or_else(|| color(SemanticRole::Foreground));
         LumaChrome {
             // CustomColors.background seeds the scales; shell paint is an explicit app choice.
             app_background: if self.mode() == ThemeMode::Light {
@@ -77,11 +85,11 @@ impl ColorVizLookExt for Look {
             } else {
                 color(SemanticRole::Background)
             },
-            content_background: color(SemanticRole::Background),
+            content_background: background,
             panel_background: color(SemanticRole::Surface),
             border: color(SemanticRole::Border),
-            title_text: color(SemanticRole::Foreground),
-            body_text: color(SemanticRole::Foreground),
+            title_text: foreground,
+            body_text: foreground,
             muted_text: color(SemanticRole::MutedForeground),
         }
     }
@@ -110,7 +118,9 @@ impl ColorVizLookExt for Look {
 
 pub(crate) trait TypographyExt: Styled + Sized {
     fn typography_style(self, style: LumaTextStyle) -> Self {
-        self.text_size(px(style.size)).line_height(px(style.line_height)).font_weight(style.weight)
+        self.text_size(gpui::rems(style.size / 16.))
+            .line_height(gpui::rems(style.line_height / 16.))
+            .font_weight(style.weight)
     }
 }
 impl<T: Styled> TypographyExt for T {}

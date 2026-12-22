@@ -2,7 +2,7 @@ pub(crate) mod navigation_regression;
 use gpui::{Context, Entity, FocusHandle, Render, Window, div, prelude::*, px};
 use xgpui_luma_color::style::{ColorControlTheme, set_active_color_control_theme};
 use xgpui_luma::focus::LumaFocusScopeExt;
-use xgpui_luma::theme::ThemeMode;
+use xgpui_luma::theme::{LumaThemeSyncExt, ThemeMode};
 use xgpui_luma_look_radix::Look;
 use crate::theme::ColorVizLookExt;
 use std::{collections::HashMap, sync::Arc, time::Duration};
@@ -122,6 +122,8 @@ pub struct XgpuiLabApp {
     preview: bool,
     /// Settings has no mini app.
     active: Option<Route>,
+    pub(crate) settings: Option<Entity<crate::settings::SettingsScreen>>,
+    ui_scale: u32,
     /// Mini apps built so far, keyed by workspace. A workspace is built on its first visit and
     /// then retained, with its state, for the life of the window.
     mounted: HashMap<Workspace, Box<dyn Mounted>>,
@@ -141,6 +143,7 @@ impl XgpuiLabApp {
 
     /// Start on the page, theme and navigation state the command line asked for (see `launch.rs`).
     pub fn with_launch(launch: &crate::launch::LaunchOptions, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        crate::language::install_messages(cx).expect("validated lab messages");
         let p3_error = window.set_color_mode(gpui::WindowColorMode::WideGamutSdr).err().map(|error| error.to_string());
         let focus_scope = cx.focus_handle();
 
@@ -160,6 +163,8 @@ impl XgpuiLabApp {
             mounted: HashMap::new(),
             p3_error,
             active: None,
+            settings: None,
+            ui_scale: 100,
             color: ColorOverride::default(),
             three_finger_zoom: false,
             presentation_pending: false,
@@ -200,19 +205,10 @@ impl XgpuiLabApp {
             let Some(shell) = shell.upgrade() else { return div() };
             let app = shell.read(cx);
             let workspace = div().debug_selector(|| "lab-workspace".into()).size_full().pt(app.toolbar.inset());
-            match app.active_app() {
-                Some(page) => workspace.child(page.view()),
-                None => workspace.child(
-                    div()
-                        .debug_selector(|| "lab-settings-page".into())
-                        .size_full()
-                        .p_6()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .child(div().text_xl().child("Settings"))
-                        .child(div().text_color(app.look.chrome().muted_text).child("No settings are available yet.")),
-                ),
+            if let Some(page) = app.active_app() {
+                workspace.child(page.view())
+            } else {
+                workspace.children(app.settings.clone())
             }
         })
         .min(px(380.));
@@ -307,12 +303,32 @@ impl XgpuiLabApp {
         self.show(Some(Route { workspace, page }), cx);
     }
 
+    pub(crate) fn set_theme_mode(&mut self, mode: ThemeMode, cx: &mut Context<Self>) {
+        self.look.set_mode(mode);
+        self.refresh_theme(cx);
+    }
+
+    pub(crate) fn set_ui_scale(&mut self, percent: u32, cx: &mut Context<Self>) {
+        self.ui_scale = percent;
+        self.refresh_theme(cx);
+    }
+
+    pub(crate) fn refresh_theme(&mut self, cx: &mut Context<Self>) {
+        sync_color_control_theme(&self.look);
+        cx.bump_luma_theme_revision();
+        self.panels.update(cx, |_, cx| cx.notify());
+        cx.notify();
+    }
+
     fn show(&mut self, route: Option<Route>, cx: &mut Context<Self>) {
         self.dismiss_preview(cx);
         self.leave_active_demo(cx);
         self.active = route;
         if let Some(Route { workspace, page }) = route {
             self.mounted_app(workspace, page, cx).enter(page, cx);
+        } else if self.settings.is_none() {
+            let app = cx.weak_entity();
+            self.settings = Some(cx.new(|cx| crate::settings::SettingsScreen::new(self.look.clone(), app, cx)));
         }
         self.panels.update(cx, |_, cx| cx.notify());
         cx.notify();
@@ -351,6 +367,7 @@ impl Render for XgpuiLabApp {
             });
         }
         let chrome = self.look.chrome();
+        _window.set_rem_size(px(16. * self.ui_scale as f32 / 100.));
         let title = self.toolbar.render(&self.look, _window, _cx);
         div()
             .id("lab-shell")
@@ -367,7 +384,7 @@ impl Render for XgpuiLabApp {
             .luma_focus_scope(&self.focus_scope)
             .size_full()
             .relative()
-            .font_family("System UI")
+            .font_family(self.look.typography().font.sans.family)
             .text_color(chrome.body_text)
             .bg(chrome.content_background)
             .child(self.panels.clone())
@@ -579,7 +596,7 @@ mod tests {
             cx.run_until_parked();
         }
         assert_eq!(cx.debug_bounds("lab-workspace").unwrap().left(), SIDEBAR_WIDTH);
-        assert!(cx.debug_bounds("lab-settings-page").is_some());
+        assert!(cx.debug_bounds("visual-style").is_some());
     }
 
     #[test]
