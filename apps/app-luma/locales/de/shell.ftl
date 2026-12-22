@@ -3,6 +3,11 @@ menu-quit = Beenden
 
 nav-control-workshop = Steuerelemente
 nav-custom-controls = Benutzerdefiniert
+nav-look = Aussehen
+nav-look-buttons = Schaltflächen
+nav-look-choices = Auswahlelemente
+nav-look-fields = Eingabefelder
+nav-look-collections = Sammlungen
 nav-color = Farbe
 nav-history = Verlauf
 nav-library = Bibliothek

@@ -3,6 +3,11 @@ menu-quit = إنهاء
 
 nav-control-workshop = عناصر التحكم
 nav-custom-controls = مخصص
+nav-look = المظهر
+nav-look-buttons = الأزرار
+nav-look-choices = الاختيارات
+nav-look-fields = الحقول
+nav-look-collections = المجموعات
 nav-color = الألوان
 nav-history = السجل
 nav-library = المكتبة

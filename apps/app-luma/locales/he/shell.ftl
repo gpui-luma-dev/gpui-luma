@@ -3,6 +3,11 @@ menu-quit = יציאה
 
 nav-control-workshop = פקדים
 nav-custom-controls = מותאם אישית
+nav-look = מראה
+nav-look-buttons = כפתורים
+nav-look-choices = בחירות
+nav-look-fields = שדות
+nav-look-collections = אוספים
 nav-color = צבע
 nav-history = היסטוריה
 nav-library = ספרייה

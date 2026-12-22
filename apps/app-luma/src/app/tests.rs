@@ -31,17 +31,27 @@ fn sections_share_one_sidebar_and_settings_opens_visual_style() {
     assert_eq!(workspace.left(), SIDEBAR_WIDTH);
     click(cx, "sidebar-row-control-button");
     cx.update(|_, cx| assert_eq!(view.read(cx).page, Page::Control("button")));
-    click(cx, "sidebar-row-controls");
-    click(cx, "sidebar-row-custom");
+    click(cx, "sidebar-row-shell-controls");
+    click(cx, "sidebar-row-shell-custom");
     click(cx, "sidebar-row-custom-1");
     cx.update(|_, cx| assert_eq!(view.read(cx).page, Page::Custom(1)));
-    click(cx, "sidebar-row-color");
+    assert!(cx.debug_bounds("sidebar-row-look-0").is_none());
+    click(cx, "sidebar-row-shell-custom");
+    click(cx, "sidebar-row-shell-look");
+    for (index, row) in ["sidebar-row-look-0", "sidebar-row-look-1", "sidebar-row-look-2", "sidebar-row-look-3"]
+        .into_iter()
+        .enumerate()
+    {
+        click(cx, row);
+        cx.update(|_, cx| assert_eq!(view.read(cx).page, Page::Custom(3 + index)));
+    }
+    click(cx, "sidebar-row-shell-color");
     click(cx, "sidebar-row-composition-picker");
     cx.update(|_, cx| assert_eq!(view.read(cx).page, Page::Composition("picker")));
-    click(cx, "sidebar-row-settings");
+    click(cx, "sidebar-row-shell-settings");
     assert!(cx.debug_bounds("visual-style").is_some());
     assert_eq!(cx.debug_bounds("shell-workspace").unwrap(), workspace);
-    click(cx, "sidebar-row-controls");
+    click(cx, "sidebar-row-shell-controls");
     click(cx, "sidebar-row-control-accordion");
     cx.update(|_, cx| assert_eq!(view.read(cx).page, Page::Control("accordion")));
 }
@@ -60,7 +70,7 @@ fn sidebar_preview_dismisses_on_exit_or_selection_and_can_be_pinned() {
         cx.run_until_parked();
         assert_eq!(cx.debug_bounds("shell-workspace").unwrap().left(), SIDEBAR_WIDTH);
         match action {
-            "select" => click(cx, "sidebar-row-settings"),
+            "select" => click(cx, "sidebar-row-shell-settings"),
             "pin" => click(cx, "shell-toggle-sidebar"),
             _ => {}
         }

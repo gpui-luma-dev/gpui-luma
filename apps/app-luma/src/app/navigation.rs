@@ -27,7 +27,7 @@ pub(super) fn sidebar(look: &Look, cx: &mut Context<LumaApp>) -> Entity<SidebarC
             sub = sub.item(SidebarMenuItemBuilder::new(key.clone(), text(label)));
             routes.insert(key, page);
         }
-        SidebarMenuItemBuilder::new(id, text(title)).icon(icon).expanded(id == "controls").sub(sub)
+        SidebarMenuItemBuilder::new(id, text(title)).icon(icon).expanded(id == "shell-controls").sub(sub)
     };
     let [controls, other, colors] = workshop::navigation();
     let controls = controls
@@ -41,21 +41,27 @@ pub(super) fn sidebar(look: &Look, cx: &mut Context<LumaApp>) -> Entity<SidebarC
         .enumerate()
         .map(|(index, title)| (format!("custom-{index}"), title, Page::Custom(index)))
         .collect();
+    let looks = custom_controls::LOOK_PAGES
+        .into_iter()
+        .enumerate()
+        .map(|(index, title)| (format!("look-{index}"), title, Page::Custom(custom_controls::PAGES.len() + index)))
+        .collect();
     let compositions = ColorCompositions::PAGES
         .iter()
         .map(|&(id, title)| (format!("composition-{id}"), title, Page::Composition(id)))
         .collect();
     let menu = SidebarMenuBuilder::new("pages")
-        .item(branch("controls", msg_nav_control_workshop, Icon::PanelsTopLeft, controls))
-        .item(branch("custom", msg_nav_custom_controls, Icon::SlidersHorizontal, custom))
-        .item(branch("color", msg_nav_color, Icon::Palette, compositions));
-    routes.insert("settings".into(), Page::Settings);
+        .item(branch("shell-controls", msg_nav_control_workshop, Icon::PanelsTopLeft, controls))
+        .item(branch("shell-custom", msg_nav_custom_controls, Icon::SlidersHorizontal, custom))
+        .item(branch("shell-look", msg_nav_look, Icon::Paintbrush, looks))
+        .item(branch("shell-color", msg_nav_color, Icon::Palette, compositions));
+    routes.insert("shell-settings".into(), Page::Settings);
     let panel = SidebarBuilder::new("luma-navigation")
         .header(SidebarHeaderBuilder::new().title(text(msg_app_title)))
         .content(SidebarContentBuilder::new().group(SidebarGroupBuilder::new().menu(menu)))
         .footer(
             SidebarFooterBuilder::new()
-                .child(SidebarMenuItemBuilder::new("settings", text(msg_nav_settings)).icon(Icon::Settings)),
+                .child(SidebarMenuItemBuilder::new("shell-settings", text(msg_nav_settings)).icon(Icon::Settings)),
         );
     xgpui_luma::controls::sidebar::new("shell-sidebar")
         .selected_id(format!("control-{}", workshop::START_CONTROL))

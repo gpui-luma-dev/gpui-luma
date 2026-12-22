@@ -3,6 +3,11 @@ menu-quit = Quit
 
 nav-control-workshop = Controls
 nav-custom-controls = Custom
+nav-look = Look
+nav-look-buttons = Buttons
+nav-look-choices = Choices
+nav-look-fields = Fields
+nav-look-collections = Collections
 nav-color = Color
 nav-history = History
 nav-library = Library

@@ -16,18 +16,12 @@ use std::sync::Arc;
 use gpui::{AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, Window, div};
 use crate::theme::Look;
 use crate::language::messages::*;
-use xgpui_luma_l10n::Message;
+use crate::language::MessageFn;
 
-/// The pages of this destination, in order.
-pub(crate) const PAGES: [fn() -> Message<'static>; 7] = [
-    msg_cc_page_buttons,
-    msg_cc_page_sliders,
-    msg_cc_page_switches,
-    msg_cc_page_look_buttons,
-    msg_cc_page_look_choices,
-    msg_cc_page_look_fields,
-    msg_cc_page_look_collections,
-];
+/// Sidebar groups in the same order as the retained galleries in `page`.
+pub(crate) const PAGES: [MessageFn; 3] = [msg_cc_page_buttons, msg_cc_page_sliders, msg_cc_page_switches];
+pub(crate) const LOOK_PAGES: [MessageFn; 4] =
+    [msg_nav_look_buttons, msg_nav_look_choices, msg_nav_look_fields, msg_nav_look_collections];
 
 /// The destination's page entity: one gallery per page, showing the selected one.
 pub(crate) struct Pages {
@@ -55,7 +49,7 @@ pub(crate) fn page(look: Arc<Look>, cx: &mut Context<Page>) -> Page {
         let spec = pages::switch_styles::page(&look, cx);
         kit::Gallery::new(look.clone(), spec)
     });
-    let look_pages: [BuildPage; 4] = [
+    let look_pages: [BuildPage; LOOK_PAGES.len()] = [
         pages::look_styles::buttons_page,
         pages::look_styles::choices_page,
         pages::look_styles::fields_page,
@@ -100,7 +94,7 @@ mod tests {
     use gpui::{TestAppContext, px};
 
     #[test]
-    fn both_pages_render_in_every_language() {
+    fn custom_and_look_pages_render_in_every_language() {
         let mut app = TestAppContext::single();
         app.update(|cx| {
             xgpui_luma::init(cx).unwrap();
@@ -111,7 +105,7 @@ mod tests {
             cx.update(|_, cx| {
                 xgpui_luma_l10n::set_locale(tag.parse().unwrap(), cx);
             });
-            for index in 0..PAGES.len() {
+            for index in 0..(PAGES.len() + LOOK_PAGES.len()) {
                 pages.update(cx, |pages, cx| pages.select(index, cx));
                 cx.run_until_parked();
             }

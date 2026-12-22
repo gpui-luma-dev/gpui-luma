@@ -3,6 +3,11 @@ menu-quit = 退出
 
 nav-control-workshop = 控件
 nav-custom-controls = 自定义
+nav-look = 外观
+nav-look-buttons = 按钮
+nav-look-choices = 选择控件
+nav-look-fields = 输入控件
+nav-look-collections = 集合控件
 nav-color = 颜色
 nav-history = 历史记录
 nav-library = 资料库
