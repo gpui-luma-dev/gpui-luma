@@ -150,13 +150,14 @@ impl SettingsScreen {
             .items([
                 ControlGroupItem::new("lang-0").label(msg_settings_language_en()),
                 ControlGroupItem::new("lang-1").label(msg_settings_language_ar()),
+                ControlGroupItem::new("lang-2").label(msg_settings_language_he()),
             ])
             .selected("lang-0")
             .aria_label(language::text(msg_settings_language))
             .spawn(cx);
         cx.subscribe(&language, |_: &mut Self, _, event: &ControlGroupEvent, cx| {
             if let ControlGroupEvent::SelectionChanged { item_id, selected: true, .. } = event {
-                let index = usize::from(item_id.as_ref() == "lang-1");
+                let index = item_id.strip_prefix("lang-").and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
                 if language::language_index(cx) != index {
                     language::set_language_index(index, cx);
                 }

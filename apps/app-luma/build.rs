@@ -2,7 +2,7 @@
 use std::{collections::HashMap, env, fs, path::PathBuf};
 use xgpui_luma_l10n::build_support::Catalog;
 
-const LANGUAGES: [&str; 2] = ["en", "ar"];
+const LANGUAGES: [&str; 3] = ["en", "ar", "he"];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=locales");
@@ -32,9 +32,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         catalogs.push(Catalog::from_sources(sources.iter().map(|(path, source)| (path.as_str(), source.as_str())))?);
     }
-    let diagnostics = catalogs[0].compare(&catalogs[1]);
-    if !diagnostics.is_empty() {
-        return Err(format!("Arabic differs from English {diagnostics:?}").into());
+    for (tag, catalog) in LANGUAGES.iter().zip(&catalogs).skip(1) {
+        let diagnostics = catalogs[0].compare(catalog);
+        if !diagnostics.is_empty() {
+            return Err(format!("the {tag} catalog differs from English {diagnostics:?}").into());
+        }
     }
     let output = PathBuf::from(env::var("OUT_DIR")?);
     fs::write(output.join("messages.rs"), catalogs[0].generate_rust()?)?;

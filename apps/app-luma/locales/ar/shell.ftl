@@ -19,5 +19,5 @@ heading-color-controls = عناصر الألوان في LUMA
 
 titlebar-toggle-sidebar = إظهار الشريط الجانبي أو إخفاؤه
 titlebar-toggle-theme = التبديل بين السمة الفاتحة والداكنة
-titlebar-toggle-language = التبديل بين الإنجليزية والعربية
+titlebar-toggle-language = تبديل اللغة
 titlebar-language-code = AR

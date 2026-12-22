@@ -11,6 +11,7 @@ settings-language = Language
 settings-language-desc = Choose the language of the interface
 settings-language-en = English
 settings-language-ar = العربية
+settings-language-he = עברית
 settings-accent = Accent
 settings-accent-desc = Set the color for highlights and selected controls
 settings-accent-default = Default

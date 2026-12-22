@@ -11,6 +11,7 @@ settings-language = اللغة
 settings-language-desc = اختر لغة الواجهة
 settings-language-en = English
 settings-language-ar = العربية
+settings-language-he = עברית
 settings-accent = لون التمييز
 settings-accent-desc = حدد لون التمييز والعناصر المحددة
 settings-accent-default = الافتراضي
