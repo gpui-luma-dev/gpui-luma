@@ -14,11 +14,11 @@ mod typeset_views;
 mod axes;
 mod l10n;
 
+use crate::language::LabLabel as _;
 use std::{rc::Rc, sync::Arc};
 use anyhow::Result;
 use gpui::{prelude::*, *};
 use xgpui_luma::{
-    prelude::HasPresenter,
     controls::{button::Button, slider::Slider},
 };
 use xgpui_luma_look_radix::{self as radix, Look};
@@ -131,7 +131,7 @@ impl ParleyPage {
             radix::Button::new(format!("parley-action-{index}"))
                 .look(look.as_ref())
                 .outline()
-                .label(label)
+                .lab_label(label)
                 .on_activate(cx, move |this: &mut Self, cx| {
                     if index == 0 {
                         this.measure(cx);

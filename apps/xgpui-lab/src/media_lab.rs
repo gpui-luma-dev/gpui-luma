@@ -15,11 +15,11 @@ mod video_screen;
 mod screen_tests;
 pub(crate) mod benchmarks;
 
+use crate::language::LabLabel as _;
 use std::{sync::Arc, time::Instant};
 use gpui::{AppContext, Context, Entity, SharedString, Point, Pixels, Bounds};
 use xgpui_luma::{
     controls::{button::Button, slider::Slider, switch::Switch, textfield::TextField},
-    prelude::HasPresenter,
 };
 use xgpui_luma_look_radix::{self as radix, Look};
 use xgpui_media::{ImageJob, MediaImage, MediaLoader, MediaLimits, UploadLimits, UploadStatus, LoadStatus, ImageFilter};
@@ -312,7 +312,7 @@ impl MediaPage {
                 radix::Button::new(format!("media-{action:?}"))
                     .look(look.as_ref())
                     .outline()
-                    .label(label)
+                    .lab_label(label)
                     .on_activate(cx, move |this: &mut Self, cx| this.action(action, cx))
                     .spawn(cx),
             )
@@ -392,7 +392,7 @@ impl MediaPage {
             .to_vec();
         let sweep_switch = radix::Switch::new("media-sweep")
             .look(look.as_ref())
-            .label("Sweep zoom")
+            .lab_label("Sweep zoom")
             .checked(false)
             .on_value_changed(cx, |this: &mut Self, on, cx| {
                 this.sweep = on;
@@ -409,7 +409,7 @@ impl MediaPage {
         .map(|(action, label, checked)| {
             let switch = radix::Switch::new(format!("media-switch-{action:?}"))
                 .look(look.as_ref())
-                .label(label)
+                .lab_label(label)
                 .checked(checked)
                 .on_value_changed(cx, move |this: &mut Self, on, cx| {
                     match action {

@@ -56,11 +56,11 @@ pub(crate) const PAGES: &[(&str, &str)] = &[
     ("Benchmarks", "Benchmarks"),
 ];
 
+use crate::language::LabLabel as _;
 use std::{sync::Arc, time::Instant};
 use gpui::{prelude::*, *};
 use xgpui_luma::{
     controls::{button::Button, slider::Slider, switch::Switch, textfield::TextField},
-    prelude::HasPresenter,
 };
 use xgpui_luma_look_radix::{self as radix, Look};
 use xgpui_shader::{ControlPoint, Gradient, GradientStop, MeshGradient, MeshGrid};
@@ -318,7 +318,7 @@ impl ShaderPage {
             let button = radix::Button::new(format!("shader-{action:?}"))
                 .look(look.as_ref())
                 .outline()
-                .label(label)
+                .lab_label(label)
                 .on_activate(cx, move |this: &mut Self, cx| this.action(action, cx))
                 .spawn(cx);
             (action, button)
@@ -372,7 +372,7 @@ impl ShaderPage {
             let button = radix::Button::new(format!("gallery-{id}"))
                 .look(look.as_ref())
                 .outline()
-                .label(label)
+                .lab_label(label)
                 .on_activate(cx, move |this: &mut Self, cx| {
                     match id {
                         "backdrop-source" => this.backdrop_changed = !this.backdrop_changed,
@@ -466,7 +466,7 @@ impl ShaderPage {
         .map(|(id, label, checked)| {
             let switch = radix::Switch::new(format!("gallery-switch-{id}"))
                 .look(&look)
-                .label(label)
+                .lab_label(label)
                 .checked(checked)
                 .on_value_changed(cx, move |this: &mut Self, on, cx| {
                     match id {
@@ -561,7 +561,7 @@ impl ShaderPage {
         let changed = self.gallery_labels.borrow().get(id) != Some(&label);
         if changed {
             self.gallery_labels.borrow_mut().insert(id, label.clone());
-            button.update(cx, |button, cx| button.set_label(label, cx));
+            button.update(cx, |button, cx| button.set_label(crate::language::ui(label), cx));
         }
         button.into_any_element()
     }

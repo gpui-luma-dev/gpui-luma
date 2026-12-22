@@ -69,9 +69,9 @@ impl EventLogViewTemplate for ThemedEventLogViewTemplate {
                     .typography_style(look.typography)
                     .text_color(text_color)
                     .child(if show_placeholder {
-                        model.placeholder.to_string()
+                        crate::language::display(model.placeholder.clone()).into_any_element()
                     } else {
-                        model.text.to_owned()
+                        model.text.to_owned().into_any_element()
                     }),
             )
             .into_any_element();

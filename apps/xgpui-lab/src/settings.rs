@@ -221,7 +221,7 @@ impl SettingsScreen {
             })
             .spawn(cx);
 
-        let mut font_items = vec![SelectorItem::new("default").label("System UI")];
+        let mut font_items = vec![SelectorItem::new("default").label(crate::language::ui("System UI"))];
         font_items.extend(FONTS.map(|(id, name)| SelectorItem::new(id).label(name)));
         let font = SelectorBuilder::new("settings-font")
             .template(radix::selector_template(&look))
@@ -592,6 +592,11 @@ mod tests {
         };
         click("sidebar-row-lab-settings", cx);
         click("lab-language", cx);
+        let sidebar_heights = |cx: &mut gpui::VisualTestContext| {
+            ["sidebar-row-Compositions", "sidebar-label-Compositions", "sidebar-row-lab-settings"]
+                .map(|id| cx.debug_bounds(id).unwrap().size.height)
+        };
+        let initial = sidebar_heights(cx);
         let settings = cx.update(|_, cx| view.read(cx).settings.clone().unwrap());
         let look = cx.update(|_, cx| {
             assert_eq!(language::language_index(cx), 1);
@@ -610,23 +615,32 @@ mod tests {
         settings.update(cx, |s, cx| {
             s.choose_accent(Accent::Blue);
             set_font(&s.look, "Georgia");
-            s.size.update(cx, |_, cx| {
-                cx.emit(ControlGroupEvent::SelectionChanged {
-                    item_id: "115".into(),
-                    selected: true,
-                    selected_ids: vec!["115".into()],
-                })
-            });
             s.refresh(cx);
         });
-        cx.run_until_parked();
+        for percent in SIZES {
+            settings.update(cx, |s, cx| {
+                s.size.update(cx, |_, cx| {
+                    cx.emit(ControlGroupEvent::SelectionChanged {
+                        item_id: percent.to_string().into(),
+                        selected: true,
+                        selected_ids: vec![percent.to_string().into()],
+                    })
+                });
+            });
+            cx.run_until_parked();
+            let scale = percent as f32 / 100.;
+            cx.update(|window, _| assert_eq!(window.rem_size(), px(16. * scale)));
+            for (actual, base) in sidebar_heights(cx).into_iter().zip(initial) {
+                assert!((actual - base * scale).abs() <= px(1.), "{percent}%: {base:?} -> {actual:?}");
+            }
+        }
         assert_eq!(hex(look.chrome().content_background), "#132334");
-        cx.update(|window, _| assert_eq!(window.rem_size(), px(18.4)));
         click("lab-theme", cx);
         assert_eq!(look.mode(), ThemeMode::Light);
         assert_eq!(look.palettes(), radix::ThemePalettes::named(Accent::Blue, Gray::Sand));
         settings.update(cx, |s, cx| s.reset_to_default(cx));
         cx.run_until_parked();
+        assert_eq!(sidebar_heights(cx), initial);
         assert_eq!(look.mode(), ThemeMode::Dark);
         assert_eq!(look.palettes(), radix::ThemePalettes::named(Accent::Orange, Gray::Sand));
         assert_eq!(font_id(&look), "default");

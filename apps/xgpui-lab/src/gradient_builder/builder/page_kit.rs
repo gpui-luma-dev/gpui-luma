@@ -48,11 +48,9 @@ pub(super) fn renderer_switch<M: 'static>(
     crate::lab_controls::toggle_group(look, id, look.size())
         .horizontal()
         .single_required()
-        .items(
-            renderers.iter().enumerate().map(|(index, (label, enabled))| {
-                ControlGroupItem::new(index.to_string()).label(*label).enabled(*enabled)
-            }),
-        )
+        .items(renderers.iter().enumerate().map(|(index, (label, enabled))| {
+            ControlGroupItem::new(index.to_string()).label(crate::language::ui(*label)).enabled(*enabled)
+        }))
         .selected_ids(["0".to_string()])
         .spawn(cx)
 }

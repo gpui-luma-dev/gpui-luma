@@ -12,6 +12,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !diagnostics.is_empty() {
         return Err(format!("Arabic differs from English {diagnostics:?}").into());
     }
+    let screens = load("locales/screens/en.ftl")?;
+    let diagnostics = screens.compare(&load("locales/screens/ar.ftl")?);
+    if !diagnostics.is_empty() {
+        return Err(format!("Arabic screens differ from English {diagnostics:?}").into());
+    }
     let output = PathBuf::from(env::var("OUT_DIR")?).join("messages.rs");
     fs::write(output, catalog.generate_rust()?)?;
     Ok(())

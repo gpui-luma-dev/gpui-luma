@@ -32,7 +32,7 @@ fn items(labels: &[String]) -> Vec<SelectorItem> {
     labels
         .iter()
         .enumerate()
-        .map(|(index, label)| SelectorItem::new(index.to_string()).label(label.clone()))
+        .map(|(index, label)| SelectorItem::new(index.to_string()).label(crate::language::ui(label.clone())))
         .collect()
 }
 
@@ -121,7 +121,7 @@ impl Choice {
 impl IntoElement for Choice {
     type Element = gpui::Div;
     fn into_element(self) -> Self::Element {
-        div().flex().items_center().gap_2().child(self.label).child(self.selector)
+        div().flex().items_center().gap_2().child(crate::language::display(self.label)).child(self.selector)
     }
 }
 

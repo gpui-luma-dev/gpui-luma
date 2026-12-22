@@ -19,7 +19,7 @@ impl GradientBuilder {
             .look(&self.look)
             .content_only()
             .spawn(cx)
-            .tooltip(Tooltip::new("Add point"), cx);
+            .tooltip(Tooltip::new(crate::language::ui("Add point")), cx);
         self._subscriptions.push(cx.subscribe(&add, |this, _, event: &ButtonEvent, cx| {
             if event.is_activate() {
                 this.edit_freeform(0, cx);
@@ -30,7 +30,7 @@ impl GradientBuilder {
             .look(&self.look)
             .content_only()
             .spawn(cx)
-            .tooltip(Tooltip::new("Randomize all point positions"), cx);
+            .tooltip(Tooltip::new(crate::language::ui("Randomize all point positions")), cx);
         self._subscriptions.push(cx.subscribe(&shuffle, |this, _, event: &ButtonEvent, cx| {
             if event.is_activate() {
                 this.edit_freeform(2, cx);

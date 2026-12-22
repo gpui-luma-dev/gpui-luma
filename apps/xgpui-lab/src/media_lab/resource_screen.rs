@@ -23,7 +23,7 @@ impl MediaPage {
                 .gap_1()
                 .debug_selector(move || format!("media-resource-result-{index}"))
                 .child(text(&self.look, TextRole::Value, format!("{:02}", index + 1)))
-                .child(radix::Badge::new(&self.look, slot.phase.label()).variant(
+                .child(radix::Badge::new(&self.look, crate::language::ui(slot.phase.label())).variant(
                     if matches!(slot.phase, Phase::Ready | Phase::Retired) {
                         BadgeVariant::Soft
                     } else {

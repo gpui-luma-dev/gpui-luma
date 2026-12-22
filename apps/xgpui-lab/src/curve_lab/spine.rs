@@ -2,6 +2,7 @@
 //! the GPU by `CURVE_SPINE_WGSL` (or on the CPU in f64), the inner-bend seam rule, trimming, the
 //! tangent and normal frame and the arrowhead. The difference view checks the GPU projection
 //! against the CPU f64 one, tile by tile. Ported from `xgpui-ext-lab`'s curve lab (`spine.rs`).
+use crate::language::LabLabel as _;
 use std::sync::Arc;
 
 use gpui::{
@@ -15,7 +16,6 @@ use xgpui_curve::{
     spine::{CURVE_SPINE_WGSL, CurveSpine, SpinePoint},
 };
 use xgpui_luma::controls::{button::Button, slider::Slider, switch::Switch};
-use xgpui_luma::prelude::HasPresenter as _;
 use xgpui_luma_look_radix::{self as radix, Badge, BadgeVariant, Look};
 use xgpui_shader::{
     WindowShaderExt,
@@ -268,7 +268,7 @@ impl Controls {
         let mut switch = |id: &str, label: String, on: bool, set: fn(&mut Settings, bool)| {
             radix::Switch::new(format!("spine-{id}"))
                 .look(look)
-                .label(label)
+                .lab_label(label)
                 .checked(on)
                 .on_value_changed(cx, move |lab: &mut SpineLab, on, cx| {
                     set(&mut lab.settings, on);
@@ -293,7 +293,7 @@ impl Controls {
         let reset_view = radix::Button::new("spine-reset-view")
             .look(look)
             .outline()
-            .label("Reset view")
+            .lab_label("Reset view")
             .on_activate(cx, |lab: &mut SpineLab, cx| {
                 lab.editor.view.reset();
                 cx.notify();
@@ -422,7 +422,7 @@ impl SpineLab {
             })
         };
         let badge = match (renderer, settings.uses_gpu()) {
-            (Err(_), true) => Badge::new(look, "failed").variant(BadgeVariant::Outline),
+            (Err(_), true) => Badge::new(look, crate::language::ui("failed")).variant(BadgeVariant::Outline),
             (_, true) => Badge::new(look, "GPU").variant(BadgeVariant::Soft),
             (_, false) => Badge::new(look, "CPU f64").variant(BadgeVariant::Soft),
         };

@@ -1,5 +1,6 @@
 //! Spatial Canvas and Mandelbrot, laid out with `LabScreen`. One `Lab` hosts both;
 //! `fractal.enabled` picks the page.
+use crate::language::LabLabel as _;
 use lucide_svg_static::Icon;
 use xgpui_luma::controls::{button::Button, switch::Switch};
 use xgpui_luma_look_radix::{self as radix, Badge, BadgeVariant};
@@ -42,12 +43,11 @@ pub(super) struct Controls {
 
 impl Controls {
     pub fn new(look: &Look, cx: &mut Context<Lab>) -> Self {
-        use xgpui_luma::prelude::HasPresenter;
         let mut button = |id: &str, label: &str, action: fn(&mut Lab, &mut Context<Lab>)| {
             radix::Button::new(format!("canvas-{id}"))
                 .look(look)
                 .outline()
-                .label(label)
+                .lab_label(label)
                 .on_activate(cx, move |lab: &mut Lab, cx| {
                     lab.cancel_interaction();
                     action(lab, cx);
@@ -95,7 +95,7 @@ impl Controls {
         });
         let preview = radix::Switch::new("canvas-preview-switch")
             .look(look)
-            .label("Preview")
+            .lab_label("Preview")
             .checked(false)
             .on_value_changed(cx, |lab: &mut Lab, on, cx| {
                 lab.cancel_interaction();
@@ -313,7 +313,7 @@ impl Lab {
 
     /// `Soft` for an active or positive state, `Outline` otherwise.
     fn badge(&self, label: &'static str, active: bool) -> Badge {
-        Badge::new(&self.look, label).variant(if active {
+        Badge::new(&self.look, crate::language::ui(label)).variant(if active {
             BadgeVariant::Soft
         } else {
             BadgeVariant::Outline

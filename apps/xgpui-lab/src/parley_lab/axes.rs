@@ -3,6 +3,7 @@
 //! instances; releasing applies the exact coordinates. The page also lists the font's axes and
 //! GSUB/GPOS features as the backend reports them. Ported from `xgpui-ext-lab`'s text lab
 //! (`axes.rs`).
+use crate::language::LabLabel as _;
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, ensure};
@@ -12,7 +13,6 @@ use gpui::{
 };
 use lucide_svg_static::Icon;
 use xgpui_luma::controls::{button::Button, slider::Slider, slider::SliderEvent};
-use xgpui_luma::prelude::HasPresenter as _;
 use xgpui_luma_look_radix::{self as radix, Look};
 use xgpui_parley::VariationPreview;
 
@@ -285,7 +285,7 @@ impl Widgets {
                 radix::Button::new(format!("axes-preset-{index}"))
                     .look(look)
                     .outline()
-                    .label(*label)
+                    .lab_label(*label)
                     .on_activate(cx, move |lab: &mut AxesLab, cx| {
                         if let Ok(controls) = &mut lab.controls {
                             controls.preset(index);

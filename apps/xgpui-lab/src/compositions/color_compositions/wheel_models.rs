@@ -102,9 +102,14 @@ impl WheelModelsDemo {
         });
         let model_menu = radix::Selector::new("controls-doc-wheel-models-model")
             .look(look.as_ref())
-            .label("Model")
+            .placeholder(crate::language::ui("Model"))
+            .aria_label(crate::language::ui("Model"))
             .size(radix::ButtonSize::Two)
-            .items(WheelModel::ALL.map(|model| SelectorItem::new(model.id()).label(model.label())).to_vec())
+            .items(
+                WheelModel::ALL
+                    .map(|model| SelectorItem::new(model.id()).label(crate::language::ui(model.label())))
+                    .to_vec(),
+            )
             .selected_id(selected.id())
             .spawn(cx);
         let slider_v_builder = ColorSliderBuilder::channel("controls-doc-wheel-models-v", hsv.v, hsv, Hsv::VALUE)

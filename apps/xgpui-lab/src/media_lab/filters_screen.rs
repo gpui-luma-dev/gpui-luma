@@ -188,7 +188,7 @@ impl MediaPage {
 
     /// Badges are the screen's choice: `Soft` for a positive or active state, `Outline` otherwise.
     fn badge(&self, label: &'static str, positive: bool) -> Badge {
-        radix::Badge::new(&self.look, label).variant(if positive {
+        radix::Badge::new(&self.look, crate::language::ui(label)).variant(if positive {
             BadgeVariant::Soft
         } else {
             BadgeVariant::Outline

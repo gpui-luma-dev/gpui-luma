@@ -1,4 +1,5 @@
 //! Read-only line-breaking and hit-test probe, separate from the paragraph editor.
+use crate::language::LabLabel as _;
 use super::*;
 use crate::screen::{Hero, LabScreen, PanelShell, ParametersPanel, Number, properties, labeled_control};
 struct Snapshot {
@@ -40,7 +41,7 @@ impl LinePage {
             radix::Button::new("line-reset")
                 .look(look.as_ref())
                 .outline()
-                .label("Reset layout")
+                .lab_label("Reset layout")
                 .on_activate(cx, |this: &mut Self, cx| {
                     this.width = 320.;
                     this.size = 24.;
@@ -130,7 +131,9 @@ impl LinePage {
 impl Render for LinePage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if let Err(error) = self.prepare(window.scale_factor()) {
-            return div().child(format!("Line layout unavailable: {error:#}")).into_any_element();
+            return div()
+                .child(crate::language::display(format!("Line layout unavailable: {error:#}")))
+                .into_any_element();
         }
         let snapshot = self.snapshot.as_ref().unwrap();
         let layout = snapshot.layout.clone();

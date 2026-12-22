@@ -184,7 +184,7 @@ impl Toolbar {
             })
             .spawn(cx);
         for (button, label) in [(&toggle, "Toggle sidebar"), (&theme, "Toggle theme")] {
-            button.update(cx, |button, cx| button.set_aria_label(Some(label.into()), cx));
+            button.update(cx, |button, cx| button.set_aria_label(Some(crate::language::ui(label)), cx));
         }
         Self {
             toggle,
@@ -218,7 +218,12 @@ impl Toolbar {
         }
         Some(
             TitleBar::new()
-                .window_control_labels("Minimize", "Maximize", "Restore", "Close")
+                .window_control_labels(
+                    crate::language::ui("Minimize"),
+                    crate::language::ui("Maximize"),
+                    crate::language::ui("Restore"),
+                    crate::language::ui("Close"),
+                )
                 .height(HEIGHT)
                 .background_color(transparent_black())
                 .border_color(transparent_black())

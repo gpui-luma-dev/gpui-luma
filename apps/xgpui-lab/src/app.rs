@@ -315,6 +315,8 @@ impl XgpuiLabApp {
 
     pub(crate) fn refresh_theme(&mut self, cx: &mut Context<Self>) {
         sync_color_control_theme(&self.look);
+        let template = navigation::sidebar_template(&self.look, self.ui_scale);
+        self.sidebar.update(cx, |sidebar, cx| sidebar.set_panel_template(template, cx));
         cx.bump_luma_theme_revision();
         self.panels.update(cx, |_, cx| cx.notify());
         cx.notify();
@@ -733,12 +735,21 @@ mod tests {
         app.update(|cx| xgpui_luma::init(cx).unwrap());
         let (view, cx) = app.add_window_view(XgpuiLabApp::new);
         cx.run_until_parked();
-        for spec in Route::all() {
-            go(&view, &spec, cx);
-            cx.update(|_, cx| {
-                let route = view.read(cx).route();
-                assert_eq!(format!("{}/{}", definition(route.workspace).label, route.page), spec);
-            });
+        for language in [1, 0] {
+            cx.update(|_, cx| crate::language::set_language_index(language, cx));
+            for spec in Route::all() {
+                go(&view, &spec, cx);
+                cx.update(|_, cx| {
+                    let route = view.read(cx).route();
+                    let app = definition(route.workspace);
+                    assert_eq!(format!("{}/{}", app.label, route.page), spec);
+                    let (_, page) = app.pages.iter().find(|(id, _)| *id == route.page).unwrap();
+                    for name in [app.label, *page] {
+                        let resolved = crate::language::ui(name).resolve(cx);
+                        assert_eq!(resolved.as_str() == name, language == 0, "{name}: {resolved}");
+                    }
+                });
+            }
         }
         cx.update(|_, cx| assert_eq!(view.read(cx).mounted.len(), REGISTRY.len(), "every mini app mounted"));
     }

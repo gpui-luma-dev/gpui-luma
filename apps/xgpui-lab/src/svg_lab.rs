@@ -9,11 +9,11 @@ mod screens;
 mod palette;
 pub(crate) mod benchmarks;
 
+use crate::language::LabLabel as _;
 use std::{sync::Arc, time::Instant};
 use gpui::{AppContext, Context, Entity, RenderImage, SharedString, size};
 use xgpui_luma::{
     controls::{button::Button, slider::Slider, switch::Switch},
-    prelude::HasPresenter,
 };
 use xgpui_luma_look_radix::{self as radix, Look};
 use xgpui_svg::{SvgDocument, SvgStatus, SvgScheduler, SchedulerLimits, RasterPolicy, MIB};
@@ -304,7 +304,7 @@ impl SvgPage {
                 radix::Button::new(format!("svg-lab-{action:?}"))
                     .look(look.as_ref())
                     .outline()
-                    .label(label)
+                    .lab_label(label)
                     .on_activate(cx, move |this: &mut Self, cx| this.action(action, cx))
                     .spawn(cx),
             )
@@ -450,7 +450,7 @@ impl SvgPage {
         .map(|(action, label, on)| {
             let switch = radix::Switch::new(format!("svg-switch-{action:?}"))
                 .look(&look)
-                .label(label)
+                .lab_label(label)
                 .checked(on)
                 .on_value_changed(cx, move |this: &mut Self, on, cx| {
                     if this.switch_value(action) != on {

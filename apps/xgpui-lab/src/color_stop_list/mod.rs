@@ -256,7 +256,7 @@ impl ColorStopList {
                     .content_only()
                     .radius(radix::Radius::Medium)
                     .spawn(cx)
-                    .tooltip(Tooltip::new(tip), cx);
+                    .tooltip(Tooltip::new(crate::language::ui(tip)), cx);
                 subscriptions.push(cx.subscribe(&button, move |this, _, event: &ButtonEvent, cx| {
                     if matches!(event, ButtonEvent::Activate) {
                         action(this, cx);

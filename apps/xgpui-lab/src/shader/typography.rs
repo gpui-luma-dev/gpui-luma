@@ -1,5 +1,6 @@
 //! Shared native/browser acceptance demo for issue #28's static and motion milestones,
 //! laid out with `LabScreen` (see `docs/mockups/typography-mockup.html`).
+use crate::language::LabLabel as _;
 use gpui::{prelude::*, *};
 use lucide_svg_static::Icon;
 use std::{
@@ -12,7 +13,6 @@ use std::{
 use xgpui_luma::{
     controls::{button::Button, slider::Slider, switch::Switch, textfield::TextField},
     focus::LumaFocusScopeExt,
-    prelude::HasPresenter,
     theme::ThemeMode,
 };
 use xgpui_luma_look_radix::{self as radix, Look};
@@ -143,7 +143,7 @@ impl TypographyDemo {
                 radix::Button::new(id)
                     .look(look.as_ref())
                     .outline()
-                    .label(label)
+                    .lab_label(label)
                     .on_activate(cx, move |this: &mut Self, cx| this.request_presentation(mode, cx))
                     .spawn(cx)
             })
@@ -157,7 +157,7 @@ impl TypographyDemo {
                     let button = radix::Button::new(format!("typography-motion-{mode:?}"))
                         .look(look.as_ref())
                         .outline()
-                        .label(format!("{mode:?}"))
+                        .lab_label(format!("{mode:?}"))
                         .on_activate(cx, move |this: &mut Self, cx| this.action(Action::Motion(mode), cx))
                         .spawn(cx);
                     (mode, button)
@@ -500,7 +500,7 @@ impl TypographyDemo {
         };
         let width = if self.narrow { "320 px" } else { "Fluid width" };
         let badge = |label: String, positive: bool| {
-            radix::Badge::new(&self.look, label).variant(if positive {
+            radix::Badge::new(&self.look, crate::language::ui(label)).variant(if positive {
                 radix::BadgeVariant::Soft
             } else {
                 radix::BadgeVariant::Outline
@@ -599,7 +599,7 @@ impl TypographyDemo {
                 let button = radix::Button::new(format!("typography-{action:?}"))
                     .look(look.as_ref())
                     .outline()
-                    .label("…")
+                    .lab_label("…")
                     .on_activate(cx, move |this: &mut Self, cx| this.action(action, cx))
                     .spawn(cx);
                 (action, String::new(), button)
@@ -642,7 +642,7 @@ impl TypographyDemo {
             .map(|(action, label)| {
                 let switch = radix::Switch::new(format!("typography-{action:?}"))
                     .look(look.as_ref())
-                    .label(label)
+                    .lab_label(label)
                     .checked(false)
                     .on_value_changed(cx, move |this: &mut Self, on, cx| {
                         match action {
@@ -771,7 +771,7 @@ impl TypographyDemo {
             };
             if *previous != label {
                 *previous = label.clone();
-                button.update(cx, |button, cx| button.set_label(label, cx));
+                button.update(cx, |button, cx| button.set_label(crate::language::ui(label), cx));
             }
         }
     }

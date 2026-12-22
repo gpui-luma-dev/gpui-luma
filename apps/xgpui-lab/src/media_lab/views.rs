@@ -33,7 +33,10 @@ impl Render for MediaPage {
             window.request_animation_frame();
         }
         if self.requires_sdr(cx) && window.color_status().effective() != gpui::WindowColorMode::Default {
-            return div().p_4().child("Preparing SDR presentation for media blur…").into_any_element();
+            return div()
+                .p_4()
+                .child(crate::language::display("Preparing SDR presentation for media blur…"))
+                .into_any_element();
         }
         let video = self.active_tab == "Video Frames";
         if !video {

@@ -3,6 +3,7 @@
 //! wipe on the photo to compare them; pinch or scroll to zoom, drag to pan, click to inspect a
 //! pixel. Adapted from
 //! `xgpui-ext-lab`'s color lab (`chromaticity/flowers.rs`); its verification checks stay there.
+use crate::language::LabLabel as _;
 use std::{
     cell::Cell,
     rc::Rc,
@@ -19,7 +20,7 @@ use gpui::{
     fill, outline, point, prelude::*, px, rgb, size,
 };
 use lucide_svg_static::Icon;
-use xgpui_luma::{controls::button::Button, prelude::HasPresenter as _};
+use xgpui_luma::{controls::button::Button};
 use xgpui_luma_look_radix::{self as radix, Look};
 use xgpui_media::{LoadStatus, MediaImage};
 
@@ -185,7 +186,7 @@ impl FlowersLab {
             reset: radix::Button::new("flowers-reset-view")
                 .look(&look)
                 .outline()
-                .label("Reset view")
+                .lab_label("Reset view")
                 .on_activate(cx, |lab: &mut Self, cx| {
                     lab.reset_view();
                     cx.notify();

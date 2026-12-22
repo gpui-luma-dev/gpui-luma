@@ -1,10 +1,10 @@
 //! Upstream silk-ribbon composition, with retained Luma controls.
+use crate::language::LabLabel as _;
 use crate::theme::ColorVizLookExt as _;
 use gpui::{prelude::*, *};
 use std::{sync::Arc, time::Instant, rc::Rc, cell::RefCell};
 use xgpui_luma::{
     controls::{button::Button, slider::Slider, switch::Switch},
-    prelude::HasPresenter,
 };
 use xgpui_luma_look_radix::{self as radix, Look};
 use crate::{
@@ -104,7 +104,7 @@ impl PastelWaves {
             .map(|(i, label)| {
                 radix::Button::new(format!("waves-{i}"))
                     .look(&look)
-                    .label(label)
+                    .lab_label(label)
                     .on_activate(cx, move |this: &mut Self, cx| {
                         match i {
                             0 => {
@@ -164,7 +164,7 @@ impl PastelWaves {
             .map(|(i, (label, checked))| {
                 radix::Switch::new(format!("waves-switch-{i}"))
                     .look(&look)
-                    .label(label)
+                    .lab_label(label)
                     .checked(checked)
                     .on_value_changed(cx, move |this: &mut Self, on, cx| {
                         if i == 0 {
@@ -286,7 +286,7 @@ impl Render for PastelWaves {
         let play_label = if self.playing { "Pause" } else { "Animate" };
         if self.play_label != play_label {
             self.play_label = play_label;
-            self.buttons[0].update(cx, |button, cx| button.set_label(play_label, cx));
+            self.buttons[0].update(cx, |button, cx| button.set_label(crate::language::ui(play_label), cx));
         }
         self.phase_number.observe(self.phase, cx);
         for (switch, on) in self.switches.iter().zip([self.playing, self.grain]) {
@@ -316,7 +316,7 @@ impl Render for PastelWaves {
                 .items_center()
                 .justify_center()
                 .text_color(self.look.chrome().muted_text)
-                .child("Preparing renderer…")
+                .child(crate::language::display("Preparing renderer…"))
                 .into_any_element()
         };
         let visual = div().relative().w_full().aspect_ratio(16. / 9.).flex_shrink_0().overflow_hidden().child(surface);

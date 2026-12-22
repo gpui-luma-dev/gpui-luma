@@ -312,7 +312,7 @@ impl L10nLab {
                     .justify_between()
                     .text_size(px(11.))
                     .text_color(rgb(PANEL_MUTED))
-                    .child(format!("{tag} · {}", locale.name))
+                    .child(crate::language::display(format!("{tag} · {}", locale.name)))
                     .child(match problems.len() {
                         0 => "no problems".to_owned(),
                         1 => "1 problem".to_owned(),

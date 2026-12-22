@@ -1,7 +1,7 @@
 //! LabScreen layouts for the retained analytic, coverage, WGSL and instancing examples.
+use crate::language::LabLabel as _;
 use super::{Action, Parameter, ShaderPage};
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
-use xgpui_luma::prelude::HasPresenter;
 use xgpui_luma_look_radix as radix;
 use crate::theme::ColorVizLookExt;
 use crate::screen::{
@@ -84,7 +84,7 @@ impl ShaderPage {
         .map(|(action, label)| {
             let switch = radix::Switch::new(format!("shader-switch-{action:?}"))
                 .look(&look)
-                .label(label)
+                .lab_label(label)
                 .checked(false)
                 .on_value_changed(cx, move |this: &mut Self, on, cx| {
                     match action {

@@ -1,7 +1,7 @@
+use crate::language::LabLabel as _;
 use std::{sync::Arc, rc::Rc, cell::Cell};
 use gpui::{prelude::*, *};
 use xgpui_luma_look_radix::{self as radix, Look};
-use xgpui_luma::prelude::HasPresenter;
 use xgpui_luma::controls::{slider::Slider, textfield::TextField, switch::Switch, button::Button};
 use xgpui_color::GamutMapping;
 use xgpui_luma_color::color_slider::{
@@ -192,7 +192,7 @@ impl ChromaticityLab {
                     .radius(radix::Radius::Full)
                     .size(radix::ButtonSize::One)
                     .outline()
-                    .label(*label)
+                    .lab_label(*label)
                     .on_activate(cx, move |this: &mut Self, cx| {
                         this.set_rgb(model::PATCHES[index].1, cx);
                     })
@@ -203,7 +203,7 @@ impl ChromaticityLab {
             radix::Switch::new("chroma-hatching")
                 .look(&look)
                 .size(radix::SwitchSize::One)
-                .label("Hatching")
+                .lab_label("Hatching")
                 .checked(true)
                 .on_value_changed(cx, |this: &mut Self, value, cx| {
                     this.hatch = value;
@@ -213,7 +213,7 @@ impl ChromaticityLab {
             radix::Switch::new("chroma-uv")
                 .look(&look)
                 .size(radix::SwitchSize::One)
-                .label("u′v′")
+                .lab_label("u′v′")
                 .checked(false)
                 .on_value_changed(cx, |this: &mut Self, value, cx| {
                     this.uv = value;
@@ -305,7 +305,10 @@ impl ChromaticityLab {
         let programs = match &self.shaders {
             Ok(programs) => programs.clone(),
             Err(error) => {
-                return div().p_4().child(format!("Chromaticity shader unavailable: {error}")).into_any_element();
+                return div()
+                    .p_4()
+                    .child(crate::language::display(format!("Chromaticity shader unavailable: {error}")))
+                    .into_any_element();
             }
         };
         let selected = model::source_xy(model::SPACES[self.source], self.rgb);
@@ -514,11 +517,12 @@ impl ChromaticityLab {
         } else {
             ["IEC 61966-2-1", "P3 · D65", "γ 2.2", "ITU-R BT.2020"][index]
         };
-        let badge = radix::Badge::new(&self.look, if inside { "In" } else { "Out" }).variant(if inside {
-            radix::BadgeVariant::Soft
-        } else {
-            radix::BadgeVariant::Outline
-        });
+        let badge =
+            radix::Badge::new(&self.look, crate::language::ui(if inside { "In" } else { "Out" })).variant(if inside {
+                radix::BadgeVariant::Soft
+            } else {
+                radix::BadgeVariant::Outline
+            });
         card.when_some(model::preview(self.source, self.rgb, index, GamutMapping::Clip).ok(), |card, color| {
             card.swatch_color(swatch(color))
         })

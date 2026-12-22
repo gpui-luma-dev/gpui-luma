@@ -1,8 +1,8 @@
 //! The Radix controls and the `LabScreen` around the graph.
+use crate::language::LabLabel as _;
 use gpui::{Context, Entity, IntoElement, div, prelude::*, px};
 use lucide_svg_static::Icon;
 use xgpui_luma::controls::{button::Button, slider::Slider, switch::Switch};
-use xgpui_luma::prelude::HasPresenter as _;
 use xgpui_luma_look_radix::{self as radix, Badge, BadgeVariant, Look};
 
 use super::{FIT_TOLERANCE, TRACE_MAX, TRACE_STEPS, ZetaLab, fit_status, zeta::Trace};
@@ -76,7 +76,7 @@ impl Controls {
                 radix::Button::new(format!("zeta-stage-{index}"))
                     .look(look)
                     .outline()
-                    .label(*label)
+                    .lab_label(*label)
                     .on_activate(cx, move |lab: &mut ZetaLab, cx| {
                         lab.pause_at(STAGES[index].1);
                         cx.notify();
@@ -142,7 +142,7 @@ impl Controls {
         let mut switch = |id: &str, label: &str, on: bool, set: fn(&mut ZetaLab, bool)| {
             radix::Switch::new(format!("zeta-{id}"))
                 .look(look)
-                .label(label)
+                .lab_label(label)
                 .checked(on)
                 .on_value_changed(cx, move |lab: &mut ZetaLab, on, cx| {
                     set(lab, on);
@@ -195,7 +195,7 @@ impl ZetaLab {
         };
         if self.controls.play_label != label {
             self.controls.play_label = label;
-            self.controls.play.update(cx, |button, cx| button.set_label(label, cx));
+            self.controls.play.update(cx, |button, cx| button.set_label(crate::language::ui(label), cx));
         }
         if (self.synced_phase - self.phase).abs() > 1e-9 {
             self.synced_phase = self.phase;
@@ -284,7 +284,7 @@ impl ZetaLab {
                     .icon(Icon::Gauge)
                     .subtitle("Béziers fit to the samples")
                     .badge(
-                        Badge::new(look, fit_status(trace))
+                        Badge::new(look, crate::language::ui(fit_status(trace)))
                             .variant(if met { BadgeVariant::Soft } else { BadgeVariant::Outline }),
                     )
                     .values([
@@ -374,7 +374,7 @@ fn button(look: &Look, cx: &mut Context<ZetaLab>, id: &str, label: &str, action:
     radix::Button::new(format!("zeta-{id}"))
         .look(look)
         .outline()
-        .label(label)
+        .lab_label(label)
         .on_activate(cx, move |lab: &mut ZetaLab, cx| {
             action(lab);
             cx.notify();

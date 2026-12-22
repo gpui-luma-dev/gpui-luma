@@ -118,7 +118,7 @@ fn graph(
     let raster = PanelShell::new("Raster time by zoom")
         .subtitle("Median of five samples on a logarithmic axis, one chart per artwork or merged. Bars stop growing where the budget caps the output. Hover a bar for its whole zoom group.")
         .child(svg_chart::legend(look, budgets))
-        .action(div().flex().items_center().gap_2().child("View").child(view))
+        .action(div().flex().items_center().gap_2().child(crate::language::display("View")).child(view))
         .child(svg_chart::raster(look, cases, artworks, budgets, merged));
     let output = PanelShell::new("Output size")
         .subtitle("Megapixels rendered at each zoom, averaged over the artwork. Red points are capped.")
@@ -226,12 +226,22 @@ impl Page {
             )
             .control(labeled_control(
                 &look,
-                div().flex().items_center().gap_2().child("Budget").child(self.svg_budget_choice.clone()),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(crate::language::display("Budget"))
+                    .child(self.svg_budget_choice.clone()),
             ))
             .control(self.svg_baseline_toggle.clone())
             .control(labeled_control(
                 &look,
-                div().flex().items_center().gap_2().child("Zoom").child(self.svg_zoom_choice.clone()),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(crate::language::display("Zoom"))
+                    .child(self.svg_zoom_choice.clone()),
             ))
             .control(build)
             .action(self.buttons[0].clone())

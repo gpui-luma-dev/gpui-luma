@@ -52,7 +52,7 @@ pub(super) fn status_badge(look: &Look, label: impl Into<SharedString>, status: 
         Some((text, outline)) => (color(text), color(outline)),
         None => (chrome.muted_text, chrome.border),
     };
-    radix::Badge::new(look, label)
+    radix::Badge::new(look, crate::language::ui(label))
         .variant(BadgeVariant::Soft)
         .pill()
         .into_element()

@@ -141,22 +141,22 @@ pub(crate) fn build<M: 'static>(look: &Look, cx: &mut Context<M>) -> Table<Row> 
                 .when(image.is_some(), |cell| cell.bg(gpui::rgb(THUMBNAIL_PAPER)))
                 .when_some(image, |cell, image| cell.child(img(image).size_full().object_fit(ObjectFit::Contain)))
         })
-        .column_fill("Artwork", |r| if r.first { r.name.clone() } else { String::new() })
-        .column_fixed("Zoom", 64., |r| number(&r.zoom))
-        .column_fixed("Budget", 80., |r| number(&r.budget))
-        .column_fixed("Output px", 110., |r| number(&r.output))
-        .column_fixed("Capped", 80., move |r| {
+        .column_fill(crate::language::ui("Artwork"), |r| if r.first { r.name.clone() } else { String::new() })
+        .column_fixed(crate::language::ui("Zoom"), 64., |r| number(&r.zoom))
+        .column_fixed(crate::language::ui("Budget"), 80., |r| number(&r.budget))
+        .column_fixed(crate::language::ui("Output px"), 110., |r| number(&r.output))
+        .column_fixed(crate::language::ui("Capped"), 80., move |r| {
             div().w_full().flex().justify_center().map(|cell| match r.capped.as_str() {
-                "yes" => cell.text_color(capped).child("yes"),
-                other => cell.opacity(0.55).child(other.to_owned()),
+                "yes" => cell.text_color(capped).child(crate::language::display("yes")),
+                other => cell.opacity(0.55).child(crate::language::display(other.to_owned())),
             })
         })
-        .column_fixed("Parse ms", 84., |r| number(&r.parse))
-        .column_fixed("Raster ms", 90., |r| number(&r.raster))
-        .column_fixed("Max ms", 80., |r| number(&r.max))
-        .column_fixed("ms/Mpx", 76., |r| number(&r.cost))
-        .column_fixed("RSS MiB", 80., |r| number(&r.memory))
-        .column_fixed("Status", 96., move |r| {
+        .column_fixed(crate::language::ui("Parse ms"), 84., |r| number(&r.parse))
+        .column_fixed(crate::language::ui("Raster ms"), 90., |r| number(&r.raster))
+        .column_fixed(crate::language::ui("Max ms"), 80., |r| number(&r.max))
+        .column_fixed(crate::language::ui("ms/Mpx"), 76., |r| number(&r.cost))
+        .column_fixed(crate::language::ui("RSS MiB"), 80., |r| number(&r.memory))
+        .column_fixed(crate::language::ui("Status"), 96., move |r| {
             let status = match r.outcome.as_str() {
                 "done" => Some(Status::Done),
                 "running" => Some(Status::Running),
@@ -165,7 +165,7 @@ pub(crate) fn build<M: 'static>(look: &Look, cx: &mut Context<M>) -> Table<Row> 
             };
             div().w_full().flex().justify_center().map(|cell| match status {
                 Some(status) => cell.child(status_badge(&status_look, r.outcome.clone(), status)),
-                None => cell.opacity(0.55).child(r.outcome.clone()),
+                None => cell.opacity(0.55).child(crate::language::display(r.outcome.clone())),
             })
         })
         .finish()

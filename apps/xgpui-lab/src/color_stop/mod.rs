@@ -156,7 +156,7 @@ impl ColorStop {
                 .size(radix::ButtonSize::One)
                 .radius(radix::Radius::Medium)
                 .spawn(cx)
-                .tooltip(Tooltip::new("Remove color"), cx);
+                .tooltip(Tooltip::new(crate::language::ui("Remove color")), cx);
             subscriptions.push(cx.subscribe(&button, |_, _, event: &ButtonEvent, cx| {
                 if matches!(event, ButtonEvent::Activate) {
                     cx.emit(ColorStopEvent::RemoveRequested);

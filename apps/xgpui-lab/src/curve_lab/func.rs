@@ -1,6 +1,7 @@
 //! Functions & Easing: a draggable tone curve (monotone, linear or clamped Bézier) with its baked
 //! LUT (clamped, or unclamped with held or linearly extrapolated ends), and animated CSS easing
 //! functions. Ported from `xgpui-ext-lab`'s curve lab (`func.rs`).
+use crate::language::LabLabel as _;
 use std::{sync::Arc, time::Instant};
 
 use gpui::{
@@ -14,7 +15,6 @@ use xgpui_curve::{
     gpui_paint,
 };
 use xgpui_luma::controls::{button::Button, switch::Switch};
-use xgpui_luma::prelude::HasPresenter as _;
 use xgpui_luma_look_radix::{self as radix, Look};
 
 use super::{
@@ -263,7 +263,7 @@ impl Controls {
         );
         let animate = radix::Switch::new("functions-animate")
             .look(look)
-            .label("Animate easing")
+            .lab_label("Animate easing")
             .checked(true)
             .on_value_changed(cx, |lab: &mut FunctionsLab, on, cx| {
                 lab.animate = on;
@@ -275,7 +275,7 @@ impl Controls {
             radix::Button::new(format!("functions-{id}"))
                 .look(look)
                 .outline()
-                .label(label)
+                .lab_label(label)
                 .on_activate(cx, move |lab: &mut FunctionsLab, cx| {
                     action(lab);
                     cx.notify();

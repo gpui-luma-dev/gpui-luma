@@ -1,6 +1,7 @@
 //! Mesh Brush Editor: an xgpui-shader Hermite mesh brush, edited on the brush itself. Drag points, the
 //! selected point's tangent handles, or a curved patch edge; every edit stops at the brush's
 //! distortion limit, shown by a meter. The same brush then fills text, a border and a panel.
+use crate::language::LabLabel as _;
 use super::*;
 use crate::lab_controls::{Choice, labels};
 use crate::screen::Number;
@@ -125,7 +126,7 @@ impl MeshPane {
         let reset = radix::Button::new("hermite-reset")
             .look(look.as_ref())
             .outline()
-            .label("Reset point")
+            .lab_label("Reset point")
             .on_activate(cx, |this: &mut Self, cx| {
                 this.editor.reset_selected();
                 this.sync(cx);
@@ -402,7 +403,7 @@ impl Render for MeshPane {
                         TextRole::Title
                             .apply(&self.look, painted().w_full().text_brush(brush.clone()))
                             .text_size(px(48.))
-                            .child("Hermite mesh brush"),
+                            .child(crate::language::display("Hermite mesh brush")),
                     )
                     .child(
                         div()
