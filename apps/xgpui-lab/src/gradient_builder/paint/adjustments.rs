@@ -2,7 +2,7 @@ use xgpui_color::RgbSpace;
 use gpui::RenderImage;
 use xgpui_luma::color::ColorValue;
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub struct ImageAdjustments {
     pub saturation: f32,
     pub vibrance: f32,

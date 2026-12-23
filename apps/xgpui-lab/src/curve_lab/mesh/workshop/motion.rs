@@ -177,7 +177,7 @@ impl Playback {
         snapshot
     }
 
-    pub(super) fn toolbar(&self, look: &Look, wires: &Switch) -> Div {
+    pub(super) fn toolbar(&self, look: &Look, wires: &Switch, saturation: Div) -> Div {
         control_row()
             .justify_between()
             .gap_2()
@@ -187,6 +187,7 @@ impl Playback {
                     .child(labeled_control(look, self.speed.clone().into_element()))
                     .child(labeled_control(look, self.drift.clone().into_element())),
             )
+            .child(saturation)
             .child(control_row().gap_3().child(self.reverse.clone()).child(self.hue.clone()).child(wires.clone()))
     }
 }

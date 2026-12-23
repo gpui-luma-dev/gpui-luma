@@ -75,6 +75,17 @@ pub(super) enum MeshAspectRatioPreset {
 }
 
 impl MeshAspectRatioPreset {
+    /// Fit inside the available artwork area, after the caller accounts for its UI.
+    pub(super) fn fit_within(self, available: Size<Pixels>) -> Size<Pixels> {
+        let width = available.width.max(px(0.));
+        let height = available.height.max(px(0.));
+        match self.ratio() {
+            None => size(width, height),
+            Some(ratio) if width > height * ratio => size(height * ratio, height),
+            Some(ratio) => size(width, width / ratio),
+        }
+    }
+
     pub(super) fn ratio(self) -> Option<f32> {
         match self {
             Self::Fill => None,
@@ -345,35 +356,13 @@ pub(super) fn default_mesh_points(preset: MeshGridPreset) -> Vec<ControlPoint> {
 }
 
 pub(super) fn fit_aspect_ratio(container: Size<Pixels>, aspect_preset: MeshAspectRatioPreset) -> Size<Pixels> {
-    let container_width = container.width.as_f32().max(0.0);
-    let container_height = container.height.as_f32().max(0.0);
-    if container_width <= 0.0 || container_height <= 0.0 {
-        return size(px(0.0), px(0.0));
-    }
-
-    let Some(ratio) = aspect_preset.ratio() else {
-        let fill_margin = (MESH_ASPECT_INSET - MESH_HANDLE_SIZE * 0.5).max(0.0);
-        return size(
-            px((container_width - MESH_HANDLE_SIZE - fill_margin * 2.0).max(0.0)),
-            px((container_height - MESH_HANDLE_SIZE - fill_margin * 2.0).max(0.0)),
-        );
-    };
-    if ratio <= f32::EPSILON {
-        return size(px(0.0), px(0.0));
-    }
-
-    let inset_width = (container_width - MESH_ASPECT_INSET * 2.0).max(0.0);
-    let inset_height = (container_height - MESH_ASPECT_INSET * 2.0).max(0.0);
-    if inset_width <= 0.0 || inset_height <= 0.0 {
-        return size(px(0.0), px(0.0));
-    }
-
-    let container_ratio = inset_width / inset_height.max(f32::EPSILON);
-    if container_ratio > ratio {
-        size(px(inset_height * ratio), px(inset_height))
+    let inset = if aspect_preset == MeshAspectRatioPreset::Fill {
+        MESH_ASPECT_INSET.max(MESH_HANDLE_SIZE * 0.5)
     } else {
-        size(px(inset_width), px(inset_width / ratio))
-    }
+        MESH_ASPECT_INSET
+    };
+    let available = size(container.width - px(2. * inset), container.height - px(2. * inset));
+    aspect_preset.fit_within(available)
 }
 
 pub(super) fn default_mesh_background() -> ColorValue {

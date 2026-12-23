@@ -70,7 +70,7 @@ impl GradientBuilder {
             frame_size,
             // Painted by GPUI behind the mesh: always sRGB.
             encode(self.render_background(), OutputSpace::Srgb),
-            self.mesh_controls_visible,
+            self.mesh_guides(),
             mesh_p3_active,
         ))
     }
@@ -79,11 +79,32 @@ impl GradientBuilder {
 impl Render for GradientBuilder {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let now = Instant::now();
-        // Before any preview work: the raster output (and its cache key) depends on it.
+        // The raster output (and its cache key) depends on the display.
         let wide = super::p3::available(window);
-        if self.wide_output_available != wide {
-            self.wide_output_available = wide;
-            let _ = self.ensure_preview_image_cache(self.preview_size, cx);
+        let mut refresh_image = self.wide_output_available != wide;
+        self.wide_output_available = wide;
+        // Size shader projections and CPU images before the first frame of a preview or resize.
+        // Keep the editor's measured container and aspect setting intact under the overlay.
+        let frame = if self.preview_open() {
+            let available = crate::gradient_builder::preview::preview_size(window.viewport_size());
+            if self.selected_tab == BuilderTab::Freeform {
+                self.mesh_aspect_ratio_preset.fit_within(available)
+            } else {
+                available
+            }
+        } else {
+            fit_aspect_ratio(self.mesh_preview_container_size, self.mesh_aspect_ratio_preset)
+        };
+        if self.preview_size != frame
+            || (self.selected_tab != BuilderTab::Gradients
+                && self.preview_image_cache.is_none()
+                && self.uses_render_preview(cx))
+        {
+            self.preview_size = frame;
+            refresh_image = true;
+        }
+        if self.selected_tab != BuilderTab::Gradients {
+            self.sync_point_editor(window, cx);
         }
         // Mesh points have many writers; reconcile their list before children render.
         self.sync_point_list(cx);
@@ -94,8 +115,17 @@ impl Render for GradientBuilder {
             let elapsed = now.duration_since(self.angle_last_frame).as_secs_f32().min(0.1);
             self.rotation_deg = (self.rotation_deg + elapsed * self.angle_speed).rem_euclid(360.0);
             self.rotation_slider.update(cx, |slider, cx| slider.set_value(self.rotation_deg, cx));
-            let _ = self.ensure_preview_image_cache(self.preview_size, cx);
+            refresh_image = true;
             window.request_animation_frame();
+        }
+        if self.selected_tab == BuilderTab::Freeform && self.freeform_page.playback.running() {
+            self.freeform_page.playback.tick(now);
+            self.preview_image_cache = None;
+            refresh_image = true;
+            window.request_animation_frame();
+        }
+        if refresh_image {
+            let _ = self.ensure_preview_image_cache(self.preview_size, cx);
         }
         self.angle_last_frame = now;
         let mesh_animating = self.mesh_palette_animation && self.selected_tab == BuilderTab::Mesh;
@@ -108,17 +138,6 @@ impl Render for GradientBuilder {
             window.request_animation_frame();
         }
         self.mesh_palette_last_frame = now;
-        if self.spread_animation && self.selected_tab == BuilderTab::Freeform {
-            let elapsed = now.duration_since(self.spread_last_frame).as_secs_f32().min(0.1);
-            self.spread_phase = (self.spread_phase + elapsed * std::f32::consts::TAU * self.spread_speed)
-                .rem_euclid(std::f32::consts::TAU);
-            self.spread_percent = super::freeform::animated_spread(self.spread_phase);
-            self.spread_slider.update(cx, |slider, cx| slider.set_value(self.spread_percent, cx));
-            self.preview_image_cache = None;
-            let _ = self.ensure_preview_image_cache(self.preview_size, cx);
-            window.request_animation_frame();
-        }
-        self.spread_last_frame = now;
         let chrome = self.look.chrome();
         let rotation_deg = self.rotation_deg;
         // Saturation/Vibrance are applied to the colors, so every renderer
@@ -148,6 +167,10 @@ impl Render for GradientBuilder {
             } else {
                 None
             };
+        // Unsupported brush configurations show a notice in the editor. In Preview,
+        // draw the gradient with the native path instead of enlarging that notice.
+        let shader_preview = shader_preview.filter(|material| !self.linear.preview || material.is_ok());
+        let native_preview = !p3_active && !preview_uses_render_image && shader_preview.is_none();
         let allow_native_two_stop = self.gradient_type == GradientType::Linear
             && stops.len() == 2
             && self.effective_preview_renderer() == PreviewRenderer::Quads;
@@ -166,13 +189,12 @@ impl Render for GradientBuilder {
         if self.selected_tab == BuilderTab::Gradients {
             self.record_engine_stats();
         }
-        let performance_overlay = self.engine_overlay();
+
         let native_label = format!("Native GPUI · {}", self.native_strategy(stops.len()));
         match self.selected_tab {
             BuilderTab::Gradients => {
-                let preview_builder = cx.entity();
                 let preview_container_builder = cx.entity();
-                let frame_size = fit_aspect_ratio(self.mesh_preview_container_size, self.mesh_aspect_ratio_preset);
+                let frame_size = self.preview_size;
                 let preview_surface = div()
                     .id("color-viz-gradient-preview")
                     .debug_selector(|| "gradient-preview".into())
@@ -181,19 +203,12 @@ impl Render for GradientBuilder {
                     .h(frame_size.height)
                     .rounded_lg()
                     .overflow_hidden()
-                    .on_prepaint(move |bounds, window, cx| {
-                        preview_builder.update(cx, |this, cx| {
-                            if this.handle_preview_bounds(bounds, cx) {
-                                window.refresh();
-                            }
-                        });
-                    })
                     .when_some(preview_image, |this, image| {
                         this.child(img(ImageSource::Render(image)).size_full().absolute().top_0().left_0())
                     })
                     .when_some(p3_preview, |this, preview| this.child(preview))
                     .when_some(shader_preview, |this, material| this.child(super::linear_shader::element(material)))
-                    .when(!p3_active && !preview_uses_render_image && !self.preview_renderer.is_shader(), |this| {
+                    .when(native_preview, |this| {
                         this.child({
                             let stops = stops.clone();
                             let gradient_type = self.gradient_type;
@@ -213,8 +228,13 @@ impl Render for GradientBuilder {
                             )
                             .size_full()
                         })
-                    })
-                    // Compare: native GPUI draws the left half over the chosen renderer.
+                    });
+                if self.linear.preview {
+                    let overlay = self.linear.preview_controls.overlay(preview_surface, &self.look, window, cx);
+                    return self.render_linear_page(overlay, window, cx);
+                }
+                // Compare: native GPUI draws the left half over the chosen renderer.
+                let preview_surface = preview_surface
                     .when(self.linear.split(), |this| {
                         let native_stops = stops.clone();
                         let gradient_type = self.gradient_type;
@@ -271,19 +291,22 @@ impl Render for GradientBuilder {
                                 .child(crate::language::display(native_label)),
                         )
                     })
-                    .child(
-                        div()
-                            .absolute()
-                            .top(px(8.))
-                            .right(px(8.))
-                            .px_2()
-                            .py_1()
-                            .rounded(px(4.))
-                            .bg(chrome.panel_background)
-                            .text_color(chrome.body_text)
-                            .text_size(px(11.))
-                            .child(performance_overlay),
-                    );
+                    .when(self.linear.split(), |surface| {
+                        surface.child(
+                            div()
+                                .absolute()
+                                .top(px(8.))
+                                .right(px(8.))
+                                .px_2()
+                                .py_1()
+                                .rounded(px(4.))
+                                .bg(chrome.panel_background)
+                                .text_color(chrome.body_text)
+                                .text_size(px(11.))
+                                .child(crate::language::display(self.linear.engine.label())),
+                        )
+                    });
+                let preview_surface = self.angle_gesture(preview_surface, cx);
                 let inset = px(super::linear_page::FRAME_INSET);
                 let preview = div()
                     .absolute()
@@ -304,31 +327,62 @@ impl Render for GradientBuilder {
                     .child(preview_surface);
                 let canvas =
                     div().relative().w_full().flex_1().debug_selector(|| "gradient-canvas".into()).child(preview);
-                return self.render_linear_page(canvas.into_any_element(), cx);
+                return self.render_linear_page(canvas.into_any_element(), window, cx);
             }
             BuilderTab::Mesh | BuilderTab::Freeform => {
                 let preview_container_builder = cx.entity();
                 let preview_frame_builder = cx.entity();
-                let frame_size = fit_aspect_ratio(self.mesh_preview_container_size, self.mesh_aspect_ratio_preset);
+                let frame_size = self.preview_size;
                 let handle_inset = px(MESH_HANDLE_SIZE * 0.5);
                 let work_area_size =
                     size(frame_size.width + px(MESH_HANDLE_SIZE), frame_size.height + px(MESH_HANDLE_SIZE));
                 // Built before the metrics sample so GPU/P3 prep counts as CPU prep time.
                 let canvas_surface = self.point_canvas_surface(frame_size, cx);
                 let (metrics, animating) = if self.selected_tab == BuilderTab::Freeform {
-                    (&mut self.freeform_metrics, self.spread_animation)
+                    (&mut self.freeform_metrics, self.freeform_page.playback.running())
                 } else {
                     (&mut self.mesh_metrics, mesh_animating)
                 };
                 metrics.sample(now, now.elapsed(), animating);
                 let mesh_page = self.selected_tab == BuilderTab::Mesh;
-                let mesh_hud = if mesh_page {
+                if mesh_page {
                     self.record_mesh_stats();
-                    self.mesh_overlay()
                 } else {
                     self.record_freeform_stats();
-                    self.freeform_overlay()
-                };
+                }
+                let artwork = div()
+                    .relative()
+                    .size_full()
+                    .overflow_hidden()
+                    .when_some(
+                        if canvas_surface.is_none() {
+                            self.cached_preview_image()
+                        } else {
+                            None
+                        },
+                        |surface, image| {
+                            surface.child(img(ImageSource::Render(image)).absolute().inset_0().size_full())
+                        },
+                    )
+                    .children(canvas_surface);
+                if self.point_editor().preview {
+                    let artwork = artwork.debug_selector(move || {
+                        if mesh_page {
+                            "mesh-preview-artwork".into()
+                        } else {
+                            "freeform-preview-artwork".into()
+                        }
+                    });
+                    let overlay = self
+                        .point_editor()
+                        .preview_controls
+                        .overlay_in_frame(artwork, frame_size, &self.look, window, cx);
+                    return if mesh_page {
+                        self.render_mesh_page(overlay, window, cx)
+                    } else {
+                        self.render_freeform_page(overlay, window, cx)
+                    };
+                }
                 // Compare: the CPU raster draws the left half over the chosen renderer.
                 let (cpu_half, half_selector, half_label) = if mesh_page {
                     (
@@ -348,7 +402,7 @@ impl Render for GradientBuilder {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| {
-                            this.deselect_freeform_point(cx);
+                            this.dismiss_point_popup(cx);
                         }),
                     )
                     .on_mouse_down(
@@ -370,17 +424,7 @@ impl Render for GradientBuilder {
                             .w(frame_size.width)
                             .h(frame_size.height)
                             .overflow_hidden()
-                            .when_some(
-                                if canvas_surface.is_some() {
-                                    None
-                                } else {
-                                    self.cached_preview_image()
-                                },
-                                |this, image| {
-                                    this.child(img(ImageSource::Render(image)).size_full().absolute().top_0().left_0())
-                                },
-                            )
-                            .when_some(canvas_surface, |this, surface| this.child(surface))
+                            .child(artwork)
                             .when_some(cpu_half, |this, (image, raster_ms)| {
                                 this.child(
                                     div()
@@ -425,32 +469,7 @@ impl Render for GradientBuilder {
                                         ))),
                                 )
                             })
-                            .child(
-                                div()
-                                    .absolute()
-                                    .top(px(8.))
-                                    .left(px(8.))
-                                    .px_2()
-                                    .py_1()
-                                    .rounded(px(4.))
-                                    .bg(chrome.panel_background)
-                                    .text_color(chrome.body_text)
-                                    .text_size(px(11.))
-                                    .child(mesh_hud),
-                            )
-                            // Show points sits on the gradient, top-right, inset past the corner
-                            // point's handle; presses on it don't reach the canvas below.
-                            .child(
-                                div()
-                                    .id("point-visibility-container")
-                                    .debug_selector(|| "point-visibility".into())
-                                    .absolute()
-                                    .top(px(8.))
-                                    .right(px(MESH_HANDLE_SIZE * 0.5 + 8.))
-                                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                    .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-                                    .child(self.visibility_button.clone()),
-                            )
+                            .when_some(self.point_picker(window, cx), |surface, picker| surface.child(picker))
                             .child(
                                 canvas(|bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal), {
                                     let builder = cx.entity();
@@ -488,7 +507,7 @@ impl Render for GradientBuilder {
                                 .inset_0(),
                             ),
                     )
-                    .when(self.points_visible(), |this| {
+                    .when(self.points_visible() && !self.freeform_page.playback.running(), |this| {
                         this.child(
                             div()
                                 .absolute()
@@ -541,9 +560,9 @@ impl Render for GradientBuilder {
                     .child(preview)
                     .into_any_element();
                 if mesh_page {
-                    self.render_mesh_page(canvas, cx)
+                    self.render_mesh_page(canvas, window, cx)
                 } else {
-                    self.render_freeform_page(canvas, cx)
+                    self.render_freeform_page(canvas, window, cx)
                 }
             }
         }
@@ -567,6 +586,7 @@ fn render_mesh_handle(
 
     div()
         .id(format!("color-viz-mesh-handle-{point_index}"))
+        .debug_selector(move || format!("mesh-handle-{point_index}"))
         .absolute()
         .left(relative(point.u))
         .top(relative(point.v))
@@ -601,9 +621,10 @@ fn render_mesh_handle(
                 .child((point_index + 1).to_string()),
         })
         .cursor_pointer()
-        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+        .on_mouse_down(MouseButton::Left, move |event, _, cx| {
             cx.stop_propagation();
             drag_builder.update(cx, |this, cx| {
+                this.point_editor_mut().press = Some(event.position);
                 this.begin_mesh_drag(point_index, cx);
             });
         })
@@ -618,10 +639,9 @@ fn render_mesh_handle(
             }
             cx.stop_propagation();
             builder.update(cx, |this, cx| {
-                this.selected_point = Some(point_index);
-                this.sync_point_spread(cx);
-                this.mesh_color_target = MeshColorTarget::Point(point_index);
-                cx.notify();
+                if this.point_editor_mut().press.take().is_some() {
+                    this.edit_point(point_index, cx);
+                }
             });
         })
 }

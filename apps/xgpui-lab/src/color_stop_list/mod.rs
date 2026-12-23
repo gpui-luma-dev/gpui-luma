@@ -20,8 +20,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, AnyView, App, AppContext, Context, Entity, EventEmitter, IntoElement, SharedString, Subscription,
-    Window, div, prelude::*,
+    AnyView, App, AppContext, Context, Entity, EventEmitter, IntoElement, SharedString, Subscription, Window, div,
+    prelude::*,
 };
 use lucide_svg_static::Icon as LucideIcon;
 use xgpui_luma::color::ColorValue;
@@ -309,6 +309,15 @@ impl ColorStopList {
 
     // ---- Host API (never emits) ------------------------------------------
     // Screens adopt these as they migrate to the list (#131); until then only tests call them.
+
+    /// Hosts may present the held row on its own while the list is off screen.
+    pub fn held_editor(&self) -> Option<Entity<ColorStop>> {
+        self.rows.get(&self.open_editor?).map(|row| row.control.clone())
+    }
+
+    pub fn header_buttons(&self) -> impl Iterator<Item = Entity<Button>> + '_ {
+        [&self.header.reverse, &self.header.distribute, &self.header.add].into_iter().flatten().cloned()
+    }
 
     pub fn stops(&self) -> &[StopData] {
         self.model.stops()
@@ -655,11 +664,7 @@ impl Render for ColorStopList {
             .build(&StopRowsTemplate::new(&self.look), window, cx)
             .w_full()
             .into_any_element();
-        let actions: Vec<AnyElement> = [&self.header.reverse, &self.header.distribute, &self.header.add]
-            .into_iter()
-            .flatten()
-            .map(|button| button.clone().into_any_element())
-            .collect();
+        let actions = self.header_buttons().map(IntoElement::into_any_element).collect();
         let model = ColorStopListRenderModel {
             id: &self.id,
             look: &self.look,

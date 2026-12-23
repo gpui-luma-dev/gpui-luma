@@ -30,11 +30,9 @@ impl Renderer {
 pub(in super::super) fn renderer_items() -> Vec<xgpui_luma::controls::selector::SelectorItem> {
     use xgpui_luma::controls::selector::SelectorItem;
     vec![
-        SelectorItem::new("cpu").label(crate::language::ui("CPU")),
+        SelectorItem::new("cpu").label(crate::language::ui("CPU raster")),
         SelectorItem::new("wgpu").label(crate::language::ui("wgpu interop")),
-        SelectorItem::new("metal")
-            .label(crate::language::ui("Metal (macOS)"))
-            .enabled(cfg!(target_os = "macos")),
+        SelectorItem::new("metal").label(crate::language::ui("Metal")).enabled(cfg!(target_os = "macos")),
     ]
 }
 #[derive(Default)]

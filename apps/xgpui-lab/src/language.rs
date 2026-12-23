@@ -193,7 +193,9 @@ mod tests {
         app.update(|cx| {
             install_messages(cx).unwrap();
             let captions = [
-                ("Lab Explorer", "مستكشف المختبر"),
+                ("Introduction", "مقدمة"),
+                ("XGPUI Lab Explorer", "مستكشف مختبر XGPUI"),
+                ("XGPUI Demonstrations", "عروض XGPUI التوضيحية"),
                 ("Compositions  /  Color Picker", "منتقي الألوان"),
                 ("Opacity 0.65", "العتامة"),
                 ("point row 7, column 3", "العمود"),

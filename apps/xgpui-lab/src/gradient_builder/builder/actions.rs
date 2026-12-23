@@ -22,7 +22,7 @@ impl GradientBuilder {
     /// Mesh/Freeform points with Saturation/Vibrance applied.
     pub(super) fn render_points(&self) -> Vec<ControlPoint> {
         let adjust = self.image_adjustments;
-        self.points.iter().map(|point| point.with_color(adjust.adjust_color(point.color))).collect()
+        self.frame_points().map(|point| point.with_color(adjust.adjust_color(point.color))).collect()
     }
 
     pub(super) fn render_background(&self) -> ColorValue {
@@ -37,6 +37,9 @@ impl GradientBuilder {
                 self.rebuild_stops(cx);
             }
             SliderEvent::ThumbRemoved { thumb_id } => {
+                if self.selected_stop == Some(*thumb_id) {
+                    self.selected_stop = None;
+                }
                 self.stop_colors.remove(thumb_id);
                 self.rebuild_stops(cx);
             }
@@ -118,6 +121,9 @@ impl GradientBuilder {
             _ => GradientType::Linear,
         };
         if self.gradient_type != next {
+            if next == GradientType::Radial {
+                self.stop_rotation(cx);
+            }
             self.gradient_type = next;
             let _ = self.ensure_preview_image_cache(self.preview_size, cx);
             cx.notify();
@@ -176,19 +182,6 @@ impl GradientBuilder {
         super::mesh::blend_mesh_palettes(&mut self.points, self.mesh_palette, self.mesh_palette_phase);
         self.preview_image_cache = None;
         self.render_task = None;
-    }
-
-    pub(super) fn cycle_mesh_palette(&mut self, cx: &mut Context<Self>) {
-        if self.selected_tab != BuilderTab::Mesh {
-            return;
-        }
-        self.mesh_palette_phase = 0.;
-        self.mesh_palette = (self.mesh_palette + 1) % super::mesh::MESH_PALETTE_NAMES.len();
-        super::mesh::apply_mesh_palette(&mut self.points, self.mesh_palette);
-        self.preview_image_cache = None;
-        self.render_task = None;
-        let _ = self.ensure_preview_image_cache(self.preview_size, cx);
-        cx.notify();
     }
 
     pub(super) fn reset_mesh_state(&mut self, cx: &mut Context<Self>) {
@@ -370,22 +363,6 @@ impl GradientBuilder {
         }
     }
 
-    pub(super) fn handle_preview_bounds(&mut self, bounds: Bounds<Pixels>, cx: &mut Context<Self>) -> bool {
-        let mut refreshed = false;
-        if self.preview_size != bounds.size {
-            self.preview_size = bounds.size;
-        }
-        if self.selected_tab != BuilderTab::Gradients {
-            self.mesh_preview_bounds = Some(bounds);
-        }
-
-        if self.uses_render_preview(cx) && self.ensure_preview_image_cache(bounds.size, cx) {
-            refreshed = true;
-            cx.notify();
-        }
-        refreshed
-    }
-
     pub(super) fn handle_mesh_preview_container_bounds(
         &mut self,
         bounds: Bounds<Pixels>,
@@ -454,7 +431,7 @@ impl GradientBuilder {
                     preview_size,
                     &encode_points(&self.render_points(), self.raster_output()),
                     encode(self.render_background(), self.raster_output()),
-                    self.spread_percent,
+                    self.frame_spread(),
                     self.freeform_hsl,
                     &super::super::paint::FieldShape {
                         mixing: self.freeform_mixing,
@@ -468,7 +445,7 @@ impl GradientBuilder {
                     preview_size,
                     &encode_points(&self.render_points(), OutputSpace::Srgb),
                     encode(self.render_background(), OutputSpace::Srgb),
-                    self.mesh_controls_visible,
+                    self.mesh_guides(),
                 ),
             };
             let Some(image) = image else {
@@ -521,7 +498,7 @@ impl GradientBuilder {
                 self.preview_size,
                 &encode_points(&self.render_points(), srgb),
                 encode(self.render_background(), srgb),
-                self.spread_percent,
+                self.frame_spread(),
                 self.freeform_hsl,
                 &super::super::paint::FieldShape {
                     mixing: self.freeform_mixing,
@@ -572,6 +549,7 @@ impl GradientBuilder {
     pub(super) fn freeform_p3_active(&self) -> bool {
         self.selected_tab == BuilderTab::Freeform
             && self.freeform_p3
+            && !self.freeform_page.brush()
             && (cfg!(target_os = "macos")
                 || (cfg!(target_os = "windows")
                     && self.freeform_renderer == super::freeform::gpu_field::Renderer::Wgpu))
@@ -664,7 +642,7 @@ impl GradientBuilder {
         self.mesh_color_target = MeshColorTarget::Point(point_index);
         self.active_field_drag = None;
         self.active_mesh_drag = Some(point_index);
-        self.open_point_editor(point_index, cx);
+        self.active_point_list().update(cx, |list, cx| list.open_editor(None, cx));
         cx.notify();
     }
 
@@ -685,6 +663,13 @@ impl GradientBuilder {
             return;
         }
 
+        if let Some(start) = self.point_editor().press {
+            let delta = position - start;
+            if delta.x.as_f32().hypot(delta.y.as_f32()) < 4. {
+                return;
+            }
+            self.point_editor_mut().press = None;
+        }
         let u = ((position.x - bounds.origin.x).as_f32() / width).clamp(0.0, 1.0);
         let v = ((position.y - bounds.origin.y).as_f32() / height).clamp(0.0, 1.0);
         let (u, v) = self.constrained_mesh_position(point_index, u, v);
