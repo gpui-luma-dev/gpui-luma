@@ -77,8 +77,8 @@ impl FreeformEngine {
     pub fn wide_supported(self) -> bool {
         match self {
             Self::ShaderBrush => false,
-            Self::Wgpu => cfg!(any(target_os = "macos", target_os = "windows")),
-            Self::Cpu | Self::Metal => cfg!(target_os = "macos"),
+            Self::Cpu | Self::Wgpu => MeshOutput::SUPPORTED,
+            Self::Metal => cfg!(target_os = "macos"),
         }
     }
 }
@@ -122,8 +122,7 @@ fn support(engine: FreeformEngine, feature: Feature, wide_available: bool) -> (&
         (ShaderBrush, Grain) => ("blue-noise grain", true),
         (engine, WideOutput) if engine.wide_supported() && wide_available => ("yes", true),
         (ShaderBrush, WideOutput) => ("no", false),
-        (Wgpu, WideOutput) => ("macOS and Windows", false),
-        (_, WideOutput) => ("macOS", false),
+        (_, WideOutput) => ("not on this display", false),
     }
 }
 
@@ -360,6 +359,7 @@ impl GradientBuilder {
         }
         let actions = control_row()
             .gap_2()
+            .child(div().debug_selector(|| "freeform-p3-switch".into()).child(self.freeform_p3_switch.clone()))
             .child(self.mesh_reset_button.clone())
             .child(page.playback.toggle.clone())
             .child(page.editor.preview_controls.button.clone());
@@ -444,6 +444,9 @@ impl GradientBuilder {
             .hero(Hero::full(hero))
             .caption(caption)
             .section(control_row().child(page.benchmarks.clone()));
+        if self.freeform_p3 && !page.brush() {
+            screen = screen.notice(crate::display_output::clamp_warning(&window.color_status()));
+        }
         if *page.benchmarks.read(cx).data() {
             screen = screen.section_panel(self.freeform_matrix());
         }
@@ -461,7 +464,6 @@ impl GradientBuilder {
             .child(self.freeform_page.compare_switch.clone())
             .when(!self.freeform_page.brush(), |panel| {
                 panel
-                    .child(self.freeform_p3_switch.clone())
                     .child(text(look, TextRole::Name, "Field"))
                     .child(page_kit::setting(look, "Blend", self.blend_selector.clone()))
                     .child(page_kit::setting(look, "Mixing", self.freeform_mixing_selector.clone()))
@@ -592,6 +594,8 @@ mod tests {
     #[test]
     fn freeform_matrix_records_known_renderer_limits() {
         for (engine, feature, supported) in [
+            (FreeformEngine::Cpu, Feature::WideOutput, cfg!(any(target_os = "macos", target_os = "windows"))),
+            (FreeformEngine::Wgpu, Feature::WideOutput, cfg!(any(target_os = "macos", target_os = "windows"))),
             (FreeformEngine::Cpu, Feature::Mixing, true),
             (FreeformEngine::Wgpu, Feature::Hsl, true),
             (FreeformEngine::ShaderBrush, Feature::SpreadSoftness, false),
@@ -618,6 +622,15 @@ mod tests {
         cx.update(|w, _| w.activate_window());
         cx.simulate_resize(size(px(1150.), px(1300.)));
         cx.run_until_parked();
+        if cfg!(any(target_os = "windows", target_os = "macos")) {
+            click(cx, "freeform-p3-switch");
+            view.update(cx, |lab, _| {
+                assert!(lab.freeform_p3);
+                assert_eq!(lab.output_status(), "sRGB (Display P3 unavailable)");
+            });
+            click(cx, "freeform-p3-switch");
+            view.update(cx, |lab, _| assert!(!lab.freeform_p3));
+        }
         click(cx, "mesh-handle-1");
         let picker = cx.debug_bounds("freeform-point-picker").unwrap();
         assert!(cx.debug_bounds("point-spread-control").is_some());

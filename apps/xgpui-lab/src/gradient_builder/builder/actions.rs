@@ -549,10 +549,7 @@ impl GradientBuilder {
     pub(super) fn freeform_p3_active(&self) -> bool {
         self.selected_tab == BuilderTab::Freeform
             && self.freeform_p3
-            && !self.freeform_page.brush()
-            && (cfg!(target_os = "macos")
-                || (cfg!(target_os = "windows")
-                    && self.freeform_renderer == super::freeform::gpu_field::Renderer::Wgpu))
+            && self.freeform_page.engine.wide_supported()
             && self.wide_output_available
     }
 
