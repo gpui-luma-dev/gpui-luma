@@ -27,5 +27,9 @@ mod color_field;
 mod color;
 mod encode;
 mod paint;
+pub(crate) mod preview;
+pub(crate) mod toolbar;
 
-pub(crate) use builder::APP;
+pub(crate) use builder::{APP, MeshOutput};
+pub(crate) use encode::{OutputSpace, encode_rgba};
+pub(crate) use paint::ImageAdjustments;

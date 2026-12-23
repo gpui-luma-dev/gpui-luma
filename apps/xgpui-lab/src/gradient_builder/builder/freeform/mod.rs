@@ -5,7 +5,7 @@
 //! | State | `GradientBuilder::{points, point_ids, background}` (shared with Mesh, swapped on tab change), `point_spreads`, `point_transforms`, `freeform_*` fields in `builder.rs` |
 //! | Default points, add/remove/shuffle, spread animation | [`actions`] |
 //! | Point list + per-point settings in the inspector | `builder/mesh_stops.rs` (shared with Mesh) |
-//! | Inspector sections (renderer, mixing, P3) | `builder/sections.rs` |
+//! | Inspector sections (renderer, mixing, P3) | `builder/freeform_page.rs` |
 //! | On-canvas rotate/stretch handle | [`handles`] |
 //! | Point dragging on the canvas | `builder/actions.rs` (shared with Mesh) |
 //! | Surface selection | [`GradientBuilder::freeform_surface`] (called from `builder/view.rs`) |
@@ -23,7 +23,7 @@ mod actions;
 pub(super) mod gpu_field;
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 mod interop;
-mod handles;
+pub(super) mod handles;
 pub(super) mod p3;
 
 pub(super) use actions::{animated_spread, default_points};
@@ -47,7 +47,7 @@ impl GradientBuilder {
         let field = super::super::paint::build_color_field(
             &encode_points(&self.render_points(), output),
             encode(self.render_background(), output),
-            self.spread_percent,
+            self.frame_spread(),
             self.freeform_hsl,
             &super::super::paint::FieldShape {
                 mixing: self.freeform_mixing,

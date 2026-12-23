@@ -354,6 +354,22 @@ impl SidebarPanelEngine {
         self.change_collapsed(!self.model.collapsed, true, cx);
     }
 
+    pub(crate) fn reveal_branch(&mut self, id: SharedString, cx: &mut Context<Self>) {
+        if self.model.collapsed
+            || !self.model.enabled
+            || !self
+                .model
+                .nodes
+                .iter()
+                .any(|node| node.id == id && node.visible && node.enabled && node.has_children())
+        {
+            return;
+        }
+        self.change_node_expanded(id.clone(), true, cx);
+        self.reveal_row = Some(id);
+        cx.notify();
+    }
+
     pub(super) fn change_node_expanded(
         &mut self,
         node_id: impl Into<SharedString>,

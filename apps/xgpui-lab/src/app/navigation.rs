@@ -21,7 +21,10 @@ impl SidebarTheme for ScaledSidebar {
     }
 
     fn geometry(&self) -> SidebarGeometry {
-        SidebarGeometry::from_binding(&self.binding)
+        let mut geometry = SidebarGeometry::from_binding(&self.binding);
+        // Both folder lists follow navigation rows, including the standalone Introduction.
+        geometry.section_padding_top += 12. * self.binding.theme().length_scale();
+        geometry
     }
 
     fn typography(&self) -> LumaTypography {
@@ -42,9 +45,6 @@ impl SidebarTheme for ScaledSidebar {
 }
 
 pub(super) fn sidebar_template(look: &Look, percent: u32) -> Arc<dyn SidebarPanelTemplate> {
-    if percent == 100 {
-        return radix::sidebar_template(look);
-    }
     let theme = look.style_theme().with_length_scale(percent as f32 / 100.).expect("positive Lab UI scale");
     let binding = StyleBinding::new("sidebar", ThemeSource::Fixed(theme)).attr("size", look.size().key());
     let theme = ScaledSidebar { radix: radix::sidebar_theme(look), binding };
@@ -57,9 +57,15 @@ impl Route {
     }
 }
 
+pub(super) const EXPLORER: &str = "XGPUI Lab Explorer";
+pub(super) const DEMOS: &str = "XGPUI Demonstrations";
+
 pub(super) fn sidebar(look: &Look, start: Route, cx: &mut Context<XgpuiLabApp>) -> Entity<SidebarControl> {
-    let mut content = SidebarContentBuilder::new();
-    for (group, title) in [(Group::Lab, "Lab Explorer"), (Group::Extension, "XGPUI Lab Explorer")] {
+    let intro = Route::DEFAULT_START;
+    let home = SidebarMenuItemBuilder::new(intro.sidebar_id(), crate::language::ui(intro.page)).icon(Icon::BookOpen);
+    let mut content = SidebarContentBuilder::new()
+        .group(SidebarGroupBuilder::new().menu(SidebarMenuBuilder::new("start").item(home)));
+    for (group, title) in [(Group::Extension, EXPLORER), (Group::Lab, DEMOS)] {
         let mut menu = SidebarMenuBuilder::new(title);
         for app in REGISTRY.iter().filter(|app| app.group == group) {
             let mut sub = SidebarMenuSubBuilder::new();
@@ -88,7 +94,8 @@ pub(super) fn sidebar(look: &Look, start: Route, cx: &mut Context<XgpuiLabApp>) 
                 .icon(Icon::Settings),
             ),
         );
-    xgpui_luma_look_radix::sidebar_builder(look, "lab-sidebar")
+    radix::sidebar_builder(look, "lab-sidebar")
+        .panel_template(sidebar_template(look, 100))
         .selected_id(start.sidebar_id())
         .motion_enabled(false)
         .auto_hide_scrollbar(true)

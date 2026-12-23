@@ -893,8 +893,14 @@ pub(super) fn push_template_handlers(
                     this.reveal_row = None;
                     if super::nodes::find_node_in_nodes(&this.model.nodes, &bounds_id).is_some() {
                         let scroll = &this.main_scroll;
-                        let top = bounds.top() - scroll.drag_scroll_handle().bounds().top() + scroll.vertical_offset();
-                        scroll.ensure_vertical_bounds_visible(top, top + bounds.size.height, cx);
+                        let viewport = scroll.drag_scroll_handle().bounds();
+                        let top = bounds.top() - viewport.top() + scroll.vertical_offset();
+                        // Keep the heading visible even if the branch is taller than the viewport.
+                        scroll.ensure_vertical_bounds_visible(
+                            top,
+                            top + bounds.size.height.min(viewport.size.height),
+                            cx,
+                        );
                     }
                 }
                 SidebarNodeInteraction::Default => {}

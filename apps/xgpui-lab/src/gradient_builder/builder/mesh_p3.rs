@@ -1,4 +1,34 @@
 //! Reinterpret an encoded RGB producer as Display P3, then decode on the GPU.
+use std::sync::Arc;
+use super::OutputSpace;
+
+/// A shared Metal conversion pipeline for a mesh canvas and its thumbnails.
+/// The caller encodes the grid for the same space used to present it.
+#[derive(Default)]
+pub(crate) struct MeshOutput {
+    #[cfg(target_os = "macos")]
+    pipeline: Arc<Pipeline>,
+}
+
+impl MeshOutput {
+    pub(crate) fn space(window: &gpui::Window) -> OutputSpace {
+        OutputSpace::wide(cfg!(target_os = "macos") && super::p3::available(window))
+    }
+
+    pub(crate) fn present(
+        &self,
+        gradient: Arc<xgpui_shader::MeshGradient>,
+        space: OutputSpace,
+    ) -> Arc<dyn gpui::CustomContent> {
+        #[cfg(target_os = "macos")]
+        if space == OutputSpace::DisplayP3 {
+            return Arc::new(Paint::new(gradient, self.pipeline.clone()));
+        }
+        debug_assert_eq!(space, OutputSpace::Srgb);
+        gradient
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod metal {
     use anyhow::{Context as _, Result};
@@ -123,13 +153,17 @@ kernel void mesh_p3(texture2d<float, access::sample> src [[texture(0)]],
                 let queue = device.newCommandQueue().expect("Metal queue");
                 let ctx = MetalCustomContext::new(device, queue);
                 let grid = xgpui_shader::MeshGrid::regular(2, 2, vec![[1., 0., 0.]; 4]).unwrap();
-                let paint = Paint::new(Arc::new(MeshGradient::new(grid, 8).unwrap()), Arc::new(Pipeline::default()));
+                let output = super::super::MeshOutput::default();
+                let gradient = Arc::new(MeshGradient::new(grid, 8).unwrap());
+                let paint = output.present(gradient.clone(), super::super::OutputSpace::DisplayP3);
                 let extent = gpui::size(DevicePixels(32), DevicePixels(32));
                 let first = paint.prepare(&ctx, extent).unwrap();
                 assert!(first.is::<MetalWideSdrOutput>());
                 let second = paint.prepare(&ctx, extent).unwrap();
                 assert!(second.is::<MetalWideSdrOutput>());
                 assert!(paint.prepare(&(), extent).is_err());
+                let srgb = output.present(gradient, super::super::OutputSpace::Srgb);
+                assert!(srgb.prepare(&ctx, extent).unwrap().is::<MetalCustomOutput>());
             });
         }
     }

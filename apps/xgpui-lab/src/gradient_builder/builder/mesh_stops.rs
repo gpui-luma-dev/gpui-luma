@@ -30,11 +30,13 @@ pub(super) struct PointEditorExtras {
     spread_slider: Entity<SliderControl>,
     pub(super) randomize_button: Entity<Button>,
     spread: f32,
+    show_spread: bool,
 }
 
 impl PointEditorExtras {
-    fn set_spread(&mut self, spread: f32, cx: &mut Context<Self>) {
-        if self.spread != spread {
+    fn set_spread(&mut self, spread: f32, show: bool, cx: &mut Context<Self>) {
+        if self.spread != spread || self.show_spread != show {
+            self.show_spread = show;
             self.spread = spread;
             cx.notify();
         }
@@ -48,13 +50,15 @@ impl Render for PointEditorExtras {
             .flex()
             .items_end()
             .gap_2()
-            .child(div().flex_1().min_w_0().child(compact_slider_row(
-                "Point spread",
-                self.spread_slider.clone(),
-                format!("{:.0}%", self.spread),
-                self.look.typography_scale(TextSize::Sm),
-                self.look.chrome(),
-            )))
+            .when(self.show_spread, |row| {
+                row.child(div().flex_1().min_w_0().child(compact_slider_row(
+                    "Point spread",
+                    self.spread_slider.clone(),
+                    format!("{:.0}%", self.spread),
+                    self.look.typography_scale(TextSize::Sm),
+                    self.look.chrome(),
+                )))
+            })
             .child(self.randomize_button.clone())
     }
 }
@@ -101,7 +105,7 @@ impl GradientBuilder {
             .content_only()
             .spawn(cx)
             .tooltip(Tooltip::new(crate::language::ui("Randomize point color")), cx);
-        cx.new(|_| PointEditorExtras { look, spread_slider, randomize_button, spread: 100.0 })
+        cx.new(|_| PointEditorExtras { look, spread_slider, randomize_button, spread: 100.0, show_spread: true })
     }
 
     pub(super) fn wire_point_lists(&mut self, cx: &mut Context<Self>) {
@@ -153,7 +157,8 @@ impl GradientBuilder {
             selected.filter(|_| freeform).map(|key| (key, self.point_extras.clone().into()));
         if freeform {
             let spread = self.selected_point.and_then(|index| self.point_spreads.get(index)).copied().unwrap_or(100.0);
-            self.point_extras.update(cx, |extras, cx| extras.set_spread(spread, cx));
+            self.point_extras
+                .update(cx, |extras, cx| extras.set_spread(spread, !self.freeform_page.brush(), cx));
         }
         self.active_point_list().clone().update(cx, |list, cx| {
             list.set_keyed_stops(stops, cx);
@@ -192,7 +197,7 @@ impl GradientBuilder {
         }
     }
 
-    /// A canvas handle was grabbed: select the point and hold its picker open.
+    /// Hold a selected point’s picker open for a canvas or swatch click.
     pub(super) fn open_point_editor(&mut self, index: usize, cx: &mut Context<Self>) {
         if let Some(key) = self.point_ids.get(index).copied() {
             self.active_point_list().clone().update(cx, |list, cx| list.open_editor(Some(key), cx));

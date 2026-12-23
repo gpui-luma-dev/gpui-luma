@@ -1,28 +1,26 @@
-//! The Freeform page: colors placed anywhere, blended into a field, drawn by a chosen
-//! renderer, with an optional split against the CPU raster, a flat settings panel and a
-//! matrix of what each renderer can draw. Native GPUI has no field primitive.
-//!
-//! CPU raster, wgpu interop and Metal map onto the builder's existing field paths and all
-//! draw the same field. Shader brush is xgpui-shader's `Brush::freeform`: a simpler field
-//! (inverse-square blend of up to 16 points) that ignores spread, softness, mixing, HSL and
-//! the background; the matrix says so. Display P3 is a switch, since it applies to every
-//! field renderer.
+//! Freeform gradient workshop. The field renderers share spread, transforms and mixing.
+//! Shader brush uses inverse-square blending and exposes grain instead of field controls.
+mod motion;
+mod variations;
+use variations::{FieldSnapshot, Variation};
 
 use super::page_kit::{self, MatrixRow, Stats};
 use super::*;
 
-use gpui::{AnyElement, Div, Hsla, IntoElement, ParentElement, Styled, div, prelude::*, px};
-use xgpui_luma::controls::control_group::{ControlGroup, ControlGroupEvent, ControlGroupItem};
+use gpui::{AnyElement, Div, Hsla, IntoElement, ParentElement, Styled, Window, div, prelude::*, px};
 use xgpui_luma::controls::switch::Switch;
 use xgpui_shader::{BlendMode, Brush, BrushPoint, Noise, painted};
 
 use super::super::color_field::Mixing;
 use super::super::paint::{FieldShape, PaintPoint, rasterize_freeform_preview};
 use super::freeform::gpu_field::Renderer as FieldRenderer;
-use crate::screen::{Hero, LabScreen, PanelShell};
+use crate::{
+    gradient_builder::toolbar,
+    screen::{Hero, LabScreen, PanelShell, TextRole, control_row, text},
+    language::ui,
+};
 
-/// The canvas height. The settings panel matches the canvas column and scrolls.
-pub(super) const CANVAS_HEIGHT: f32 = 560.0;
+pub(super) const CANVAS_HEIGHT: f32 = 500.;
 
 /// Who draws the field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +43,17 @@ impl FreeformEngine {
             Self::Metal => "Metal",
             Self::ShaderBrush => "Shader brush",
         }
+    }
+
+    pub(super) fn from_id(id: &str) -> Option<Self> {
+        if id == "brush" {
+            return Some(Self::ShaderBrush);
+        }
+        Some(match FieldRenderer::from_id(id)? {
+            FieldRenderer::Cpu => Self::Cpu,
+            FieldRenderer::Wgpu => Self::Wgpu,
+            FieldRenderer::Metal => Self::Metal,
+        })
     }
 
     fn available(self) -> bool {
@@ -143,32 +152,45 @@ type BrushCache = (Vec<BrushInput>, f32, Result<Brush, String>);
 /// The Freeform page's own controls and state.
 pub(super) struct FreeformPage {
     pub engine: FreeformEngine,
+    pub(super) playback: motion::Playback,
     pub compare: bool,
     pub grain: f32,
     stats: [Option<Stats>; 4],
-    settings: xgpui_luma::controls::scroll_container::ScrollContainer,
+    pub(super) editor: workshop::PointEditor,
+    benchmarks: Entity<Button<bool>>,
+    variations: Vec<Variation>,
+    previous: Option<FieldSnapshot>,
+    save: Entity<Button>,
+    undo: Entity<Button>,
     cpu_image: Option<(CompareKey, Arc<RenderImage>, f32)>,
     brush: Option<BrushCache>,
-    engine_group: ControlGroup<ControlGroupItem>,
     compare_switch: Switch,
     grain_slider: Entity<SliderControl>,
 }
 
 impl FreeformPage {
     pub fn new(look: &Look, cx: &mut Context<GradientBuilder>) -> Self {
-        let renderers = FreeformEngine::ALL.map(|engine| (engine.label(), engine.available()));
-        let engine_group = page_kit::renderer_switch(look, "freeform-renderer-switch", &renderers, cx);
-        cx.subscribe(&engine_group, |this: &mut GradientBuilder, _, event: &ControlGroupEvent, cx| {
-            if let ControlGroupEvent::SelectionChanged { selected_ids, .. } = event
-                && let Some(engine) = selected_ids
-                    .first()
-                    .and_then(|id| id.parse::<usize>().ok())
-                    .and_then(|i| FreeformEngine::ALL.get(i))
-            {
-                this.set_freeform_engine(*engine, cx);
-            }
-        })
-        .detach();
+        let editor = workshop::PointEditor::new("freeform-preview", "freeform-inspect", "freeform-swatch", look, cx);
+        let benchmarks = workshop::benchmarks("freeform-bench", look, cx, |lab| &lab.freeform_page.benchmarks);
+        let save = crate::theme::icon_button("freeform-save", LucideIcon::Plus)
+            .look(look)
+            .outline()
+            .with_template_modifier(|row, _| row.debug_selector(|| "freeform-save".into()))
+            .on_activate(cx, GradientBuilder::save_freeform)
+            .spawn(cx)
+            .tooltip(Tooltip::new(ui("Save variation")), cx);
+        save.update(cx, |b, cx| b.set_aria_label(Some(ui("Save variation")), cx));
+        let undo = radix::Button::new("freeform-undo")
+            .look(look)
+            .outline()
+            .lab_label("Undo switch")
+            .with_template_modifier(|row, _| row.debug_selector(|| "freeform-undo".into()))
+            .on_activate(cx, |lab, cx| {
+                if let Some(snapshot) = lab.freeform_page.previous.take() {
+                    lab.load_freeform(snapshot, cx);
+                }
+            })
+            .spawn(cx);
         let compare_switch = radix::Switch::new("freeform-compare-cpu")
             .look(look)
             .lab_label("Compare with CPU raster")
@@ -190,18 +212,18 @@ impl FreeformPage {
         .detach();
         Self {
             engine: FreeformEngine::Cpu,
+            playback: motion::Playback::new(look, cx),
             compare: false,
             grain: 0.0,
             stats: [None; 4],
-            settings: page_kit::settings_scroll(
-                look,
-                "gradient-freeform-settings",
-                |this| &this.freeform_page.settings,
-                cx,
-            ),
+            editor,
+            benchmarks,
+            save,
+            undo,
+            previous: None,
+            variations: Variation::presets(look, cx),
             cpu_image: None,
             brush: None,
-            engine_group,
             compare_switch,
             grain_slider,
         }
@@ -219,26 +241,20 @@ impl FreeformPage {
 }
 
 impl GradientBuilder {
-    /// Draw the field with `engine`, through the hidden field renderer selector.
+    /// Change the drawing path while keeping the current field and output preference.
     pub(super) fn set_freeform_engine(&mut self, engine: FreeformEngine, cx: &mut Context<Self>) {
         if !engine.available() {
             return;
+        }
+        if engine == FreeformEngine::ShaderBrush {
+            self.freeform_page.playback.use_drift(cx);
         }
         self.freeform_page.engine = engine;
         self.freeform_page
             .compare_switch
             .update(cx, |switch, cx| switch.set_enabled(engine != FreeformEngine::Cpu, cx));
         self.freeform_p3_switch.update(cx, |switch, cx| switch.set_enabled(engine.wide_supported(), cx));
-        let field = engine.field();
-        let id = match field {
-            FieldRenderer::Cpu => "cpu",
-            FieldRenderer::Wgpu => "wgpu",
-            FieldRenderer::Metal => "metal",
-        };
-        self.freeform_renderer_selector.update(cx, |selector, cx| {
-            selector.set_selected_id(id, cx);
-        });
-        self.freeform_renderer = field;
+        self.freeform_renderer = engine.field();
         self.freeform_gpu_cache.retry(cx);
         self.render_task = None;
         self.preview_image_cache = None;
@@ -250,15 +266,6 @@ impl GradientBuilder {
         let raster_ms = (self.freeform_page.engine == FreeformEngine::Cpu).then_some(self.last_render_ms).flatten();
         self.freeform_page.stats[self.freeform_page.engine.index()] =
             Some(Stats { cpu_ms: self.freeform_metrics.cpu_ms, fps: self.freeform_metrics.fps, raster_ms });
-    }
-
-    pub(super) fn freeform_overlay(&self) -> String {
-        let fps = self.freeform_metrics.fps.map(|fps| format!("{fps:.0}")).unwrap_or_else(|| "—".into());
-        format!(
-            "{} · CPU prep {:.2} ms · {fps} fps",
-            self.freeform_page.engine.label(),
-            self.freeform_metrics.cpu_ms
-        )
     }
 
     fn field_shape(&self) -> FieldShape<'_> {
@@ -281,7 +288,7 @@ impl GradientBuilder {
             size,
             points: encode_points(&self.render_points(), OutputSpace::Srgb),
             background: encode(self.render_background(), OutputSpace::Srgb),
-            spread: self.spread_percent,
+            spread: self.frame_spread(),
             softness: self.softness_percent,
             hsl: self.freeform_hsl,
             mixing: self.freeform_mixing,
@@ -341,135 +348,150 @@ impl GradientBuilder {
         })
     }
 
-    /// The page around `canvas` (the field frame built by the render).
-    pub(super) fn render_freeform_page(&mut self, canvas: AnyElement, cx: &mut Context<Self>) -> AnyElement {
-        self.freeform_page.settings.sync_scrollbar(cx);
-        let editor = div()
-            .flex_1()
-            .min_w(px(360.))
+    pub(super) fn render_freeform_page(
+        &self,
+        canvas: AnyElement,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let page = &self.freeform_page;
+        if !page.editor.preview {
+            page.editor.preview_controls.restore_focus(window, cx);
+        }
+        let actions = control_row()
+            .gap_2()
+            .child(self.mesh_reset_button.clone())
+            .child(page.playback.toggle.clone())
+            .child(page.editor.preview_controls.button.clone());
+        let playing = page.playback.running();
+        let (label, slider, value) = if playing {
+            ("Speed", &page.playback.speed_slider, format!("{:.2}/s", page.playback.speed))
+        } else if page.brush() {
+            ("Grain", &page.grain_slider, format!("{:.3}", page.grain))
+        } else {
+            ("Spread", &self.spread_slider, format!("{:.0}%", self.spread_percent))
+        };
+        let toolbar = control_row()
+            .gap_2()
+            .justify_between()
+            .child(toolbar::slider(&self.look, label, slider, value, "freeform-field-slider"))
+            .child(toolbar::saturation(
+                &self.look,
+                &self.saturation_slider,
+                self.image_adjustments.saturation,
+                "freeform-saturation",
+            ))
+            .child(page_kit::setting(&self.look, "Aspect", self.mesh_aspect_ratio_selector.clone()))
+            .child(
+                control_row()
+                    .gap_2()
+                    .child(page_kit::setting(&self.look, "Renderer", self.freeform_renderer_selector.clone()))
+                    .child(self.point_inspect_button(Self::freeform_inspector, window, cx)),
+            );
+        let hero = div()
+            .w_full()
             .flex()
             .flex_col()
             .gap_3()
-            .child(div().flex().items_center().child(self.freeform_page.engine_group.clone()))
-            .child(canvas);
-        let hero = div()
-            .flex()
-            .flex_wrap()
-            .items_stretch()
-            .gap(px(20.))
-            .child(editor)
-            .child(self.freeform_settings_panel(cx));
-        let size = format!("{:.0} × {:.0}", self.preview_size.width.as_f32(), self.preview_size.height.as_f32());
-        let brush_note = self
-            .freeform_page
-            .brush()
-            .then(|| "Shader brush ignores spread, softness, mixing, HSL and the background".to_string());
+            .child(toolbar)
+            .child(div().w_full().h(px(CANVAS_HEIGHT)).flex_shrink_0().child(canvas))
+            .child(
+                control_row()
+                    .justify_between()
+                    .when(playing, |row| row.child(page.playback.controls(&self.look, page.brush())))
+                    .when(!playing, |row| {
+                        row.child(
+                            control_row()
+                                .gap_2()
+                                .child(self.point_swatches(cx))
+                                .children(self.freeform_buttons.clone()),
+                        )
+                    })
+                    .child(
+                        control_row()
+                            .when(!playing, |row| {
+                                row.child(
+                                    div()
+                                        .debug_selector(|| "point-visibility".into())
+                                        .child(self.visibility_button.clone()),
+                                )
+                            })
+                            .child(self.export_button()),
+                    ),
+            )
+            .child(self.freeform_variations(cx));
         let caption = self.export_status.clone().unwrap_or_else(|| {
-            [
-                Some(format!("{} points", self.points.len())),
-                self.renderer_note().map(str::to_owned),
-                Some(size),
-                Some(self.output_status().to_owned()),
-                brush_note,
-            ]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" · ")
+            format!(
+                "{} points · {} · {:.0} × {:.0} · {}",
+                self.points.len(),
+                self.renderer_note().unwrap_or(page.engine.label()),
+                self.preview_size.width.as_f32(),
+                self.preview_size.height.as_f32(),
+                self.output_status()
+            )
         });
-        LabScreen::new("gradient-freeform", self.look.clone())
+        let mut screen = LabScreen::new("gradient-freeform", self.look.clone())
             .crumb("Gradients", "Freeform")
             .title("Freeform")
-            .lede(
-                "Place colors anywhere on the canvas and let them blend into each other. Native GPUI has no field \
-                 primitive, so the comparison is the CPU raster against the GPU renderers.",
-            )
+            .title_actions(actions)
+            .lede(if playing {
+                "Use + under Variations to save this frame. Stop returns to your original layout."
+            } else if page.brush() {
+                "Drag a point to move it or click to edit its color. Shader brush uses inverse-square RGB blending."
+            } else {
+                "Drag a point to move it. Click to edit its color or pull its arrow to rotate and stretch the blend."
+            })
             .hero(Hero::full(hero))
             .caption(caption)
-            .section_panel(self.freeform_matrix())
-            .into_any_element()
+            .section(control_row().child(page.benchmarks.clone()));
+        if *page.benchmarks.read(cx).data() {
+            screen = screen.section_panel(self.freeform_matrix());
+        }
+        screen.into_any_element()
     }
 
-    fn freeform_settings_panel(&self, cx: &mut Context<Self>) -> Div {
-        let look = &*self.look;
-        let renderer = vec![
-            self.freeform_page.compare_switch.clone().into_any_element(),
-            self.freeform_p3_switch.clone().into_any_element(),
-        ];
-        let mut field = vec![
-            page_kit::setting(look, "Blend", self.blend_selector.clone()),
-            page_kit::setting(look, "Mixing", self.freeform_mixing_selector.clone()),
-        ];
-        if self.freeform_mixing == Mixing::Normalized {
-            field.push(page_kit::slider_setting(
-                look,
-                "Base weight",
-                &self.field_background_slider,
-                format!("{:.2}", self.field_background_weight),
-            ));
-        }
-        field.extend([
-            page_kit::setting(look, "Background", self.background_stop.clone()),
-            page_kit::setting(look, "Aspect", self.mesh_aspect_ratio_selector.clone()),
-            page_kit::setting(look, "Reset points", self.mesh_reset_button.clone()),
-        ]);
-        // Points and their canvas handles share one selection: a press anywhere else releases it.
-        let points = vec![
-            div().flex().items_center().gap_2().children(self.freeform_buttons.clone()).into_any_element(),
-            div()
-                .w_full()
-                .on_mouse_down_out(cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| this.release_point_editor(cx)))
-                .child(self.freeform_point_list.clone())
-                .into_any_element(),
-        ];
-        let spread = vec![
-            page_kit::slider_setting(look, "Spread · All", &self.spread_slider, format!("{:.0}%", self.spread_percent)),
-            page_kit::slider_setting(
-                look,
-                "Softness · All",
-                &self.softness_slider,
-                format!("{:.0}%", self.softness_percent),
-            ),
-            page_kit::slider_setting(look, "Speed", &self.spread_speed_slider, format!("{:.2}/s", self.spread_speed)),
-            page_kit::setting(look, "Animate", self.spread_animate_button.clone()),
-        ];
-        let adjust = vec![
-            page_kit::slider_setting(
-                look,
-                "Saturation",
-                &self.saturation_slider,
-                format!("{:+.0}", self.image_adjustments.saturation),
-            ),
-            page_kit::slider_setting(
+    fn freeform_inspector(&self) -> Div {
+        let look = &self.look;
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(text(look, TextRole::Name, "Renderer"))
+            .child(self.freeform_page.compare_switch.clone())
+            .when(!self.freeform_page.brush(), |panel| {
+                panel
+                    .child(self.freeform_p3_switch.clone())
+                    .child(text(look, TextRole::Name, "Field"))
+                    .child(page_kit::setting(look, "Blend", self.blend_selector.clone()))
+                    .child(page_kit::setting(look, "Mixing", self.freeform_mixing_selector.clone()))
+                    .when(self.freeform_mixing == Mixing::Normalized, |panel| {
+                        panel.child(page_kit::slider_setting(
+                            look,
+                            "Base weight",
+                            &self.field_background_slider,
+                            format!("{:.2}", self.field_background_weight),
+                        ))
+                    })
+                    .child(page_kit::slider_setting(
+                        look,
+                        "Softness",
+                        &self.softness_slider,
+                        format!("{:.0}%", self.softness_percent),
+                    ))
+            })
+            .child(page_kit::slider_setting(
                 look,
                 "Vibrance",
                 &self.vibrance_slider,
                 format!("{:+.0}", self.image_adjustments.vibrance),
-            ),
-        ];
-        let texture = vec![page_kit::slider_setting(
-            look,
-            "Grain",
-            &self.freeform_page.grain_slider,
-            format!("{:.3}", self.freeform_page.grain),
-        )];
-        page_kit::settings_panel(
-            look,
-            &self.freeform_page.settings,
-            [
-                page_kit::settings_group(look, "Renderer", None, renderer),
-                page_kit::settings_group(look, "Field", None, field),
-                page_kit::settings_group(look, "Points", None, points),
-                page_kit::settings_group(look, "Spread", None, spread),
-                page_kit::settings_group(look, "Adjust", None, adjust),
-                page_kit::settings_group(look, "Texture", Some("Shader brush"), texture),
-            ],
-            page_kit::settings_footer(
-                look,
-                format!("{} points", self.points.len()),
-                vec![self.export_button().into_any_element()],
-            ),
-        )
+            ))
+            .when(!self.freeform_page.brush(), |panel| {
+                panel.child(text(look, TextRole::Name, "Background")).child(self.background_stop.clone())
+            })
+            .when(!self.freeform_page.playback.running(), |panel| {
+                panel.child(text(look, TextRole::Name, "Points")).child(self.freeform_point_list.clone())
+            })
     }
 
     fn freeform_matrix(&self) -> PanelShell {
@@ -493,12 +515,11 @@ impl GradientBuilder {
             .collect();
         page_kit::renderer_matrix(
             &self.look,
-            // Native GPUI has no field primitive, so it has no column; the lede says so.
             &FreeformEngine::ALL.map(FreeformEngine::label),
             self.freeform_page.engine.index(),
             rows,
             &self.freeform_page.stats,
-            "Fps is measured while the spread animates. The CPU raster is not timed while it draws the compare half.",
+            "FPS is measured during playback. The CPU raster is not timed while it draws the compare half.",
         )
     }
 }
@@ -530,13 +551,15 @@ mod tests {
         let mut app = TestAppContext::single();
         let (view, cx) = open_freeform(&mut app, crate::theme::default_look());
         let points = cx.update(|_, cx| view.read(cx).points.clone());
-        for (engine, field) in [
-            (FreeformEngine::Wgpu, FieldRenderer::Wgpu),
-            (FreeformEngine::ShaderBrush, FieldRenderer::Cpu),
-            (FreeformEngine::Cpu, FieldRenderer::Cpu),
+        for (id, engine, field) in [
+            ("wgpu", FreeformEngine::Wgpu, FieldRenderer::Wgpu),
+            ("brush", FreeformEngine::ShaderBrush, FieldRenderer::Cpu),
+            ("cpu", FreeformEngine::Cpu, FieldRenderer::Cpu),
         ] {
-            let group = cx.update(|_, cx| view.read(cx).freeform_page.engine_group.clone());
-            cx.update(|_, cx| crate::lab_controls::choose(&group, engine.index(), cx));
+            let selector = cx.update(|_, cx| view.read(cx).freeform_renderer_selector.clone());
+            selector.update(cx, |_, cx| {
+                cx.emit(SelectorEvent::SelectionChanged { item_id: id.into(), label: engine.label().into() })
+            });
             cx.run_until_parked();
             view.update(cx, |builder, cx| {
                 assert_eq!(builder.freeform_page.engine, engine);
@@ -582,15 +605,228 @@ mod tests {
         }
     }
 
+    fn click(cx: &mut gpui::VisualTestContext, selector: &'static str) {
+        let at = cx.debug_bounds(selector).expect(selector).center();
+        cx.simulate_click(at, Default::default());
+        cx.run_until_parked();
+    }
+
     #[test]
-    fn freeform_page_fits_and_its_panel_scrolls_beside_the_canvas() {
-        const SLOTS: [&str; 6] = [
+    fn freeform_editor_keeps_the_handle_accessible_and_preview_hides_the_controls() {
+        let mut app = TestAppContext::single();
+        let (view, cx) = open_freeform(&mut app, crate::theme::default_look());
+        cx.update(|w, _| w.activate_window());
+        cx.simulate_resize(size(px(1150.), px(1300.)));
+        cx.run_until_parked();
+        click(cx, "mesh-handle-1");
+        let picker = cx.debug_bounds("freeform-point-picker").unwrap();
+        assert!(cx.debug_bounds("point-spread-control").is_some());
+        let arrow = cx.debug_bounds("freeform-angle-stretch-handle").unwrap().center();
+        assert!(!picker.contains(&arrow));
+        cx.simulate_mouse_down(arrow, gpui::MouseButton::Left, Default::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("freeform-point-picker").is_none());
+        view.update(cx, |lab, _| assert_eq!(lab.active_field_drag, Some(1)));
+        cx.simulate_mouse_up(arrow, gpui::MouseButton::Left, Default::default());
+        cx.run_until_parked();
+        click(cx, "freeform-swatch-3");
+        assert!(cx.debug_bounds("freeform-point-picker").is_some());
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("freeform-point-picker").is_none());
+        click(cx, "freeform-inspect");
+        assert!(cx.debug_bounds("freeform-inspector").is_some());
+        click(cx, "freeform-inspect");
+        assert!(cx.debug_bounds("freeform-inspector").is_none());
+        cx.simulate_resize(size(px(720.), px(480.)));
+        cx.run_until_parked();
+        click(cx, "mesh-handle-1");
+        let picker = cx.debug_bounds("freeform-point-picker").unwrap();
+        assert!(picker.top() >= px(0.) && picker.bottom() <= px(480.));
+        assert!(picker.left() >= px(0.) && picker.right() <= px(720.));
+        assert!(!picker.contains(&cx.debug_bounds("freeform-angle-stretch-handle").unwrap().center()));
+        cx.simulate_keystrokes("escape");
+        cx.simulate_resize(size(px(1150.), px(1300.)));
+        cx.run_until_parked();
+        click(cx, "freeform-bench");
+        view.update(cx, |lab, cx| {
+            assert!(*lab.freeform_page.benchmarks.read(cx).data());
+            lab.set_freeform_engine(FreeformEngine::ShaderBrush, cx);
+            lab.freeform_page.compare = true;
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("field-cpu-half").is_some());
+        click(cx, "freeform-swatch-1");
+        assert!(cx.debug_bounds("freeform-point-picker").is_some());
+        assert!(cx.debug_bounds("point-spread-control").is_none());
+        assert!(cx.debug_bounds("freeform-angle-stretch-handle").is_none());
+        click(cx, "freeform-preview");
+        assert!(cx.debug_bounds("freeform-preview-artwork").is_some());
+        assert!(cx.debug_bounds("field-cpu-half").is_none());
+        assert!(cx.debug_bounds("mesh-handle-0").is_none());
+        click(cx, "gradient-close-preview");
+        assert!(cx.debug_bounds("field-cpu-half").is_some());
+        assert!(cx.debug_bounds("freeform-point-picker").is_none());
+    }
+
+    #[test]
+    fn freeform_motion_previews_and_saves_a_frame_without_overwriting_the_source() {
+        let mut app = TestAppContext::single();
+        let (view, cx) = open_freeform(&mut app, crate::theme::default_look());
+        cx.update(|window, _| window.activate_window());
+        cx.simulate_resize(size(px(1100.), px(1100.)));
+        cx.run_until_parked();
+        let original = view.update(cx, |lab, _| lab.freeform_snapshot());
+        click(cx, "freeform-animate");
+        assert!(cx.debug_bounds("freeform-travel").is_some());
+        assert!(cx.debug_bounds("mesh-handle-1").is_none());
+        let saved = view.update(cx, |lab, cx| {
+            let playback = &mut lab.freeform_page.playback;
+            assert!(playback.running());
+            playback.tick(Instant::now() + std::time::Duration::from_millis(100));
+            let frame = lab.freeform_snapshot();
+            assert!(frame != original);
+            assert_ne!(lab.render_points(), lab.points);
+            lab.save_freeform(cx);
+            frame
+        });
+        cx.run_until_parked();
+        click(cx, "freeform-preview");
+        assert!(cx.debug_bounds("freeform-preview-artwork").is_some());
+        view.update(cx, |lab, _| assert!(lab.freeform_page.playback.running()));
+        click(cx, "gradient-close-preview");
+        click(cx, "freeform-animate");
+        assert!(cx.debug_bounds("mesh-handle-1").is_some());
+        view.update(cx, |lab, _| assert!(lab.freeform_snapshot() == original));
+        click(cx, "freeform-variation-5");
+        view.update(cx, |lab, _| assert!(lab.freeform_snapshot() == saved));
+        click(cx, "freeform-animate");
+        view.update(cx, |lab, cx| lab.freeform_page.playback.motion.select(1, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("freeform-travel").is_none());
+        view.update(cx, |lab, cx| {
+            lab.freeform_page.playback.tick(Instant::now() + std::time::Duration::from_millis(100));
+            assert_ne!(lab.frame_spread(), lab.spread_percent);
+            assert_eq!(lab.render_points(), lab.points);
+            lab.set_freeform_engine(FreeformEngine::ShaderBrush, cx);
+            assert!(lab.freeform_page.playback.running());
+            lab.freeform_page.playback.tick(Instant::now() + std::time::Duration::from_millis(300));
+            assert_ne!(lab.render_points(), lab.points);
+            assert_eq!(lab.frame_spread(), lab.spread_percent);
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("freeform-travel").is_some());
+        click(cx, "freeform-animate");
+        view.update(cx, |lab, _| assert!(lab.freeform_snapshot() == saved));
+        click(cx, "freeform-animate");
+        view.update(cx, |lab, cx| {
+            assert!(lab.freeform_page.playback.running());
+            lab.reset_freeform_workshop(cx);
+            assert!(!lab.freeform_page.playback.running());
+            assert!(lab.freeform_snapshot() == original);
+        });
+    }
+
+    #[test]
+    fn freeform_preview_fits_the_selected_aspect_inside_the_padded_window() {
+        let mut app = TestAppContext::single();
+        let (view, cx) = open_freeform(&mut app, crate::theme::default_look());
+        cx.update(|w, _| w.activate_window());
+        for (id, width, height) in [
+            ("9:19", 288., 608.),
+            ("3:4", 456., 608.),
+            ("1:1", 608., 608.),
+            ("2:3", 608. * 2. / 3., 608.),
+            ("fill", 1000., 608.),
+        ] {
+            cx.simulate_resize(size(px(1104.), px(712.)));
+            view.update(cx, |lab, cx| {
+                lab.handle_mesh_aspect_ratio_event(
+                    &SelectorEvent::SelectionChanged { item_id: id.into(), label: id.into() },
+                    cx,
+                );
+            });
+            cx.run_until_parked();
+            let editor = view.update(cx, |lab, _| lab.preview_size);
+            click(cx, "freeform-preview");
+            let artwork = cx.debug_bounds("freeform-preview-artwork").unwrap();
+            let overlay = cx.debug_bounds("gradient-preview-overlay").unwrap();
+            let close = cx.debug_bounds("gradient-close-preview").unwrap();
+            assert!((artwork.size.width - px(width)).abs() < px(1.), "{id}: {artwork:?}");
+            assert!((artwork.size.height - px(height)).abs() < px(1.), "{id}: {artwork:?}");
+            assert!((artwork.center().x - overlay.center().x).abs() < px(1.));
+            assert!((artwork.center().y - overlay.center().y).abs() < px(1.));
+            assert!(close.bottom() < artwork.top());
+            assert!((close.right() - artwork.right()).abs() < px(1.));
+            let rendered = view.update(cx, |lab, _| lab.preview_size);
+            assert!((rendered.width - artwork.size.width).abs() < px(1.));
+            assert!((rendered.height - artwork.size.height).abs() < px(1.));
+            if id == "3:4" {
+                cx.simulate_resize(size(px(704.), px(1320.)));
+                cx.run_until_parked();
+                let portrait = cx.debug_bounds("freeform-preview-artwork").unwrap();
+                assert_eq!(portrait.size, size(px(600.), px(800.)));
+                cx.simulate_resize(size(px(1104.), px(712.)));
+                cx.run_until_parked();
+            }
+            click(cx, "gradient-close-preview");
+            assert_eq!(view.update(cx, |lab, _| lab.preview_size), editor);
+        }
+    }
+
+    #[test]
+    fn freeform_switch_undo_and_save_restore_geometry_and_field_settings() {
+        let mut app = TestAppContext::single();
+        let (view, cx) = open_freeform(&mut app, crate::theme::default_look());
+        cx.simulate_resize(size(px(1200.), px(1400.)));
+        let original = view.update(cx, |lab, _| lab.freeform_snapshot());
+        let saved = view.update(cx, |lab, cx| {
+            lab.point_transforms[2] = [72., 2.];
+            lab.point_spreads[0] = 65.;
+            lab.freeform_mixing = Mixing::Normalized;
+            lab.field_background_weight = 0.4;
+            lab.softness_percent = 81.;
+            lab.freeform_hsl = true;
+            lab.image_adjustments.saturation = -20.;
+            cx.notify();
+            lab.freeform_snapshot()
+        });
+        cx.run_until_parked();
+        click(cx, "freeform-save");
+        click(cx, "freeform-variation-1");
+        view.update(cx, |lab, _| {
+            assert_eq!(lab.points.len(), 5);
+            assert_eq!(lab.point_ids.len(), lab.points.len());
+            assert_eq!(lab.point_transforms.len(), lab.points.len());
+            assert_eq!(lab.point_spreads.len(), lab.points.len());
+        });
+        click(cx, "freeform-undo");
+        view.update(cx, |lab, cx| {
+            assert!(lab.freeform_snapshot() == saved);
+            lab.reset_freeform_workshop(cx);
+            assert!(lab.freeform_snapshot() == original);
+        });
+        cx.run_until_parked();
+        click(cx, "freeform-variation-5");
+        view.update(cx, |lab, cx| {
+            assert!(lab.freeform_snapshot() == saved);
+            assert_eq!(lab.freeform_mixing_selector.read(cx).selected_id().map(|id| id.as_ref()), Some("normalized"));
+        });
+    }
+
+    #[test]
+    fn freeform_workshop_fits_both_themes_and_widths() {
+        const SLOTS: [&str; 10] = [
             "gradient-freeform-crumb",
             "gradient-freeform-title",
             "gradient-freeform-hero",
             "gradient-freeform-caption",
             "gradient-freeform-section",
-            "gradient-settings",
+            "field-canvas",
+            "freeform-inspect",
+            "freeform-saturation",
+            "freeform-swatch-3",
+            "freeform-bench",
         ];
         for mode in [ThemeMode::Dark, ThemeMode::Light] {
             let mut app = TestAppContext::single();
@@ -604,12 +840,12 @@ mod tests {
                     let bounds = cx.debug_bounds(slot).unwrap_or_else(|| panic!("{slot}"));
                     assert!(bounds.right() <= px(width), "{slot} overflows at {width}");
                 }
-                assert!(cx.debug_bounds("color-stop-rows-item-0").is_some(), "point rows");
-                if width == 1280. {
-                    let (settings, canvas) =
-                        (cx.debug_bounds("gradient-settings").unwrap(), cx.debug_bounds("field-canvas").unwrap());
-                    assert!((settings.bottom() - canvas.bottom()).abs() < px(1.), "{settings:?} vs {canvas:?}");
-                }
+                let canvas = cx.debug_bounds("field-canvas").unwrap();
+                let hero = cx.debug_bounds("gradient-freeform-hero").unwrap();
+                assert!((hero.size.width - canvas.size.width).abs() < px(1.));
+                assert!(cx.debug_bounds("freeform-inspector").is_none());
+                assert!(cx.debug_bounds("freeform-point-picker").is_none());
+                assert!(cx.debug_bounds("gradient-settings").is_none());
             }
         }
     }

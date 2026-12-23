@@ -42,7 +42,7 @@ impl GradientBuilder {
         cx.notify();
     }
     pub(in super::super) fn field_handle(&self, extent: Size<Pixels>, cx: &Context<Self>) -> Option<AnyElement> {
-        if self.selected_tab != BuilderTab::Freeform || !self.points_visible() {
+        if self.selected_tab != BuilderTab::Freeform || !self.points_visible() || self.freeform_page.brush() {
             return None;
         }
         let index = self.selected_point?;
@@ -106,7 +106,7 @@ impl GradientBuilder {
                                 this.selected_point = Some(index);
                                 this.mesh_color_target = MeshColorTarget::Point(index);
                                 this.sync_point_spread(cx);
-                                this.open_point_editor(index, cx);
+                                this.freeform_point_list.update(cx, |list, cx| list.open_editor(None, cx));
                                 cx.notify();
                             });
                         })
@@ -190,7 +190,7 @@ mod interaction_tests {
                 cx,
             );
             assert_eq!(view.point_transforms, saved);
-            view.deselect_freeform_point(cx);
+            view.dismiss_point_popup(cx);
         });
         cx.run_until_parked();
         assert!(cx.debug_bounds("freeform-angle-stretch-handle").is_none());
