@@ -10,9 +10,9 @@ type Guides = (Vec<PaintPoint>, Size<Pixels>, Option<Arc<RenderImage>>);
 pub(super) struct Cache {
     paint: Option<Arc<MeshGradient>>,
     #[cfg(target_os = "macos")]
-    wide: Option<(Arc<MeshGradient>, Arc<super::mesh_p3::Paint>)>,
+    wide: Option<(Arc<MeshGradient>, Arc<dyn gpui::CustomContent>)>,
     #[cfg(target_os = "macos")]
-    pipeline: Arc<super::mesh_p3::Pipeline>,
+    output: MeshOutput,
     guides: Option<Guides>,
     /// The Hermite brush for a grid and grain strength; editing points specializes a new program.
     brush: Option<(xgpui_shader::MeshGrid, f32, Brush)>,
@@ -46,8 +46,7 @@ impl Cache {
         #[cfg(target_os = "macos")]
         let content: Arc<dyn gpui::CustomContent> = if wide {
             if self.wide.as_ref().is_none_or(|(old, _)| !Arc::ptr_eq(old, &paint)) {
-                self.wide =
-                    Some((paint.clone(), Arc::new(super::mesh_p3::Paint::new(paint.clone(), self.pipeline.clone()))));
+                self.wide = Some((paint.clone(), self.output.present(paint.clone(), OutputSpace::DisplayP3)));
             }
             self.wide.as_ref().unwrap().1.clone()
         } else {
