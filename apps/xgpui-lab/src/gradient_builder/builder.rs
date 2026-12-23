@@ -46,6 +46,7 @@ mod actions;
 mod linear_shader;
 mod mesh_shader;
 mod mesh_p3;
+pub(crate) use mesh_p3::MeshOutput;
 mod p3;
 mod metrics;
 mod mesh;
@@ -1391,10 +1392,39 @@ pub(crate) const APP: crate::mini_app::Definition = crate::mini_app::Definition 
     id: crate::mini_app::Workspace::new("gradients"),
     label: "Gradients",
     group: crate::mini_app::Group::Lab,
-    pages: &[("gradients", "Linear"), ("mesh", "Mesh"), ("freeform", "Freeform")],
+    pages: &[
+        ("gradients", "Linear"),
+        ("mesh", "Mesh"),
+        ("freeform", "Freeform"),
+        ("mesh-lattice", "Mesh Lattice"),
+    ],
     warm: None,
     mount: |services, cx| {
         use gpui::AppContext as _;
-        Box::new(cx.new(|cx| GradientBuilder::new(services.look.clone(), cx)))
+        Box::new(cx.new(|_| crate::mini_app::Router::<Slot>::new(services.clone())))
     },
 };
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Slot {
+    Builder,
+    Lattice,
+}
+
+impl crate::mini_app::PageSet for Slot {
+    fn for_page(page: &'static str) -> Self {
+        if page == "mesh-lattice" {
+            Self::Lattice
+        } else {
+            Self::Builder
+        }
+    }
+
+    fn build(self, services: &crate::mini_app::Services, cx: &mut gpui::App) -> Box<dyn crate::mini_app::Mounted> {
+        let look = services.look.clone();
+        match self {
+            Self::Builder => Box::new(cx.new(|cx| GradientBuilder::new(look, cx))),
+            Self::Lattice => Box::new(cx.new(|cx| crate::curve_lab::LatticeWorkshop::new(look, cx))),
+        }
+    }
+}

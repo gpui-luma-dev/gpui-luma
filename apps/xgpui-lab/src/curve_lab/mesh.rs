@@ -1,6 +1,7 @@
 //! Mesh Lattice: a 3 × 4 Hermite mesh gradient (`xgpui_shader::MeshGradient`) under its exact
 //! curved wireframe from `xgpui_curve::mesh::MeshLattice`, with node dragging and cursor-exact wire
 //! dragging. Ported from `xgpui-ext-lab`'s curve lab (`mesh.rs`).
+pub(super) mod workshop;
 use crate::language::LabLabel as _;
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
@@ -30,7 +31,8 @@ use crate::screen::{Hero, LabCard, LabScreen, labeled_control};
 
 const ROWS: usize = 3;
 const COLS: usize = 4;
-const COLORS: [[f32; 3]; ROWS * COLS] = [
+type Colors = [[f32; 3]; ROWS * COLS];
+const COLORS: Colors = [
     [0.96, 0.32, 0.30],
     [1.0, 0.62, 0.20],
     [0.98, 0.85, 0.30],
@@ -72,10 +74,10 @@ fn initial() -> MeshLattice {
 }
 
 /// The gradient's control points for `controls`, in the lattice's row-major order.
-fn grid_for(controls: &[MeshControl]) -> Option<MeshGrid> {
+fn grid_for(controls: &[MeshControl], colors: Colors) -> Option<MeshGrid> {
     let points = controls
         .iter()
-        .zip(COLORS)
+        .zip(colors)
         .map(|(c, color)| ControlPoint { position: c.position, u_tangent: c.u_tangent, v_tangent: c.v_tangent, color })
         .collect();
     MeshGrid::new(COLS as u32, ROWS as u32, points).ok()
@@ -155,7 +157,7 @@ impl Gradients {
         {
             return Some(paint.clone());
         }
-        let paint = Arc::new(MeshGradient::new(grid_for(&controls)?, SUBDIVISIONS).ok()?);
+        let paint = Arc::new(MeshGradient::new(grid_for(&controls, COLORS)?, SUBDIVISIONS).ok()?);
         *full = Some((controls, paint.clone()));
         Some(paint)
     }
@@ -406,7 +408,7 @@ impl MeshLab {
                             );
                         }
                     }
-                    paint_wires(Editor::transform(view, bounds), &lattice, curved, tangents, window);
+                    paint_wires(Editor::transform(view, bounds), &lattice, curved, tangents, None, window);
                 },
             )
             .size_full(),
@@ -447,13 +449,20 @@ impl MeshLab {
 }
 
 /// The wireframe, the tangent arms when shown, the nodes and the wire midpoints.
-fn paint_wires(t: Affine, lattice: &MeshLattice, curved: bool, tangents: bool, window: &mut Window) {
+fn paint_wires(
+    t: Affine,
+    lattice: &MeshLattice,
+    curved: bool,
+    tangents: bool,
+    nodes: Option<(&Colors, usize)>,
+    window: &mut Window,
+) {
     gpui_paint::paint_contrasting_path(
         window,
         &wires(lattice, curved),
         t,
-        (4., hsla(0., 0., 0., 0.6)),
-        (1.5, hsla(0., 0., 1., 0.92)),
+        (if nodes.is_some() { 2. } else { 4. }, hsla(0., 0., 0., 0.6)),
+        (if nodes.is_some() { 1. } else { 1.5 }, hsla(0., 0., 1., 0.92)),
     );
     for r in 0..ROWS {
         for c in 0..COLS {
@@ -467,11 +476,19 @@ fn paint_wires(t: Affine, lattice: &MeshLattice, curved: bool, tangents: bool, w
                     handle(window, t * (p + arm), 3., rgb(color));
                 }
             }
-            handle(window, t * p, 5., rgb(palette::SAMPLE));
+            if let Some((colors, selected)) = nodes {
+                let i = r * COLS + c;
+                let [r, g, b] = colors[i];
+                let radius = if selected == i { 10. } else { 6. };
+                handle(window, t * p, radius, gpui::white());
+                dot(window, t * p, radius - 2., gpui::Rgba { r, g, b, a: 1. });
+            } else {
+                handle(window, t * p, 5., rgb(palette::SAMPLE));
+            }
         }
     }
     // Mark the midpoint of each wire to invite dragging.
-    if curved {
+    if curved && nodes.is_none() {
         for r in 0..ROWS {
             for c in 0..COLS {
                 for axis in [Axis::U, Axis::V] {
@@ -518,7 +535,7 @@ mod tests {
 
     #[test]
     fn deep_zoom_paints_a_bounded_crop_with_the_same_picture() {
-        let grid = grid_for(&initial().controls()).unwrap();
+        let grid = grid_for(&initial().controls(), COLORS).unwrap();
         let visible = Rect::new(40., 30., 1240., 830.);
         assert!(matches!(crop(&grid, visible, visible), Some((r, None)) if r == visible), "unzoomed paints as is");
         assert!(crop(&grid, Rect::new(2000., 2000., 2100., 2100.), visible).is_none(), "off screen paints nothing");

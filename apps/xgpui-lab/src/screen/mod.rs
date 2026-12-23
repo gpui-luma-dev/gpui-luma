@@ -49,6 +49,7 @@ pub(crate) struct LabScreen {
     look: Arc<Look>,
     crumb: Option<SharedString>,
     title: Option<SharedString>,
+    title_actions: Option<AnyElement>,
     lede: Option<SharedString>,
     hero: Option<Hero>,
     caption: Option<SharedString>,
@@ -72,6 +73,7 @@ impl LabScreen {
             look,
             crumb: None,
             title: None,
+            title_actions: None,
             lede: None,
             hero: None,
             caption: None,
@@ -98,6 +100,12 @@ impl LabScreen {
     /// Breadcrumb, e.g. `("xgpui-color", "Color Spaces")`. The separator is fixed.
     pub fn crumb(mut self, owner: &str, screen: &str) -> Self {
         self.crumb = Some(format!("{owner}  /  {screen}").into());
+        self
+    }
+
+    /// Screen-wide actions alongside the title, independent of the hero's controls.
+    pub fn title_actions(mut self, actions: impl IntoElement) -> Self {
+        self.title_actions = Some(actions.into_any_element());
         self
     }
 
@@ -203,7 +211,13 @@ impl RenderOnce for LabScreen {
         let caption = |text: SharedString, name| slot(metrics::text(look, TextRole::Caption, text), name);
 
         let crumb = self.crumb.map(|crumb| slot(metrics::text(look, TextRole::Crumb, crumb), "crumb"));
-        let title = self.title.map(|title| slot(metrics::text(look, TextRole::Title, title), "title"));
+        let title = self.title.map(|title| {
+            let title = slot(metrics::text(look, TextRole::Title, title), "title");
+            match self.title_actions {
+                Some(actions) => control_row().justify_between().child(title).child(actions),
+                None => title,
+            }
+        });
         let lede = self.lede.map(|lede| slot(metrics::text(look, TextRole::Lede, lede), "lede"));
         let header = (title.is_some() || lede.is_some())
             .then(|| slot(div().flex().flex_col().gap(metrics.header_gap), "header").children(title).children(lede));

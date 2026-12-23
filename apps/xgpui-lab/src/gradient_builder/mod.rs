@@ -28,4 +28,5 @@ mod color;
 mod encode;
 mod paint;
 
-pub(crate) use builder::APP;
+pub(crate) use builder::{APP, MeshOutput};
+pub(crate) use encode::{OutputSpace, encode_rgba};

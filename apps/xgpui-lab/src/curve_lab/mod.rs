@@ -27,6 +27,7 @@ mod frames;
 mod func;
 mod graph;
 mod mesh;
+pub(crate) use mesh::workshop::LatticeWorkshop;
 mod nodes;
 mod palette;
 mod series;
