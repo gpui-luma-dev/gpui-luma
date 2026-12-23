@@ -61,8 +61,11 @@ fn tile(
 ) -> Stateful<Div> {
     let chrome = look.chrome();
     let hovered = look.interaction_colors().hovered;
+    let name = name.into();
+    let selector = name.clone();
     div()
         .id(id)
+        .debug_selector(move || format!("cursor-tile-{selector}"))
         .w(px(TILE_WIDTH))
         .min_h(px(56.))
         .p_2()
@@ -105,21 +108,78 @@ pub(super) fn style_panels(look: &Look, os: OperatingSystem) -> Vec<PanelShell> 
 }
 
 /// This platform's native system cursors, one panel per group, or a note where there are none.
-pub(super) fn native_panels(look: &Look, os: OperatingSystem) -> Vec<PanelShell> {
-    native::panels(look, os)
+pub(super) fn native_panels(look: &Look, os: OperatingSystem, window: &mut Window, cx: &mut App) -> Vec<PanelShell> {
+    native::panels(look, os, window, cx)
+}
+
+/// The window-wide native cursor a hovered tile sets, shared by the macOS and Windows galleries.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod cursor_override {
+    use gpui::*;
+
+    use super::native::Cursor;
+
+    /// Which tile's cursor overrides the window's own cursor.
+    pub(super) struct CursorOverride {
+        active: Option<Cursor>,
+    }
+
+    impl CursorOverride {
+        /// The gallery's override. It lasts across renders, since hovering a tile renders the page
+        /// again, and clears the cursor once the gallery is no longer shown.
+        pub(super) fn for_gallery(window: &mut Window, cx: &mut App) -> Entity<Self> {
+            window.use_keyed_state("native-cursor-override", cx, |window, cx| {
+                cx.on_release_in(window, |this: &mut Self, window, _| this.set(None, window)).detach();
+                Self { active: None }
+            })
+        }
+
+        /// Set `cursor` when its tile is entered. Clear it on leave, unless another tile has set its own.
+        pub(super) fn hover(&mut self, cursor: Cursor, hovered: bool, window: &Window) {
+            if hovered {
+                self.set(Some(cursor), window);
+            } else if self.active == Some(cursor) {
+                self.set(None, window);
+            }
+        }
+
+        fn set(&mut self, next: Option<Cursor>, window: &Window) {
+            if self.active == next {
+                return;
+            }
+            match apply(window, next) {
+                Ok(()) => self.active = next,
+                Err(error) => log::warn!("Could not select {next:?}: {error:#}"),
+            }
+        }
+    }
+
+    #[cfg(not(test))]
+    fn apply(window: &Window, cursor: Option<Cursor>) -> anyhow::Result<()> {
+        Cursor::set_for_window(window, cursor)
+    }
+
+    /// Test windows have no native handle, so record the override instead.
+    #[cfg(test)]
+    fn apply(_: &Window, cursor: Option<Cursor>) -> anyhow::Result<()> {
+        APPLIED.set(cursor);
+        Ok(())
+    }
+
+    #[cfg(test)]
+    thread_local! {
+        pub(super) static APPLIED: std::cell::Cell<Option<Cursor>> = const { std::cell::Cell::new(None) };
+    }
 }
 
 #[cfg(target_os = "macos")]
 mod native {
-    use std::{cell::Cell, rc::Rc};
-
     use gpui::{prelude::*, *};
-    use gpui_macos::system_cursor::{
-        MacSystemCursor as Cursor, NSCursorFrameResizeDirections as Directions, NSCursorFrameResizePosition as Position,
-    };
+    pub(super) use gpui_macos::system_cursor::MacSystemCursor as Cursor;
+    use gpui_macos::system_cursor::{NSCursorFrameResizeDirections as Directions, NSCursorFrameResizePosition as Position};
     use xgpui_luma_look_radix::Look;
 
-    use super::{tile, tiles};
+    use super::{cursor_override::CursorOverride, tile, tiles};
     use crate::screen::PanelShell;
 
     const STANDARD: &[(Cursor, &str)] = &[
@@ -170,9 +230,8 @@ mod native {
         (Directions::All, "both directions"),
     ];
 
-    pub(super) fn panels(look: &Look, _os: OperatingSystem) -> Vec<PanelShell> {
-        // The cursor a hovered tile set, so leaving another tile doesn't clear it.
-        let active: Rc<Cell<Option<Cursor>>> = Rc::default();
+    pub(super) fn panels(look: &Look, _os: OperatingSystem, window: &mut Window, cx: &mut App) -> Vec<PanelShell> {
+        let cursor_override = CursorOverride::for_gallery(window, cx);
         let list = |cursors: &[(Cursor, &str)]| cursors.iter().map(|&(c, l)| (c, l.to_owned())).collect::<Vec<_>>();
         let frames = FRAME_POSITIONS
             .iter()
@@ -193,7 +252,7 @@ mod native {
             PanelShell::new(format!("Native macOS · {title}")).child(tiles(cursors.into_iter().map(
                 |(cursor, label)| {
                     let available = cursor.load().is_some();
-                    let active = active.clone();
+                    let cursor_override = cursor_override.clone();
                     tile(
                         look,
                         SharedString::from(format!("native-cursor-{label}")),
@@ -205,18 +264,8 @@ mod native {
                         },
                     )
                     .when(available, |tile| {
-                        tile.on_hover(move |hovered, window, _| {
-                            let next = if *hovered {
-                                Some(cursor)
-                            } else if active.get() == Some(cursor) {
-                                None
-                            } else {
-                                return;
-                            };
-                            match Cursor::set_for_window(window, next) {
-                                Ok(()) => active.set(next),
-                                Err(error) => log::warn!("Could not select {cursor:?}: {error:#}"),
-                            }
+                        tile.on_hover(move |hovered, window, cx| {
+                            cursor_override.update(cx, |current, _| current.hover(cursor, *hovered, window));
                         })
                     })
                 },
@@ -228,24 +277,21 @@ mod native {
 
 #[cfg(target_os = "windows")]
 mod native {
-    use std::{cell::Cell, rc::Rc};
-
     use gpui::{prelude::*, *};
-    use gpui_windows::WindowsSystemCursor as Cursor;
+    pub(super) use gpui_windows::WindowsSystemCursor as Cursor;
     use xgpui_luma_look_radix::Look;
 
-    use super::{tile, tiles};
+    use super::{cursor_override::CursorOverride, tile, tiles};
     use crate::screen::PanelShell;
 
-    pub(super) fn panels(look: &Look, _os: OperatingSystem) -> Vec<PanelShell> {
-        // The cursor a hovered tile set, so leaving another tile doesn't clear it.
-        let active: Rc<Cell<Option<Cursor>>> = Rc::default();
+    pub(super) fn panels(look: &Look, _os: OperatingSystem, window: &mut Window, cx: &mut App) -> Vec<PanelShell> {
+        let cursor_override = CursorOverride::for_gallery(window, cx);
         [("Standard Win32 cursors", Cursor::STANDARD), ("Additional Win32 resources", Cursor::ADDITIONAL)]
             .into_iter()
             .map(|(title, cursors)| {
                 PanelShell::new(format!("Native Windows · {title}")).child(tiles(cursors.iter().map(|&cursor| {
                     let available = cursor.load().is_ok();
-                    let active = active.clone();
+                    let cursor_override = cursor_override.clone();
                     let resource = cursor as u16;
                     tile(
                         look,
@@ -258,18 +304,8 @@ mod native {
                         },
                     )
                     .when(available, |tile| {
-                        tile.on_hover(move |hovered, window, _| {
-                            let next = if *hovered {
-                                Some(cursor)
-                            } else if active.get() == Some(cursor) {
-                                None
-                            } else {
-                                return;
-                            };
-                            match Cursor::set_for_window(window, next) {
-                                Ok(()) => active.set(next),
-                                Err(error) => log::warn!("Could not select {cursor:?}: {error:#}"),
-                            }
+                        tile.on_hover(move |hovered, window, cx| {
+                            cursor_override.update(cx, |current, _| current.hover(cursor, *hovered, window));
                         })
                     })
                 })))
@@ -280,12 +316,12 @@ mod native {
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 mod native {
-    use gpui::OperatingSystem;
+    use gpui::{App, OperatingSystem, Window};
     use xgpui_luma_look_radix::Look;
 
     use crate::screen::{PanelShell, TextRole, text};
 
-    pub(super) fn panels(look: &Look, os: OperatingSystem) -> Vec<PanelShell> {
+    pub(super) fn panels(look: &Look, os: OperatingSystem, _: &mut Window, _: &mut App) -> Vec<PanelShell> {
         vec![PanelShell::new("Native system cursors").child(text(
             look,
             TextRole::Caption,
@@ -333,5 +369,39 @@ mod tests {
         for (i, style) in listed.iter().enumerate() {
             assert!(!listed[..i].contains(style), "{style:?} is listed twice");
         }
+    }
+
+    // Windows only: AppKit cursors load on the main thread, so macOS tiles are unavailable in tests.
+    #[cfg(target_os = "windows")]
+    #[::core::prelude::v1::test]
+    fn a_native_cursor_clears_when_its_tile_or_the_gallery_is_left() {
+        use super::{cursor_override::APPLIED, native::Cursor};
+        let mut app = TestAppContext::single();
+        app.update(|cx| xgpui_luma::init(cx).unwrap());
+        let (page, cx) = app.add_window_view(|_, cx| super::super::ShellPage::new(crate::theme::default_look(), cx));
+        cx.simulate_resize(size(px(1600.), px(3000.)));
+        page.update(cx, |page, cx| page.activate("Cursor Gallery".into(), cx));
+        cx.run_until_parked();
+        let center = |cx: &mut VisualTestContext, selector: &'static str| {
+            cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} is shown")).center()
+        };
+        let help = center(cx, "cursor-tile-IDC_HELP");
+        let hand = center(cx, "cursor-tile-IDC_HAND");
+        let title = center(cx, "cursor-gallery-title");
+        for (step, position, expected) in [
+            ("enter a tile", help, Some(Cursor::Help)),
+            ("leave it for empty space", title, None),
+            ("enter it again", help, Some(Cursor::Help)),
+            ("move to another tile", hand, Some(Cursor::Hand)),
+        ] {
+            cx.simulate_mouse_move(position, None, Default::default());
+            cx.run_until_parked();
+            assert_eq!(APPLIED.get(), expected, "{step}");
+        }
+        page.update(cx, |page, cx| page.activate("Shell Lab".into(), cx));
+        cx.run_until_parked();
+        // Test windows draw while flushing, so dropped element state is released by the next update.
+        cx.update(|_, _| {});
+        assert_eq!(APPLIED.get(), None, "leave the page while a tile is hovered");
     }
 }
