@@ -2257,3 +2257,12 @@ lab-lattice-error = Unable to prepare the mesh gradient.
 lab-lattice-drift = Drift
 lab-lattice-hue-flow = Hue flow
 lab-lattice-playback = Use + to save the current frame as a variation. Stop to return to your mesh.
+
+lab-linear-help = Drag a stop to move it or click a swatch to edit its color.
+lab-linear-horizon = Horizon
+lab-linear-first-light = First Light
+lab-linear-undertow = Undertow
+lab-linear-silk = Silk
+lab-linear-ember = Ember
+lab-linear-blacklight = Blacklight
+lab-linear-rotate = Drag across the canvas to set the angle. Move stops on the bar or click a swatch to edit its color.

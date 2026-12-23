@@ -185,6 +185,7 @@ impl GradientBuilder {
     }
 
     pub(crate) fn suspend(&mut self, cx: &mut Context<Self>) {
+        self.dismiss_linear_editor(cx);
         self.angle_animation = false;
         self.mesh_palette_animation = false;
         self.spread_animation = false;
@@ -207,40 +208,8 @@ impl GradientBuilder {
     }
 
     pub fn new(look: Arc<Look>, cx: &mut Context<Self>) -> Self {
-        let theme_is_dark = matches!(look.mode(), ThemeMode::Dark);
-        let start = gpui::hsla(198.0 / 360.0, 1.0, 0.24, 1.0);
-        let middle = gpui::hsla(313.0 / 360.0, 0.48, 0.45, 1.0);
-        let end = gpui::hsla(33.0 / 360.0, 1.0, 0.46, 1.0);
         let background = default_mesh_background();
-
-        let slider_builder = ColorSliderBuilder::gradient(
-            "color-viz-gradient-stops",
-            0.0,
-            vec![start, middle, end].into_iter().map(xgpui_luma::color::gpui_bridge::from_hsla).collect(),
-        )
-        .expect("valid demo gradient colors")
-        .thumb_policy(SliderThumbPolicy {
-            min_count: 2,
-            max_count: 8,
-            min_distance: 0.02,
-            allow_insert: true,
-            allow_remove: true,
-            allow_overlap: false,
-        })
-        .thumb_values([(0.0, Some(start)), (0.5, Some(middle)), (1.0, Some(end))])
-        .track_thickness(14.0)
-        .thumb_small()
-        .thumb_medium()
-        .theme_is_dark(theme_is_dark);
-        let domain_renderer = slider_builder.domain_renderer();
-        let track_context = slider_builder.track_context();
-        let gradient_stops = slider_builder.spawn(cx);
-
-        let mut stop_colors = HashMap::new();
-        for thumb in gradient_stops.read(cx).thumbs() {
-            stop_colors.insert(thumb.id, srgb_source(thumb.preview.unwrap_or(start)));
-        }
-        let selected_stop = None;
+        let bar = stops::StopBar::new(&linear_page::initial_stops(), &look, cx);
         let stop_list = Self::spawn_stop_list(look.clone(), cx);
         let background_stop = Self::spawn_background_stop(look.clone(), background, cx);
         let mesh_reset_button = crate::theme::icon_button("color-viz-mesh-reset", LucideIcon::RotateCcw)
@@ -362,8 +331,15 @@ impl GradientBuilder {
             .step(1.0)
             .value(30.0)
             .spawn(cx);
-        let animate_angle_button =
-            radix::Button::new("gradient-animate-angle").look(&look).outline().lab_label("Animate").spawn(cx);
+        let animate_angle_button = radix::Button::new("gradient-animate-angle")
+            .look(&look)
+            .soft()
+            .lab_label("Animate")
+            .with_template_modifier(|row, _| {
+                use gpui::prelude::*;
+                row.debug_selector(|| "linear-animate".into())
+            })
+            .spawn(cx);
         let spread_speed_slider = radix::Slider::new("freeform-spread-speed")
             .look(&look)
             .range(0.1..2.0)
@@ -437,11 +413,11 @@ impl GradientBuilder {
         let mut builder = Self {
             look: look.clone(),
             selected_tab: BuilderTab::Gradients,
-            gradient_stops: gradient_stops.clone(),
-            stop_colors,
-            selected_stop,
-            domain_renderer,
-            track_context,
+            gradient_stops: bar.slider,
+            stop_colors: bar.colors,
+            selected_stop: None,
+            domain_renderer: bar.domain,
+            track_context: bar.track,
             mesh_reset_button: mesh_reset_button.clone(),
             export_button: export_button.clone(),
             export_status: None,
@@ -568,7 +544,6 @@ impl GradientBuilder {
         builder.wire_subscriptions(
             cx,
             top_tabs,
-            gradient_stops,
             mesh_reset_button,
             rotation_slider,
             type_selector,
@@ -768,7 +743,6 @@ impl GradientBuilder {
         &mut self,
         cx: &mut Context<Self>,
         top_tabs: Entity<Tabs>,
-        gradient_stops: Entity<SliderControl>,
         mesh_reset_button: Entity<Button>,
         rotation_slider: Entity<SliderControl>,
         type_selector: Entity<Selector>,
@@ -776,9 +750,6 @@ impl GradientBuilder {
         mesh_grid_selector: Entity<Selector>,
         mesh_aspect_ratio_selector: Entity<Selector>,
     ) {
-        self._subscriptions.push(cx.subscribe(&gradient_stops, |this, _, event, cx| {
-            this.handle_stops_event(event, cx);
-        }));
         self._subscriptions.push(cx.subscribe(&top_tabs, |this, _, event: &TabsEvent, cx| {
             this.handle_top_tabs_event(event, cx);
         }));
@@ -1131,16 +1102,15 @@ mod tests {
 
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
-        let rows = |cx: &mut gpui::VisualTestContext| {
-            ["color-stop-rows-item-0", "color-stop-rows-item-1", "color-stop-rows-item-2"]
-                .map(|selector| cx.debug_bounds(selector).map(|b| (b.top().as_f32(), b.size.height.as_f32())))
-        };
+        let picker = cx.debug_bounds("linear-stop-picker").expect("picker above slider");
+        let bar = cx.debug_bounds("gradient-stop-bar").unwrap();
+        assert!(picker.bottom() <= bar.top());
         let canvas = cx.debug_bounds("gradient-preview").expect("preview");
-        cx.simulate_click(canvas.center(), Default::default());
+        cx.simulate_click(canvas.origin + gpui::point(px(6.), px(6.)), Default::default());
         cx.run_until_parked();
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
-        assert!(rows(cx).iter().all(Option::is_some), "rows still rendered after the picker closes");
+        assert!(cx.debug_bounds("linear-stop-picker").is_none());
         assert_eq!(open_row(cx), None);
         cx.update(|_, cx| {
             let builder = view.read(cx);

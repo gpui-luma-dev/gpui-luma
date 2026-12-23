@@ -166,7 +166,7 @@ impl Render for GradientBuilder {
         if self.selected_tab == BuilderTab::Gradients {
             self.record_engine_stats();
         }
-        let performance_overlay = self.engine_overlay();
+
         let native_label = format!("Native GPUI · {}", self.native_strategy(stops.len()));
         match self.selected_tab {
             BuilderTab::Gradients => {
@@ -271,19 +271,22 @@ impl Render for GradientBuilder {
                                 .child(crate::language::display(native_label)),
                         )
                     })
-                    .child(
-                        div()
-                            .absolute()
-                            .top(px(8.))
-                            .right(px(8.))
-                            .px_2()
-                            .py_1()
-                            .rounded(px(4.))
-                            .bg(chrome.panel_background)
-                            .text_color(chrome.body_text)
-                            .text_size(px(11.))
-                            .child(performance_overlay),
-                    );
+                    .when(self.linear.split(), |surface| {
+                        surface.child(
+                            div()
+                                .absolute()
+                                .top(px(8.))
+                                .right(px(8.))
+                                .px_2()
+                                .py_1()
+                                .rounded(px(4.))
+                                .bg(chrome.panel_background)
+                                .text_color(chrome.body_text)
+                                .text_size(px(11.))
+                                .child(crate::language::display(self.linear.engine.label())),
+                        )
+                    });
+                let preview_surface = self.angle_gesture(preview_surface, cx);
                 let inset = px(super::linear_page::FRAME_INSET);
                 let preview = div()
                     .absolute()
@@ -304,7 +307,7 @@ impl Render for GradientBuilder {
                     .child(preview_surface);
                 let canvas =
                     div().relative().w_full().flex_1().debug_selector(|| "gradient-canvas".into()).child(preview);
-                return self.render_linear_page(canvas.into_any_element(), cx);
+                return self.render_linear_page(canvas.into_any_element(), window, cx);
             }
             BuilderTab::Mesh | BuilderTab::Freeform => {
                 let preview_container_builder = cx.entity();

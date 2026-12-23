@@ -16,6 +16,44 @@ use gpui::{App, Focusable, Window};
 
 use crate::color_stop_list::{ColorStopListBuilder, ColorStopListEvent, HeaderActions, StopData, StopKey};
 
+/// Rebuild the slider as a unit on preset changes. Inserting each thumb via
+/// user actions would emit edits and clamp stops against the outgoing palette.
+pub(super) struct StopBar {
+    pub slider: Entity<SliderControl>,
+    pub colors: HashMap<ThumbId, ColorValue>,
+    pub domain: Arc<ColorSliderDomainRenderer>,
+    pub track: ColorSliderTrackContext,
+}
+
+impl StopBar {
+    pub fn new(stops: &[(f32, ColorValue)], look: &Look, cx: &mut Context<GradientBuilder>) -> Self {
+        let builder = ColorSliderBuilder::gradient(
+            "color-viz-gradient-stops",
+            0.,
+            stops.iter().map(|(_, color)| *color).collect(),
+        )
+        .expect("valid gradient colors")
+        .thumb_policy(SliderThumbPolicy {
+            min_count: STOP_LIMITS.0,
+            max_count: STOP_LIMITS.1,
+            min_distance: 0.02,
+            allow_insert: true,
+            allow_remove: true,
+            allow_overlap: false,
+        })
+        .thumb_values(stops.iter().map(|&(position, color)| (position, Some(encode(color, OutputSpace::Srgb)))))
+        .track_thickness(14.)
+        .thumb_medium()
+        .theme_is_dark(matches!(look.mode(), ThemeMode::Dark));
+        let domain = builder.domain_renderer();
+        let track = builder.track_context();
+        let slider = builder.spawn(cx);
+        let colors = slider.read(cx).thumbs().iter().zip(stops).map(|(thumb, &(_, color))| (thumb.id, color)).collect();
+        cx.subscribe(&slider, |this, _, event, cx| this.handle_stops_event(event, cx)).detach();
+        Self { slider, colors, domain, track }
+    }
+}
+
 impl GradientBuilder {
     pub(super) fn spawn_stop_list(look: Arc<Look>, cx: &mut App) -> Entity<ColorStopList> {
         ColorStopListBuilder::new("color-viz-stop-list")
@@ -50,6 +88,8 @@ impl GradientBuilder {
     /// The user grabbed a knob: select its stop and hold the stop's picker open
     /// while the knob keeps focus.
     pub(super) fn open_stop_editor(&mut self, thumb_id: ThumbId, cx: &mut Context<Self>) {
+        self.linear.inspecting = false;
+        self.linear.focus_editor = true;
         self.selected_stop = Some(thumb_id);
         self.stop_list.update(cx, |list, cx| list.open_editor(Some(thumb_id.as_u64()), cx));
         cx.notify();
@@ -61,13 +101,7 @@ impl GradientBuilder {
         if self.gradient_stops.read(cx).focus_handle(cx).contains_focused(window, cx) {
             window.blur(cx);
         }
-        if self.selected_stop.take().is_some() {
-            self.stop_list.update(cx, |list, cx| {
-                list.open_editor(None, cx);
-                list.select(None, cx);
-            });
-            cx.notify();
-        }
+        self.dismiss_linear_editor(cx);
     }
 
     fn thumb_for_key(&self, key: StopKey, cx: &Context<Self>) -> Option<ThumbId> {

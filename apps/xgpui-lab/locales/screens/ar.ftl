@@ -2257,3 +2257,12 @@ lab-lattice-error = تعذر تحضير التدرج الشبكي.
 lab-lattice-drift = الانجراف
 lab-lattice-hue-flow = تدفق الألوان
 lab-lattice-playback = استخدم + لحفظ الإطار الحالي كتنويع. أوقف الحركة للعودة إلى شبكتك.
+
+lab-linear-help = اسحب نقطة اللون لنقلها أو انقر على عينة لتعديل لونها.
+lab-linear-horizon = الأفق
+lab-linear-first-light = أول ضوء
+lab-linear-undertow = تيار الأعماق
+lab-linear-silk = حرير
+lab-linear-ember = جمرة
+lab-linear-blacklight = ضوء فوق بنفسجي
+lab-linear-rotate = اسحب عبر اللوحة لضبط الزاوية. حرّك نقاط اللون على الشريط أو انقر على عينة لتعديل لونها.

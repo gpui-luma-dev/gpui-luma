@@ -37,6 +37,9 @@ impl GradientBuilder {
                 self.rebuild_stops(cx);
             }
             SliderEvent::ThumbRemoved { thumb_id } => {
+                if self.selected_stop == Some(*thumb_id) {
+                    self.selected_stop = None;
+                }
                 self.stop_colors.remove(thumb_id);
                 self.rebuild_stops(cx);
             }
@@ -118,6 +121,9 @@ impl GradientBuilder {
             _ => GradientType::Linear,
         };
         if self.gradient_type != next {
+            if next == GradientType::Radial {
+                self.stop_rotation(cx);
+            }
             self.gradient_type = next;
             let _ = self.ensure_preview_image_cache(self.preview_size, cx);
             cx.notify();
