@@ -2,17 +2,25 @@
 use std::sync::Arc;
 use super::OutputSpace;
 
-/// A shared Metal conversion pipeline for a mesh canvas and its thumbnails.
+/// A shared native conversion pipeline for a mesh canvas and its thumbnails.
 /// The caller encodes the grid for the same space used to present it.
 #[derive(Default)]
 pub(crate) struct MeshOutput {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     pipeline: Arc<Pipeline>,
 }
 
 impl MeshOutput {
-    pub(crate) fn space(window: &gpui::Window) -> OutputSpace {
-        OutputSpace::wide(cfg!(target_os = "macos") && super::p3::available(window))
+    pub(crate) const SUPPORTED: bool = cfg!(any(target_os = "macos", target_os = "windows"));
+
+    pub(crate) fn available(status: &gpui::WindowColorStatus) -> bool {
+        // DXGI may return default primaries even on a wide display. An unknown
+        // gamut does not prevent the window from accepting linear P3 content.
+        Self::SUPPORTED
+            && status.supports_wide_gamut_sdr()
+            && status.effective() == gpui::WindowColorMode::WideGamutSdr
+            && status.fallback() != Some(gpui::WindowColorFallback::ColorManagementDisabled)
+            && status.display_wide_gamut().unwrap_or(cfg!(target_os = "windows"))
     }
 
     pub(crate) fn present(
@@ -20,7 +28,7 @@ impl MeshOutput {
         gradient: Arc<xgpui_shader::MeshGradient>,
         space: OutputSpace,
     ) -> Arc<dyn gpui::CustomContent> {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         if space == OutputSpace::DisplayP3 {
             return Arc::new(Paint::new(gradient, self.pipeline.clone()));
         }
@@ -170,3 +178,34 @@ kernel void mesh_p3(texture2d<float, access::sample> src [[texture(0)]],
 }
 #[cfg(target_os = "macos")]
 pub(super) use metal::{Paint, Pipeline};
+
+#[cfg(target_os = "windows")]
+mod dx11;
+#[cfg(target_os = "windows")]
+pub(super) use dx11::{Paint, Pipeline};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{
+        WindowColorFallback,
+        WindowColorMode::{Default as Srgb, WideGamutSdr as Wide},
+        WindowColorStatus,
+    };
+
+    #[test]
+    fn p3_requires_a_wide_compositor_and_respects_windows_color_management() {
+        let native = cfg!(any(target_os = "macos", target_os = "windows"));
+        for (effective, supported, gamut, fallback, expected) in [
+            (Wide, true, Some(true), None, native),
+            (Wide, true, None, None, cfg!(target_os = "windows")),
+            (Wide, true, Some(false), None, false),
+            (Srgb, true, Some(true), None, false),
+            (Wide, false, Some(true), None, false),
+            (Wide, true, Some(true), Some(WindowColorFallback::ColorManagementDisabled), false),
+        ] {
+            let status = WindowColorStatus::new(Wide, effective, supported, gamut, fallback);
+            assert_eq!(MeshOutput::available(&status), expected, "{status:?}");
+        }
+    }
+}

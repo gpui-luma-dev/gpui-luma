@@ -374,7 +374,10 @@ mod tests {
         }
         let band = Band { thickness: 30., start: 0., sweep: 1., edge: 0. };
         for (x, y, t) in [(0., -85., 0.), (85., 0., 0.25), (0., 85., 0.5), (-85., 0., 0.75)] {
-            assert_eq!(band.sample(x, y, 100.), (t, 15.));
+            let (position, inset) = band.sample(x, y, 100.);
+            // Converting atan2 to turns can round even at the cardinal points.
+            assert!((position - t).abs() <= f32::EPSILON, "({x}, {y}) expected {t} turns, got {position}");
+            assert_eq!(inset, 15.);
         }
         let arc = Band { start: 0.625, sweep: 0.75, edge: 1.6, ..band };
         assert!(arc.sample(0., 0., 100.).1 < 0.);

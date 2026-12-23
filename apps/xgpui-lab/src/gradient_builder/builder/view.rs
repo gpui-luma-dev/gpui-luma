@@ -80,7 +80,11 @@ impl Render for GradientBuilder {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let now = Instant::now();
         // The raster output (and its cache key) depends on the display.
-        let wide = super::p3::available(window);
+        let wide = if self.selected_tab == BuilderTab::Freeform {
+            MeshOutput::available(&window.color_status())
+        } else {
+            super::p3::available(window)
+        };
         let mut refresh_image = self.wide_output_available != wide;
         self.wide_output_available = wide;
         // Size shader projections and CPU images before the first frame of a preview or resize.

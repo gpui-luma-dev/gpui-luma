@@ -3,12 +3,12 @@ use super::*;
 use gpui::{AnyElement, IntoElement, div, prelude::*};
 #[derive(Default)]
 pub(in super::super) struct Cache {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     cached: Option<(Arc<RenderImage>, Arc<super::mesh_p3::Paint>)>,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     pipeline: Arc<super::mesh_p3::Pipeline>,
 }
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
 fn straight_bgra(image: &RenderImage) -> anyhow::Result<Vec<u8>> {
     let mut bytes = image.as_bytes(0).ok_or_else(|| anyhow::anyhow!("Freeform pixels unavailable"))?.to_vec();
     for pixel in bytes.as_chunks_mut::<4>().0 {
@@ -19,6 +19,12 @@ fn straight_bgra(image: &RenderImage) -> anyhow::Result<Vec<u8>> {
     }
     Ok(bytes)
 }
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[derive(Debug)]
+struct Source {
+    size: Size<gpui::DevicePixels>,
+    bytes: Vec<u8>,
+}
 #[cfg(target_os = "macos")]
 mod metal {
     use super::*;
@@ -28,11 +34,6 @@ mod metal {
         custom_draw::{MetalCustomContext, MetalCustomOutput},
         metal::*,
     };
-    #[derive(Debug)]
-    pub(super) struct Source {
-        pub size: Size<DevicePixels>,
-        pub bytes: Vec<u8>,
-    }
     impl CustomContent for Source {
         fn prepare(
             &self,
@@ -71,9 +72,33 @@ mod metal {
         }
     }
 }
+#[cfg(target_os = "windows")]
+impl gpui::CustomContent for Source {
+    fn prepare(
+        &self,
+        backend: &dyn std::any::Any,
+        _: Size<gpui::DevicePixels>,
+    ) -> anyhow::Result<Box<dyn std::any::Any>> {
+        use anyhow::Context as _;
+        let ctx = backend
+            .downcast_ref::<gpui_windows::custom_draw::Dx11CustomContext>()
+            .context("P3 Freeform requires Direct3D 11")?;
+        let output = ctx.create_output(self.size)?;
+        let pitch = self.size.width.0 as u32 * 4;
+        anyhow::ensure!(self.bytes.len() == pitch as usize * self.size.height.0 as usize, "Invalid BGRA raster size");
+        ctx.record(|commands| {
+            // create_output validates the dimensions. The checked, tightly packed
+            // BGRA bytes stay alive until UpdateSubresource has copied them.
+            unsafe { commands.UpdateSubresource(output.texture(), 0, None, self.bytes.as_ptr().cast(), pitch, 0) };
+            Ok(())
+        })?;
+        Ok(Box::new(output))
+    }
+}
+
 impl Cache {
     pub(in super::super) fn element(&mut self, image: Arc<RenderImage>) -> AnyElement {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         {
             use gpui::{Corners, CustomGeometry, canvas};
             if self.cached.as_ref().is_none_or(|(old, _)| !Arc::ptr_eq(old, &image)) {
@@ -81,7 +106,7 @@ impl Cache {
                     Ok(bytes) => bytes,
                     Err(error) => return div().p_3().child(error.to_string()).into_any_element(),
                 };
-                let source = Arc::new(metal::Source { size: image.size(0), bytes });
+                let source = Arc::new(Source { size: image.size(0), bytes });
                 self.cached = Some((image, Arc::new(super::mesh_p3::Paint::new(source, self.pipeline.clone()))));
             }
             let paint = self.cached.as_ref().unwrap().1.clone();
@@ -97,10 +122,10 @@ impl Cache {
             .size_full()
             .into_any_element()
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         {
             let _ = image;
-            div().child(crate::language::display("P3 Freeform requires native Metal")).into_any_element()
+            div().child(crate::language::display("sRGB (Display P3 unavailable)")).into_any_element()
         }
     }
 }
@@ -172,5 +197,48 @@ mod control_tests {
             assert_ne!(adjusted[0].color, view.points[0].color);
             assert_eq!((adjusted[0].u, adjusted[0].v), (view.points[0].u, view.points[0].v));
         });
+    }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+#[test]
+fn dx11_freeform_and_lattice_match_linear_p3_reference() {
+    use gpui::{Bounds, ContentMask, CustomDraw, DevicePixels, PlatformHeadlessRenderer, ScaledPixels, Scene, point, size};
+    let mut renderer = gpui_windows::Dx11HeadlessRenderer::new().unwrap();
+    renderer.set_color_mode(gpui::WindowColorMode::WideGamutSdr).unwrap();
+    let mut render = |content: Arc<dyn gpui::CustomContent>| {
+        let bounds = Bounds::new(point(ScaledPixels(0.), ScaledPixels(0.)), size(ScaledPixels(32.), ScaledPixels(16.)));
+        let mut scene = Scene::default();
+        scene.insert_primitive(CustomDraw {
+            order: 0,
+            bounds,
+            content_mask: ContentMask { bounds },
+            corner_radii: Default::default(),
+            opacity: 1.,
+            content,
+            coverage: None,
+        });
+        scene.finish();
+        let image = renderer.render_scene_to_image(&scene, size(DevicePixels(32), DevicePixels(16))).unwrap();
+        image.get_pixel(16, 8).0
+    };
+    // The raster scales up from a single BGRA texel. Both producers must
+    // decode the same non-primary color before the compositor sees it.
+    let image = Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(
+        image::RgbaImage::from_raw(1, 1, vec![32, 64, 192, 255]).unwrap()
+    )]));
+    let mut cache = Cache::default();
+    let _ = cache.element(image);
+    let raster = cache.cached.unwrap().1;
+    let encoded = [192., 64., 32.].map(|c| c / 255.);
+    let [r, g, b] = encoded.map(|c: f32| ((c + 0.055) / 1.055).powf(2.4));
+    let grid = xgpui_shader::MeshGrid::regular(2, 2, vec![encoded; 4]).unwrap();
+    let mesh = MeshOutput::default()
+        .present(Arc::new(xgpui_shader::MeshGradient::new(grid, 8).unwrap()), OutputSpace::DisplayP3);
+    let expected = render(Arc::new(xgpui_gamut::WideColor::linear_p3([r, g, b, 1.]).unwrap()));
+    assert!(expected[0] > 128);
+    for source in [mesh.clone(), raster.clone(), mesh, raster] {
+        let actual = render(source);
+        assert!(actual.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 2), "{actual:?} vs {expected:?}");
     }
 }

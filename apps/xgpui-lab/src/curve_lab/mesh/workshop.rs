@@ -235,6 +235,7 @@ pub(crate) struct LatticeWorkshop {
 struct Controls {
     edges: Choice,
     saturation: Entity<SliderControl>,
+    p3: Switch,
     wires: Switch,
     tangents: Switch,
     swatches: Vec<Entity<Button<ColorSwatchData>>>,
@@ -263,6 +264,13 @@ impl Controls {
                 lab.saturation = value;
                 cx.notify();
             })
+            .spawn(cx);
+        let p3 = radix::Switch::new("lattice-display-p3")
+            .look(look)
+            .lab_label("Display P3")
+            .enabled(MeshOutput::SUPPORTED)
+            .checked(cfg!(target_os = "macos"))
+            .on_value_changed(cx, |_, _, cx| cx.notify())
             .spawn(cx);
         let wires = radix::Switch::new("lattice-wires")
             .look(look)
@@ -412,6 +420,7 @@ impl Controls {
         Self {
             edges,
             saturation,
+            p3,
             wires,
             tangents,
             swatches,
@@ -851,7 +860,9 @@ impl Render for LatticeWorkshop {
         }
         // Paint both the shader and the guides from this exact sample.
         let frame = self.playback.frame(self.snapshot());
-        self.prepare(&frame, MeshOutput::space(window));
+        let requested = *self.controls.p3.read(cx).data();
+        let status = window.color_status();
+        self.prepare(&frame, OutputSpace::wide(requested && MeshOutput::available(&status)));
         let mut hero =
             div().flex().flex_col().gap_3().w_full().child(self.toolbar()).child(self.canvas(frame, window, cx));
         let c = &self.controls;
@@ -884,6 +895,7 @@ impl Render for LatticeWorkshop {
         let bounds = self.bounds.get();
         let gamut = match self.space {
             OutputSpace::DisplayP3 => "Display P3",
+            OutputSpace::Srgb if requested => "sRGB (Display P3 unavailable)",
             OutputSpace::Srgb => "sRGB",
         };
         let mut screen = LabScreen::new("gradient-lattice", look.clone())
@@ -892,12 +904,16 @@ impl Render for LatticeWorkshop {
             .title_actions(
                 control_row()
                     .gap_2()
+                    .child(div().debug_selector(|| "lattice-p3-switch".into()).child(c.p3.clone()))
                     .child(c.reset.clone())
                     .child(self.playback.toggle.clone())
                     .child(c.preview.button.clone()),
             )
             .hero(Hero::full(hero))
             .caption(format!("12 nodes · 3 × 4 · {:.0} × {:.0} · {gamut}", f32::from(bounds.size.width), HEIGHT));
+        if requested {
+            screen = screen.notice(crate::display_output::clamp_warning(&status));
+        }
         if self.gradient.is_none() {
             screen = screen.notice(Some("Unable to prepare the mesh gradient."))
         }
@@ -1160,6 +1176,13 @@ mod tests {
         app.update(|cx| xgpui_luma::init(cx).expect("initialize SDK"));
         let (lab, cx) = app.add_window_view(|_, cx| LatticeWorkshop::new(crate::theme::default_look(), cx));
         cx.run_until_parked();
+        let switch = cx.debug_bounds("lattice-p3-switch").unwrap();
+        if MeshOutput::SUPPORTED {
+            let before = lab.update(cx, |lab, cx| *lab.controls.p3.read(cx).data());
+            cx.simulate_click(switch.center(), Default::default());
+            cx.run_until_parked();
+            lab.update(cx, |lab, cx| assert_ne!(*lab.controls.p3.read(cx).data(), before));
+        }
         lab.update(cx, |lab, cx| {
             assert_eq!(lab.space, OutputSpace::Srgb, "headless window has no wide display");
             let red = ColorValue::display_p3(1., 0., 0., 1.);
@@ -1175,7 +1198,7 @@ mod tests {
             lab.save(cx);
             let saved = lab.variations.len() - 1;
             for space in [OutputSpace::Srgb, OutputSpace::DisplayP3, OutputSpace::Srgb] {
-                if space == OutputSpace::DisplayP3 && !cfg!(target_os = "macos") {
+                if space == OutputSpace::DisplayP3 && !MeshOutput::SUPPORTED {
                     continue;
                 }
                 lab.prepare(&original, space);
