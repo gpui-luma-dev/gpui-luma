@@ -185,6 +185,7 @@ impl Picker {
             .with_template_modifier(|row, _| row.debug_selector(|| "lattice-done".into()))
             .on_activate(cx, |lab, cx| {
                 lab.picker.open = false;
+                lab.focus_pin = true;
                 cx.notify()
             })
             .spawn(cx);

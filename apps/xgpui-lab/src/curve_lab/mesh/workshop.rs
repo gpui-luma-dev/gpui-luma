@@ -8,7 +8,7 @@ use crate::{
     screen::{TextRole, control_row, readout, text},
     theme::ColorVizLookExt,
 };
-use gpui::{App, Div, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, div, relative};
+use gpui::{App, Div, Focusable, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, div, relative};
 use std::time::{Duration, Instant};
 use xgpui_luma::{
     color::ColorValue,
@@ -159,6 +159,7 @@ pub(crate) struct LatticeWorkshop {
     editor: Editor,
     colors: Palette,
     selected: usize,
+    focus_pin: bool,
     press: Option<Point<Pixels>>,
     bounds: Area,
     gradient: Option<Arc<MeshGradient>>,
@@ -262,6 +263,7 @@ impl Controls {
                     .child(label)
                     .child(lucide_icon(Icon::ChevronDown, face.foreground(), 12.))
             })
+            .on_focus_changed(cx, |_, _, cx| cx.notify())
             .on_activate(cx, |lab, cx| lab.edit(lab.selected, cx))
             .spawn(cx);
         let mut button = |id: &str, label: &str, action: fn(&mut LatticeWorkshop, &mut Context<LatticeWorkshop>)| {
@@ -382,6 +384,7 @@ impl LatticeWorkshop {
             editor: Editor { lattice: first.lattice.clone(), drag: None, view: Camera::default() },
             colors: first.colors,
             selected,
+            focus_pin: false,
             look,
             controls,
             playback,
@@ -511,6 +514,7 @@ impl LatticeWorkshop {
                 self.drag(at, cx)
             }
         }
+        self.focus_pin = matches!(self.editor.drag, Some(Drag::Node(..))) && !self.picker.open;
         self.cancel_drag();
         cx.notify();
     }
@@ -594,15 +598,32 @@ impl LatticeWorkshop {
                 )
                 .size_full(),
             );
+        // Selection survives a click elsewhere. The tag only lives while its button has focus.
+        let pin_focus = self.controls.pin.focus_handle(cx);
+        if std::mem::take(&mut self.focus_pin) {
+            window.focus(&pin_focus, cx);
+        }
         let p = self.selected_point();
         let mut stage = div().relative().w_full().h(px(HEIGHT)).flex_shrink_0().child(surface);
         if self.picker.open || self.inspecting {
             let inspector = self.inspecting.then(|| self.inspector());
             stage =
                 stage.child(self.picker.overlay(self.selected, self.bounds.get(), &self.look, inspector, window, cx));
-        } else if show && !self.playback.running() && self.editor.drag.is_none() {
+        } else if show && !self.playback.running() && self.editor.drag.is_none() && pin_focus.is_focused(window) {
             // Align the chip inward at the outside columns, away from the node.
             let pin = div()
+                .debug_selector(|| "lattice-pin".into())
+                .on_mouse_down_out(move |_, window, cx| {
+                    if pin_focus.is_focused(window) {
+                        window.blur(cx);
+                    }
+                })
+                .capture_key_down(|event, window, cx| {
+                    if event.keystroke.key == "escape" {
+                        window.blur(cx);
+                        cx.stop_propagation();
+                    }
+                })
                 .absolute()
                 .top(px((p.y as f32 * HEIGHT) + if p.y < 0.15 { 20. } else { -52. }))
                 .when(p.x < 0.18, |v| v.left(relative(p.x as f32)))
@@ -723,6 +744,7 @@ impl MiniApp for LatticeWorkshop {
     }
     fn leave(&mut self, cx: &mut Context<Self>) {
         self.playback.play(false, cx);
+        self.focus_pin = false;
         self.cancel_drag();
         self.inspecting = false;
         self.picker.open = false
@@ -836,6 +858,7 @@ mod tests {
         let bounds = cx.debug_bounds("gradient-lattice-canvas").unwrap();
         let hero = cx.debug_bounds("gradient-lattice-hero").unwrap();
         assert!(bounds.size.width >= hero.size.width - px(1.));
+        assert!(cx.debug_bounds("lattice-pin").is_none());
         assert!(cx.debug_bounds("lattice-picker").is_none());
         let at = |p: P| {
             let p = unit(bounds) * p;
@@ -862,6 +885,16 @@ mod tests {
             cx.simulate_click(done, Default::default());
             cx.run_until_parked();
             assert!(cx.debug_bounds("lattice-picker").is_none());
+            assert!(cx.debug_bounds("lattice-pin").is_some());
+            if r == 0 {
+                cx.simulate_click(at(P::new(0.5, 0.02)), Default::default());
+            } else {
+                let preview = lab.update(cx, |lab, cx| lab.controls.preview.focus_handle(cx));
+                cx.update(|window, cx| window.focus(&preview, cx));
+            }
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("lattice-pin").is_none(), "moving focus should dismiss the tag");
+            lab.update(cx, |lab, _| assert_eq!(lab.selected, r * COLS + c));
         }
 
         let start = at(original.lattice.point(1, 1));
@@ -871,6 +904,14 @@ mod tests {
         cx.simulate_mouse_up(end, MouseButton::Left, Default::default());
         cx.run_until_parked();
         assert!(cx.debug_bounds("lattice-picker").is_none());
+        let pin = cx.debug_bounds("lattice-pin").expect("dragging a node focuses it");
+        cx.simulate_click(pin.center(), Default::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("lattice-picker").is_some());
+        cx.simulate_click(at(P::new(0.5, 0.02)), Default::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("lattice-picker").is_none());
+        assert!(cx.debug_bounds("lattice-pin").is_none());
         let mid = lab.update(cx, |lab, _| {
             assert!((kp(at(lab.selected_point())) - kp(end)).hypot() < 1.);
             at(lab.editor.lattice.edge(1, 1, Axis::U).eval(0.5))
