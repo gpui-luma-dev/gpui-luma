@@ -57,12 +57,15 @@ pub(crate) struct Presentation {
     /// pinch itself suppressed). Other platforms ignore it. Like the colour mode, only the shell
     /// changes it, and it is switched off again when the page is left.
     pub three_finger_zoom: bool,
+    /// Hide native and Lab title bar controls while a window overlay is open.
+    pub hide_titlebar: bool,
 }
 
 impl Presentation {
-    pub(crate) const SDR: Self = Self { color: ColorRequirement::Sdr, three_finger_zoom: false };
-    pub(crate) const WIDE_GAMUT: Self = Self { color: ColorRequirement::WideGamut, three_finger_zoom: false };
-    pub(crate) const THREE_FINGER_ZOOM: Self = Self { color: ColorRequirement::Any, three_finger_zoom: true };
+    const STANDARD: Self = Self { color: ColorRequirement::Any, three_finger_zoom: false, hide_titlebar: false };
+    pub(crate) const SDR: Self = Self { color: ColorRequirement::Sdr, ..Self::STANDARD };
+    pub(crate) const WIDE_GAMUT: Self = Self { color: ColorRequirement::WideGamut, ..Self::STANDARD };
+    pub(crate) const THREE_FINGER_ZOOM: Self = Self { three_finger_zoom: true, ..Self::STANDARD };
 }
 
 /// Applies mini apps' colour requirements to one window and restores the user's negotiated mode.

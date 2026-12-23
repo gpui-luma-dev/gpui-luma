@@ -79,11 +79,22 @@ impl GradientBuilder {
 impl Render for GradientBuilder {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let now = Instant::now();
-        // Before any preview work: the raster output (and its cache key) depends on it.
+        // The raster output (and its cache key) depends on the display.
         let wide = super::p3::available(window);
-        if self.wide_output_available != wide {
-            self.wide_output_available = wide;
-            let _ = self.ensure_preview_image_cache(self.preview_size, cx);
+        let mut refresh_image = self.wide_output_available != wide;
+        self.wide_output_available = wide;
+        // Size shader projections and CPU images before the first frame of a preview or resize.
+        // Keep the editor's measured container and aspect setting intact under the overlay.
+        if self.selected_tab == BuilderTab::Gradients {
+            let frame = if self.linear.preview {
+                crate::gradient_builder::preview::preview_size(window.viewport_size())
+            } else {
+                fit_aspect_ratio(self.mesh_preview_container_size, self.mesh_aspect_ratio_preset)
+            };
+            if self.preview_size != frame {
+                self.preview_size = frame;
+                refresh_image = true;
+            }
         }
         // Mesh points have many writers; reconcile their list before children render.
         self.sync_point_list(cx);
@@ -94,8 +105,11 @@ impl Render for GradientBuilder {
             let elapsed = now.duration_since(self.angle_last_frame).as_secs_f32().min(0.1);
             self.rotation_deg = (self.rotation_deg + elapsed * self.angle_speed).rem_euclid(360.0);
             self.rotation_slider.update(cx, |slider, cx| slider.set_value(self.rotation_deg, cx));
-            let _ = self.ensure_preview_image_cache(self.preview_size, cx);
+            refresh_image = true;
             window.request_animation_frame();
+        }
+        if refresh_image {
+            let _ = self.ensure_preview_image_cache(self.preview_size, cx);
         }
         self.angle_last_frame = now;
         let mesh_animating = self.mesh_palette_animation && self.selected_tab == BuilderTab::Mesh;
@@ -148,6 +162,10 @@ impl Render for GradientBuilder {
             } else {
                 None
             };
+        // Unsupported brush configurations show a notice in the editor. In Preview,
+        // draw the gradient with the native path instead of enlarging that notice.
+        let shader_preview = shader_preview.filter(|material| !self.linear.preview || material.is_ok());
+        let native_preview = !p3_active && !preview_uses_render_image && shader_preview.is_none();
         let allow_native_two_stop = self.gradient_type == GradientType::Linear
             && stops.len() == 2
             && self.effective_preview_renderer() == PreviewRenderer::Quads;
@@ -170,9 +188,8 @@ impl Render for GradientBuilder {
         let native_label = format!("Native GPUI · {}", self.native_strategy(stops.len()));
         match self.selected_tab {
             BuilderTab::Gradients => {
-                let preview_builder = cx.entity();
                 let preview_container_builder = cx.entity();
-                let frame_size = fit_aspect_ratio(self.mesh_preview_container_size, self.mesh_aspect_ratio_preset);
+                let frame_size = self.preview_size;
                 let preview_surface = div()
                     .id("color-viz-gradient-preview")
                     .debug_selector(|| "gradient-preview".into())
@@ -181,19 +198,12 @@ impl Render for GradientBuilder {
                     .h(frame_size.height)
                     .rounded_lg()
                     .overflow_hidden()
-                    .on_prepaint(move |bounds, window, cx| {
-                        preview_builder.update(cx, |this, cx| {
-                            if this.handle_preview_bounds(bounds, cx) {
-                                window.refresh();
-                            }
-                        });
-                    })
                     .when_some(preview_image, |this, image| {
                         this.child(img(ImageSource::Render(image)).size_full().absolute().top_0().left_0())
                     })
                     .when_some(p3_preview, |this, preview| this.child(preview))
                     .when_some(shader_preview, |this, material| this.child(super::linear_shader::element(material)))
-                    .when(!p3_active && !preview_uses_render_image && !self.preview_renderer.is_shader(), |this| {
+                    .when(native_preview, |this| {
                         this.child({
                             let stops = stops.clone();
                             let gradient_type = self.gradient_type;
@@ -213,8 +223,13 @@ impl Render for GradientBuilder {
                             )
                             .size_full()
                         })
-                    })
-                    // Compare: native GPUI draws the left half over the chosen renderer.
+                    });
+                if self.linear.preview {
+                    let overlay = self.linear.preview_controls.overlay(preview_surface, &self.look, window, cx);
+                    return self.render_linear_page(overlay, window, cx);
+                }
+                // Compare: native GPUI draws the left half over the chosen renderer.
+                let preview_surface = preview_surface
                     .when(self.linear.split(), |this| {
                         let native_stops = stops.clone();
                         let gradient_type = self.gradient_type;

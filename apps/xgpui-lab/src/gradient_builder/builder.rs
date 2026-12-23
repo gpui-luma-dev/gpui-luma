@@ -185,6 +185,7 @@ impl GradientBuilder {
     }
 
     pub(crate) fn suspend(&mut self, cx: &mut Context<Self>) {
+        self.linear.preview = false;
         self.dismiss_linear_editor(cx);
         self.angle_animation = false;
         self.mesh_palette_animation = false;
@@ -232,12 +233,7 @@ impl GradientBuilder {
             .step(1.0)
             .value(90.0)
             .spawn(cx);
-        let saturation_slider = radix::Slider::new("color-viz-image-saturation")
-            .look(look.as_ref())
-            .range(-100.0..100.0)
-            .step(1.0)
-            .value(0.0)
-            .spawn(cx);
+        let saturation_slider = super::toolbar::saturation_slider("color-viz-image-saturation", &look).spawn(cx);
         let vibrance_slider = radix::Slider::new("color-viz-image-vibrance")
             .look(look.as_ref())
             .range(-100.0..100.0)
@@ -1349,6 +1345,10 @@ mod tests {
 }
 
 impl crate::mini_app::MiniApp for GradientBuilder {
+    fn presentation(&self, _: &gpui::App) -> crate::mini_app::Presentation {
+        crate::mini_app::Presentation { hide_titlebar: self.linear.preview, ..Default::default() }
+    }
+
     fn enter(&mut self, page: &'static str, cx: &mut Context<Self>) {
         self.activate_page(page, cx);
     }

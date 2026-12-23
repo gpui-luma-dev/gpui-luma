@@ -132,6 +132,7 @@ pub struct XgpuiLabApp {
     color: ColorOverride,
     /// Whether the window is opted into three-finger zoom (see `Presentation::three_finger_zoom`).
     three_finger_zoom: bool,
+    hide_titlebar: bool,
     presentation_pending: bool,
     hide_nav_pending: bool,
 }
@@ -168,6 +169,7 @@ impl XgpuiLabApp {
             ui_scale: 100,
             color: ColorOverride::default(),
             three_finger_zoom: false,
+            hide_titlebar: false,
             presentation_pending: false,
             hide_nav_pending: hide_nav,
             sidebar_width: SIDEBAR_WIDTH,
@@ -371,7 +373,15 @@ impl Render for XgpuiLabApp {
         }
         let chrome = self.look.chrome();
         _window.set_rem_size(px(16. * self.ui_scale as f32 / 100.));
-        let title = self.toolbar.render(&self.look, _window, _cx);
+        if self.hide_titlebar != presentation.hide_titlebar {
+            self.hide_titlebar = presentation.hide_titlebar;
+            _window.set_native_titlebar_visibility(!self.hide_titlebar);
+        }
+        let title = if self.hide_titlebar {
+            None
+        } else {
+            self.toolbar.render(&self.look, _window, _cx)
+        };
         div()
             .id("lab-shell")
             .on_hover(_cx.listener(|app, hovered: &bool, _, cx| {
@@ -488,6 +498,48 @@ mod tests {
         assert!(toggle.right() < workspace.left());
         assert_eq!(toggle.center().y, theme.center().y);
         assert!((theme.center().y - titlebar::HEIGHT / 2.).abs() <= px(0.5));
+    }
+
+    #[test]
+    fn gradient_previews_cover_the_shell_and_restore_it_after_resize() {
+        for (page, trigger, artwork) in [
+            ("gradients", "linear-preview", "gradient-preview"),
+            ("mesh-lattice", "lattice-preview", "lattice-preview-artwork"),
+        ] {
+            let app = TestAppContext::single();
+            let (view, mut cx) = shell_test_window(&app);
+            cx.update(|window, cx| {
+                window.activate_window();
+                select_page(&view, crate::gradient_builder::APP.id, page, cx);
+            });
+            cx.run_until_parked();
+            let sidebar = cx.debug_bounds("lab-workspace").unwrap().left();
+            let toggle = cx.debug_bounds("lab-toggle-sidebar").unwrap().center();
+            let preview = cx.debug_bounds(trigger).unwrap().center();
+            cx.simulate_click(preview, Default::default());
+            cx.run_until_parked();
+            for size in [cx.update(|window, _| window.viewport_size()), gpui::size(px(720.), px(480.))] {
+                cx.simulate_resize(size);
+                cx.run_until_parked();
+                let overlay = cx.debug_bounds("gradient-preview-overlay").unwrap();
+                let gradient = cx.debug_bounds(artwork).unwrap();
+                let close = cx.debug_bounds("gradient-close-preview").unwrap();
+                assert_eq!(overlay, gpui::Bounds::new(point(px(0.), px(0.)), size));
+                assert_eq!(gradient.center(), overlay.center());
+                assert!(gradient.top() >= px(48.) && gradient.left() >= px(48.));
+                assert!(close.top() > px(0.) && close.bottom() < gradient.top());
+                assert!((close.right() - gradient.right()).abs() < px(1.));
+                assert!(cx.debug_bounds("lab-workspace").is_some());
+                assert!(cx.debug_bounds("lab-theme").is_none());
+            }
+            // Clicking over the old toggle exits without changing the sidebar.
+            cx.simulate_click(toggle, Default::default());
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("gradient-preview-overlay").is_none());
+            assert_eq!(cx.debug_bounds("lab-workspace").unwrap().left(), sidebar);
+            assert_aligned(&mut cx);
+            assert!(cx.debug_bounds(trigger).is_some());
+        }
     }
 
     #[test]

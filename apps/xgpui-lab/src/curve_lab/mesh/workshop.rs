@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     color_stop::swatch_name,
-    gradient_builder::{MeshOutput, OutputSpace, encode_rgba},
+    gradient_builder::{ImageAdjustments, MeshOutput, OutputSpace, encode_rgba, preview::GradientPreview, toolbar},
     language::ui,
     screen::{TextRole, control_row, readout, text},
     theme::ColorVizLookExt,
@@ -12,7 +12,7 @@ use gpui::{App, Div, Focusable, MouseButton, MouseDownEvent, MouseMoveEvent, Mou
 use std::time::{Duration, Instant};
 use xgpui_luma::{
     color::ColorValue,
-    controls::tooltip::Tooltip,
+    controls::{slider::SliderControl, tooltip::Tooltip},
     infra::{attachments::TooltipEntityExt, icon::lucide_icon},
     prelude::HasPresenter,
 };
@@ -80,9 +80,14 @@ fn shape(bend: f64) -> MeshLattice {
 struct Variation {
     lattice: MeshLattice,
     colors: Palette,
+    saturation: f32,
 }
 
 impl Variation {
+    fn preset(lattice: MeshLattice, colors: Palette) -> Self {
+        Self { lattice, colors, saturation: 0. }
+    }
+
     // Each row pairs canvas coordinates (percent) with packed Display P3 channels.
     fn p3_mesh(rows: [[(u8, u8, u32); COLS]; ROWS]) -> Self {
         let nodes = rows.as_flattened();
@@ -91,17 +96,14 @@ impl Variation {
             let c = rgb(nodes[i].2);
             ColorValue::display_p3(c.r, c.g, c.b, 1.)
         });
-        Self { lattice: MeshLattice::new(ROWS, COLS, points).expect("finite workshop lattice"), colors }
+        Self::preset(MeshLattice::new(ROWS, COLS, points).expect("finite workshop lattice"), colors)
     }
 
     fn presets() -> [(&'static str, Self); 7] {
         [
-            ("Afterglow", Self { lattice: shape(0.), colors: palette(AFTERGLOW) }),
-            (
-                "Spectrum",
-                Self { lattice: shape(0.06), colors: COLORS.map(|[r, g, b]| ColorValue::srgb(r, g, b, 1.)) },
-            ),
-            ("Lagoon", Self { lattice: shape(-0.055), colors: palette(LAGOON) }),
+            ("Afterglow", Self::preset(shape(0.), palette(AFTERGLOW))),
+            ("Spectrum", Self::preset(shape(0.06), COLORS.map(|[r, g, b]| ColorValue::srgb(r, g, b, 1.)))),
+            ("Lagoon", Self::preset(shape(-0.055), palette(LAGOON))),
             (
                 "Solar Flare",
                 Self::p3_mesh([
@@ -137,8 +139,15 @@ impl Variation {
         ]
     }
 
+    // Apply saturation after hue animation, before mapping to the display gamut.
+    // The picker and saved variation keep the original node colors.
+    fn output_colors(&self, space: OutputSpace) -> [[f32; 3]; COUNT] {
+        let adjust = ImageAdjustments { saturation: self.saturation, ..Default::default() };
+        self.colors.map(|color| channels(adjust.adjust_color(color), space))
+    }
+
     fn grid(&self, space: OutputSpace) -> Option<MeshGrid> {
-        grid_for(&self.lattice.controls(), self.colors.map(|color| channels(color, space)))
+        grid_for(&self.lattice.controls(), self.output_colors(space))
     }
 }
 
@@ -201,6 +210,7 @@ pub(crate) struct LatticeWorkshop {
     look: Arc<Look>,
     editor: Editor,
     colors: Palette,
+    saturation: f32,
     selected: usize,
     focus_pin: bool,
     press: Option<Point<Pixels>>,
@@ -224,6 +234,7 @@ pub(crate) struct LatticeWorkshop {
 
 struct Controls {
     edges: Choice,
+    saturation: Entity<SliderControl>,
     wires: Switch,
     tangents: Switch,
     swatches: Vec<Entity<Button<ColorSwatchData>>>,
@@ -232,7 +243,7 @@ struct Controls {
     reset_mesh: Entity<Button>,
     reset_tangents: Entity<Button>,
     reset_node: Entity<Button>,
-    preview: Entity<Button>,
+    preview: GradientPreview<LatticeWorkshop>,
     inspect: Entity<Button>,
     save: Entity<Button>,
     undo: Entity<Button>,
@@ -247,6 +258,12 @@ impl Controls {
                 lab.controls.wires.update(cx, |s, cx| s.set_data(true, cx));
                 cx.notify();
             });
+        let saturation = toolbar::saturation_slider("lattice-saturation-slider", look)
+            .on_value_changed(cx, |lab, _, value, cx| {
+                lab.saturation = value;
+                cx.notify();
+            })
+            .spawn(cx);
         let wires = radix::Switch::new("lattice-wires")
             .look(look)
             .lab_label("Show wires")
@@ -335,17 +352,18 @@ impl Controls {
                 lab.picker.focus_pending = true;
             }
         });
-        let preview = button("preview", "Preview", |lab, cx| {
-            lab.preview = !lab.preview;
-            lab.inspecting = false;
-            lab.picker.open = false;
-            lab.controls
-                .preview
-                .update(cx, |b, cx| b.set_label(ui(if lab.preview { "Edit" } else { "Preview" }), cx));
-        });
-        let undo = button("undo", "Undo switch", |lab, _| {
+        let undo = button("undo", "Undo switch", |lab, cx| {
             if let Some(v) = lab.previous.take() {
-                lab.load(v)
+                lab.load(v, cx)
+            }
+        });
+        let preview = GradientPreview::new("lattice-preview", look, cx, |lab, open, _| {
+            lab.preview = open;
+            if open {
+                lab.cancel_drag();
+                lab.inspecting = false;
+                lab.focus_pin = false;
+                lab.picker.open = false;
             }
         });
         let reset = crate::theme::icon_button("lattice-reset", Icon::RotateCcw)
@@ -393,6 +411,7 @@ impl Controls {
         save.update(cx, |b, cx| b.set_aria_label(Some(ui("Save variation")), cx));
         Self {
             edges,
+            saturation,
             wires,
             tangents,
             swatches,
@@ -426,6 +445,7 @@ impl LatticeWorkshop {
         Self {
             editor: Editor { lattice: first.lattice.clone(), drag: None, view: Camera::default() },
             colors: first.colors,
+            saturation: first.saturation,
             selected,
             focus_pin: false,
             look,
@@ -450,10 +470,12 @@ impl LatticeWorkshop {
     }
 
     fn snapshot(&self) -> Variation {
-        Variation { lattice: self.editor.lattice.clone(), colors: self.colors }
+        Variation { lattice: self.editor.lattice.clone(), colors: self.colors, saturation: self.saturation }
     }
 
-    fn load(&mut self, v: Variation) {
+    fn load(&mut self, v: Variation, cx: &mut App) {
+        self.saturation = v.saturation;
+        self.controls.saturation.update(cx, |slider, cx| slider.set_value(v.saturation, cx));
         self.colors = v.colors;
         self.editor.lattice = v.lattice;
         self.cancel_drag();
@@ -463,7 +485,7 @@ impl LatticeWorkshop {
 
     fn reset(&mut self, cx: &mut Context<Self>) {
         self.playback.reset(cx);
-        self.load(self.variations[0].snapshot.clone());
+        self.load(self.variations[0].snapshot.clone(), cx);
         self.previous = None;
         self.selected = 6;
         self.curved = true;
@@ -490,7 +512,7 @@ impl LatticeWorkshop {
         let snapshot = self.snapshot();
         if self.variations[i].snapshot != snapshot {
             self.previous = Some(snapshot);
-            self.load(self.variations[i].snapshot.clone());
+            self.load(self.variations[i].snapshot.clone(), cx);
             cx.notify();
         }
     }
@@ -587,15 +609,31 @@ impl LatticeWorkshop {
     }
 
     fn canvas(&mut self, frame: Variation, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let stage = div().relative().w_full().h(px(HEIGHT)).flex_shrink_0();
+        let gradient = self.content.clone();
+        if self.preview {
+            // Present the prepared frame once, without editor input, guides or a second GPU surface.
+            let artwork = canvas(
+                |_, _, _| (),
+                move |bounds, _, window, _| {
+                    if let Some(gradient) = gradient {
+                        paint_gradient(bounds, gradient, window);
+                    }
+                },
+            )
+            .size_full();
+            let surface = div().size_full().debug_selector(|| "lattice-preview-artwork".into()).child(artwork);
+            return stage.child(self.controls.preview.overlay(surface, &self.look, window, cx));
+        }
+        self.controls.preview.restore_focus(window, cx);
         let record = self.bounds.clone();
         let owner = cx.weak_entity();
-        let gradient = self.content.clone();
-        let show = !self.preview && *self.controls.wires.read(cx).data();
+        let show = *self.controls.wires.read(cx).data();
         let tangents = *self.controls.tangents.read(cx).data();
         let curved = self.curved;
-        let lattice = frame.lattice;
         // GPUI's wire handles use ordinary sRGB fills even on a P3 surface.
-        let colors = frame.colors.map(|color| channels(color, OutputSpace::Srgb));
+        let colors = frame.output_colors(OutputSpace::Srgb);
+        let lattice = frame.lattice;
         let selected = self.selected;
         let surface = div()
             .id("gradient-lattice-editor")
@@ -647,7 +685,7 @@ impl LatticeWorkshop {
             window.focus(&pin_focus, cx);
         }
         let p = self.selected_point();
-        let mut stage = div().relative().w_full().h(px(HEIGHT)).flex_shrink_0().child(surface);
+        let mut stage = stage.child(surface);
         if self.picker.open || self.inspecting {
             let inspector = self.inspecting.then(|| self.inspector());
             stage =
@@ -701,8 +739,9 @@ impl LatticeWorkshop {
 
     fn toolbar(&self) -> Div {
         let c = &self.controls;
+        let saturation = toolbar::saturation(&self.look, &c.saturation, self.saturation, "lattice-saturation");
         if self.playback.running() {
-            return self.playback.toolbar(&self.look, &c.wires);
+            return self.playback.toolbar(&self.look, &c.wires, saturation);
         }
         let trigger = self.inspect_button.clone();
         let inspect = div()
@@ -718,6 +757,7 @@ impl LatticeWorkshop {
                     .child(labeled_control(&self.look, c.edges.clone().into_element()))
                     .child(c.reset_tangents.clone()),
             )
+            .child(saturation)
             .child(control_row().gap_2().child(c.wires.clone()).child(c.tangents.clone()).child(inspect))
     }
 
@@ -751,10 +791,11 @@ impl LatticeWorkshop {
         let heading = control_row()
             .child(text(&self.look, TextRole::Name, "Variations"))
             .when(self.previous.is_some(), |row| row.child(div().flex_1()).child(self.controls.undo.clone()));
-        let current = self
-            .variations
-            .iter()
-            .position(|v| v.snapshot.colors == self.colors && v.snapshot.lattice == self.editor.lattice);
+        let current = self.variations.iter().position(|v| {
+            v.snapshot.saturation == self.saturation
+                && v.snapshot.colors == self.colors
+                && v.snapshot.lattice == self.editor.lattice
+        });
         let can_save = self.playback.running() || current.is_none();
         if self.controls.save.read(cx).is_enabled() != can_save {
             self.controls.save.update(cx, |b, cx| b.set_enabled(can_save, cx));
@@ -782,10 +823,15 @@ impl LatticeWorkshop {
 }
 
 impl MiniApp for LatticeWorkshop {
+    fn presentation(&self, _: &App) -> crate::mini_app::Presentation {
+        crate::mini_app::Presentation { hide_titlebar: self.preview, ..Default::default() }
+    }
+
     fn enter(&mut self, _: &'static str, cx: &mut Context<Self>) {
         cx.notify()
     }
     fn leave(&mut self, cx: &mut Context<Self>) {
+        self.preview = false;
         self.playback.play(false, cx);
         self.focus_pin = false;
         self.cancel_drag();
@@ -806,16 +852,11 @@ impl Render for LatticeWorkshop {
         // Paint both the shader and the guides from this exact sample.
         let frame = self.playback.frame(self.snapshot());
         self.prepare(&frame, MeshOutput::space(window));
-        let mut hero = div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .w_full()
-            .when(!self.preview, |hero| hero.child(self.toolbar()))
-            .child(self.canvas(frame, window, cx));
+        let mut hero =
+            div().flex().flex_col().gap_3().w_full().child(self.toolbar()).child(self.canvas(frame, window, cx));
         let c = &self.controls;
         let look = &self.look;
-        if !self.preview && !playing {
+        if !playing {
             hero = hero.child(
                 control_row()
                     .gap_1()
@@ -839,9 +880,7 @@ impl Render for LatticeWorkshop {
                     ))),
             );
         }
-        if !self.preview {
-            hero = hero.child(self.variations(cx));
-        }
+        hero = hero.child(self.variations(cx));
         let bounds = self.bounds.get();
         let gamut = match self.space {
             OutputSpace::DisplayP3 => "Display P3",
@@ -853,36 +892,34 @@ impl Render for LatticeWorkshop {
             .title_actions(
                 control_row()
                     .gap_2()
-                    .when(!self.preview, |row| row.child(c.reset.clone()))
+                    .child(c.reset.clone())
                     .child(self.playback.toggle.clone())
-                    .child(c.preview.clone()),
+                    .child(c.preview.button.clone()),
             )
             .hero(Hero::full(hero))
             .caption(format!("12 nodes · 3 × 4 · {:.0} × {:.0} · {gamut}", f32::from(bounds.size.width), HEIGHT));
         if self.gradient.is_none() {
             screen = screen.notice(Some("Unable to prepare the mesh gradient."))
         }
-        if !self.preview {
-            screen = screen
-                .lede(if playing {
-                    "Use + to save the current frame as a variation. Stop to return to your mesh."
-                } else if self.curved {
-                    "Pull a wire to bend a patch. Drag a node to move it or click to edit its color."
-                } else {
-                    "Straight lines connect the nodes. Select Curved to bend the patch edges."
-                })
-                .section(control_row().child(c.bench.clone()));
-            if self.benchmarks {
-                screen = screen.section(readout(
-                    look,
-                    [
-                        ("Renderer", "xgpui-shader MeshGradient".to_owned()),
-                        ("Hermite patches", "6".to_owned()),
-                        ("Subdivisions", SUBDIVISIONS.to_string()),
-                        ("Last CPU prep", format!("{:.3} ms", self.prep.as_secs_f64() * 1000.)),
-                    ],
-                ));
-            }
+        screen = screen
+            .lede(if playing {
+                "Use + to save the current frame as a variation. Stop to return to your mesh."
+            } else if self.curved {
+                "Pull a wire to bend a patch. Drag a node to move it or click to edit its color."
+            } else {
+                "Straight lines connect the nodes. Select Curved to bend the patch edges."
+            })
+            .section(control_row().child(c.bench.clone()));
+        if self.benchmarks {
+            screen = screen.section(readout(
+                look,
+                [
+                    ("Renderer", "xgpui-shader MeshGradient".to_owned()),
+                    ("Hermite patches", "6".to_owned()),
+                    ("Subdivisions", SUBDIVISIONS.to_string()),
+                    ("Last CPU prep", format!("{:.3} ms", self.prep.as_secs_f64() * 1000.)),
+                ],
+            ));
         }
         screen
     }
@@ -891,6 +928,102 @@ impl Render for LatticeWorkshop {
 #[cfg(all(test, feature = "test-support"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saturation_round_trips_with_the_variation_without_changing_wide_colors() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| xgpui_luma::init(cx).expect("initialize SDK"));
+        let (lab, cx) = app.add_window_view(|_, cx| LatticeWorkshop::new(crate::theme::default_look(), cx));
+        cx.simulate_resize(gpui::size(px(720.), px(1100.)));
+        let original = lab.update(cx, |lab, cx| {
+            lab.recall(4, cx);
+            lab.snapshot()
+        });
+        cx.run_until_parked();
+        let track = cx.debug_bounds("lattice-saturation").unwrap();
+        let left = point(track.left(), track.center().y);
+        cx.simulate_mouse_down(track.center(), MouseButton::Left, Default::default());
+        cx.simulate_mouse_move(track.center() - point(px(12.), px(0.)), MouseButton::Left, Default::default());
+        cx.run_until_parked();
+        cx.simulate_mouse_move(left, MouseButton::Left, Default::default());
+        cx.run_until_parked();
+        cx.simulate_mouse_up(left, MouseButton::Left, Default::default());
+        cx.run_until_parked();
+        lab.update(cx, |lab, cx| {
+            assert_eq!(lab.saturation, -100.);
+            assert_eq!(lab.colors, original.colors);
+            for space in [OutputSpace::Srgb, OutputSpace::DisplayP3] {
+                for [r, g, b] in lab.snapshot().output_colors(space) {
+                    assert!((r - g).abs() < 1e-5 && (g - b).abs() < 1e-5);
+                }
+            }
+            assert!(lab.controls.save.read(cx).is_enabled());
+            lab.save(cx);
+            let saved = lab.variations.len() - 1;
+            lab.reset(cx);
+            assert_eq!(lab.controls.saturation.read(cx).value(), 0.);
+            lab.recall(saved, cx);
+            assert_eq!(lab.controls.saturation.read(cx).value(), -100.);
+            lab.playback.play(true, cx);
+        });
+        cx.run_until_parked();
+        let neutral = cx.debug_bounds("lattice-saturation").unwrap().center();
+        cx.simulate_click(neutral, Default::default());
+        cx.run_until_parked();
+        lab.update(cx, |lab, cx| {
+            assert!(lab.playback.running());
+            assert!(lab.snapshot() == original);
+            lab.leave(cx);
+        });
+    }
+
+    #[test]
+    fn preview_keeps_the_live_mesh_and_restores_editor_controls() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| xgpui_luma::init(cx).expect("initialize SDK"));
+        let (lab, cx) = app.add_window_view(|_, cx| LatticeWorkshop::new(crate::theme::default_look(), cx));
+        cx.simulate_resize(gpui::size(px(1000.), px(1100.)));
+        cx.run_until_parked();
+        let click = |cx: &mut gpui::VisualTestContext, selector: &'static str| {
+            let at = cx.debug_bounds(selector).expect(selector).center();
+            cx.simulate_click(at, Default::default());
+            cx.run_until_parked();
+        };
+        click(cx, "lattice-variation-4");
+        let original = lab.update(cx, |lab, _| lab.snapshot());
+        for playing in [false, true] {
+            if playing {
+                click(cx, "lattice-animate");
+            }
+            click(cx, "lattice-preview");
+            assert!(cx.debug_bounds("lattice-preview-artwork").is_some());
+            for hidden in ["gradient-lattice-canvas", "lattice-pin", "lattice-picker", "lattice-inspector"] {
+                assert!(cx.debug_bounds(hidden).is_none(), "{hidden}");
+            }
+            lab.update(cx, |lab, _| {
+                assert_eq!(lab.playback.running(), playing);
+                let frame = lab.playback.frame(lab.snapshot());
+                assert_eq!(lab.gradient.as_ref().unwrap().grid(), &frame.grid(lab.space).unwrap());
+            });
+            if playing {
+                cx.simulate_keystrokes("escape");
+                cx.run_until_parked();
+            } else {
+                click(cx, "gradient-close-preview");
+            }
+            assert!(cx.debug_bounds("gradient-preview-overlay").is_none());
+            assert!(cx.debug_bounds("gradient-lattice-canvas").is_some());
+            lab.update(cx, |lab, _| {
+                assert!(lab.snapshot() == original);
+                assert_eq!(lab.playback.running(), playing);
+            });
+        }
+        click(cx, "lattice-preview");
+        lab.update(cx, |lab, cx| {
+            lab.leave(cx);
+            assert!(!lab.presentation(cx).hide_titlebar);
+        });
+    }
 
     #[test]
     fn preset_thumbnails_load_their_geometry_and_colors() {
@@ -956,7 +1089,7 @@ mod tests {
             if r == 0 {
                 cx.simulate_click(at(P::new(0.5, 0.02)), Default::default());
             } else {
-                let preview = lab.update(cx, |lab, cx| lab.controls.preview.focus_handle(cx));
+                let preview = lab.update(cx, |lab, cx| lab.controls.preview.button.focus_handle(cx));
                 cx.update(|window, cx| window.focus(&preview, cx));
             }
             cx.run_until_parked();

@@ -376,22 +376,6 @@ impl GradientBuilder {
         }
     }
 
-    pub(super) fn handle_preview_bounds(&mut self, bounds: Bounds<Pixels>, cx: &mut Context<Self>) -> bool {
-        let mut refreshed = false;
-        if self.preview_size != bounds.size {
-            self.preview_size = bounds.size;
-        }
-        if self.selected_tab != BuilderTab::Gradients {
-            self.mesh_preview_bounds = Some(bounds);
-        }
-
-        if self.uses_render_preview(cx) && self.ensure_preview_image_cache(bounds.size, cx) {
-            refreshed = true;
-            cx.notify();
-        }
-        refreshed
-    }
-
     pub(super) fn handle_mesh_preview_container_bounds(
         &mut self,
         bounds: Bounds<Pixels>,

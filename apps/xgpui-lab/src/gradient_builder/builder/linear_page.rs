@@ -8,6 +8,7 @@ use super::*;
 use super::page_kit::{self, MatrixRow, Stats};
 use crate::{
     color_stop::swatch_name,
+    gradient_builder::{preview::GradientPreview, toolbar},
     lab_controls::Choice,
     language::ui,
     screen::{Hero, LabScreen, PanelShell, TextRole, control_row, text},
@@ -24,6 +25,7 @@ use xgpui_luma_color::{ColorSwatchButtonTemplate, ColorSwatchData};
 use variations::{Gradient, Variation};
 
 pub(super) const CANVAS_HEIGHT: f32 = 460.0;
+
 /// The shared preview frame reserves padding and room for Mesh's point handles on every side.
 /// Linear has no handles, so its frame extends by this much to fill the canvas exactly.
 pub(super) const FRAME_INSET: f32 = super::mesh::MESH_PREVIEW_PADDING + super::mesh::MESH_HANDLE_SIZE * 0.5;
@@ -130,14 +132,14 @@ pub(super) struct LinearPage {
     cpu_background: bool,
     stats: [Option<Stats>; 5],
     renderer: Choice,
-    preview: bool,
+    pub(super) preview: bool,
     stop_focus: gpui::FocusHandle,
     pub(super) focus_editor: bool,
     angle_drag: Option<(gpui::Point<Pixels>, gpui::Point<Pixels>)>,
     pub(super) inspecting: bool,
     inspect: Entity<Button>,
     inspect_bounds: Bounds<Pixels>,
-    toggle_preview: Entity<Button>,
+    pub(super) preview_controls: GradientPreview<GradientBuilder>,
     reset: Entity<Button>,
     benchmarks: Entity<Button<bool>>,
     swatches: Vec<Entity<Button<ColorSwatchData>>>,
@@ -172,20 +174,12 @@ impl LinearPage {
                 cx.notify();
             })
             .spawn(cx);
-        let toggle_preview = radix::Button::new("linear-preview")
-            .look(look)
-            .outline()
-            .lab_label("Preview")
-            .with_template_modifier(|row, _| row.debug_selector(|| "linear-preview".into()))
-            .on_activate(cx, |lab, cx| {
+        let preview_controls = GradientPreview::new("linear-preview", look, cx, |lab, open, cx| {
+            if open {
                 lab.dismiss_linear_editor(cx);
-                lab.linear.preview = !lab.linear.preview;
-                lab.linear
-                    .toggle_preview
-                    .update(cx, |b, cx| b.set_label(ui(if lab.linear.preview { "Edit" } else { "Preview" }), cx));
-                cx.notify();
-            })
-            .spawn(cx);
+            }
+            lab.linear.preview = open;
+        });
         let undo = radix::Button::new("linear-undo")
             .look(look)
             .outline()
@@ -292,7 +286,7 @@ impl LinearPage {
             inspecting: false,
             inspect,
             inspect_bounds: Bounds::default(),
-            toggle_preview,
+            preview_controls,
             reset,
             benchmarks,
             swatches,
@@ -380,7 +374,7 @@ impl GradientBuilder {
     /// dismisses the picker, and playback owns the angle while it is running.
     pub(super) fn angle_gesture(&self, surface: gpui::Stateful<Div>, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
         use gpui::{MouseButton, MouseDownEvent, MouseMoveEvent, PathBuilder, canvas};
-        if self.linear.preview || self.angle_animation || self.gradient_type == GradientType::Radial {
+        if self.angle_animation || self.gradient_type == GradientType::Radial {
             return surface;
         }
         surface
@@ -459,6 +453,9 @@ impl GradientBuilder {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if !self.linear.preview {
+            self.linear.preview_controls.restore_focus(window, cx);
+        }
         // A pointer drag keeps keyboard focus on the slider. A swatch opens
         // the same editor within the shared focus scope.
         let opening = std::mem::take(&mut self.linear.focus_editor);
@@ -470,19 +467,18 @@ impl GradientBuilder {
             }
         }
         let stops = self.gradient_stops.read(cx).thumbs().len();
-        let editing = !self.linear.preview;
         let angled = self.gradient_type != GradientType::Radial;
         let title_actions = control_row()
             .gap_2()
-            .when(editing, |row| row.child(self.linear.reset.clone()))
+            .child(self.linear.reset.clone())
             .when(angled, |row| row.child(self.animate_angle_button.clone()))
-            .child(self.linear.toggle_preview.clone());
-        let mut hero = div()
+            .child(self.linear.preview_controls.button.clone());
+        let hero = div()
             .w_full()
             .flex()
             .flex_col()
             .gap_3()
-            .when(editing, |hero| hero.child(self.linear_toolbar(window, cx)))
+            .child(self.linear_toolbar(window, cx))
             .child(div().w_full().h(px(CANVAS_HEIGHT)).flex_shrink_0().flex().flex_col().child(canvas))
             .capture_key_down(cx.listener(|lab, event: &gpui::KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" && (lab.linear.inspecting || lab.selected_stop.is_some()) {
@@ -490,17 +486,15 @@ impl GradientBuilder {
                     cx.stop_propagation();
                 }
             }));
-        if editing {
-            let controls = div()
-                .track_focus(&self.linear.stop_focus)
-                .w_full()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .child(self.stop_bar(window, cx))
-                .child(self.stop_actions(cx));
-            hero = hero.child(controls).child(self.linear_variations(cx));
-        }
+        let controls = div()
+            .track_focus(&self.linear.stop_focus)
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(self.stop_bar(window, cx))
+            .child(self.stop_actions(cx));
+        let hero = hero.child(controls).child(self.linear_variations(cx));
         let size = format!("{:.0} × {:.0}", self.preview_size.width.as_f32(), self.preview_size.height.as_f32());
         let caption = self.export_status.clone().unwrap_or_else(|| {
             format!("{stops} stops · {} · {size} · {}", self.linear.engine.label(), self.output_status())
@@ -510,18 +504,15 @@ impl GradientBuilder {
             .title("Linear")
             .title_actions(title_actions)
             .hero(Hero::full(hero))
-            .caption(caption);
-        if editing {
-            page = page
-                .lede(if angled && !self.angle_animation {
-                    "Drag across the canvas to set the angle. Move stops on the bar or click a swatch to edit its color."
-                } else {
-                    "Drag a stop to move it or click a swatch to edit its color."
-                })
-                .section(control_row().child(self.linear.benchmarks.clone()));
-            if *self.linear.benchmarks.read(cx).data() {
-                page = page.section_panel(self.renderer_matrix(stops));
-            }
+            .caption(caption)
+            .lede(if angled && !self.angle_animation {
+                "Drag across the canvas to set the angle. Move stops on the bar or click a swatch to edit its color."
+            } else {
+                "Drag a stop to move it or click a swatch to edit its color."
+            })
+            .section(control_row().child(self.linear.benchmarks.clone()));
+        if *self.linear.benchmarks.read(cx).data() {
+            page = page.section_panel(self.renderer_matrix(stops));
         }
         page.into_any_element()
     }
@@ -536,16 +527,6 @@ impl GradientBuilder {
             .relative()
             .child(self.linear.inspect.clone())
             .when(self.linear.inspecting, |button| button.child(self.linear_panel(self.inspector(), None, window, cx)));
-        let slider = |label, track: &Entity<SliderControl>, value: String, selector: &'static str| {
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(text(look, TextRole::Label, label))
-                .child(div().w(px(100.)).debug_selector(move || selector.into()).child(track.clone()))
-                .child(div().w(px(44.)).child(text(look, TextRole::Label, value)))
-        };
-        let saturation = self.image_adjustments.saturation;
         control_row()
             .gap_2()
             .justify_between()
@@ -556,16 +537,12 @@ impl GradientBuilder {
                 } else {
                     ("Angle", &self.rotation_slider, format!("{:.0}°", self.rotation_deg))
                 };
-                row.child(slider(label, track, value, "linear-angle"))
+                row.child(toolbar::slider(look, label, track, value, "linear-angle"))
             })
-            .child(slider(
-                "Saturation",
+            .child(toolbar::saturation(
+                look,
                 &self.saturation_slider,
-                if saturation == 0. {
-                    "0%".into()
-                } else {
-                    format!("{saturation:+.0}%")
-                },
+                self.image_adjustments.saturation,
                 "linear-saturation",
             ))
             .child(page_kit::setting(look, "Aspect", self.mesh_aspect_ratio_selector.clone()))
@@ -966,7 +943,7 @@ mod tests {
                 cx.simulate_keystrokes("escape");
             } else {
                 use gpui::Focusable;
-                let preview = view.update(cx, |lab, cx| lab.linear.toggle_preview.focus_handle(cx));
+                let preview = view.update(cx, |lab, cx| lab.linear.preview_controls.button.focus_handle(cx));
                 let group = view.update(cx, |lab, _| lab.linear.stop_focus.clone());
                 assert!(cx.update(|w, cx| group.contains_focused(w, cx)), "no focus before leaving");
                 cx.update(|window, cx| window.focus(&preview, cx));
@@ -986,13 +963,27 @@ mod tests {
         cx.simulate_resize(size(px(720.), px(1160.)));
         cx.run_until_parked();
         click(cx, "linear-bench");
+        view.update(cx, |lab, cx| {
+            lab.mesh_aspect_ratio_preset = MeshAspectRatioPreset::OneByOne;
+            lab.linear.compare = true;
+            lab.set_engine(Engine::ShaderPaint, cx);
+        });
+        cx.run_until_parked();
+        let editor = cx.debug_bounds("gradient-preview").unwrap();
+        assert_eq!(editor.size.width, editor.size.height);
+        assert!(cx.debug_bounds("gradient-native-half").is_some());
+        click(cx, "linear-preview");
+        assert!(cx.debug_bounds("gradient-native-half").is_none());
+        assert_eq!(cx.debug_bounds("gradient-preview").unwrap().size, size(px(616.), px(1056.)));
+        click(cx, "gradient-close-preview");
+        assert!(cx.debug_bounds("gradient-preview-overlay").is_none());
+        assert_eq!(cx.debug_bounds("gradient-preview").unwrap(), editor);
+        click(cx, "linear-preview");
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        assert_eq!(cx.debug_bounds("gradient-preview").unwrap(), editor);
+        assert!(cx.debug_bounds("gradient-native-half").is_some());
         view.update(cx, |lab, cx| assert!(*lab.linear.benchmarks.read(cx).data()));
-        click(cx, "linear-preview");
-        assert!(cx.debug_bounds("gradient-stop-bar").is_none());
-        assert!(cx.debug_bounds("linear-saturation").is_none());
-        assert!(cx.debug_bounds("linear-bench").is_none());
-        assert!(cx.debug_bounds("gradient-preview").is_some());
-        click(cx, "linear-preview");
         assert!(cx.debug_bounds("gradient-stop-bar").is_some());
     }
 }
