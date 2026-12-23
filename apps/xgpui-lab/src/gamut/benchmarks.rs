@@ -405,6 +405,8 @@ pub(crate) fn run_cli(args: &[String]) -> Result<()> {
     std::fs::create_dir_all(&output)?;
     let output = output.canonicalize()?;
     gpui_platform::application().with_assets(crate::assets::Assets).run(move |cx| {
+        // Each case closes its only window. Keep the CLI alive until it writes the summary.
+        cx.set_quit_mode(gpui::QuitMode::Explicit);
         if let Err(error) = xgpui_luma::init(cx) {
             eprintln!("{error:#}");
             std::process::exit(1);

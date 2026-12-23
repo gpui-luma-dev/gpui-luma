@@ -287,7 +287,14 @@ lab-regression-tests:
     cargo build --locked -p xgpui-lab 2>&1 | tee "$output/build.log"
     status=0
     ./target/debug/xgpui-lab --media-benchmark atlas --output "$output/atlas" 2>&1 | tee "$output/atlas.log" || status=1
-    ./target/debug/xgpui-lab --gamut-benchmark texture --output "$output/gamut" 2>&1 | tee "$output/gamut.log" || status=1
+    ./target/debug/xgpui-lab --gamut-benchmark all --output "$output/gamut" 2>&1 | tee "$output/gamut.log" || status=1
+    # Closing a hidden window can terminate the CLI with status 0 between cases.
+    for file in report.json {texture,instanced,gradient,sdr,controls}.{json,png}; do
+        if [[ ! -s "$output/gamut/$file" ]]; then
+            printf 'Missing Gamut benchmark output: %s\n' "$file" >&2
+            status=1
+        fi
+    done
     # The video workload includes the independent native PaintSurface assertions.
     ./target/debug/xgpui-lab --media-benchmark video --output "$output/native-surface" 2>&1 | tee "$output/native-surface.log" || status=1
     ./target/debug/xgpui-lab --media-benchmark lifecycle --output "$output/lifecycle" 2>&1 | tee "$output/lifecycle.log" || status=1
