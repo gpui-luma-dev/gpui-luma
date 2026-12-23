@@ -83,7 +83,18 @@ struct Variation {
 }
 
 impl Variation {
-    fn presets() -> [(&'static str, Self); 3] {
+    // Each row pairs canvas coordinates (percent) with packed Display P3 channels.
+    fn p3_mesh(rows: [[(u8, u8, u32); COLS]; ROWS]) -> Self {
+        let nodes = rows.as_flattened();
+        let points = nodes.iter().map(|&(x, y, _)| P::new(f64::from(x) / 100., f64::from(y) / 100.)).collect();
+        let colors = std::array::from_fn(|i| {
+            let c = rgb(nodes[i].2);
+            ColorValue::display_p3(c.r, c.g, c.b, 1.)
+        });
+        Self { lattice: MeshLattice::new(ROWS, COLS, points).expect("finite workshop lattice"), colors }
+    }
+
+    fn presets() -> [(&'static str, Self); 7] {
         [
             ("Afterglow", Self { lattice: shape(0.), colors: palette(AFTERGLOW) }),
             (
@@ -91,6 +102,38 @@ impl Variation {
                 Self { lattice: shape(0.06), colors: COLORS.map(|[r, g, b]| ColorValue::srgb(r, g, b, 1.)) },
             ),
             ("Lagoon", Self { lattice: shape(-0.055), colors: palette(LAGOON) }),
+            (
+                "Solar Flare",
+                Self::p3_mesh([
+                    [(7, 34, 0x390623), (37, 8, 0xfe3314), (69, 11, 0xac073e), (94, 30, 0x290b32)],
+                    [(5, 67, 0xef1640), (36, 39, 0xfff9c2), (67, 49, 0xff9700), (95, 72, 0xff3314)],
+                    [(12, 94, 0x4d0928), (33, 80, 0xff5700), (62, 76, 0xbe0526), (89, 92, 0x34061e)],
+                ]),
+            ),
+            (
+                "Firefly",
+                Self::p3_mesh([
+                    [(6, 12, 0x0d122d), (34, 24, 0x073c48), (66, 18, 0x00b269), (94, 6, 0x172f36)],
+                    [(12, 59, 0x00864a), (33, 63, 0xcaff23), (68, 40, 0x35ffc0), (88, 42, 0x005864)],
+                    [(5, 94, 0x142626), (34, 91, 0x006558), (64, 80, 0x151342), (94, 88, 0x080a22)],
+                ]),
+            ),
+            (
+                "Pearl",
+                Self::p3_mesh([
+                    [(8, 7, 0xffb499), (36, 24, 0xffeed6), (64, 24, 0x8bdadf), (92, 7, 0x7062ce)],
+                    [(5, 49, 0xfdb9dc), (32, 48, 0xb99afe), (68, 52, 0xfffef1), (95, 51, 0xffc7a6)],
+                    [(8, 93, 0x5579bc), (36, 76, 0x8eeada), (64, 76, 0xfac6ef), (92, 93, 0xc484b9)],
+                ]),
+            ),
+            (
+                "Cobalt Ink",
+                Self::p3_mesh([
+                    [(14, 8, 0x050c39), (42, 14, 0x0a40ff), (72, 30, 0xc8edff), (95, 13, 0x3473ff)],
+                    [(12, 43, 0x132ce1), (35, 43, 0xf6ffff), (65, 61, 0x1438e6), (88, 52, 0x050f43)],
+                    [(5, 76, 0x8fd6ff), (28, 66, 0x045aff), (55, 89, 0x030938), (84, 88, 0x142ad9)],
+                ]),
+            ),
         ]
     }
 
@@ -850,6 +893,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn preset_thumbnails_load_their_geometry_and_colors() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| xgpui_luma::init(cx).expect("initialize SDK"));
+        let (lab, cx) = app.add_window_view(|_, cx| LatticeWorkshop::new(crate::theme::default_look(), cx));
+        cx.simulate_resize(gpui::size(px(720.), px(1100.)));
+        cx.run_until_parked();
+        let selectors = ["lattice-variation-3", "lattice-variation-4", "lattice-variation-5", "lattice-variation-6"];
+        for (selector, (name, preset)) in selectors.into_iter().zip(Variation::presets().into_iter().skip(3)) {
+            let thumb = cx.debug_bounds(selector).expect(name);
+            assert!(thumb.left() >= px(0.) && thumb.right() <= px(720.), "{name}");
+            cx.simulate_click(thumb.center(), Default::default());
+            cx.run_until_parked();
+            lab.update(cx, |lab, cx| {
+                assert!(lab.snapshot() == preset, "{name}");
+                assert!(!lab.controls.save.read(cx).is_enabled());
+                for space in [OutputSpace::Srgb, OutputSpace::DisplayP3] {
+                    let grid = preset.grid(space).expect(name);
+                    assert!(MeshGradient::new(grid, SUBDIVISIONS).is_ok(), "{name}");
+                }
+            });
+        }
+    }
+
+    #[test]
     fn direct_edits_and_variations_keep_color_and_geometry_together() {
         let mut app = gpui::TestAppContext::single();
         app.update(|cx| xgpui_luma::init(cx).expect("initialize SDK"));
@@ -941,13 +1008,14 @@ mod tests {
             lab.prepare(&lab.snapshot(), lab.space);
             assert!(Arc::ptr_eq(&paint, lab.gradient.as_ref().unwrap()));
             let edited = lab.snapshot();
+            let saved = lab.variations.len();
             lab.save(cx);
             lab.save(cx);
-            assert_eq!(lab.variations.len(), 4);
+            assert_eq!(lab.variations.len(), saved + 1);
             lab.recall(0, cx);
             assert!(lab.snapshot() == original);
             assert!(lab.previous.as_ref() == Some(&edited));
-            lab.recall(3, cx);
+            lab.recall(saved, cx);
             assert!(lab.snapshot() == edited);
             assert!(!lab.picker.open);
         });
