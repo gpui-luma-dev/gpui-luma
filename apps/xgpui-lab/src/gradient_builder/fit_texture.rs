@@ -41,18 +41,22 @@ pub(super) fn raster_size(logical: Size<Pixels>, raster_scale: f32) -> Size<Pixe
 }
 
 fn fitted_size(extent: Size<DevicePixels>, space: OutputSpace) -> Option<Size<DevicePixels>> {
+    fit_extent(extent, space, 16384.)
+}
+
+/// The largest extent of the same shape within 64 MiB and `max_side`. `None` when `extent` already fits.
+pub(super) fn fit_extent(extent: Size<DevicePixels>, space: OutputSpace, max_side: f64) -> Option<Size<DevicePixels>> {
     // Typed Dx11WideSdrOutput uses 8 bytes per pixel even though its input is BGRA8.
-    const MAX_SIDE: f64 = 16384.;
     let bytes = match space {
         OutputSpace::Srgb => 4.,
         OutputSpace::DisplayP3 => 8.,
     };
     let max_pixels = 64. * 1024. * 1024. / bytes;
     let (w, h) = (extent.width.0 as f64, extent.height.0 as f64);
-    if w <= 0. || h <= 0. || (w * h <= max_pixels && w.max(h) <= MAX_SIDE) {
+    if w <= 0. || h <= 0. || (w * h <= max_pixels && w.max(h) <= max_side) {
         return None;
     }
-    let scale = (max_pixels / (w * h)).sqrt().min(MAX_SIDE / w.max(h));
+    let scale = (max_pixels / (w * h)).sqrt().min(max_side / w.max(h));
     let fit = |side: f64| DevicePixels(((side * scale) as i32).max(1));
     Some(size(fit(w), fit(h)))
 }

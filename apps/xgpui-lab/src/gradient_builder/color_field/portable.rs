@@ -1,5 +1,6 @@
 //! Retained wgpu producer. All methods run on the background executor, never in prepaint.
 use super::ColorField;
+use crate::gradient_builder::{encode::OutputSpace, fit_texture::fit_extent};
 use anyhow::{Context as _, Result, ensure};
 use std::sync::{
     Arc,
@@ -17,6 +18,17 @@ const BACKEND: wgpu::Backends = wgpu::Backends::METAL;
 const BACKEND: wgpu::Backends = wgpu::Backends::VULKAN;
 #[cfg(target_os = "windows")]
 const BACKEND: wgpu::Backends = wgpu::Backends::DX12;
+
+/// The physical extent to render for a preview, on every platform. Larger previews stretch it.
+pub(crate) fn fitted_extent(extent: [u32; 2], wide: bool) -> [u32; 2] {
+    // `Engine` requests wgpu's default device limits.
+    const MAX_SIDE: f64 = 8192.;
+    let source = gpui::size(gpui::DevicePixels(extent[0] as i32), gpui::DevicePixels(extent[1] as i32));
+    match fit_extent(source, OutputSpace::wide(wide), MAX_SIDE) {
+        Some(fitted) => [fitted.width.0 as u32, fitted.height.0 as u32],
+        None => extent,
+    }
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
