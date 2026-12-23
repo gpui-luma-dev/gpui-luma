@@ -1,7 +1,6 @@
 //! A variation stores the editable sources, independent of the renderer and display.
 use super::*;
 use crate::gradient_builder::paint::{ImageAdjustments, rasterize_gradient_preview};
-use gpui::{ImageSource, img};
 
 #[derive(Clone, PartialEq)]
 pub(super) struct Gradient {
@@ -85,23 +84,7 @@ impl Variation {
 
     fn new(i: usize, label: &str, gradient: Gradient, look: &Look, cx: &mut Context<GradientBuilder>) -> Self {
         let thumbnail = gradient.thumbnail();
-        let button = radix::Button::new(format!("linear-variation-{i}"))
-            .look(look)
-            .content_only()
-            .with_template_modifier(move |row, _| {
-                row.relative()
-                    .w(px(90.))
-                    .h(px(54.))
-                    .p_0()
-                    .debug_selector(move || format!("linear-variation-{i}"))
-                    .when_some(thumbnail.clone(), |row, image| {
-                        row.child(img(ImageSource::Render(image)).absolute().inset_0().size_full().rounded_md())
-                    })
-            })
-            .on_activate(cx, move |lab, cx| lab.recall_linear(i, cx))
-            .spawn(cx)
-            .tooltip(Tooltip::new(ui(label.to_owned())), cx);
-        button.update(cx, |b, cx| b.set_aria_label(Some(ui(label.to_owned())), cx));
+        let button = workshop::thumbnail(("linear", i), label, thumbnail, look, cx, GradientBuilder::recall_linear);
         Self { gradient, button }
     }
 }
@@ -183,31 +166,13 @@ impl GradientBuilder {
     pub(super) fn linear_variations(&self, cx: &mut Context<Self>) -> Div {
         let current = self.linear_snapshot(cx);
         let active = self.linear.variations.iter().position(|v| v.gradient == current);
-        let save = &self.linear.save;
-        if save.read(cx).is_enabled() != active.is_none() {
-            save.update(cx, |b, cx| b.set_enabled(active.is_none(), cx));
-        }
-        let title = control_row()
-            .justify_between()
-            .child(text(&self.look, TextRole::Name, "Variations"))
-            .when(self.linear.previous.is_some(), |row| row.child(self.linear.undo.clone()));
-        let thumbs = self.linear.variations.iter().enumerate().map(|(i, v)| {
-            div()
-                .p(px(3.))
-                .border_1()
-                .rounded_lg()
-                .border_color(if active == Some(i) {
-                    self.look.chrome().title_text
-                } else {
-                    gpui::transparent_black()
-                })
-                .child(v.button.clone())
-        });
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(title)
-            .child(control_row().gap_2().children(thumbs).child(save.clone()))
+        workshop::variation_strip(
+            &self.look,
+            active,
+            self.linear.variations.iter().map(|v| &v.button),
+            &self.linear.save,
+            self.linear.previous.as_ref().map(|_| &self.linear.undo),
+            cx,
+        )
     }
 }

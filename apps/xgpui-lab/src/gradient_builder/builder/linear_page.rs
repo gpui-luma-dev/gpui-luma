@@ -7,21 +7,15 @@ pub(super) use variations::initial_stops;
 use super::*;
 use super::page_kit::{self, MatrixRow, Stats};
 use crate::{
-    color_stop::swatch_name,
     gradient_builder::{preview::GradientPreview, toolbar},
     lab_controls::Choice,
     language::ui,
     screen::{Hero, LabScreen, PanelShell, TextRole, control_row, text},
-    theme::ColorVizLookExt,
 };
-use gpui::{
-    Anchor, AnyElement, Div, IntoElement, ParentElement, Styled, Window, anchored, deferred, div, point, prelude::*,
-    px, relative,
-};
+use gpui::{AnyElement, Div, IntoElement, ParentElement, Styled, Window, div, point, prelude::*, px};
 use xgpui_luma::controls::switch::Switch;
-use xgpui_luma::infra::icon::lucide_icon;
-use xgpui_luma::{infra::ElementExt, prelude::HasPresenter};
-use xgpui_luma_color::{ColorSwatchButtonTemplate, ColorSwatchData};
+use xgpui_luma::infra::ElementExt;
+use xgpui_luma_color::ColorSwatchData;
 use variations::{Gradient, Variation};
 
 pub(super) const CANVAS_HEIGHT: f32 = 460.0;
@@ -207,52 +201,13 @@ impl LinearPage {
             .spawn(cx)
             .tooltip(Tooltip::new(ui("Save variation")), cx);
         save.update(cx, |b, cx| b.set_aria_label(Some(ui("Save variation")), cx));
-        let benchmarks = radix::Button::new("linear-bench")
-            .look(look)
-            .ghost()
-            .gray()
-            .typed(false)
-            .with_template_modifier(|row, _| row.debug_selector(|| "linear-bench".into()))
-            .content(|face, _| {
-                let icon = if face.data {
-                    LucideIcon::ChevronDown
-                } else {
-                    LucideIcon::ChevronRight
-                };
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(lucide_icon(icon, face.foreground(), 14.))
-                    .child(crate::language::display("Renderer benchmarks"))
-            })
-            .on_activate(cx, |lab, cx| {
-                lab.linear.benchmarks.update(cx, |b, cx| b.set_data(!*b.data(), cx));
-                cx.notify();
-            })
-            .spawn(cx);
-        benchmarks.update(cx, |b, cx| b.set_aria_label(Some(ui("Renderer benchmarks")), cx));
-        let swatches = (0..stops::STOP_LIMITS.1)
-            .map(|index| {
-                Button::new(format!("linear-swatch-{index}"))
-                    .typed(ColorSwatchData {
-                        color: ColorValue::srgb(0., 0., 0., 1.),
-                        size: 22.,
-                        radius: 11.,
-                        open: false,
-                        checkerboard: true,
-                    })
-                    .template(Arc::new(ColorSwatchButtonTemplate))
-                    .with_template_modifier(move |row, _| row.debug_selector(move || format!("linear-swatch-{index}")))
-                    .on_activate(cx, move |lab, cx| {
-                        if let Some(&(id, _, _)) = lab.ordered_stop_rows(cx).get(index) {
-                            lab.select_stop_row(id, cx);
-                            lab.open_stop_editor(id, cx);
-                        }
-                    })
-                    .spawn(cx)
-            })
-            .collect();
+        let benchmarks = workshop::benchmarks("linear-bench", look, cx, |lab| &lab.linear.benchmarks);
+        let swatches = workshop::swatches("linear-swatch", stops::STOP_LIMITS.1, cx, |lab, index, cx| {
+            if let Some(&(id, _, _)) = lab.ordered_stop_rows(cx).get(index) {
+                lab.select_stop_row(id, cx);
+                lab.open_stop_editor(id, cx);
+            }
+        });
         let background_switch = radix::Switch::new("gradient-cpu-background")
             .look(look)
             .lab_label("Background thread")
@@ -526,7 +481,14 @@ impl GradientBuilder {
             })
             .relative()
             .child(self.linear.inspect.clone())
-            .when(self.linear.inspecting, |button| button.child(self.linear_panel(self.inspector(), None, window, cx)));
+            .when(self.linear.inspecting, |button| {
+                button.child(self.editor_panel(
+                    self.inspector(),
+                    workshop::EditorAnchor::Inspect(self.linear.inspect_bounds),
+                    window,
+                    cx,
+                ))
+            });
         control_row()
             .gap_2()
             .justify_between()
@@ -558,29 +520,11 @@ impl GradientBuilder {
         let rows = self.ordered_stop_rows(cx);
         let swatches = rows.into_iter().zip(&self.linear.swatches).map(|((id, position, color), button)| {
             let open = self.selected_stop == Some(id);
-            let data = button.read(cx).data();
-            if color != data.color || open != data.open {
-                button.update(cx, |b, cx| {
-                    b.set_data(ColorSwatchData { color, open, ..b.data().clone() }, cx);
-                    b.set_aria_label(Some(swatch_name(color)), cx);
-                });
-            }
             div()
                 .flex()
                 .items_center()
                 .gap_1()
-                .child(
-                    div()
-                        .border_1()
-                        .p(px(2.))
-                        .rounded_full()
-                        .border_color(if open {
-                            self.look.chrome().title_text
-                        } else {
-                            gpui::transparent_black()
-                        })
-                        .child(button.clone()),
-                )
+                .child(workshop::swatch(&self.look, button, color, open, cx))
                 .child(text(&self.look, TextRole::Label, format!("{:.0}%", position * 100.)))
         });
         control_row()
@@ -624,61 +568,9 @@ impl GradientBuilder {
             && let Some(position) = self.gradient_stops.read(cx).thumb_value(id)
         {
             let editor = div().w_full().debug_selector(|| "linear-stop-picker".into()).child(row);
-            return bar.child(self.linear_panel(editor, Some(position), window, cx));
+            return bar.child(self.editor_panel(editor, workshop::EditorAnchor::Stop(position), window, cx));
         }
         bar
-    }
-
-    /// Keep the trigger reachable, including when the inspector needs to scroll.
-    fn linear_panel(&self, editor: Div, stop: Option<f32>, window: &Window, cx: &mut Context<Self>) -> Div {
-        let size = window.viewport_size();
-        let width = px(390.).min(size.width - px(24.));
-        let trigger = self.linear.inspect_bounds;
-        let below = size.height - trigger.bottom() - px(22.);
-        let beside = stop.is_none() && below < px(320.);
-        let left = beside && trigger.left() >= width + px(22.);
-        let right = beside && size.width - trigger.right() >= width + px(22.);
-        let max_height = if stop.is_some() || left || right {
-            size.height - px(24.)
-        } else {
-            below.max(px(120.))
-        };
-        let chrome = self.look.chrome();
-        let panel = div()
-            .id("linear-editor")
-            .occlude()
-            .on_mouse_down_out(cx.listener(|lab, event: &gpui::MouseDownEvent, window, cx| {
-                if lab.linear.inspecting && lab.linear.inspect_bounds.contains(&event.position) {
-                    return;
-                }
-                lab.release_stop_editor(window, cx);
-            }))
-            .w(width)
-            .when(stop.is_none(), |panel| panel.debug_selector(|| "linear-inspector".into()))
-            .max_h(max_height)
-            .overflow_y_scroll()
-            .rounded_lg()
-            .shadow_lg()
-            .border_1()
-            .border_color(chrome.border)
-            .bg(chrome.content_background)
-            .p_4()
-            .child(editor);
-        let (origin, anchor, offset) = if let Some(position) = stop {
-            (
-                div().absolute().top_0().left(relative(position)),
-                Anchor::BottomLeft,
-                point(-width * position, px(-10.)),
-            )
-        } else if left {
-            (div().absolute().top_0().left_0(), Anchor::TopRight, point(px(-10.), px(0.)))
-        } else if right {
-            (div().absolute().top_0().left(relative(1.)), Anchor::TopLeft, point(px(10.), px(0.)))
-        } else {
-            (div().absolute().top(relative(1.)).right_0(), Anchor::TopRight, point(px(0.), px(10.)))
-        };
-        let popup = anchored().anchor(anchor).offset(offset).snap_to_window_with_margin(px(12.)).child(panel);
-        origin.child(deferred(popup).with_priority(1))
     }
 
     /// Renderers by features, with the active renderer and current feature marked.

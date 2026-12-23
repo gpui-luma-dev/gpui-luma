@@ -1,4 +1,4 @@
-//! Window overlay shared by the Linear and Mesh Lattice workshops.
+//! Window overlay shared by the gradient workshops.
 use crate::{
     language::{LabLabel as _, ui},
     theme::{ColorVizLookExt, Look, icon_button},

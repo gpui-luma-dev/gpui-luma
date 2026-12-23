@@ -1,25 +1,21 @@
-//! The Mesh page: one mesh drawn by a chosen renderer, an optional split against the
-//! CPU raster (native GPUI has no mesh primitive), a flat settings panel, and a matrix
-//! of what each renderer can draw.
-//!
-//! CPU raster, Shader paint and Shader · P3 map onto the builder's existing mesh paths.
-//! Shader brush is xgpui-shader's Hermite mesh brush; when it can't draw the mesh the
-//! canvas falls back to Shader paint and the caption says why.
-
+//! Mesh workshop with draggable points, editable palettes, and a CPU comparison.
+mod variations;
+use variations::{MeshSnapshot, Variation};
 use super::page_kit::{self, MatrixRow, Stats};
 use super::*;
-
-use gpui::{AnyElement, Div, IntoElement, ParentElement, Styled, div, prelude::*, px};
-use xgpui_luma::controls::control_group::{ControlGroup, ControlGroupEvent, ControlGroupItem};
-use xgpui_luma::controls::selector::SelectorItem;
-use xgpui_luma::controls::switch::Switch;
-
+use gpui::{AnyElement, Div, IntoElement, ParentElement, Styled, Window, div, prelude::*, px};
+use xgpui_luma::{controls::switch::Switch, infra::ElementExt};
+use xgpui_luma_color::ColorSwatchData;
 use super::super::paint::rasterize_mesh_gradient_preview;
 use super::mesh::{MESH_PALETTE_NAMES, preview_mesh_cache_key};
-use crate::screen::{Hero, LabScreen, PanelShell};
+use crate::{
+    screen::{Hero, LabScreen, PanelShell, TextRole, control_row, text},
+    gradient_builder::{preview::GradientPreview, toolbar},
+    lab_controls::Choice,
+    language::ui,
+};
 
-/// The canvas height. The settings panel matches the canvas column and scrolls.
-pub(super) const CANVAS_HEIGHT: f32 = 560.0;
+pub(super) const CANVAS_HEIGHT: f32 = 500.0;
 
 /// Who draws the mesh.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,27 +107,79 @@ pub(super) struct MeshPage {
     /// Why the Shader brush couldn't draw the last frame, when it fell back to Shader paint.
     pub brush_fallback: Option<String>,
     stats: [Option<Stats>; 4],
-    settings: xgpui_luma::controls::scroll_container::ScrollContainer,
     cpu_image: Option<(PreviewImageCacheKey, Arc<RenderImage>, f32)>,
-    engine_group: ControlGroup<ControlGroupItem>,
+    renderer: Choice,
+    pub(super) preview: bool,
+    pub(super) preview_controls: GradientPreview<GradientBuilder>,
+    inspect: Entity<Button>,
+    inspect_bounds: Bounds<Pixels>,
+    inspecting: bool,
+    pub(super) editor_focus: gpui::FocusHandle,
+    focus_editor: bool,
+    /// A press remains a click until it crosses the drag threshold.
+    pub(super) press: Option<gpui::Point<Pixels>>,
+    benchmarks: Entity<Button<bool>>,
+    swatches: Vec<Entity<Button<ColorSwatchData>>>,
+    variations: Vec<Variation>,
+    previous: Option<MeshSnapshot>,
+    save: Entity<Button>,
+    undo: Entity<Button>,
     compare_switch: Switch,
     grain_slider: Entity<SliderControl>,
-    palette_selector: Entity<Selector>,
 }
 
 impl MeshPage {
     pub fn new(look: &Look, cx: &mut Context<GradientBuilder>) -> Self {
-        let labels = MeshEngine::ALL.map(|engine| (engine.label(), true));
-        let engine_group = page_kit::renderer_switch(look, "mesh-renderer", &labels, cx);
-        cx.subscribe(&engine_group, |this: &mut GradientBuilder, _, event: &ControlGroupEvent, cx| {
-            if let ControlGroupEvent::SelectionChanged { selected_ids, .. } = event
-                && let Some(engine) =
-                    selected_ids.first().and_then(|id| id.parse::<usize>().ok()).and_then(|i| MeshEngine::ALL.get(i))
-            {
-                this.set_mesh_engine(*engine, cx);
-            }
-        })
-        .detach();
+        let renderer = Choice::new(
+            "mesh-renderer",
+            "Renderer",
+            look,
+            MeshEngine::ALL.map(|e| e.label().to_owned()).into(),
+            0,
+            cx,
+            |lab, i, cx| lab.set_mesh_engine(MeshEngine::ALL[i], cx),
+        );
+        let preview_controls = GradientPreview::new("mesh-preview", look, cx, |lab, open, cx| {
+            lab.dismiss_mesh_editor(cx);
+            lab.mesh_page.preview = open;
+            // The CPU image may contain guides even at the same dimensions.
+            lab.preview_image_cache = None;
+        });
+        let inspect = radix::Button::new("mesh-inspect")
+            .look(look)
+            .outline()
+            .lab_label("Inspect")
+            .with_template_modifier(|row, _| row.debug_selector(|| "mesh-inspect".into()))
+            .on_activate(cx, |lab, cx| {
+                let open = !lab.mesh_page.inspecting;
+                lab.dismiss_mesh_editor(cx);
+                lab.mesh_page.inspecting = open;
+                lab.mesh_page.focus_editor = open;
+                cx.notify();
+            })
+            .spawn(cx);
+        let benchmarks = workshop::benchmarks("mesh-bench", look, cx, |lab| &lab.mesh_page.benchmarks);
+        let swatches =
+            workshop::swatches("mesh-swatch", mesh_stops::FREEFORM_MAX_POINTS, cx, GradientBuilder::edit_mesh_point);
+        let save = crate::theme::icon_button("mesh-save", LucideIcon::Plus)
+            .look(look)
+            .outline()
+            .with_template_modifier(|row, _| row.debug_selector(|| "mesh-save".into()))
+            .on_activate(cx, GradientBuilder::save_mesh)
+            .spawn(cx)
+            .tooltip(Tooltip::new(ui("Save variation")), cx);
+        save.update(cx, |b, cx| b.set_aria_label(Some(ui("Save variation")), cx));
+        let undo = radix::Button::new("mesh-undo")
+            .look(look)
+            .outline()
+            .lab_label("Undo switch")
+            .with_template_modifier(|row, _| row.debug_selector(|| "mesh-undo".into()))
+            .on_activate(cx, |lab, cx| {
+                if let Some(mesh) = lab.mesh_page.previous.take() {
+                    lab.load_mesh(mesh, cx);
+                }
+            })
+            .spawn(cx);
         let compare_switch = radix::Switch::new("mesh-compare-cpu")
             .look(look)
             .lab_label("Compare with CPU raster")
@@ -150,25 +198,6 @@ impl MeshPage {
             }
         })
         .detach();
-        let palette_selector = radix::Selector::new("mesh-palette")
-            .look(look)
-            .items(
-                MESH_PALETTE_NAMES
-                    .iter()
-                    .enumerate()
-                    .map(|(index, name)| SelectorItem::new(index.to_string()).label(crate::language::ui(*name)))
-                    .collect::<Vec<_>>(),
-            )
-            .selected_id("0")
-            .spawn(cx);
-        cx.subscribe(&palette_selector, |this: &mut GradientBuilder, _, event: &SelectorEvent, cx| {
-            if let SelectorEvent::SelectionChanged { item_id, .. } = event
-                && let Ok(index) = item_id.parse::<usize>()
-            {
-                this.choose_mesh_palette(index, cx);
-            }
-        })
-        .detach();
         Self {
             engine: MeshEngine::Cpu,
             compare: false,
@@ -176,11 +205,23 @@ impl MeshPage {
             brush_fallback: None,
             stats: [None; 4],
             cpu_image: None,
-            engine_group,
+            renderer,
+            preview: false,
+            preview_controls,
+            inspect,
+            inspect_bounds: Bounds::default(),
+            inspecting: false,
+            editor_focus: cx.focus_handle(),
+            focus_editor: false,
+            press: None,
+            benchmarks,
+            swatches,
+            save,
+            undo,
+            previous: None,
+            variations: Variation::presets(look, cx),
             compare_switch,
-            settings: page_kit::settings_scroll(look, "gradient-mesh-settings", |this| &this.mesh_page.settings, cx),
             grain_slider,
-            palette_selector,
         }
     }
 
@@ -211,24 +252,51 @@ impl GradientBuilder {
         cx.notify();
     }
 
-    /// Jump to a named palette, as Cycle does for the next one.
-    fn choose_mesh_palette(&mut self, index: usize, cx: &mut Context<Self>) {
-        if self.selected_tab != BuilderTab::Mesh || index >= MESH_PALETTE_NAMES.len() || index == self.mesh_palette {
-            return;
-        }
-        self.mesh_palette = (index + MESH_PALETTE_NAMES.len() - 1) % MESH_PALETTE_NAMES.len();
-        self.cycle_mesh_palette(cx);
+    pub(super) fn mesh_guides(&self) -> bool {
+        self.mesh_controls_visible && !self.mesh_page.preview
     }
 
-    /// Keep the palette selector on the palette shown, which animation and Reset also change.
-    fn sync_palette_selector(&self, cx: &mut Context<Self>) {
-        let id = self.mesh_palette.to_string();
-        let selector = self.mesh_page.palette_selector.clone();
-        if selector.read(cx).selected_id().map(|current| current.as_ref()) != Some(id.as_str()) {
-            selector.update(cx, |selector, cx| {
-                selector.set_selected_id(id, cx);
-            });
+    pub(super) fn dismiss_mesh_editor(&mut self, cx: &mut Context<Self>) {
+        self.mesh_page.inspecting = false;
+        self.mesh_page.focus_editor = false;
+        self.release_point_editor(cx);
+        cx.notify();
+    }
+
+    pub(super) fn edit_mesh_point(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.mesh_palette_animation || index >= self.points.len() {
+            return;
         }
+        self.mesh_page.inspecting = false;
+        self.mesh_page.focus_editor = true;
+        self.selected_point = Some(index);
+        self.mesh_color_target = MeshColorTarget::Point(index);
+        self.open_point_editor(index, cx);
+        cx.notify();
+    }
+
+    pub(super) fn reset_mesh_workshop(&mut self, cx: &mut Context<Self>) {
+        if self.mesh_palette_animation {
+            self.toggle_mesh_animation(cx);
+        }
+        self.dismiss_mesh_editor(cx);
+        self.mesh_page.previous = None;
+        self.export_status = None;
+        self.mesh_palette_speed = 0.5;
+        self.mesh_palette_speed_slider.update(cx, |slider, cx| slider.set_value(0.5, cx));
+        self.set_mesh_adjustments(Default::default(), 0., cx);
+        self.reset_mesh_state(cx);
+    }
+
+    pub(super) fn toggle_mesh_animation(&mut self, cx: &mut Context<Self>) {
+        self.dismiss_mesh_editor(cx);
+        self.mesh_palette_animation = !self.mesh_palette_animation;
+        if self.mesh_palette_animation {
+            self.mesh_page.previous = Some(self.mesh_snapshot());
+        }
+        self.mesh_palette_last_frame = Instant::now();
+        self.mesh_palette_animate_button
+            .update(cx, |b, cx| b.set_label(ui(if self.mesh_palette_animation { "Stop" } else { "Animate" }), cx));
     }
 
     /// Record the active renderer's cost for the matrix.
@@ -236,16 +304,6 @@ impl GradientBuilder {
         let raster_ms = (self.mesh_page.engine == MeshEngine::Cpu).then_some(self.last_render_ms).flatten();
         self.mesh_page.stats[self.mesh_page.engine.index()] =
             Some(Stats { cpu_ms: self.mesh_metrics.cpu_ms, fps: self.mesh_metrics.fps, raster_ms });
-    }
-
-    /// The canvas label for the active renderer: its name and cost.
-    pub(super) fn mesh_overlay(&self) -> String {
-        let fps = self.mesh_metrics.fps.map(|fps| format!("{fps:.0}")).unwrap_or_else(|| "—".into());
-        let engine = match (&self.mesh_page.brush_fallback, self.mesh_page.engine) {
-            (Some(_), MeshEngine::ShaderBrush) => "Shader brush → Shader paint",
-            (_, engine) => engine.label(),
-        };
-        format!("{engine} · CPU prep {:.2} ms · {fps} fps", self.mesh_metrics.cpu_ms)
     }
 
     /// The CPU raster of the current mesh for the split, and how long it took.
@@ -277,7 +335,7 @@ impl GradientBuilder {
             &points,
             frame_size,
             background,
-            self.mesh_controls_visible,
+            self.mesh_guides(),
             self.mesh_page.grain,
         ) {
             Ok(surface) => {
@@ -298,123 +356,160 @@ impl GradientBuilder {
         }
     }
 
-    /// The page around `canvas` (the mesh frame built by the render).
-    pub(super) fn render_mesh_page(&mut self, canvas: AnyElement, cx: &mut Context<Self>) -> AnyElement {
-        self.sync_palette_selector(cx);
-        self.mesh_page.settings.sync_scrollbar(cx);
-        let editor = div()
-            .flex_1()
-            .min_w(px(360.))
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(div().flex().items_center().child(self.mesh_page.engine_group.clone()))
-            .child(canvas);
-        let hero = div()
-            .flex()
-            .flex_wrap()
-            .items_stretch()
-            .gap(px(20.))
-            .child(editor)
-            .child(self.mesh_settings_panel(cx));
-        let size = format!("{:.0} × {:.0}", self.preview_size.width.as_f32(), self.preview_size.height.as_f32());
-        let fallback = self
-            .mesh_page
-            .brush_fallback
-            .as_ref()
-            .map(|reason| format!("Shader brush can't draw this mesh ({reason}); Shader paint draws it"));
-        let caption = self.export_status.clone().unwrap_or_else(|| {
-            [
-                Some(format!("{} points", self.points.len())),
-                Some(format!("{} grid", self.mesh_grid_preset.label())),
-                Some(size),
-                Some(self.output_status().to_owned()),
-                fallback,
-            ]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" · ")
-        });
-        LabScreen::new("gradient-mesh", self.look.clone())
-            .crumb("Gradients", "Mesh")
-            .title("Mesh")
-            .lede(
-                "Blend colors across a grid of points and drag a point to reshape the mesh. Native GPUI has no mesh \
-                 primitive, so the comparison is the CPU raster against xgpui-shader.",
-            )
-            .hero(Hero::full(hero))
-            .caption(caption)
-            .section_panel(self.mesh_matrix())
-            .into_any_element()
+    // Resolve focus before building the canvas so it cannot retain a dismissed picker.
+    pub(super) fn sync_mesh_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let opening = std::mem::take(&mut self.mesh_page.focus_editor);
+        if self.mesh_page.inspecting || self.mesh_point_list.read(cx).held_editor().is_some() {
+            if opening {
+                window.focus(&self.mesh_page.editor_focus, cx);
+            } else if !self.mesh_page.inspecting && !self.mesh_page.editor_focus.contains_focused(window, cx) {
+                self.dismiss_mesh_editor(cx);
+            }
+        }
     }
 
-    fn mesh_settings_panel(&self, cx: &mut Context<Self>) -> Div {
-        let look = &*self.look;
-        let renderer = vec![self.mesh_page.compare_switch.clone().into_any_element()];
-        let mesh = page_kit::settings_group(
-            look,
-            "Mesh",
-            None,
-            vec![
-                page_kit::setting(look, "Grid", self.mesh_grid_selector.clone()),
-                page_kit::setting(look, "Aspect", self.mesh_aspect_ratio_selector.clone()),
-                page_kit::setting(look, "Reset points", self.mesh_reset_button.clone()),
-            ],
-        );
-        // Points and their canvas handles share one selection: a press anywhere else releases it.
-        let points = div()
-            .w_full()
-            .on_mouse_down_out(cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| this.release_point_editor(cx)))
-            .child(self.mesh_point_list.clone());
-        let palette = vec![
-            page_kit::setting(look, "Palette", self.mesh_page.palette_selector.clone()),
-            page_kit::slider_setting(
-                look,
+    pub(super) fn render_mesh_page(
+        &mut self,
+        canvas: AnyElement,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if !self.mesh_page.preview {
+            self.mesh_page.preview_controls.restore_focus(window, cx);
+        }
+        let page = &self.mesh_page;
+        let actions = control_row()
+            .gap_2()
+            .child(self.mesh_reset_button.clone())
+            .child(self.mesh_palette_animate_button.clone())
+            .child(page.preview_controls.button.clone());
+        let owner = cx.entity();
+        let inspect = div()
+            .relative()
+            .on_prepaint(move |bounds, _, cx| owner.update(cx, |lab, _| lab.mesh_page.inspect_bounds = bounds))
+            .child(page.inspect.clone())
+            .when(page.inspecting, |button| {
+                button.child(self.editor_panel(
+                    self.mesh_inspector(),
+                    workshop::EditorAnchor::Inspect(page.inspect_bounds),
+                    window,
+                    cx,
+                ))
+            });
+        let toolbar = control_row()
+            .gap_2()
+            .justify_between()
+            .child(page_kit::setting(&self.look, "Grid", self.mesh_grid_selector.clone()))
+            .child(page_kit::setting(&self.look, "Aspect", self.mesh_aspect_ratio_selector.clone()))
+            .child(toolbar::saturation(
+                &self.look,
+                &self.saturation_slider,
+                self.image_adjustments.saturation,
+                "mesh-saturation",
+            ))
+            .child(div().debug_selector(|| "point-visibility".into()).child(self.visibility_button.clone()))
+            .child(
+                control_row()
+                    .gap_2()
+                    .child(page_kit::setting(&self.look, "Renderer", page.renderer.selector.clone()))
+                    .child(inspect),
+            );
+        let colors = if self.mesh_palette_animation {
+            toolbar::slider(
+                &self.look,
                 "Speed",
                 &self.mesh_palette_speed_slider,
                 format!("{:.1}/s", self.mesh_palette_speed),
-            ),
-            page_kit::setting(look, "Animate", self.mesh_palette_animate_button.clone()),
-            page_kit::setting(look, "Background", self.background_stop.clone()),
-        ];
-        let adjust = vec![
-            page_kit::slider_setting(
-                look,
-                "Saturation",
-                &self.saturation_slider,
-                format!("{:+.0}", self.image_adjustments.saturation),
-            ),
-            page_kit::slider_setting(
+                "mesh-speed",
+            )
+        } else {
+            control_row().gap_1().children(self.points.iter().zip(&page.swatches).enumerate().map(
+                |(i, (point, button))| {
+                    workshop::swatch(&self.look, button, point.color, self.selected_point == Some(i), cx)
+                },
+            ))
+        };
+        let hero = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(toolbar)
+            .child(div().w_full().h(px(CANVAS_HEIGHT)).flex_shrink_0().child(canvas))
+            .child(control_row().justify_between().child(colors).child(self.export_button()))
+            .child(self.mesh_variations(cx));
+        let caption = self.export_status.clone().unwrap_or_else(|| {
+            format!(
+                "{} points · {} grid · {} · {:.0} × {:.0} · {}",
+                self.points.len(),
+                self.mesh_grid_preset.label(),
+                page.engine.label(),
+                self.preview_size.width.as_f32(),
+                self.preview_size.height.as_f32(),
+                self.output_status()
+            )
+        });
+        let mut screen = LabScreen::new("gradient-mesh", self.look.clone())
+            .crumb("Gradients", "Mesh")
+            .title("Mesh")
+            .title_actions(actions)
+            .lede(if self.mesh_palette_animation {
+                "Save the current frame with + or stop to edit its colors. Undo switch restores the starting mesh."
+            } else {
+                "Drag a point to reshape the mesh. Click a point or swatch to edit its color."
+            })
+            .hero(Hero::full(hero))
+            .caption(caption)
+            .section(control_row().child(page.benchmarks.clone()));
+        if let Some(reason) = &page.brush_fallback {
+            screen = screen
+                .notice(Some(format!("Shader paint is drawing this mesh. Shader brush could not draw it ({reason}).")));
+        }
+        if *page.benchmarks.read(cx).data() {
+            screen = screen.section_panel(self.mesh_matrix());
+        }
+        screen.into_any_element()
+    }
+
+    pub(super) fn mesh_picker(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
+        if self.selected_tab != BuilderTab::Mesh || self.mesh_page.inspecting || self.active_mesh_drag.is_some() {
+            return None;
+        }
+        let editor = self.mesh_point_list.read(cx).held_editor()?;
+        let point = self.points.get(self.selected_point?)?;
+        let row = div().w_full().debug_selector(|| "mesh-point-picker".into()).child(editor);
+        Some(self.editor_panel(row, workshop::EditorAnchor::Point(point.u, point.v), window, cx))
+    }
+
+    fn mesh_inspector(&self) -> Div {
+        let look = &self.look;
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(text(look, TextRole::Name, "Renderer"))
+            .child(self.mesh_page.compare_switch.clone())
+            .when(self.mesh_page.engine == MeshEngine::ShaderBrush, |panel| {
+                panel.child(page_kit::slider_setting(
+                    look,
+                    "Grain",
+                    &self.mesh_page.grain_slider,
+                    format!("{:.3}", self.mesh_page.grain),
+                ))
+            })
+            .child(text(look, TextRole::Name, "Adjust"))
+            .child(page_kit::slider_setting(
                 look,
                 "Vibrance",
                 &self.vibrance_slider,
                 format!("{:+.0}", self.image_adjustments.vibrance),
-            ),
-        ];
-        let texture = vec![page_kit::slider_setting(
-            look,
-            "Grain",
-            &self.mesh_page.grain_slider,
-            format!("{:.3}", self.mesh_page.grain),
-        )];
-        page_kit::settings_panel(
-            look,
-            &self.mesh_page.settings,
-            [
-                page_kit::settings_group(look, "Renderer", None, renderer),
-                mesh,
-                page_kit::settings_group(look, "Points", None, vec![points.into_any_element()]),
-                page_kit::settings_group(look, "Palette", None, palette),
-                page_kit::settings_group(look, "Adjust", None, adjust),
-                page_kit::settings_group(look, "Texture", Some("Shader brush"), texture),
-            ],
-            page_kit::settings_footer(
-                look,
-                format!("{} points", self.points.len()),
-                vec![self.export_button().into_any_element()],
-            ),
-        )
+            ))
+            .child(text(look, TextRole::Name, "Background"))
+            .child(self.background_stop.clone())
+            .when(!self.mesh_palette_animation, |panel| {
+                panel.child(text(look, TextRole::Name, "Points")).child(self.mesh_point_list.clone())
+            })
     }
 
     fn mesh_matrix(&self) -> PanelShell {
@@ -432,7 +527,7 @@ impl GradientBuilder {
             .collect();
         page_kit::renderer_matrix(
             &self.look,
-            // Native GPUI has no mesh primitive, so it has no column; the lede says so.
+            // Native GPUI has no mesh primitive.
             &MeshEngine::ALL.map(MeshEngine::label),
             self.mesh_page.engine.index(),
             rows,
@@ -469,8 +564,8 @@ mod tests {
             (MeshEngine::ShaderP3, true, true),
             (MeshEngine::Cpu, false, false),
         ] {
-            let group = cx.update(|_, cx| view.read(cx).mesh_page.engine_group.clone());
-            cx.update(|_, cx| crate::lab_controls::choose(&group, engine.index(), cx));
+            let group = cx.update(|_, cx| view.read(cx).mesh_page.renderer.clone());
+            cx.update(|_, cx| group.select(engine.index(), cx));
             cx.run_until_parked();
             view.update(cx, |builder, _| {
                 assert_eq!(builder.mesh_page.engine, engine);
@@ -519,39 +614,158 @@ mod tests {
         }
     }
 
+    fn click(cx: &mut gpui::VisualTestContext, selector: &'static str) {
+        let at = cx.debug_bounds(selector).expect(selector).center();
+        cx.simulate_click(at, Default::default());
+        cx.run_until_parked();
+    }
+
     #[test]
-    fn palette_selector_follows_cycle_and_jumps_to_a_palette() {
+    fn point_clicks_open_a_bounded_picker_and_dragging_only_moves_the_point() {
+        use gpui::{Focusable, MouseButton, point};
         let mut app = TestAppContext::single();
         let (view, cx) = open_mesh(&mut app, crate::theme::default_look());
-        let selector = cx.update(|_, cx| view.read(cx).mesh_page.palette_selector.clone());
-        selector.update(cx, |_, cx| {
-            cx.emit(SelectorEvent::SelectionChanged { item_id: "3".into(), label: "Citrus".into() })
+        cx.update(|w, _| w.activate_window());
+        cx.simulate_resize(size(px(1050.), px(1100.)));
+        cx.run_until_parked();
+        let from = cx.debug_bounds("mesh-handle-5").unwrap().center();
+        let to = from + point(px(35.), px(25.));
+        let original = view.update(cx, |lab, _| lab.points[5]);
+        cx.simulate_mouse_down(from, MouseButton::Left, Default::default());
+        cx.simulate_mouse_move(to, MouseButton::Left, Default::default());
+        cx.run_until_parked();
+        cx.simulate_mouse_up(to, MouseButton::Left, Default::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("mesh-point-picker").is_none());
+        assert_ne!(view.update(cx, |lab, _| lab.points[5].u), original.u);
+        for (trigger, i) in [("mesh-handle-0", 0), ("mesh-swatch-11", 11)] {
+            click(cx, trigger);
+            view.update(cx, |lab, _| assert_eq!(lab.selected_point, Some(i)));
+            let picker = cx.debug_bounds("mesh-point-picker").expect(trigger);
+            assert!(picker.left() >= px(0.) && picker.right() <= px(1050.));
+            assert!(picker.top() >= px(0.) && picker.bottom() <= px(1100.));
+            if i == 0 {
+                cx.simulate_keystrokes("escape");
+            } else {
+                let preview = view.update(cx, |lab, cx| lab.mesh_page.preview_controls.button.focus_handle(cx));
+                cx.update(|window, cx| window.focus(&preview, cx));
+            }
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("mesh-point-picker").is_none(), "picker still open for {trigger}");
+        }
+        cx.simulate_resize(size(px(720.), px(480.)));
+        cx.run_until_parked();
+        click(cx, "mesh-inspect");
+        let inspector = cx.debug_bounds("mesh-inspector").unwrap();
+        assert!(inspector.left() >= px(0.) && inspector.right() <= px(720.));
+        assert!(inspector.top() >= px(0.) && inspector.bottom() <= px(480.));
+        assert!(!inspector.contains(&cx.debug_bounds("mesh-inspect").unwrap().center()));
+        click(cx, "mesh-inspect");
+        assert!(cx.debug_bounds("mesh-inspector").is_none());
+    }
+
+    #[test]
+    fn palette_switch_preserves_shape_and_saved_mesh_restores_the_complete_edit() {
+        let mut app = TestAppContext::single();
+        let (view, cx) = open_mesh(&mut app, crate::theme::default_look());
+        cx.simulate_resize(size(px(1200.), px(1400.)));
+        view.update(cx, |lab, cx| {
+            lab.points[5].u = 0.25;
+            lab.points[5].color = ColorValue::display_p3(1., 0.1, 0.2, 1.);
+            lab.image_adjustments.saturation = -25.;
+            lab.mesh_page.grain = 0.04;
+            lab.background = ColorValue::srgb(0.1, 0.2, 0.3, 1.);
+            cx.notify();
         });
         cx.run_until_parked();
-        cx.update(|_, cx| assert_eq!(view.read(cx).mesh_palette, 3));
-        view.update(cx, |builder, cx| builder.cycle_mesh_palette(cx));
+        let saved = view.update(cx, |lab, _| lab.mesh_snapshot());
+        click(cx, "mesh-save");
+        click(cx, "mesh-variation-3");
+        view.update(cx, |lab, _| {
+            assert_eq!(lab.mesh_palette, 3);
+            assert_eq!(lab.points[5].u, 0.25);
+            assert_eq!(lab.image_adjustments.saturation, -25.);
+            assert!(lab.mesh_snapshot() != saved);
+        });
+        click(cx, "mesh-undo");
+        view.update(cx, |lab, cx| {
+            assert!(lab.mesh_snapshot() == saved);
+            lab.handle_mesh_grid_event(
+                &SelectorEvent::SelectionChanged { item_id: "2x2".into(), label: "2 x 2".into() },
+                cx,
+            );
+            lab.image_adjustments.saturation = 10.;
+            lab.mesh_page.grain = 0.;
+        });
         cx.run_until_parked();
-        cx.update(|_, cx| {
-            assert_eq!(view.read(cx).mesh_palette, 4);
-            assert_eq!(selector.read(cx).selected_id().map(|id| id.to_string()), Some("4".to_string()));
+        click(cx, "mesh-variation-5");
+        view.update(cx, |lab, cx| {
+            assert!(lab.mesh_snapshot() == saved);
+            assert_eq!(lab.point_ids.len(), 12);
+            assert_eq!(lab.mesh_grid_selector.read(cx).selected_id().map(|id| id.as_ref()), Some("3x4"));
+            assert!(!lab.mesh_page.save.read(cx).is_enabled());
         });
     }
 
     #[test]
-    fn wheel_over_the_point_list_scrolls_the_settings_panel() {
+    fn animated_variations_capture_a_frame_and_reset_stops_playback() {
         let mut app = TestAppContext::single();
         let (view, cx) = open_mesh(&mut app, crate::theme::default_look());
-        cx.simulate_resize(size(px(1280.), px(1200.)));
-        cx.run_until_parked();
-        let row = cx.debug_bounds("color-stop-rows-item-1").expect("a point row");
-        cx.simulate_event(gpui::ScrollEvent {
-            position: row.center(),
-            delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-120.))),
-            ..Default::default()
+        view.update(cx, |lab, cx| {
+            let original = lab.mesh_snapshot();
+            lab.toggle_mesh_animation(cx);
+            lab.advance_mesh_palette(0.7);
+            let frame = lab.mesh_snapshot();
+            assert!(frame != original);
+            lab.save_mesh(cx);
+            lab.advance_mesh_palette(0.4);
+            lab.recall_mesh(MESH_PALETTE_NAMES.len(), cx);
+            assert!(!lab.mesh_palette_animation);
+            assert!(lab.mesh_snapshot() == frame);
+            lab.toggle_mesh_animation(cx);
+            lab.image_adjustments.saturation = 25.;
+            lab.reset_mesh_workshop(cx);
+            assert!(!lab.mesh_palette_animation);
+            assert!(lab.mesh_snapshot() == original);
         });
+    }
+
+    #[test]
+    fn mesh_preview_hides_guides_and_comparison_then_restores_the_editor() {
+        let mut app = TestAppContext::single();
+        let (view, cx) = open_mesh(&mut app, crate::theme::default_look());
+        cx.update(|w, _| w.activate_window());
+        cx.simulate_resize(size(px(1100.), px(1200.)));
         cx.run_until_parked();
-        // The list fits its rows and passes the wheel on; the panel around it scrolls.
-        cx.update(|_, cx| assert!(view.read(cx).mesh_page.settings.vertical_offset() > px(0.)));
+        click(cx, "mesh-bench");
+        for engine in [MeshEngine::Cpu, MeshEngine::ShaderP3, MeshEngine::ShaderBrush] {
+            view.update(cx, |lab, cx| {
+                assert!(*lab.mesh_page.benchmarks.read(cx).data());
+                lab.set_mesh_engine(engine, cx);
+                lab.mesh_page.compare = true;
+                lab.mesh_aspect_ratio_preset = MeshAspectRatioPreset::OneByOne;
+            });
+            cx.run_until_parked();
+            let editor = view.update(cx, |lab, _| lab.preview_size);
+            assert_eq!(editor.width, editor.height);
+            click(cx, "mesh-preview");
+            assert!(cx.debug_bounds("mesh-preview-artwork").is_some());
+            assert!(cx.debug_bounds("mesh-cpu-half").is_none());
+            assert!(cx.debug_bounds("mesh-handle-0").is_none());
+            view.update(cx, |lab, _| assert!(!lab.mesh_guides()));
+            if engine == MeshEngine::Cpu {
+                click(cx, "gradient-close-preview");
+            } else {
+                cx.simulate_keystrokes("escape");
+                cx.run_until_parked();
+            }
+            assert!(cx.debug_bounds("mesh-preview-artwork").is_none());
+            assert_eq!(cx.debug_bounds("mesh-cpu-half").is_some(), engine != MeshEngine::Cpu);
+            view.update(cx, |lab, _| {
+                assert!(lab.mesh_guides());
+                assert_eq!(lab.preview_size, editor);
+            });
+        }
     }
 
     #[test]
@@ -571,13 +785,16 @@ mod tests {
 
     #[test]
     fn mesh_page_fits_in_both_themes_and_widths() {
-        const SLOTS: [&str; 6] = [
+        const SLOTS: [&str; 9] = [
             "gradient-mesh-crumb",
             "gradient-mesh-title",
             "gradient-mesh-hero",
             "gradient-mesh-caption",
             "gradient-mesh-section",
-            "gradient-settings",
+            "mesh-canvas",
+            "mesh-saturation",
+            "mesh-swatch-11",
+            "mesh-bench",
         ];
         for mode in [ThemeMode::Dark, ThemeMode::Light] {
             let mut app = TestAppContext::single();
@@ -591,13 +808,12 @@ mod tests {
                     let bounds = cx.debug_bounds(slot).unwrap_or_else(|| panic!("{slot}"));
                     assert!(bounds.right() <= px(width), "{slot} overflows at {width}");
                 }
-                assert!(cx.debug_bounds("color-stop-rows-item-0").is_some(), "point rows");
-                if width == 1280. {
-                    // Beside the canvas, the settings panel ends with it and scrolls the long point list.
-                    let (settings, canvas) =
-                        (cx.debug_bounds("gradient-settings").unwrap(), cx.debug_bounds("mesh-canvas").unwrap());
-                    assert!((settings.bottom() - canvas.bottom()).abs() < px(1.), "{settings:?} vs {canvas:?}");
-                }
+                assert!(cx.debug_bounds("gradient-settings").is_none());
+                assert!(cx.debug_bounds("mesh-inspector").is_none());
+                assert!(cx.debug_bounds("mesh-point-picker").is_none());
+                let canvas = cx.debug_bounds("mesh-canvas").unwrap();
+                let hero = cx.debug_bounds("gradient-mesh-hero").unwrap();
+                assert!((canvas.size.width - hero.size.width).abs() < px(1.));
             }
         }
     }

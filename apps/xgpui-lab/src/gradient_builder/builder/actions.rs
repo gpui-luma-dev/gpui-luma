@@ -184,19 +184,6 @@ impl GradientBuilder {
         self.render_task = None;
     }
 
-    pub(super) fn cycle_mesh_palette(&mut self, cx: &mut Context<Self>) {
-        if self.selected_tab != BuilderTab::Mesh {
-            return;
-        }
-        self.mesh_palette_phase = 0.;
-        self.mesh_palette = (self.mesh_palette + 1) % super::mesh::MESH_PALETTE_NAMES.len();
-        super::mesh::apply_mesh_palette(&mut self.points, self.mesh_palette);
-        self.preview_image_cache = None;
-        self.render_task = None;
-        let _ = self.ensure_preview_image_cache(self.preview_size, cx);
-        cx.notify();
-    }
-
     pub(super) fn reset_mesh_state(&mut self, cx: &mut Context<Self>) {
         self.preview_image_cache = None;
         if self.selected_tab != BuilderTab::Freeform {
@@ -458,7 +445,7 @@ impl GradientBuilder {
                     preview_size,
                     &encode_points(&self.render_points(), OutputSpace::Srgb),
                     encode(self.render_background(), OutputSpace::Srgb),
-                    self.mesh_controls_visible,
+                    self.mesh_guides(),
                 ),
             };
             let Some(image) = image else {
@@ -654,7 +641,11 @@ impl GradientBuilder {
         self.mesh_color_target = MeshColorTarget::Point(point_index);
         self.active_field_drag = None;
         self.active_mesh_drag = Some(point_index);
-        self.open_point_editor(point_index, cx);
+        if self.selected_tab == BuilderTab::Mesh {
+            self.mesh_point_list.update(cx, |list, cx| list.open_editor(None, cx));
+        } else {
+            self.open_point_editor(point_index, cx);
+        }
         cx.notify();
     }
 
@@ -675,6 +666,15 @@ impl GradientBuilder {
             return;
         }
 
+        if self.selected_tab == BuilderTab::Mesh
+            && let Some(start) = self.mesh_page.press
+        {
+            let delta = position - start;
+            if delta.x.as_f32().hypot(delta.y.as_f32()) < 4. {
+                return;
+            }
+            self.mesh_page.press = None;
+        }
         let u = ((position.x - bounds.origin.x).as_f32() / width).clamp(0.0, 1.0);
         let v = ((position.y - bounds.origin.y).as_f32() / height).clamp(0.0, 1.0);
         let (u, v) = self.constrained_mesh_position(point_index, u, v);

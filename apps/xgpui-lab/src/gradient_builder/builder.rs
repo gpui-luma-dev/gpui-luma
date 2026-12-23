@@ -53,6 +53,7 @@ mod mesh;
 mod view;
 mod linear_page;
 mod page_kit;
+mod workshop;
 mod mesh_page;
 mod freeform_page;
 mod freeform;
@@ -186,6 +187,10 @@ impl GradientBuilder {
 
     pub(crate) fn suspend(&mut self, cx: &mut Context<Self>) {
         self.linear.preview = false;
+        self.mesh_page.preview = false;
+        if self.selected_tab == BuilderTab::Mesh {
+            self.dismiss_mesh_editor(cx);
+        }
         self.dismiss_linear_editor(cx);
         self.angle_animation = false;
         self.mesh_palette_animation = false;
@@ -196,7 +201,7 @@ impl GradientBuilder {
         self.render_task = None;
         for (button, label) in [
             (&self.animate_angle_button, "Animate"),
-            (&self.mesh_palette_animate_button, "Start"),
+            (&self.mesh_palette_animate_button, "Animate"),
             (&self.spread_animate_button, "Animate spread"),
         ] {
             button.update(cx, |button, cx| button.set_label(crate::language::ui(label), cx));
@@ -289,8 +294,15 @@ impl GradientBuilder {
             .items(renderer_items())
             .selected_id("quads")
             .spawn(cx);
-        let mesh_palette_animate_button =
-            radix::Button::new("mesh-animate-palette").look(&look).outline().lab_label("Start").spawn(cx);
+        let mesh_palette_animate_button = radix::Button::new("mesh-animate-palette")
+            .look(&look)
+            .soft()
+            .lab_label("Animate")
+            .with_template_modifier(|row, _| {
+                use gpui::prelude::*;
+                row.debug_selector(|| "mesh-animate".into())
+            })
+            .spawn(cx);
         let mesh_palette_speed_slider =
             radix::Slider::new("mesh-palette-speed").look(&look).range(0.1..2.0).step(0.1).value(0.5).spawn(cx);
         let mesh_renderer_selector = radix::Selector::new("mesh-preview-renderer")
@@ -632,22 +644,14 @@ impl GradientBuilder {
                     cx.notify();
                 }
             }));
-        builder._subscriptions.push(cx.subscribe(
-            &mesh_palette_animate_button,
-            |this, button, event: &ButtonEvent, cx| {
+        builder
+            ._subscriptions
+            .push(cx.subscribe(&mesh_palette_animate_button, |this, _, event: &ButtonEvent, cx| {
                 if matches!(event, ButtonEvent::Activate) {
-                    this.mesh_palette_animation = !this.mesh_palette_animation;
-                    this.mesh_palette_last_frame = Instant::now();
-                    button.update(cx, |button, cx| {
-                        button.set_label(
-                            crate::language::ui(if this.mesh_palette_animation { "Stop" } else { "Start" }),
-                            cx,
-                        )
-                    });
+                    this.toggle_mesh_animation(cx);
                     cx.notify();
                 }
-            },
-        ));
+            }));
         builder
             ._subscriptions
             .push(cx.subscribe(&mesh_palette_speed_slider, |this, _, event: &SliderEvent, cx| {
@@ -751,7 +755,11 @@ impl GradientBuilder {
         }));
         self._subscriptions.push(cx.subscribe(&mesh_reset_button, |this, _, event: &ButtonEvent, cx| {
             if matches!(event, ButtonEvent::Activate) {
-                this.reset_mesh_state(cx);
+                if this.selected_tab == BuilderTab::Mesh {
+                    this.reset_mesh_workshop(cx);
+                } else {
+                    this.reset_mesh_state(cx);
+                }
             }
         }));
         self._subscriptions.push(cx.subscribe(&rotation_slider, |this, _, event, cx| {
@@ -1301,11 +1309,18 @@ mod tests {
         });
         let (view, cx) = app.add_window_view(|_, cx| GradientBuilder::new(Look::built_in().into(), cx));
         cx.run_until_parked();
+        cx.update(|window, _| window.activate_window());
+        cx.simulate_resize(size(px(1200.), px(1400.)));
         for id in ["mesh", "freeform"] {
             view.update(cx, |builder, cx| {
                 builder.handle_top_tabs_event(&TabsEvent::Activate { item_id: id.into(), label: id.into() }, cx)
             });
             cx.run_until_parked();
+            if id == "mesh" {
+                let inspect = cx.debug_bounds("mesh-inspect").unwrap();
+                cx.simulate_click(inspect.center(), Default::default());
+                cx.run_until_parked();
+            }
             let bounds = cx.debug_bounds("color-stop-rows-item-0").expect("point row");
             cx.simulate_click(bounds.center(), Default::default());
             cx.run_until_parked();
@@ -1346,7 +1361,10 @@ mod tests {
 
 impl crate::mini_app::MiniApp for GradientBuilder {
     fn presentation(&self, _: &gpui::App) -> crate::mini_app::Presentation {
-        crate::mini_app::Presentation { hide_titlebar: self.linear.preview, ..Default::default() }
+        crate::mini_app::Presentation {
+            hide_titlebar: self.linear.preview || self.mesh_page.preview,
+            ..Default::default()
+        }
     }
 
     fn enter(&mut self, page: &'static str, cx: &mut Context<Self>) {
