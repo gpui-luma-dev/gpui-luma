@@ -549,6 +549,7 @@ impl GradientBuilder {
     pub(super) fn freeform_p3_active(&self) -> bool {
         self.selected_tab == BuilderTab::Freeform
             && self.freeform_p3
+            && !self.freeform_page.brush()
             && (cfg!(target_os = "macos")
                 || (cfg!(target_os = "windows")
                     && self.freeform_renderer == super::freeform::gpu_field::Renderer::Wgpu))
@@ -641,11 +642,7 @@ impl GradientBuilder {
         self.mesh_color_target = MeshColorTarget::Point(point_index);
         self.active_field_drag = None;
         self.active_mesh_drag = Some(point_index);
-        if self.selected_tab == BuilderTab::Mesh {
-            self.mesh_point_list.update(cx, |list, cx| list.open_editor(None, cx));
-        } else {
-            self.open_point_editor(point_index, cx);
-        }
+        self.active_point_list().update(cx, |list, cx| list.open_editor(None, cx));
         cx.notify();
     }
 
@@ -666,14 +663,12 @@ impl GradientBuilder {
             return;
         }
 
-        if self.selected_tab == BuilderTab::Mesh
-            && let Some(start) = self.mesh_page.press
-        {
+        if let Some(start) = self.point_editor().press {
             let delta = position - start;
             if delta.x.as_f32().hypot(delta.y.as_f32()) < 4. {
                 return;
             }
-            self.mesh_page.press = None;
+            self.point_editor_mut().press = None;
         }
         let u = ((position.x - bounds.origin.x).as_f32() / width).clamp(0.0, 1.0);
         let v = ((position.y - bounds.origin.y).as_f32() / height).clamp(0.0, 1.0);

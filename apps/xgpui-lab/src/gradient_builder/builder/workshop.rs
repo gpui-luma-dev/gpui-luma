@@ -1,8 +1,12 @@
-//! Controls shared by the Linear and Mesh workshops.
+//! Controls shared by the gradient workshops.
 use super::*;
 use crate::{color_stop::swatch_name, language::ui, theme::ColorVizLookExt};
 use gpui::{ImageSource, img, Anchor, Div, Window, anchored, deferred, div, point, prelude::*, relative};
-use xgpui_luma::{infra::icon::lucide_icon, prelude::HasPresenter};
+use xgpui_luma::{
+    infra::{ElementExt, icon::lucide_icon},
+    prelude::HasPresenter,
+};
+use crate::gradient_builder::preview::GradientPreview;
 use xgpui_luma_color::{ColorSwatchButtonTemplate, ColorSwatchData};
 
 pub(super) fn benchmarks(
@@ -113,13 +117,13 @@ impl GradientBuilder {
             below.max(px(120.))
         };
         let chrome = self.look.chrome();
-        let panel = div()
+        let mut panel = div()
             .id("gradient-editor")
-            .when(self.selected_tab == BuilderTab::Mesh, |panel| {
-                panel.track_focus(&self.mesh_page.editor_focus).capture_key_down(cx.listener(
+            .when(self.selected_tab != BuilderTab::Gradients, |panel| {
+                panel.track_focus(&self.point_editor().editor_focus).capture_key_down(cx.listener(
                     |lab, event: &gpui::KeyDownEvent, _, cx| {
                         if event.keystroke.key == "escape" {
-                            lab.dismiss_mesh_editor(cx);
+                            lab.dismiss_point_popup(cx);
                             cx.stop_propagation();
                         }
                     },
@@ -131,16 +135,16 @@ impl GradientBuilder {
                     return;
                 }
                 match lab.selected_tab {
-                    BuilderTab::Mesh => lab.dismiss_mesh_editor(cx),
+                    BuilderTab::Mesh | BuilderTab::Freeform => lab.dismiss_point_popup(cx),
                     _ => lab.release_stop_editor(window, cx),
                 }
             }))
             .w(width)
             .when(trigger.is_some(), |panel| {
-                let name = if self.selected_tab == BuilderTab::Mesh {
-                    "mesh-inspector"
-                } else {
-                    "linear-inspector"
+                let name = match self.selected_tab {
+                    BuilderTab::Mesh => "mesh-inspector",
+                    BuilderTab::Freeform => "freeform-inspector",
+                    BuilderTab::Gradients => "linear-inspector",
                 };
                 panel.debug_selector(move || name.into())
             })
@@ -154,11 +158,49 @@ impl GradientBuilder {
             .p_4()
             .child(editor);
         let (origin, anchor, offset) = if let EditorAnchor::Point(u, v) = at {
-            let left = u > 0.5;
+            let mut left = u > 0.5;
+            let mut x_offset = px(0.);
+            let mut y_offset = px(-144.);
+            let mut above = false;
+            // Keep both the point and its stretch handle available for dragging.
+            if self.selected_tab == BuilderTab::Freeform
+                && !self.freeform_page.brush()
+                && let Some(i) = self.selected_point
+                && let Some(bounds) = self.mesh_preview_bounds
+            {
+                let x = bounds.left() + bounds.size.width * u;
+                let y = bounds.top() + bounds.size.height * v;
+                let end = freeform::handles::endpoint(self.points[i], self.point_transforms[i]);
+                let dx = bounds.size.width * (end[0] - u);
+                let dy = bounds.size.height * (end[1] - v);
+                let room = width + px(36.);
+                let fits_left = x + dx.min(px(0.)) >= room;
+                let fits_right = size.width - x - dx.max(px(0.)) >= room;
+                if fits_left || fits_right {
+                    left = fits_left && (!fits_right || dx > px(0.));
+                    x_offset = if left { dx.min(px(0.)) } else { dx.max(px(0.)) };
+                } else {
+                    let top = y + dy.min(px(0.));
+                    let bottom = size.height - y - dy.max(px(0.));
+                    above = top > bottom;
+                    y_offset = if above {
+                        dy.min(px(0.)) - px(24.)
+                    } else {
+                        dy.max(px(0.)) + px(24.)
+                    };
+                    panel = panel.max_h((top.max(bottom) - px(36.)).max(px(120.)).min(max_height));
+                }
+            }
+            let anchor = match (above, left) {
+                (true, true) => Anchor::BottomRight,
+                (true, false) => Anchor::BottomLeft,
+                (false, true) => Anchor::TopRight,
+                (false, false) => Anchor::TopLeft,
+            };
             (
                 div().absolute().left(relative(u)).top(relative(v)),
-                if left { Anchor::TopRight } else { Anchor::TopLeft },
-                point(px(if left { -24. } else { 24. }), px(-144.)),
+                anchor,
+                point(x_offset + px(if left { -24. } else { 24. }), y_offset),
             )
         } else if let EditorAnchor::Stop(position) = at {
             (
@@ -244,4 +286,154 @@ pub(super) fn variation_strip<'a>(
         .gap_2()
         .child(title)
         .child(control_row().gap_2().children(thumbs).child(save.clone()))
+}
+
+/// The active point list supplies the same picker to the canvas and inspector.
+pub(super) struct PointEditor {
+    pub(super) preview: bool,
+    pub(super) preview_controls: GradientPreview<GradientBuilder>,
+    inspect: Entity<Button>,
+    inspect_bounds: Bounds<Pixels>,
+    inspecting: bool,
+    editor_focus: gpui::FocusHandle,
+    focus_editor: bool,
+    /// A press remains a click until it crosses the drag threshold.
+    pub(super) press: Option<gpui::Point<Pixels>>,
+    swatches: Vec<Entity<Button<ColorSwatchData>>>,
+}
+
+impl PointEditor {
+    pub(super) fn new(
+        preview_id: &'static str,
+        inspect_id: &'static str,
+        swatch_prefix: &'static str,
+        look: &Look,
+        cx: &mut Context<GradientBuilder>,
+    ) -> Self {
+        let preview_controls = GradientPreview::new(preview_id, look, cx, |lab, open, cx| {
+            lab.dismiss_point_popup(cx);
+            lab.point_editor_mut().preview = open;
+            // The CPU image may contain guides even at the same dimensions.
+            lab.preview_image_cache = None;
+        });
+        let inspect = radix::Button::new(inspect_id)
+            .look(look)
+            .outline()
+            .lab_label("Inspect")
+            .with_template_modifier(move |row, _| row.debug_selector(move || inspect_id.into()))
+            .on_activate(cx, |lab, cx| {
+                let open = !lab.point_editor().inspecting;
+                lab.dismiss_point_popup(cx);
+                lab.point_editor_mut().inspecting = open;
+                lab.point_editor_mut().focus_editor = open;
+                cx.notify();
+            })
+            .spawn(cx);
+        Self {
+            preview: false,
+            preview_controls,
+            inspect,
+            inspect_bounds: Bounds::default(),
+            inspecting: false,
+            editor_focus: cx.focus_handle(),
+            focus_editor: false,
+            press: None,
+            swatches: swatches(swatch_prefix, mesh_stops::FREEFORM_MAX_POINTS, cx, GradientBuilder::edit_point),
+        }
+    }
+}
+
+impl GradientBuilder {
+    pub(super) fn point_editor(&self) -> &PointEditor {
+        if self.selected_tab == BuilderTab::Freeform {
+            &self.freeform_page.editor
+        } else {
+            &self.mesh_page.editor
+        }
+    }
+    pub(super) fn point_editor_mut(&mut self) -> &mut PointEditor {
+        if self.selected_tab == BuilderTab::Freeform {
+            &mut self.freeform_page.editor
+        } else {
+            &mut self.mesh_page.editor
+        }
+    }
+
+    pub(super) fn dismiss_point_popup(&mut self, cx: &mut Context<Self>) {
+        self.point_editor_mut().inspecting = false;
+        self.point_editor_mut().focus_editor = false;
+        self.release_point_editor(cx);
+        cx.notify();
+    }
+
+    pub(super) fn edit_point(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.mesh_palette_animation || index >= self.points.len() {
+            return;
+        }
+        self.point_editor_mut().inspecting = false;
+        self.point_editor_mut().focus_editor = true;
+        self.selected_point = Some(index);
+        self.mesh_color_target = MeshColorTarget::Point(index);
+        self.sync_point_spread(cx);
+        self.open_point_editor(index, cx);
+        cx.notify();
+    }
+
+    // Resolve focus before building the canvas so it cannot retain a dismissed picker.
+    pub(super) fn sync_point_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let opening = std::mem::take(&mut self.point_editor_mut().focus_editor);
+        if self.point_editor().inspecting || self.active_point_list().read(cx).held_editor().is_some() {
+            if opening {
+                window.focus(&self.point_editor().editor_focus, cx);
+            } else if !self.point_editor().inspecting && !self.point_editor().editor_focus.contains_focused(window, cx)
+            {
+                self.dismiss_point_popup(cx);
+            }
+        }
+    }
+
+    pub(super) fn point_picker(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
+        if self.point_editor().inspecting || self.active_mesh_drag.is_some() || self.active_field_drag.is_some() {
+            return None;
+        }
+        let editor = self.active_point_list().read(cx).held_editor()?;
+        let point = self.points.get(self.selected_point?)?;
+        let name = if self.selected_tab == BuilderTab::Mesh {
+            "mesh-point-picker"
+        } else {
+            "freeform-point-picker"
+        };
+        let row = div().w_full().debug_selector(move || name.into()).child(editor);
+        Some(self.editor_panel(row, EditorAnchor::Point(point.u, point.v), window, cx))
+    }
+
+    pub(super) fn point_inspect_button(
+        &self,
+        contents: fn(&Self) -> Div,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let owner = cx.entity();
+        let editor = self.point_editor();
+        div()
+            .relative()
+            .on_prepaint(move |bounds, _, cx| owner.update(cx, |lab, _| lab.point_editor_mut().inspect_bounds = bounds))
+            .child(editor.inspect.clone())
+            .when(editor.inspecting, |button| {
+                button.child(self.editor_panel(
+                    contents(self),
+                    EditorAnchor::Inspect(editor.inspect_bounds),
+                    window,
+                    cx,
+                ))
+            })
+    }
+
+    pub(super) fn point_swatches(&self, cx: &mut Context<Self>) -> Div {
+        crate::screen::control_row().gap_1().children(
+            self.points.iter().zip(&self.point_editor().swatches).enumerate().map(|(i, (point, button))| {
+                swatch(&self.look, button, point.color, self.selected_point == Some(i), cx)
+            }),
+        )
+    }
 }

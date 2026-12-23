@@ -90,7 +90,7 @@ impl GradientBuilder {
         if self.mesh_palette_animation {
             self.toggle_mesh_animation(cx);
         }
-        self.dismiss_mesh_editor(cx);
+        self.dismiss_point_popup(cx);
         if self.mesh_grid_preset != mesh.grid {
             self.mesh_grid_preset = mesh.grid;
             let (rows, cols) = mesh.grid.dimensions();

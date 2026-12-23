@@ -13,8 +13,8 @@
 //! (swapped in `actions.rs::handle_top_tabs_event`; `points_are_freeform`
 //! records which set is live).
 //!
-//! Shared pieces: `mesh.rs` (tab enum, presets, cache keys), `sections.rs`
-//! (inspector accordions), `metrics.rs` (HUD timing), `view.rs` (render and
+//! Shared pieces: `mesh.rs` (tab enum, presets, cache keys), `workshop.rs`
+//! (point editors and variations), `metrics.rs` (HUD timing), `view.rs` (render and
 //! canvas surface selection). The CPU raster for Mesh/Freeform and Gradients
 //! is cached by `actions.rs::ensure_preview_image_cache`.
 //!
@@ -185,11 +185,18 @@ impl GradientBuilder {
         self.export_button.clone()
     }
 
+    fn preview_open(&self) -> bool {
+        match self.selected_tab {
+            BuilderTab::Gradients => self.linear.preview,
+            _ => self.point_editor().preview,
+        }
+    }
+
     pub(crate) fn suspend(&mut self, cx: &mut Context<Self>) {
         self.linear.preview = false;
-        self.mesh_page.preview = false;
-        if self.selected_tab == BuilderTab::Mesh {
-            self.dismiss_mesh_editor(cx);
+        if self.selected_tab != BuilderTab::Gradients {
+            self.point_editor_mut().preview = false;
+            self.dismiss_point_popup(cx);
         }
         self.dismiss_linear_editor(cx);
         self.angle_animation = false;
@@ -202,7 +209,7 @@ impl GradientBuilder {
         for (button, label) in [
             (&self.animate_angle_button, "Animate"),
             (&self.mesh_palette_animate_button, "Animate"),
-            (&self.spread_animate_button, "Animate spread"),
+            (&self.spread_animate_button, "Animate"),
         ] {
             button.update(cx, |button, cx| button.set_label(crate::language::ui(label), cx));
         }
@@ -356,14 +363,20 @@ impl GradientBuilder {
             .spawn(cx);
         let spread_animate_button = radix::Button::new("freeform-animate-spread")
             .look(&look)
-            .outline()
-            .lab_label("Animate spread")
+            .soft()
+            .lab_label("Animate")
+            .with_template_modifier(|row, _| {
+                use gpui::prelude::*;
+                row.debug_selector(|| "freeform-animate".into())
+            })
             .spawn(cx);
-        let freeform_renderer_selector = radix::Selector::new("freeform-renderer")
-            .look(&look)
-            .items(freeform::gpu_field::renderer_items())
-            .selected_id("cpu")
-            .spawn(cx);
+        let mut renderers = freeform::gpu_field::renderer_items();
+        renderers.push(
+            xgpui_luma::controls::selector::SelectorItem::new("brush")
+                .label(crate::language::ui(freeform_page::FreeformEngine::ShaderBrush.label())),
+        );
+        let freeform_renderer_selector =
+            radix::Selector::new("freeform-renderer").look(&look).items(renderers).selected_id("cpu").spawn(cx);
         let freeform_mixing_selector = radix::Selector::new("freeform-mixing")
             .look(&look)
             .items(vec![
@@ -664,15 +677,9 @@ impl GradientBuilder {
             ._subscriptions
             .push(cx.subscribe(&freeform_renderer_selector, |this, _, event: &SelectorEvent, cx| {
                 if let SelectorEvent::SelectionChanged { item_id, .. } = event {
-                    let Some(renderer) = freeform::gpu_field::Renderer::from_id(item_id.as_ref()) else {
-                        return;
-                    };
-                    this.freeform_renderer = renderer;
-                    this.freeform_gpu_cache.retry(cx);
-                    this.render_task = None;
-                    this.preview_image_cache = None;
-                    let _ = this.ensure_preview_image_cache(this.preview_size, cx);
-                    cx.notify();
+                    if let Some(engine) = freeform_page::FreeformEngine::from_id(item_id.as_ref()) {
+                        this.set_freeform_engine(engine, cx);
+                    }
                 }
             }));
         builder
@@ -701,24 +708,9 @@ impl GradientBuilder {
             }));
         builder
             ._subscriptions
-            .push(cx.subscribe(&spread_animate_button, |this, button, event: &ButtonEvent, cx| {
-                if matches!(event, ButtonEvent::Activate) {
-                    this.spread_animation = !this.spread_animation;
-                    this.spread_last_frame = Instant::now();
-                    if this.spread_animation {
-                        this.spread_phase = ((this.spread_percent.clamp(50., 100.) - 75.) / 25.).acos();
-                    }
-                    button.update(cx, |button, cx| {
-                        button.set_label(
-                            crate::language::ui(if this.spread_animation {
-                                "Stop spread"
-                            } else {
-                                "Animate spread"
-                            }),
-                            cx,
-                        )
-                    });
-                    cx.notify();
+            .push(cx.subscribe(&spread_animate_button, |this, _, event: &ButtonEvent, cx| {
+                if event.is_activate() {
+                    this.set_spread_animation(!this.spread_animation, cx);
                 }
             }));
         builder._subscriptions.push(cx.subscribe(&spread_speed_slider, |this, _, event: &SliderEvent, cx| {
@@ -758,7 +750,7 @@ impl GradientBuilder {
                 if this.selected_tab == BuilderTab::Mesh {
                     this.reset_mesh_workshop(cx);
                 } else {
-                    this.reset_mesh_state(cx);
+                    this.reset_freeform_workshop(cx);
                 }
             }
         }));
@@ -814,7 +806,7 @@ mod tests {
             }
         }
         view.update(cx, |view, cx| {
-            view.deselect_freeform_point(cx);
+            view.dismiss_point_popup(cx);
             assert_eq!(view.selected_point, None);
             for index in [1, 0, 3, 2] {
                 view.begin_mesh_drag(index, cx);
@@ -823,7 +815,7 @@ mod tests {
                 view.finish_mesh_drag(cx);
                 assert_eq!(view.selected_point, Some(index));
             }
-            view.deselect_freeform_point(cx);
+            view.dismiss_point_popup(cx);
             assert_eq!(view.selected_point, None);
         });
         cx.run_until_parked();
@@ -945,7 +937,7 @@ mod tests {
         cx.run_until_parked();
         cx.update(|_, cx| assert_eq!(view.read(cx).point_spreads, vec![50.0, 125.0, 110.0]));
         view.update(cx, |builder, cx| {
-            builder.deselect_freeform_point(cx);
+            builder.dismiss_point_popup(cx);
             assert_eq!(builder.selected_point, None);
         });
     }
@@ -1276,7 +1268,7 @@ mod tests {
     }
 
     #[test]
-    fn grabbing_a_canvas_handle_opens_that_points_panel() {
+    fn freeform_click_opens_the_point_picker_after_a_drag_keeps_it_closed() {
         let mut app = TestAppContext::single();
         app.update(|cx| xgpui_luma::init(cx).expect("initialize SDK"));
         let (view, cx) = app.add_window_view(|_, cx| GradientBuilder::new(Look::built_in().into(), cx));
@@ -1287,6 +1279,8 @@ mod tests {
         view.update(cx, |builder, cx| {
             builder.begin_mesh_drag(1, cx);
             builder.finish_mesh_drag(cx);
+            assert!(builder.freeform_point_list.read(cx).held_editor().is_none());
+            builder.edit_point(1, cx);
             builder.sync_point_list(cx);
             let key = builder.point_ids[1];
             let list = builder.freeform_point_list.read(cx);
@@ -1316,11 +1310,15 @@ mod tests {
                 builder.handle_top_tabs_event(&TabsEvent::Activate { item_id: id.into(), label: id.into() }, cx)
             });
             cx.run_until_parked();
-            if id == "mesh" {
-                let inspect = cx.debug_bounds("mesh-inspect").unwrap();
-                cx.simulate_click(inspect.center(), Default::default());
-                cx.run_until_parked();
-            }
+            let inspect = cx
+                .debug_bounds(if id == "mesh" {
+                    "mesh-inspect"
+                } else {
+                    "freeform-inspect"
+                })
+                .unwrap();
+            cx.simulate_click(inspect.center(), Default::default());
+            cx.run_until_parked();
             let bounds = cx.debug_bounds("color-stop-rows-item-0").expect("point row");
             cx.simulate_click(bounds.center(), Default::default());
             cx.run_until_parked();
@@ -1329,7 +1327,7 @@ mod tests {
             cx.run_until_parked();
             cx.update(|_, cx| assert_eq!(view.read(cx).selected_point, Some(1), "{id}"));
             let canvas = cx.update(|_, cx| view.read(cx).mesh_preview_bounds.expect("preview"));
-            cx.simulate_click(canvas.center(), Default::default());
+            cx.simulate_click(canvas.origin + gpui::point(px(50.), px(140.)), Default::default());
             cx.run_until_parked();
             cx.update(|_, cx| {
                 let builder = view.read(cx);
@@ -1361,10 +1359,7 @@ mod tests {
 
 impl crate::mini_app::MiniApp for GradientBuilder {
     fn presentation(&self, _: &gpui::App) -> crate::mini_app::Presentation {
-        crate::mini_app::Presentation {
-            hide_titlebar: self.linear.preview || self.mesh_page.preview,
-            ..Default::default()
-        }
+        crate::mini_app::Presentation { hide_titlebar: self.preview_open(), ..Default::default() }
     }
 
     fn enter(&mut self, page: &'static str, cx: &mut Context<Self>) {

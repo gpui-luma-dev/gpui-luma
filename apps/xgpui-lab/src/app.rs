@@ -505,6 +505,7 @@ mod tests {
         for (page, trigger, artwork) in [
             ("gradients", "linear-preview", "gradient-preview"),
             ("mesh", "mesh-preview", "mesh-preview-artwork"),
+            ("freeform", "freeform-preview", "freeform-preview-artwork"),
             ("mesh-lattice", "lattice-preview", "lattice-preview-artwork"),
         ] {
             let app = TestAppContext::single();

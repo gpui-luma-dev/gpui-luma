@@ -55,18 +55,6 @@ impl GradientBuilder {
         }
     }
 
-    pub(in super::super) fn deselect_freeform_point(&mut self, cx: &mut Context<Self>) {
-        if self.selected_tab != BuilderTab::Freeform {
-            return;
-        }
-        self.selected_point = None;
-        self.mesh_color_target = MeshColorTarget::Background;
-        self.active_mesh_drag = None;
-        self.active_field_drag = None;
-        self.sync_point_spread(cx);
-        cx.notify();
-    }
-
     fn random_unit(&mut self) -> f32 {
         self.random_seed ^= self.random_seed << 13;
         self.random_seed ^= self.random_seed >> 7;

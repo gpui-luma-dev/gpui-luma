@@ -4,13 +4,12 @@ use variations::{MeshSnapshot, Variation};
 use super::page_kit::{self, MatrixRow, Stats};
 use super::*;
 use gpui::{AnyElement, Div, IntoElement, ParentElement, Styled, Window, div, prelude::*, px};
-use xgpui_luma::{controls::switch::Switch, infra::ElementExt};
-use xgpui_luma_color::ColorSwatchData;
+use xgpui_luma::controls::switch::Switch;
 use super::super::paint::rasterize_mesh_gradient_preview;
 use super::mesh::{MESH_PALETTE_NAMES, preview_mesh_cache_key};
 use crate::{
     screen::{Hero, LabScreen, PanelShell, TextRole, control_row, text},
-    gradient_builder::{preview::GradientPreview, toolbar},
+    gradient_builder::toolbar,
     lab_controls::Choice,
     language::ui,
 };
@@ -109,17 +108,8 @@ pub(super) struct MeshPage {
     stats: [Option<Stats>; 4],
     cpu_image: Option<(PreviewImageCacheKey, Arc<RenderImage>, f32)>,
     renderer: Choice,
-    pub(super) preview: bool,
-    pub(super) preview_controls: GradientPreview<GradientBuilder>,
-    inspect: Entity<Button>,
-    inspect_bounds: Bounds<Pixels>,
-    inspecting: bool,
-    pub(super) editor_focus: gpui::FocusHandle,
-    focus_editor: bool,
-    /// A press remains a click until it crosses the drag threshold.
-    pub(super) press: Option<gpui::Point<Pixels>>,
+    pub(super) editor: workshop::PointEditor,
     benchmarks: Entity<Button<bool>>,
-    swatches: Vec<Entity<Button<ColorSwatchData>>>,
     variations: Vec<Variation>,
     previous: Option<MeshSnapshot>,
     save: Entity<Button>,
@@ -139,28 +129,8 @@ impl MeshPage {
             cx,
             |lab, i, cx| lab.set_mesh_engine(MeshEngine::ALL[i], cx),
         );
-        let preview_controls = GradientPreview::new("mesh-preview", look, cx, |lab, open, cx| {
-            lab.dismiss_mesh_editor(cx);
-            lab.mesh_page.preview = open;
-            // The CPU image may contain guides even at the same dimensions.
-            lab.preview_image_cache = None;
-        });
-        let inspect = radix::Button::new("mesh-inspect")
-            .look(look)
-            .outline()
-            .lab_label("Inspect")
-            .with_template_modifier(|row, _| row.debug_selector(|| "mesh-inspect".into()))
-            .on_activate(cx, |lab, cx| {
-                let open = !lab.mesh_page.inspecting;
-                lab.dismiss_mesh_editor(cx);
-                lab.mesh_page.inspecting = open;
-                lab.mesh_page.focus_editor = open;
-                cx.notify();
-            })
-            .spawn(cx);
+        let editor = workshop::PointEditor::new("mesh-preview", "mesh-inspect", "mesh-swatch", look, cx);
         let benchmarks = workshop::benchmarks("mesh-bench", look, cx, |lab| &lab.mesh_page.benchmarks);
-        let swatches =
-            workshop::swatches("mesh-swatch", mesh_stops::FREEFORM_MAX_POINTS, cx, GradientBuilder::edit_mesh_point);
         let save = crate::theme::icon_button("mesh-save", LucideIcon::Plus)
             .look(look)
             .outline()
@@ -206,16 +176,8 @@ impl MeshPage {
             stats: [None; 4],
             cpu_image: None,
             renderer,
-            preview: false,
-            preview_controls,
-            inspect,
-            inspect_bounds: Bounds::default(),
-            inspecting: false,
-            editor_focus: cx.focus_handle(),
-            focus_editor: false,
-            press: None,
+            editor,
             benchmarks,
-            swatches,
             save,
             undo,
             previous: None,
@@ -253,33 +215,14 @@ impl GradientBuilder {
     }
 
     pub(super) fn mesh_guides(&self) -> bool {
-        self.mesh_controls_visible && !self.mesh_page.preview
-    }
-
-    pub(super) fn dismiss_mesh_editor(&mut self, cx: &mut Context<Self>) {
-        self.mesh_page.inspecting = false;
-        self.mesh_page.focus_editor = false;
-        self.release_point_editor(cx);
-        cx.notify();
-    }
-
-    pub(super) fn edit_mesh_point(&mut self, index: usize, cx: &mut Context<Self>) {
-        if self.mesh_palette_animation || index >= self.points.len() {
-            return;
-        }
-        self.mesh_page.inspecting = false;
-        self.mesh_page.focus_editor = true;
-        self.selected_point = Some(index);
-        self.mesh_color_target = MeshColorTarget::Point(index);
-        self.open_point_editor(index, cx);
-        cx.notify();
+        self.mesh_controls_visible && !self.mesh_page.editor.preview
     }
 
     pub(super) fn reset_mesh_workshop(&mut self, cx: &mut Context<Self>) {
         if self.mesh_palette_animation {
             self.toggle_mesh_animation(cx);
         }
-        self.dismiss_mesh_editor(cx);
+        self.dismiss_point_popup(cx);
         self.mesh_page.previous = None;
         self.export_status = None;
         self.mesh_palette_speed = 0.5;
@@ -289,7 +232,7 @@ impl GradientBuilder {
     }
 
     pub(super) fn toggle_mesh_animation(&mut self, cx: &mut Context<Self>) {
-        self.dismiss_mesh_editor(cx);
+        self.dismiss_point_popup(cx);
         self.mesh_palette_animation = !self.mesh_palette_animation;
         if self.mesh_palette_animation {
             self.mesh_page.previous = Some(self.mesh_snapshot());
@@ -356,46 +299,22 @@ impl GradientBuilder {
         }
     }
 
-    // Resolve focus before building the canvas so it cannot retain a dismissed picker.
-    pub(super) fn sync_mesh_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let opening = std::mem::take(&mut self.mesh_page.focus_editor);
-        if self.mesh_page.inspecting || self.mesh_point_list.read(cx).held_editor().is_some() {
-            if opening {
-                window.focus(&self.mesh_page.editor_focus, cx);
-            } else if !self.mesh_page.inspecting && !self.mesh_page.editor_focus.contains_focused(window, cx) {
-                self.dismiss_mesh_editor(cx);
-            }
-        }
-    }
-
     pub(super) fn render_mesh_page(
         &mut self,
         canvas: AnyElement,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if !self.mesh_page.preview {
-            self.mesh_page.preview_controls.restore_focus(window, cx);
+        if !self.mesh_page.editor.preview {
+            self.mesh_page.editor.preview_controls.restore_focus(window, cx);
         }
         let page = &self.mesh_page;
         let actions = control_row()
             .gap_2()
             .child(self.mesh_reset_button.clone())
             .child(self.mesh_palette_animate_button.clone())
-            .child(page.preview_controls.button.clone());
-        let owner = cx.entity();
-        let inspect = div()
-            .relative()
-            .on_prepaint(move |bounds, _, cx| owner.update(cx, |lab, _| lab.mesh_page.inspect_bounds = bounds))
-            .child(page.inspect.clone())
-            .when(page.inspecting, |button| {
-                button.child(self.editor_panel(
-                    self.mesh_inspector(),
-                    workshop::EditorAnchor::Inspect(page.inspect_bounds),
-                    window,
-                    cx,
-                ))
-            });
+            .child(page.editor.preview_controls.button.clone());
+        let inspect = self.point_inspect_button(Self::mesh_inspector, window, cx);
         let toolbar = control_row()
             .gap_2()
             .justify_between()
@@ -423,11 +342,7 @@ impl GradientBuilder {
                 "mesh-speed",
             )
         } else {
-            control_row().gap_1().children(self.points.iter().zip(&page.swatches).enumerate().map(
-                |(i, (point, button))| {
-                    workshop::swatch(&self.look, button, point.color, self.selected_point == Some(i), cx)
-                },
-            ))
+            self.point_swatches(cx)
         };
         let hero = div()
             .w_full()
@@ -469,16 +384,6 @@ impl GradientBuilder {
             screen = screen.section_panel(self.mesh_matrix());
         }
         screen.into_any_element()
-    }
-
-    pub(super) fn mesh_picker(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
-        if self.selected_tab != BuilderTab::Mesh || self.mesh_page.inspecting || self.active_mesh_drag.is_some() {
-            return None;
-        }
-        let editor = self.mesh_point_list.read(cx).held_editor()?;
-        let point = self.points.get(self.selected_point?)?;
-        let row = div().w_full().debug_selector(|| "mesh-point-picker".into()).child(editor);
-        Some(self.editor_panel(row, workshop::EditorAnchor::Point(point.u, point.v), window, cx))
     }
 
     fn mesh_inspector(&self) -> Div {
@@ -647,7 +552,7 @@ mod tests {
             if i == 0 {
                 cx.simulate_keystrokes("escape");
             } else {
-                let preview = view.update(cx, |lab, cx| lab.mesh_page.preview_controls.button.focus_handle(cx));
+                let preview = view.update(cx, |lab, cx| lab.mesh_page.editor.preview_controls.button.focus_handle(cx));
                 cx.update(|window, cx| window.focus(&preview, cx));
             }
             cx.run_until_parked();
