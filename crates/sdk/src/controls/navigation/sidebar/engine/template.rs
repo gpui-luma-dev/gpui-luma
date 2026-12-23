@@ -484,6 +484,14 @@ fn render_node(
         tooltip,
         ..
     } = node;
+    // Keyboard focus reveals just the row. An external reveal needs the whole
+    // branch once its children have finished expanding.
+    let mut bounds = row_bounds.next();
+    let branch_bounds = if !state.focused && has_children && state.expanded && expansion_progress >= 1.0 {
+        bounds.take()
+    } else {
+        None
+    };
     let row = render_row(
         RowRenderInput {
             drag: drag_drop.clone(),
@@ -501,7 +509,7 @@ fn render_node(
             disclosure_icons: disclosure_icons.clone(),
         },
         RowHandlers {
-            bounds: row_bounds.next(),
+            bounds,
             hover: row_hovers.next(),
             mouse_down: row_mouse_downs.next(),
             mouse_up: row_mouse_ups.next(),
@@ -535,6 +543,10 @@ fn render_node(
         .flex_col()
         .gap(px(theme.geometry().region_gap))
         .child(row);
+
+    if let Some(report) = branch_bounds {
+        root = root.on_prepaint(move |rect, window, cx| report(&rect, window, cx));
+    }
 
     if !children.is_empty() {
         let height_report = children_height_reports.get(&id).cloned();

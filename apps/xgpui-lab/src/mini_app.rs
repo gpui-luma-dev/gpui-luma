@@ -116,6 +116,8 @@ impl Workspace {
 /// Which navigation list a mini app appears in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Group {
+    /// The standalone introduction above the workspace folders.
+    Introduction,
     /// The lab's own screens.
     Lab,
     /// Screens that exercise an XGPUI extension crate.

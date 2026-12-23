@@ -11,7 +11,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, div,
 };
 use gpui::prelude::FluentBuilder;
-use xgpui_luma::hstack;
+use xgpui_luma::{hstack, theme::LumaTextStyle};
 use xgpui_luma_look_radix::Look;
 
 use crate::theme::{ColorVizLookExt, TypographyExt};
@@ -51,6 +51,7 @@ pub(crate) struct LabScreen {
     title: Option<SharedString>,
     title_actions: Option<AnyElement>,
     lede: Option<SharedString>,
+    prose_style: Option<LumaTextStyle>,
     hero: Option<Hero>,
     caption: Option<SharedString>,
     controls: Vec<AnyElement>,
@@ -75,6 +76,7 @@ impl LabScreen {
             title: None,
             title_actions: None,
             lede: None,
+            prose_style: None,
             hero: None,
             caption: None,
             controls: Vec::new(),
@@ -111,6 +113,12 @@ impl LabScreen {
 
     pub fn title(mut self, text: impl Into<SharedString>) -> Self {
         self.title = Some(text.into());
+        self
+    }
+
+    /// Override the introductory paragraph and closing note on text-heavy pages.
+    pub fn prose_style(mut self, style: LumaTextStyle) -> Self {
+        self.prose_style = Some(style);
         self
     }
 
@@ -218,7 +226,10 @@ impl RenderOnce for LabScreen {
                 None => title,
             }
         });
-        let lede = self.lede.map(|lede| slot(metrics::text(look, TextRole::Lede, lede), "lede"));
+        let prose = |role, text| {
+            metrics::text(look, role, text).when_some(self.prose_style, |row, style| row.typography_style(style))
+        };
+        let lede = self.lede.map(|lede| slot(prose(TextRole::Lede, lede), "lede"));
         let header = (title.is_some() || lede.is_some())
             .then(|| slot(div().flex().flex_col().gap(metrics.header_gap), "header").children(title).children(lede));
 
@@ -267,7 +278,7 @@ impl RenderOnce for LabScreen {
             Section::Element(element) => slot(div(), "section").child(element),
             Section::Panel(panel) => slot(panel.render(look, &metrics), "section"),
         }));
-        content.extend(self.note.map(|text| caption(text, "note")));
+        content.extend(self.note.map(|text| slot(prose(TextRole::Caption, text), "note")));
         content.extend(self.credits.map(|text| slot(metrics::text(look, TextRole::Fine, text), "credits")));
         let content = (!content.is_empty())
             .then(|| slot(div().flex().flex_col().gap(metrics.section_gap), "content").children(content));

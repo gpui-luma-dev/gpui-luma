@@ -17,6 +17,7 @@ use crate::mini_app::{ColorOverride, Definition, Group, Mounted, Presentation, S
 #[cfg(all(test, feature = "test-support"))]
 use crate::shader::ShaderLab;
 
+mod introduction;
 mod navigation;
 mod titlebar;
 const SIDEBAR_WIDTH: Pixels = px(340.);
@@ -25,12 +26,7 @@ pub(crate) use titlebar::{TestWindow, open_shell, open_shell_test_window};
 /// Every mini app the shell hosts, in navigation order. Adding a mini app is one line here; its
 /// pages, label and factory live in the `Definition` it declares.
 const REGISTRY: &[&Definition] = &[
-    &crate::color_gamut_page::APP,
-    &crate::color_renderers::APP,
-    &crate::compositions::APP,
-    &crate::gradient_builder::APP,
-    &crate::standalone_benchmarks::APP,
-    &crate::vgpu_examples::APP,
+    &introduction::APP,
     &crate::canvas_lab::APP,
     &crate::color_lab::APP,
     &crate::curve_lab::APP,
@@ -41,6 +37,12 @@ const REGISTRY: &[&Definition] = &[
     &crate::shader::APP,
     &crate::shell_lab::APP,
     &crate::svg_lab::APP,
+    &crate::color_gamut_page::APP,
+    &crate::color_renderers::APP,
+    &crate::compositions::APP,
+    &crate::gradient_builder::APP,
+    &crate::standalone_benchmarks::APP,
+    &crate::vgpu_examples::APP,
 ];
 
 fn definition(workspace: Workspace) -> &'static Definition {
@@ -56,8 +58,7 @@ pub(crate) struct Route {
 
 impl Route {
     /// Where a plain start opens.
-    pub(crate) const DEFAULT_START: Route =
-        Route { workspace: crate::color_gamut_page::APP.id, page: "Chromaticity & Gamut" };
+    pub(crate) const DEFAULT_START: Route = Route { workspace: introduction::APP.id, page: "Introduction" };
 
     /// Resolve `section/page` (e.g. `xgpui-media/Image Filters`) or a page name that is unique
     /// across sections. Matching ignores case and accepts a page's id or its label.
@@ -295,10 +296,20 @@ impl XgpuiLabApp {
     fn mounted_app(&mut self, workspace: Workspace, page: &'static str, cx: &mut Context<Self>) -> &dyn Mounted {
         let route = Route { workspace, page };
         let (look, p3_error) = (&self.look, &self.p3_error);
-        let app = self
-            .mounted
-            .entry(workspace)
-            .or_insert_with(|| route.mount(&Services { look: look.clone(), p3_error: p3_error.clone() }, cx));
+        let app = self.mounted.entry(workspace).or_insert_with(|| {
+            let app = route.mount(&Services { look: look.clone(), p3_error: p3_error.clone() }, cx);
+            if workspace == introduction::APP.id
+                && let Ok(intro) = app.view().downcast::<introduction::Introduction>()
+            {
+                cx.subscribe(&intro, |shell, _, event: &introduction::RevealExtension, cx| {
+                    shell.preview = false;
+                    shell.panels.update(cx, |panels, cx| panels.show_panel(0, cx));
+                    shell.sidebar.update(cx, |sidebar, cx| sidebar.reveal_branch(event.0, cx));
+                })
+                .detach();
+            }
+            app
+        });
         &**app
     }
 
@@ -613,6 +624,62 @@ mod tests {
     }
 
     #[test]
+    fn introduction_opens_first_and_remains_accessible_from_the_sidebar() {
+        let app = TestAppContext::single();
+        let (view, mut cx) = shell_test_window(&app);
+        cx.simulate_resize(gpui::size(px(1280.), px(1200.)));
+        cx.run_until_parked();
+        let home = "sidebar-row-XGPUI Lab/Introduction";
+        cx.update(|_, cx| {
+            use xgpui_luma_l10n::L10nExt;
+            assert_eq!(view.read(cx).route(), Route::resolve("Introduction").unwrap());
+            for app in REGISTRY.iter().filter(|app| app.group == Group::Extension) {
+                let key = format!("lab-intro-{}", app.label);
+                assert!(!cx.tr(&key).contains(&key), "missing introduction for {}", app.label);
+            }
+        });
+        let intro = cx.debug_bounds(home).unwrap();
+        let first_lab = cx.debug_bounds("sidebar-row-xgpui-canvas").unwrap();
+        let last_lab = cx.debug_bounds("sidebar-row-xgpui-svg").unwrap();
+        let demos = cx.debug_bounds("sidebar-row-Color & Gamut").unwrap();
+        assert!(intro.bottom() < first_lab.top() && first_lab.bottom() < last_lab.top());
+        assert!(demos.top() - last_lab.bottom() >= px(36.));
+        click(&mut cx, "intro-xgpui-canvas");
+        click(&mut cx, "intro-xgpui-color");
+        click(&mut cx, "intro-xgpui-color");
+        assert!(cx.debug_bounds("sidebar-row-xgpui-canvas/Spatial Canvas").is_some());
+        cx.update(|_, cx| {
+            assert_eq!(view.read(cx).route(), Route::DEFAULT_START);
+            assert_eq!(view.read(cx).mounted.len(), 1);
+        });
+        click(&mut cx, "sidebar-row-xgpui-color/Color Spaces");
+        cx.update(|_, cx| assert_eq!(view.read(cx).route(), Route::resolve("xgpui-color/Color Spaces").unwrap()));
+        click(&mut cx, home);
+        assert!(cx.debug_bounds("lab-intro-title").is_some());
+        assert!(cx.debug_bounds("sidebar-row-xgpui-color/Color Spaces").is_some());
+        cx.update(|_, cx| assert_eq!(view.read(cx).route(), Route::DEFAULT_START));
+    }
+
+    #[test]
+    fn introduction_reveals_a_hidden_sidebar_and_scrolls_to_an_offscreen_folder() {
+        let app = TestAppContext::single();
+        let (view, mut cx) = shell_test_window(&app);
+        cx.simulate_resize(gpui::size(px(1560.), px(1300.)));
+        cx.run_until_parked();
+        click(&mut cx, "intro-xgpui-curve");
+        click(&mut cx, "intro-xgpui-shader");
+        click(&mut cx, "lab-toggle-sidebar");
+        assert_eq!(cx.debug_bounds("lab-workspace").unwrap().left(), px(0.));
+        click(&mut cx, "intro-xgpui-svg");
+        assert!(cx.debug_bounds("lab-workspace").unwrap().left() > px(0.));
+        let folder = cx.debug_bounds("sidebar-row-xgpui-svg").unwrap();
+        let page = cx.debug_bounds("sidebar-row-xgpui-svg/Rendering").unwrap();
+        let footer = cx.debug_bounds("sidebar-row-lab-settings").unwrap();
+        assert!(folder.top() > px(0.) && page.bottom() < footer.top(), "{folder:?} {page:?} {footer:?}");
+        cx.update(|_, cx| assert_eq!(view.read(cx).route(), Route::DEFAULT_START));
+    }
+
+    #[test]
     fn sidebar_branches_keep_pages_lazy_and_support_keyboard_selection() {
         let app = TestAppContext::single();
         let (view, mut cx) = shell_test_window(&app);
@@ -668,10 +735,7 @@ mod tests {
             cx.update(|_, cx| {
                 let shell = view.read(cx);
                 assert_eq!(shell.look.mode(), mode);
-                assert_eq!(
-                    (shell.route().workspace, shell.route().page),
-                    (crate::color_gamut_page::APP.id, "Chromaticity & Gamut")
-                );
+                assert_eq!(shell.route(), Route::DEFAULT_START);
             });
         }
     }
@@ -766,14 +830,11 @@ mod tests {
                     assert!((split.read(cx).panel_sizes_px()[0] - width).abs() < 1.);
                 }
                 let shell = view.read(cx);
-                assert_eq!(
-                    (shell.route().workspace, shell.route().page),
-                    (crate::color_gamut_page::APP.id, "Chromaticity & Gamut")
-                );
+                assert_eq!(shell.route(), Route::DEFAULT_START);
                 assert_eq!(
                     shell.mounted.keys().collect::<Vec<_>>(),
-                    [&crate::color_gamut_page::APP.id],
-                    "launch mounts only Chromaticity"
+                    [&introduction::APP.id],
+                    "launch mounts only the introduction"
                 );
             });
         }
@@ -811,7 +872,7 @@ mod tests {
     #[test]
     fn every_warm_hook_runs_without_a_window() {
         let warmed = REGISTRY.iter().filter_map(|app| app.warm).inspect(|warm| warm()).count();
-        assert_eq!(warmed, 1, "only the Chromaticity start page warms anything today");
+        assert_eq!(warmed, 1, "only the Chromaticity page warms anything today");
         super::warm_start(Route::DEFAULT_START);
     }
 
@@ -857,13 +918,13 @@ mod tests {
         cx.run_until_parked();
         cx.update(|_, cx| {
             let mounted = view.read(cx).mounted.keys().copied().collect::<Vec<_>>();
-            assert_eq!(mounted, [crate::color_gamut_page::APP.id], "the default route mounts only Chromaticity");
+            assert_eq!(mounted, [introduction::APP.id], "the default route mounts only the introduction");
         });
 
         go(&view, "xgpui-shader/Typography", cx);
         let shader = cx.update(|_, cx| {
             let shell = view.read(cx);
-            assert_eq!(shell.mounted.len(), 2, "only Chromaticity and the visited workspace are built");
+            assert_eq!(shell.mounted.len(), 2, "only the introduction and the visited workspace are built");
             let shader = shell.mounted_as::<ShaderLab>(crate::shader::APP.id).unwrap();
             assert!(shader.read(cx).is_built("Typography"));
             assert!(!shader.read(cx).is_built("Pastel Waves"), "pages wait for their own visit");

@@ -139,6 +139,13 @@ impl SidebarControl {
         cx.notify();
     }
 
+    /// Expand a top-level content branch and scroll its heading into view without
+    /// changing selection or focus. Repeated calls keep the branch open.
+    /// Disabled, hidden, missing or leaf items and collapsed rails are ignored.
+    pub fn reveal_branch(&mut self, item_id: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.panel.update(cx, |panel, cx| panel.reveal_branch(item_id.into(), cx));
+    }
+
     pub fn set_selected_id(&mut self, selected_id: impl Into<SharedString>, cx: &mut Context<Self>) {
         let selected_id = selected_id.into();
         self.model.selected_id = Some(selected_id.clone());
