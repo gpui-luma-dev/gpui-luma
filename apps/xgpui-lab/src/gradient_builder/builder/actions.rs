@@ -395,6 +395,16 @@ impl GradientBuilder {
             return false;
         }
 
+        let preview_size = if self.mesh_p3_active() {
+            super::super::fit_texture::raster_size(
+                preview_size,
+                super::super::paint::raster_scale_for_size(preview_size),
+            )
+        } else if self.freeform_p3_active() {
+            super::super::fit_texture::raster_size(preview_size, 1.)
+        } else {
+            preview_size
+        };
         let key = match self.selected_tab {
             BuilderTab::Gradients => {
                 let stops = encode_stops(&self.render_stops(cx), OutputSpace::Srgb);

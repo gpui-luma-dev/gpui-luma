@@ -132,7 +132,7 @@ struct Cubic4 {
     p1: [f32; 4],
 }
 
-fn raster_scale_for_size(size: gpui::Size<Pixels>) -> f32 {
+pub(in crate::gradient_builder) fn raster_scale_for_size(size: gpui::Size<Pixels>) -> f32 {
     let max_side = size.width.max(size.height).as_f32();
     if max_side <= 220.0 {
         2.0

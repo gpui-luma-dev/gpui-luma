@@ -1,5 +1,5 @@
 use super::*;
-use gpui::{AnyElement, Corners, CustomGeometry, ImageSource, IntoElement, canvas, div, img, prelude::*};
+use gpui::{AnyElement, ImageSource, IntoElement, canvas, div, img, prelude::*};
 use xgpui_shader::{BlendMode, Brush, MeshGradient, Noise, painted};
 
 use super::super::paint::PaintPoint;
@@ -57,10 +57,7 @@ impl Cache {
                 canvas(
                     |_, _, _| (),
                     move |bounds, _, window, _| {
-                        window.paint_custom(
-                            CustomGeometry::RoundedRect { bounds, corner_radii: Corners::default() },
-                            content.clone(),
-                        );
+                        super::super::fit_texture::paint_gradient(bounds, content, OutputSpace::wide(wide), window);
                     },
                 )
                 .size_full(),

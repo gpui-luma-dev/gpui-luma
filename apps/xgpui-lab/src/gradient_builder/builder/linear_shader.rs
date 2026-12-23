@@ -1,8 +1,9 @@
 //! Shader choices for the existing first-tab preview. No separate editor state.
 use super::*;
-use gpui::{AnyElement, CustomGeometry, Corners, IntoElement, Window, canvas, div, prelude::*};
+use super::super::fit_texture::paint_gradient;
+use gpui::{AnyElement, Corners, IntoElement, Window, canvas, div, prelude::*};
 use xgpui_shader::{
-    Gradient, GradientStop,
+    Gradient, GradientKind, GradientStop,
     brush::{Brush, BrushStop},
 };
 
@@ -20,7 +21,11 @@ pub(super) enum Material {
     Brush(Brush),
 }
 #[derive(Default)]
-pub(super) struct Cache(Option<(Key, Result<Material, String>)>);
+pub(super) struct Cache {
+    current: Option<(Key, Result<Material, String>)>,
+    /// Derive edits from the last successful paint to retain its compiled pipeline.
+    paint: Option<Arc<Gradient>>,
+}
 impl Cache {
     pub(super) fn get(
         &mut self,
@@ -34,7 +39,7 @@ impl Cache {
             return Err("Waiting for preview dimensions.".into());
         }
         let key = Key { renderer, kind, stops: stops.to_vec(), angle, size };
-        if self.0.as_ref().is_none_or(|(old, _)| old != &key) {
+        if self.current.as_ref().is_none_or(|(old, _)| old != &key) {
             // Preserve the original editor's normalized-axis projection on non-square bounds.
             let theta = angle.to_radians();
             let linear_angle =
@@ -46,13 +51,28 @@ impl Cache {
             let sorted = super::super::paint::sorted_stops(stops);
             let material = match renderer {
                 PreviewRenderer::ShaderPaint => {
-                    let stops = sorted.iter().map(|(p, c)| GradientStop::new(*p, rgba(*c))).collect();
-                    let paint = match kind {
-                        GradientType::Radial => Gradient::radial([0.5; 2], [std::f32::consts::FRAC_1_SQRT_2; 2], stops),
-                        GradientType::Conic => Gradient::conic([0.5; 2], angle, stops),
-                        GradientType::Linear => Gradient::linear(linear_angle, stops),
+                    let stops: Vec<_> = sorted.iter().map(|(p, c)| GradientStop::new(*p, rgba(*c))).collect();
+                    let kind = match kind {
+                        GradientType::Radial => GradientKind::Radial {
+                            center: [0.5; 2],
+                            radius: [std::f32::consts::FRAC_1_SQRT_2; 2],
+                        },
+                        GradientType::Conic => GradientKind::Conic { center: [0.5; 2], angle },
+                        GradientType::Linear => GradientKind::Linear { angle: linear_angle },
                     };
-                    paint.map(|p| Material::Paint(Arc::new(p))).map_err(|e| e.to_string())
+                    let paint = match &self.paint {
+                        Some(old) if old.stops() == stops => old.with_kind(kind),
+                        Some(old) if old.kind() == kind => old.with_stops(stops),
+                        Some(old) => old.with_kind(kind).and_then(|paint| paint.with_stops(stops)),
+                        None => Gradient::new(kind, stops),
+                    };
+                    paint
+                        .map(|paint| {
+                            let paint = Arc::new(paint);
+                            self.paint = Some(paint.clone());
+                            Material::Paint(paint)
+                        })
+                        .map_err(|e| e.to_string())
                 }
                 PreviewRenderer::ShaderBrush if kind == GradientType::Conic => {
                     Err("Conic gradients use Shader paint; xgpui's main-pass Brush has no conic constructor.".into())
@@ -71,9 +91,9 @@ impl Cache {
                 }
                 _ => Err("Select a shader renderer.".into()),
             };
-            self.0 = Some((key, material));
+            self.current = Some((key, material));
         }
-        self.0.as_ref().unwrap().1.clone()
+        self.current.as_ref().unwrap().1.clone()
     }
 }
 pub(super) fn element(material: Result<Material, String>) -> AnyElement {
@@ -81,10 +101,7 @@ pub(super) fn element(material: Result<Material, String>) -> AnyElement {
         Ok(material) => canvas(
             |_, _, _| (),
             move |bounds, _, window: &mut Window, _| match &material {
-                Material::Paint(content) => window.paint_custom(
-                    CustomGeometry::RoundedRect { bounds, corner_radii: Corners::default() },
-                    content.clone(),
-                ),
+                Material::Paint(content) => paint_gradient(bounds, content.clone(), OutputSpace::Srgb, window),
                 Material::Brush(brush) => {
                     if let Err(error) = brush.paint_background(window, bounds, Corners::default()) {
                         tracing::error!("Gradient shader brush: {error:#}");
@@ -122,6 +139,55 @@ pub(super) fn preview_notice(text: impl Into<gpui::SharedString>) -> AnyElement 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    fn check_pipeline(mut draw: impl FnMut(Arc<Gradient>)) {
+        use GradientType::*;
+        let mut cache = Cache::default();
+        let edits = [(Linear, 0., 0.), (Linear, 30., 0.), (Linear, 30., 0.2), (Radial, 30., 0.2), (Conic, 60., 0.4)];
+        for (index, (kind, angle, hue)) in edits.into_iter().enumerate() {
+            let stops = [(0., gpui::hsla(hue, 1., 0.5, 1.)), (1., gpui::white())];
+            let Material::Paint(paint) =
+                cache.get(PreviewRenderer::ShaderPaint, kind, &stops, angle, size(px(160.), px(90.))).unwrap()
+            else {
+                panic!("paint expected");
+            };
+            if index > 0 {
+                assert_eq!(paint.pipeline_compilations(), 1, "lost the previous pipeline on {kind:?}");
+            }
+            draw(paint.clone());
+            assert_eq!(paint.pipeline_compilations(), 1);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "requires a native Metal device"]
+    fn native_linear_edits_share_one_pipeline() {
+        use gpui::{CustomContent, DevicePixels};
+        use gpui_apple::{custom_draw::MetalCustomContext, metal::*};
+        objc2::rc::autoreleasepool(|_| {
+            let device = MTLCreateSystemDefaultDevice().expect("Metal device");
+            let queue = device.newCommandQueue().expect("Metal queue");
+            let ctx = MetalCustomContext::new(device, queue);
+            check_pipeline(|paint| {
+                paint.prepare(&ctx, size(DevicePixels(160), DevicePixels(90))).unwrap();
+            });
+        });
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn dx11_linear_edits_share_one_pipeline_and_fit_large_previews() {
+        use crate::gradient_builder::fit_texture::draw_dx11;
+        let mut renderer = gpui_windows::Dx11HeadlessRenderer::new().unwrap();
+        let mut extent = size(px(6144.), px(3456.));
+        check_pipeline(|paint| {
+            let pixel = draw_dx11(&mut renderer, paint, extent, OutputSpace::Srgb);
+            assert_eq!(pixel[3], 255);
+            extent = size(px(160.), px(90.));
+        });
+    }
+
     #[test]
     fn linear_shader_choices_cache_input_and_report_limits() {
         let mut cache = Cache::default();

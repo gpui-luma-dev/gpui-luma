@@ -1,5 +1,6 @@
 mod gradient;
 mod mesh;
+pub(super) use mesh::raster_scale_for_size;
 mod types;
 
 pub use gradient::{paint_gradient_preview, rasterize_gradient_preview};

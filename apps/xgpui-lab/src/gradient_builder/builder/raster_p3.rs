@@ -100,7 +100,7 @@ impl Cache {
     pub(super) fn element(&mut self, image: Arc<RenderImage>) -> AnyElement {
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         {
-            use gpui::{Corners, CustomGeometry, canvas};
+            use gpui::canvas;
             if self.cached.as_ref().is_none_or(|(old, _)| !Arc::ptr_eq(old, &image)) {
                 let bytes = match straight_bgra(&image) {
                     Ok(bytes) => bytes,
@@ -113,10 +113,7 @@ impl Cache {
             canvas(
                 |_, _, _| (),
                 move |bounds, _, window, _| {
-                    window.paint_custom(
-                        CustomGeometry::RoundedRect { bounds, corner_radii: Corners::default() },
-                        paint.clone(),
-                    );
+                    super::super::fit_texture::paint_gradient(bounds, paint, OutputSpace::DisplayP3, window);
                 },
             )
             .size_full()
@@ -203,25 +200,9 @@ mod control_tests {
 #[cfg(all(test, target_os = "windows"))]
 #[test]
 fn dx11_freeform_and_lattice_match_linear_p3_reference() {
-    use gpui::{Bounds, ContentMask, CustomDraw, DevicePixels, PlatformHeadlessRenderer, ScaledPixels, Scene, point, size};
+    use super::super::fit_texture::draw_dx11;
     let mut renderer = gpui_windows::Dx11HeadlessRenderer::new().unwrap();
     renderer.set_color_mode(gpui::WindowColorMode::WideGamutSdr).unwrap();
-    let mut render = |content: Arc<dyn gpui::CustomContent>| {
-        let bounds = Bounds::new(point(ScaledPixels(0.), ScaledPixels(0.)), size(ScaledPixels(32.), ScaledPixels(16.)));
-        let mut scene = Scene::default();
-        scene.insert_primitive(CustomDraw {
-            order: 0,
-            bounds,
-            content_mask: ContentMask { bounds },
-            corner_radii: Default::default(),
-            opacity: 1.,
-            content,
-            coverage: None,
-        });
-        scene.finish();
-        let image = renderer.render_scene_to_image(&scene, size(DevicePixels(32), DevicePixels(16))).unwrap();
-        image.get_pixel(16, 8).0
-    };
     // The raster scales up from a single BGRA texel. Both producers must
     // decode the same non-primary color before the compositor sees it.
     let image = Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(
@@ -235,10 +216,15 @@ fn dx11_freeform_and_lattice_match_linear_p3_reference() {
     let grid = xgpui_shader::MeshGrid::regular(2, 2, vec![encoded; 4]).unwrap();
     let mesh = MeshOutput::default()
         .present(Arc::new(xgpui_shader::MeshGradient::new(grid, 8).unwrap()), OutputSpace::DisplayP3);
-    let expected = render(Arc::new(xgpui_gamut::WideColor::linear_p3([r, g, b, 1.]).unwrap()));
+    let reference = Arc::new(xgpui_gamut::WideColor::linear_p3([r, g, b, 1.]).unwrap());
+    let small = size(px(32.), px(16.));
+    let expected = draw_dx11(&mut renderer, reference, small, OutputSpace::DisplayP3);
     assert!(expected[0] > 128);
-    for source in [mesh.clone(), raster.clone(), mesh, raster] {
-        let actual = render(source);
-        assert!(actual.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 2), "{actual:?} vs {expected:?}");
+    // 4096 × 2160 fits BGRA8 but exceeds the wide output budget.
+    for extent in [small, small, size(px(4096.), px(2160.))] {
+        for source in [mesh.clone(), raster.clone()] {
+            let actual = draw_dx11(&mut renderer, source, extent, OutputSpace::DisplayP3);
+            assert!(actual.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 2), "{actual:?} vs {expected:?}");
+        }
     }
 }
