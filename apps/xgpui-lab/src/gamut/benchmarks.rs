@@ -359,8 +359,8 @@ impl Benchmarks {
     }
 }
 impl Render for Benchmarks {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().id("gamut-benchmarks").size_full().overflow_y_scroll().p_4().flex().flex_col().gap_4()
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = div().w_full().p_4().flex().flex_col().gap_4()
             .text_color(self.look.chrome().body_text)
             .child(crate::language::display("Gamut benchmarks"))
             .child(div().flex().flex_wrap().gap_2().children(self.buttons.clone()))
@@ -377,7 +377,8 @@ impl Render for Benchmarks {
                     row = row.child(img(output.join(format!("{case}.png"))).max_w(px(760.)));
                 }
                 row
-            }))
+            }));
+        crate::screen::scroll_container("gamut-benchmarks", &self.look, window, cx).render(content.into_any_element())
     }
 }
 

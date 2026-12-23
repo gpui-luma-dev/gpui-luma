@@ -61,6 +61,37 @@ fn four_pages_keep_slots_and_fit_both_themes() {
     }
 }
 #[test]
+fn gallery_scrolls_independently_and_chains_at_the_end() {
+    use gpui::{ScrollDelta, ScrollEvent, point};
+    let mut app = TestAppContext::single();
+    app.update(|cx| xgpui_luma::init(cx).unwrap());
+    let (page, cx) = app.add_window_view(|_, cx| SvgPage::new(crate::theme::default_look(), cx));
+    page.update(cx, |page, cx| page.activate("Scheduling & Cache".into(), cx));
+    cx.simulate_resize(size(px(900.), px(620.)));
+    cx.run_until_parked();
+    let hero = cx.debug_bounds("svg-cache-hero").unwrap();
+    let initial = cx.debug_bounds("svg-gallery-rows").unwrap();
+    let wheel = |delta, zoom| ScrollEvent {
+        position: hero.center(),
+        delta: ScrollDelta::Pixels(point(px(0.), px(delta))),
+        modifiers: gpui::Modifiers { platform: zoom, ..Default::default() },
+        ..Default::default()
+    };
+    let zoom = cx.update(|_, cx| page.read(cx).camera.zoom);
+    cx.simulate_event(wheel(-40., true));
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| page.read(cx).camera.zoom) > zoom);
+    assert_eq!(cx.debug_bounds("svg-gallery-rows").unwrap(), initial);
+    cx.simulate_event(wheel(-10000., false));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("svg-gallery-rows").unwrap().top() < initial.top());
+    assert_eq!(cx.debug_bounds("svg-cache-hero").unwrap(), hero);
+    cx.simulate_event(wheel(-40., false));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("svg-cache-hero").unwrap().top() < hero.top());
+}
+
+#[test]
 fn fields_switches_and_reset_keep_camera_and_path_models_independent() {
     let mut app = TestAppContext::single();
     app.update(|cx| xgpui_luma::init(cx).unwrap());

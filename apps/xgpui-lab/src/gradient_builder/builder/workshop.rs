@@ -111,13 +111,13 @@ impl GradientBuilder {
         let below = trigger.map_or(size.height, |b| size.height - b.bottom() - px(22.));
         let left = below < px(320.) && trigger.is_some_and(|b| b.left() >= width + px(22.));
         let right = below < px(320.) && trigger.is_some_and(|b| size.width - b.right() >= width + px(22.));
-        let max_height = if trigger.is_none() || left || right {
+        let mut max_height = if trigger.is_none() || left || right {
             size.height - px(24.)
         } else {
             below.max(px(120.))
         };
         let chrome = self.look.chrome();
-        let mut panel = div()
+        let panel = div()
             .id("gradient-editor")
             .when(self.selected_tab != BuilderTab::Gradients, |panel| {
                 panel.track_focus(&self.point_editor().editor_focus).capture_key_down(cx.listener(
@@ -148,15 +148,11 @@ impl GradientBuilder {
                 };
                 panel.debug_selector(move || name.into())
             })
-            .max_h(max_height)
-            .overflow_y_scroll()
             .rounded_lg()
             .shadow_lg()
             .border_1()
             .border_color(chrome.border)
-            .bg(chrome.content_background)
-            .p_4()
-            .child(editor);
+            .bg(chrome.content_background);
         let (origin, anchor, offset) = if let EditorAnchor::Point(u, v) = at {
             let mut left = u > 0.5;
             let mut x_offset = px(0.);
@@ -188,7 +184,7 @@ impl GradientBuilder {
                     } else {
                         dy.max(px(0.)) + px(24.)
                     };
-                    panel = panel.max_h((top.max(bottom) - px(36.)).max(px(120.)).min(max_height));
+                    max_height = (top.max(bottom) - px(36.)).max(px(120.)).min(max_height);
                 }
             }
             let anchor = match (above, left) {
@@ -215,6 +211,12 @@ impl GradientBuilder {
         } else {
             (div().absolute().top(relative(1.)).right_0(), Anchor::TopRight, point(px(0.), px(10.)))
         };
+        let panel = panel.child(crate::screen::popup_scroll(
+            "gradient-editor-scroll",
+            &self.look,
+            max_height - px(2.),
+            div().w_full().p_4().child(editor),
+        ));
         let popup = anchored().anchor(anchor).offset(offset).snap_to_window_with_margin(px(12.)).child(panel);
         origin.child(deferred(popup).with_priority(1))
     }

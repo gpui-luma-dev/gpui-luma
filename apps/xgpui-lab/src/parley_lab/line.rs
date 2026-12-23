@@ -152,7 +152,7 @@ impl Render for LinePage {
         let run_count = layout.runs().len();
         self.numbers[0].observe(self.width, cx);
         self.numbers[1].observe(self.size, cx);
-        let surface = div().id("line-surface-scroll").w_full().overflow_x_scroll().child(
+        let content = div().w_full().child(
             div()
                 .id("line-hit-surface")
                 .w(px(self.width))
@@ -186,6 +186,7 @@ impl Render for LinePage {
                     .size_full(),
                 ),
         );
+        let surface = crate::screen::horizontal_scroll("line-surface-scroll".into(), &self.look, content);
         let mut details = PanelShell::new("Line geometry").child(properties(
             &self.look,
             [

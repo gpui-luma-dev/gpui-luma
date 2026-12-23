@@ -112,14 +112,16 @@ pub(super) fn plan(jobs: &[Job], zooms: &[f32], budgets: &[usize]) -> Vec<Value>
         })
         .collect()
 }
-pub(crate) fn view(table: Table<Row>) -> impl IntoElement {
-    div()
-        .id("svg-comparison-table-scroll")
-        .debug_selector(|| "svg-comparison-table-scroll".into())
-        .w_full()
-        .min_w_0()
-        .overflow_x_scroll()
-        .child(div().w_full().min_w(px(1040.)).child(table))
+pub(crate) fn view(table: Table<Row>, look: &Look) -> impl IntoElement + use<> {
+    crate::screen::horizontal_scroll(
+        "svg-comparison-table-scroll".into(),
+        look,
+        div()
+            .debug_selector(|| "svg-comparison-table-scroll".into())
+            .w_full()
+            .min_w_0()
+            .child(div().w_full().min_w(px(1040.)).child(table)),
+    )
 }
 /// Right-aligned number cell, so digits line up down a column.
 fn number(value: &str) -> gpui::Div {

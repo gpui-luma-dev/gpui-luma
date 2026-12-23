@@ -165,7 +165,7 @@ impl NativeText {
 }
 
 impl Render for NativeText {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut root = div()
             .size_full()
             .flex()
@@ -185,22 +185,17 @@ impl Render for NativeText {
             2 => root = root.child(div().flex_1().min_h_0().child(self.scroll.clone())),
             id if id >= FIRST_TEXT_TAB => root = root.child(div().flex_1().min_h_0().child(self.text_field.clone())),
             _ => {
-                let rows = div()
-                    .id("native-atlas-samples")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .flex()
-                    .flex_col()
-                    .gap_4()
-                    .children(self.samples.iter().map(|sample| {
-                        div().flex_shrink_0().flex().flex_col().gap_2().child(sample.label.clone()).child(
-                            div()
-                                .text_size(px(28.))
-                                .child(StyledText::new(sample.text.clone()).with_runs(sample.runs())),
-                        )
-                    }));
-                root = root.child(rows);
+                let rows = div().w_full().flex().flex_col().gap_4().children(self.samples.iter().map(|sample| {
+                    div().flex_shrink_0().flex().flex_col().gap_2().child(sample.label.clone()).child(
+                        div().text_size(px(28.)).child(StyledText::new(sample.text.clone()).with_runs(sample.runs())),
+                    )
+                }));
+                root = root.child(
+                    div().flex_1().min_h_0().child(
+                        crate::screen::scroll_container("native-atlas-samples", &self.look, window, cx)
+                            .render(rows.into_any_element()),
+                    ),
+                );
             }
         }
         root

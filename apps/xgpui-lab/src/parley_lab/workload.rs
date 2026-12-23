@@ -289,10 +289,15 @@ impl Render for ScrollLab {
                     .collect::<Vec<_>>()
             }),
         )
-        .track_scroll(&self.scroll)
         .flex_1()
         .min_h_0()
-        .on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
+        .min_w_0();
+        let list = div().flex_1().min_h_0().child(crate::screen::scrolling_list(
+            "scroll-corpus-view",
+            &self.look,
+            list,
+            &self.scroll,
+        ));
         if self.embedded {
             use crate::screen::{LabScreen, Hero, PanelShell, properties, text, TextRole};
             let mut page = LabScreen::new("parley-scroll", self.look.clone()).crumb("xgpui-parley", "Scrolling").title("Scrolling")

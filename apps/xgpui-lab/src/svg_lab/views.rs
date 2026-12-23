@@ -52,12 +52,12 @@ impl Render for SvgPage {
         };
         let result = match self.active_tab.as_ref() {
             "Path Effects" => self.path_view(),
-            "Scheduling & Cache" => self.gallery(cx),
+            "Scheduling & Cache" => self.gallery(window, cx),
             "Benchmarks" => Ok(self.benchmark_view()),
             "Scaling" => self.scaling(cx),
             _ => self.rendering(cx),
         };
-        let screen = self.screen(actions, parameters, result, cx);
+        let screen = self.screen(actions, parameters, result, window, cx);
         div()
             .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, _, cx| {
                 if event.pressed_button != Some(gpui::MouseButton::Left) {
@@ -171,13 +171,14 @@ impl SvgPage {
         .into_any_element()
     }
 
-    fn gallery(&self, cx: &mut Context<Self>) -> anyhow::Result<AnyElement> {
+    fn gallery(&self, window: &mut Window, cx: &mut Context<Self>) -> anyhow::Result<AnyElement> {
         let asset = self.asset.as_ref().map_err(|error| anyhow::anyhow!("{error:#}"))?;
         let scheduler = self.scheduler.as_ref().map_err(|error| anyhow::anyhow!("{error:#}"))?;
         let columns = self.gallery_columns;
         let row_height = 210.;
         let viewport_height = 520.;
-        let offset = -f32::from(self.gallery_scroll.offset().y);
+        let scroll = crate::screen::scroll_container("svg-gallery-scroll", &self.look, window, cx);
+        let offset = f32::from(scroll.vertical_offset());
         let mut rows = Vec::new();
         for first in (0..self.tiles).step_by(columns) {
             let visible = self.eager
@@ -209,33 +210,27 @@ impl SvgPage {
             }
             rows.push(row);
         }
-        Ok(div()
+        // The gallery gets first refusal on zoom gestures, before either scroll viewport.
+        let content = div()
+            .debug_selector(|| "svg-gallery-rows".into())
             .w_full()
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .id("svg-gallery-scroll")
-                    .h(px(viewport_height))
-                    .flex_shrink_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.gallery_scroll)
-                    .on_scroll(cx.listener(|this, event: &gpui::ScrollEvent, _, cx| {
-                        if event.modifiers.platform {
-                            let delta = f32::from(event.delta.pixel_delta(px(16.)).y);
-                            this.camera.zoom_at(point(px(0.), px(0.)), (-delta * 0.005).exp());
-                            this.copy_camera(cx);
-                            cx.stop_propagation();
-                        }
-                        cx.notify();
-                    }))
-                    .on_pinch(cx.listener(|this, event: &gpui::PinchEvent, _, cx| {
-                        this.zoom_at(point(px(0.), px(0.)), (1. + event.delta).max(0.01), cx);
-                        cx.stop_propagation();
-                    }))
-                    .children(rows),
-            )
-            .into_any_element())
+            .on_scroll(cx.listener(|this, event: &gpui::ScrollEvent, _, cx| {
+                if event.modifiers.platform {
+                    let delta = f32::from(event.delta.pixel_delta(px(16.)).y);
+                    this.camera.zoom_at(point(px(0.), px(0.)), (-delta * 0.005).exp());
+                    this.copy_camera(cx);
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
+            .on_pinch(cx.listener(|this, event: &gpui::PinchEvent, _, cx| {
+                this.zoom_at(point(px(0.), px(0.)), (1. + event.delta).max(0.01), cx);
+                cx.stop_propagation();
+            }))
+            .children(rows);
+        Ok(scroll.render(content.into_any_element()).h(px(viewport_height)).flex_shrink_0().into_any_element())
     }
 
     fn path_view(&self) -> anyhow::Result<AnyElement> {
@@ -294,6 +289,7 @@ impl SvgPage {
                 Err(error) => view = view.child(crate::language::display(format!("Benchmark failed: {error}"))),
             }
         }
-        view.child(crate::benchmarks::svg_table::view(self.bench_table.clone())).into_any_element()
+        view.child(crate::benchmarks::svg_table::view(self.bench_table.clone(), &self.look))
+            .into_any_element()
     }
 }

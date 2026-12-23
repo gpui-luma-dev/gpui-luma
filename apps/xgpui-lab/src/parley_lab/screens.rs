@@ -108,12 +108,14 @@ impl ParleyPage {
         }
     }
     fn mask(&self, row: &Row) -> impl IntoElement + use<> {
-        div()
-            .id(format!("parley-mask-{}", row.label))
-            .w_full()
-            .overflow_x_scroll()
-            .bg(rgb(palette::PAPER))
-            .p_3()
-            .child(img(row.image.clone()).w(px(row.width)).h(px(row.height)))
+        crate::screen::horizontal_scroll(
+            format!("parley-mask-{}", row.label).into(),
+            &self.look,
+            div()
+                .w_full()
+                .bg(rgb(palette::PAPER))
+                .p_3()
+                .child(img(row.image.clone()).w(px(row.width)).h(px(row.height))),
+        )
     }
 }

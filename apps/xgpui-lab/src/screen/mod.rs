@@ -7,8 +7,7 @@
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Div, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString, Stateful,
-    StatefulInteractiveElement, Styled, Window, div,
+    AnyElement, App, Div, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div,
 };
 use gpui::prelude::FluentBuilder;
 use xgpui_luma::{hstack, theme::LumaTextStyle};
@@ -24,6 +23,8 @@ mod metrics;
 mod numeric;
 pub(crate) use numeric::Number;
 mod panel;
+mod scroll;
+pub(crate) use scroll::{scroll_container, popup_scroll, horizontal_scroll, scrolling_list};
 
 pub(crate) use card::LabCard;
 pub(crate) use card_button::{CardWidth, card_button};
@@ -211,7 +212,7 @@ impl LabScreen {
 }
 
 impl RenderOnce for LabScreen {
-    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let metrics = LabMetrics::STANDARD;
         let look = &*self.look;
         let id = self.id;
@@ -283,13 +284,20 @@ impl RenderOnce for LabScreen {
         let content = (!content.is_empty())
             .then(|| slot(div().flex().flex_col().gap(metrics.section_gap), "content").children(content));
 
-        page(id, look).child(
-            container()
-                .when(self.full_width, |container| container.max_w_full())
-                .children(crumb)
-                .children(header)
-                .children(content),
-        )
+        let chrome = look.chrome();
+        // The existing page padding accommodates the bar without shifting centered heroes.
+        scroll_container(id, look, window, cx)
+            .overlay(true)
+            .render(
+                container()
+                    .when(self.full_width, |container| container.max_w_full())
+                    .children(crumb)
+                    .children(header)
+                    .children(content)
+                    .into_any_element(),
+            )
+            .bg(chrome.content_background)
+            .text_color(chrome.body_text)
     }
 }
 
@@ -315,17 +323,6 @@ pub(crate) fn panel_rows(id: &'static str, look: &Look, rows: Vec<Vec<Panel>>) -
 }
 
 // Page chrome. `card_surface` and `control_row` are also used directly, e.g. by Italy's photo cards.
-
-/// Scrolling page with the look's content background and body text.
-pub(crate) fn page(id: &'static str, look: &Look) -> Stateful<Div> {
-    let chrome = look.chrome();
-    div()
-        .id(id)
-        .size_full()
-        .overflow_y_scroll()
-        .bg(chrome.content_background)
-        .text_color(chrome.body_text)
-}
 
 /// Centered content column.
 pub(crate) fn container() -> Div {
@@ -404,6 +401,55 @@ mod tests {
                 .hero(Hero::full(div().w_full().h(px(120.))))
                 .caption("State")
         }
+    }
+
+    struct ScrollProbe(bool);
+
+    impl Render for ScrollProbe {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let screen = LabScreen::new("scroll-probe", crate::theme::default_look())
+                .section(div().h(px(if self.0 { 900. } else { 30. })).w_full().debug_selector(|| "sheet".into()));
+            div().w(px(400.)).h(px(240.)).child(screen)
+        }
+    }
+
+    #[test]
+    fn overflowing_page_supports_track_click_and_thumb_drag_without_a_wheel() {
+        use gpui::{MouseButton, point};
+        let mut app = TestAppContext::single();
+        app.update(|cx| xgpui_luma::init(cx).unwrap());
+        app.update(xgpui_luma::key_handling::bind_default_control_keys);
+        let (probe, cx) = app.add_window_view(|window, _| {
+            window.activate_window();
+            ScrollProbe(true)
+        });
+        cx.run_until_parked();
+        let initial = cx.debug_bounds("sheet").unwrap();
+        cx.simulate_click(point(px(394.), px(220.)), Default::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("sheet").unwrap().top() < initial.top());
+        cx.simulate_keystrokes("home");
+        cx.run_until_parked();
+        assert_eq!(cx.debug_bounds("sheet").unwrap().top(), initial.top());
+        let start = point(px(394.), px(12.));
+        let end = point(px(394.), px(145.));
+        cx.simulate_mouse_down(start, MouseButton::Left, Default::default());
+        cx.simulate_mouse_move(start + point(px(0.), px(8.)), MouseButton::Left, Default::default());
+        cx.simulate_mouse_move(end, MouseButton::Left, Default::default());
+        cx.simulate_mouse_up(end, MouseButton::Left, Default::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("sheet").unwrap().top() < initial.top() - px(240.));
+        probe.update(cx, |probe, cx| {
+            probe.0 = false;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let short = cx.debug_bounds("sheet").unwrap();
+        assert_eq!(short.top(), initial.top());
+        assert_eq!(short.size.width, initial.size.width);
+        cx.simulate_click(point(px(394.), px(12.)), Default::default());
+        cx.run_until_parked();
+        cx.update(|window, cx| assert!(window.focused(cx).is_none(), "no scrollbar when content fits"));
     }
 
     #[test]

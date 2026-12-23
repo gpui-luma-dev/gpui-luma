@@ -935,12 +935,12 @@ impl crate::mini_app::MiniApp for Page {
 }
 
 impl Render for Page {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use crate::theme::ColorVizLookExt;
         if self.suite == Suite::Svg {
             return self.render_svg(cx);
         }
-        let body=div().id("embedded-benchmarks").flex_1().min_h_0().overflow_y_scroll().p_4().flex().flex_col().gap_4().text_color(self.look.chrome().body_text)
+        let body=div().w_full().p_4().flex().flex_col().gap_4().text_color(self.look.chrome().body_text)
             .child(div().flex().flex_wrap().gap_2().children(self.buttons.clone()))
             .child(crate::language::display(match self.suite{Suite::Parley=>"Both text backends use the same embedded samples and fonts. Scroll cases run 600 frames in a temporary window. Backend isolation uses this app’s executable.",Suite::Shader=>"Native pixel checks cover geometry, gradients, alpha, clipping, replay, resize, source reuse and portable WGSL. Timings include readback, not GPU-only time.",Suite::Svg=>""}))
             .child(crate::language::display(self.status.clone())).when_some(self.output.as_ref(),|root,output|root.child(crate::language::display(format!("Results: {}",output.display()))).child(self.reveal.clone()))
@@ -971,7 +971,12 @@ impl Render for Page {
                     ))
                     .child(self.cancel_button.clone()),
             )
-            .child(body)
+            .child(
+                div().flex_1().min_h_0().child(
+                    crate::screen::scroll_container("embedded-benchmarks", &self.look, window, cx)
+                        .render(body.into_any_element()),
+                ),
+            )
             .into_any_element()
     }
 }
