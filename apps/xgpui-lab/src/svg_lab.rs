@@ -132,7 +132,6 @@ pub struct SvgPage {
     gallery_docs: Vec<(String, SvgDocument)>,
     /// The bundled sample artwork, parsed once.
     samples: Vec<(String, SvgDocument)>,
-    gallery_scroll: gpui::ScrollHandle,
     gallery_columns: usize,
     eager: bool,
 }
@@ -397,7 +396,6 @@ impl SvgPage {
             load_error: None,
             gallery_docs: vec![],
             samples: bundled_samples(&cx.svg_renderer()),
-            gallery_scroll: gpui::ScrollHandle::new(),
             gallery_columns: 3,
             eager: false,
         };

@@ -270,7 +270,7 @@ impl Page {
             Tab::Graph => {
                 graph(&look, &cases, &artworks, &budgets, self.svg_raster_merged, self.svg_raster_view.clone())
             }
-            Tab::Table => svg_table::view(self.svg_table.clone()).into_any_element(),
+            Tab::Table => svg_table::view(self.svg_table.clone(), &look).into_any_element(),
         };
         screen
             .cards(cards)

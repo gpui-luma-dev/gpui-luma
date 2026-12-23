@@ -507,7 +507,7 @@ fn mode_preview(look: &Look, mode: ThemeMode) -> Div {
 }
 
 impl Render for SettingsScreen {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let look = &*self.look;
         let cards = div().flex().gap(rems(0.75)).children(self.modes.iter().map(|(mode, button)| {
             div().flex().flex_col().items_center().gap(rems(6. / 16.)).child(button.clone()).child(
@@ -530,12 +530,8 @@ impl Render for SettingsScreen {
             // A custom accent shows its value; the chip opens the picker again.
             .children(self.accent_choice[mode_index(self.mode)].is_none().then(|| self.chip(Field::Accent)))
             .child(div().w(px(150.)).child(self.accent.clone()));
-        div()
-            .debug_selector(|| "visual-style".into())
-            .id("settings-scroll")
-            .size_full()
-            .overflow_y_scroll()
-            .child(
+        crate::screen::scroll_container("settings-scroll", look, window, cx)
+            .render(
                 div()
                     .w_full()
                     .max_w(px(760.))
@@ -569,8 +565,10 @@ impl Render for SettingsScreen {
                     ))
                     .child(self.row(msg_settings_size, msg_settings_size_desc, self.size.clone()))
                     .child(self.row(msg_settings_language, msg_settings_language_desc, self.language.clone()))
-                    .child(div().flex().justify_end().pt(rems(1.)).child(self.reset.clone())),
+                    .child(div().flex().justify_end().pt(rems(1.)).child(self.reset.clone()))
+                    .into_any_element(),
             )
+            .debug_selector(|| "visual-style".into())
     }
 }
 

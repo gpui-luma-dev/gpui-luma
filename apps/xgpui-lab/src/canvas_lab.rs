@@ -637,8 +637,23 @@ mod luma_tests {
         ] {
             assert!(cx.debug_bounds(slot).is_some(), "{slot}");
         }
+        cx.simulate_resize(size(px(900.), px(600.)));
+        cx.run_until_parked();
         let hero = cx.debug_bounds("spatial-canvas-hero").unwrap();
         assert_eq!(hero.size.height, px(screen::CANVAS_HEIGHT));
+        let zoom = cx.update(|_, cx| page.read(cx).camera.zoom());
+        let wheel = |position| ScrollEvent {
+            position,
+            delta: ScrollDelta::Pixels(point(px(0.), px(-40.))),
+            ..Default::default()
+        };
+        cx.simulate_event(wheel(hero.center()));
+        cx.run_until_parked();
+        assert!(cx.update(|_, cx| page.read(cx).camera.zoom()) < zoom);
+        assert_eq!(cx.debug_bounds("spatial-canvas-hero").unwrap(), hero);
+        cx.simulate_event(wheel(point(px(20.), px(20.))));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("spatial-canvas-hero").unwrap().top() < hero.top());
         page.update(cx, |page, cx| page.activate(true, cx));
         cx.run_until_parked();
         for slot in [

@@ -98,7 +98,7 @@ pub(super) fn sidebar(look: &Look, start: Route, cx: &mut Context<XgpuiLabApp>) 
         .panel_template(sidebar_template(look, 100))
         .selected_id(start.sidebar_id())
         .motion_enabled(false)
-        .auto_hide_scrollbar(true)
+        .auto_hide_scrollbar(false)
         .sidebar(panel)
         .on_activate(cx, |app, id, cx| {
             if id.as_str() == "lab-settings" {

@@ -19,13 +19,12 @@ impl SvgPage {
         actions: &[Action],
         parameters: &[Parameter],
         result: anyhow::Result<AnyElement>,
+        window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if self.active_tab == "Benchmarks" {
-            return div()
-                .id("svg-lab-scroll")
-                .size_full()
-                .overflow_y_scroll()
+            let content = div()
+                .w_full()
                 .p_4()
                 .flex()
                 .flex_col()
@@ -91,7 +90,9 @@ impl SvgPage {
                     Err(error) => div()
                         .child(crate::language::display(format!("SVG lab unavailable: {error:#}")))
                         .into_any_element(),
-                })
+                });
+            return crate::screen::scroll_container("svg-lab-scroll", &self.look, window, cx)
+                .render(content.into_any_element())
                 .into_any_element();
         }
         let (id, title, lede, note) = match self.active_tab.as_ref() {

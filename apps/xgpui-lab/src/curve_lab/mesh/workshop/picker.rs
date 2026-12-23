@@ -280,27 +280,22 @@ impl Picker {
                     cx.notify()
                 }
             }))
-            .flex()
-            .flex_col()
-            .gap_3()
-            .p_4()
             .rounded_lg()
             .shadow_lg()
             .bg(chrome.content_background)
             .border_1()
             .border_color(chrome.border)
-            .w(width)
-            .max_h(size.height - px(24.))
-            .overflow_y_scroll();
+            .w(width);
+        let content = div().w_full().flex().flex_col().gap_3().p_4();
+        let scroll = |body| crate::screen::popup_scroll("lattice-editor-scroll", look, size.height - px(26.), body);
         if let Some(inspector) = inspector {
             let popup = anchored()
                 .anchor(Anchor::TopRight)
                 .snap_to_window_with_margin(px(12.))
-                .child(panel.child(inspector));
+                .child(panel.child(scroll(content.child(inspector))));
             return div().absolute().right_0().top_0().child(deferred(popup).with_priority(1));
         }
-        let panel = panel
-            .debug_selector(|| "lattice-picker".into())
+        let content = content
             .child(text(look, TextRole::Name, format!("Node {}", selected + 1)))
             .child(div().w_full().flex_shrink_0().debug_selector(|| "lattice-plane".into()).child(self.plane.clone()))
             .child(
@@ -331,7 +326,7 @@ impl Picker {
             .anchor(if left { Anchor::TopLeft } else { Anchor::TopRight })
             .offset(point(px(if left { 22. } else { -22. }), px(-154.)))
             .snap_to_window_with_margin(px(12.))
-            .child(panel);
+            .child(panel.debug_selector(|| "lattice-picker".into()).child(scroll(content)));
         div()
             .absolute()
             .left(relative(self.anchor.x as f32))

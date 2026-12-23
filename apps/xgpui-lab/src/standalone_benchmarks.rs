@@ -345,7 +345,7 @@ impl Drop for Page {
     }
 }
 impl Render for Page {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let controls = div()
             .flex()
             .flex_wrap()
@@ -370,11 +370,7 @@ impl Render for Page {
             .when(self.kind == Kind::Dense, |d| d.child(self.producers.clone()));
         let chrome = self.look.chrome();
         let mut root = div()
-            .bg(chrome.panel_background)
-            .text_color(chrome.body_text)
-            .id("standalone-benchmark-scroll")
-            .size_full()
-            .overflow_y_scroll()
+            .w_full()
             .p_5()
             .flex()
             .flex_col()
@@ -407,7 +403,10 @@ impl Render for Page {
         if let Some(output) = &self.output {
             root = root.child(crate::language::display(format!("Results: {}", output.display())));
         }
-        root
+        crate::screen::scroll_container("standalone-benchmark-scroll", &self.look, window, cx)
+            .render(root.into_any_element())
+            .bg(chrome.panel_background)
+            .text_color(chrome.body_text)
     }
 }
 fn run(kind: Kind, args: &[String], output: &Path, cancel: &AtomicBool) -> Result<Value> {

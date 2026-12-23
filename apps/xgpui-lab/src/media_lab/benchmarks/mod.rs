@@ -353,8 +353,8 @@ impl Benchmarks {
     }
 }
 impl Render for Benchmarks {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().id("media-benchmarks").size_full().overflow_y_scroll().p_4().flex().flex_col().gap_4()
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = div().w_full().p_4().flex().flex_col().gap_4()
             .text_color(crate::theme::ColorVizLookExt::chrome(self.look.as_ref()).body_text)
             .child(crate::language::display("Media benchmarks"))
             .child(div().flex().flex_wrap().gap_2().children(self.buttons.clone()).when(self.busy, |row| row.child(self.cancel_button.clone())))
@@ -372,7 +372,8 @@ impl Render for Benchmarks {
                 if let Some(pass) = result["provisional_60hz_pass"].as_bool() { row = row.child(crate::language::display(format!("Provisional release 60 Hz criteria met: {pass}"))); }
                 if let Some(previews) = result["previews"].as_array() { for path in previews.iter().filter_map(Value::as_str) { row = row.child(img(PathBuf::from(path)).max_w(px(760.))); } }
                 row
-            }))
+            }));
+        crate::screen::scroll_container("media-benchmarks", &self.look, window, cx).render(content.into_any_element())
     }
 }
 
