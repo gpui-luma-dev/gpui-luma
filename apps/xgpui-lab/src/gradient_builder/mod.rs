@@ -26,6 +26,7 @@ mod builder;
 mod color_field;
 mod color;
 mod encode;
+pub(crate) mod fit_texture;
 mod paint;
 pub(crate) mod preview;
 pub(crate) mod toolbar;

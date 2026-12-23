@@ -3,7 +3,10 @@
 use super::*;
 use crate::{
     color_stop::swatch_name,
-    gradient_builder::{ImageAdjustments, MeshOutput, OutputSpace, encode_rgba, preview::GradientPreview, toolbar},
+    gradient_builder::{
+        ImageAdjustments, MeshOutput, OutputSpace, encode_rgba, fit_texture::paint_gradient, preview::GradientPreview,
+        toolbar,
+    },
     language::ui,
     screen::{TextRole, control_row, readout, text},
     theme::ColorVizLookExt,
@@ -156,10 +159,6 @@ struct Thumbnail {
     button: Entity<Button<Option<(OutputSpace, Content)>>>,
 }
 
-fn paint_gradient(bounds: Bounds<Pixels>, gradient: Content, window: &mut Window) {
-    window.paint_custom(CustomGeometry::RoundedRect { bounds, corner_radii: Corners::default() }, gradient);
-}
-
 impl Thumbnail {
     fn new(label: &str, index: usize, snapshot: Variation, look: &Look, cx: &mut Context<LatticeWorkshop>) -> Self {
         let button = radix::Button::new(format!("lattice-variation-{index}"))
@@ -171,8 +170,8 @@ impl Thumbnail {
                 let preview = canvas(
                     |_, _, _| (),
                     move |bounds, _, window, _| {
-                        if let Some((_, gradient)) = gradient {
-                            paint_gradient(bounds, gradient, window)
+                        if let Some((space, gradient)) = gradient {
+                            paint_gradient(bounds, gradient, space, window)
                         }
                     },
                 )
@@ -620,13 +619,14 @@ impl LatticeWorkshop {
     fn canvas(&mut self, frame: Variation, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let stage = div().relative().w_full().h(px(HEIGHT)).flex_shrink_0();
         let gradient = self.content.clone();
+        let space = self.space;
         if self.preview {
             // Present the prepared frame once, without editor input, guides or a second GPU surface.
             let artwork = canvas(
                 |_, _, _| (),
                 move |bounds, _, window, _| {
                     if let Some(gradient) = gradient {
-                        paint_gradient(bounds, gradient, window);
+                        paint_gradient(bounds, gradient, space, window);
                     }
                 },
             )
@@ -679,7 +679,7 @@ impl LatticeWorkshop {
                     },
                     move |bounds, _, window, _| {
                         if let Some(gradient) = gradient {
-                            paint_gradient(bounds, gradient, window);
+                            paint_gradient(bounds, gradient, space, window);
                         }
                         if show {
                             paint_wires(unit(bounds), &lattice, curved, tangents, Some((&colors, selected)), window);
