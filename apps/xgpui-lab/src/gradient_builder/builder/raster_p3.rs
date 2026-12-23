@@ -1,8 +1,8 @@
-//! Preserve the CPU freeform field and reinterpret its encoded colors as P3.
+//! Present Mesh and Freeform CPU rasters encoded in Display P3 through the native compositor.
 use super::*;
 use gpui::{AnyElement, IntoElement, div, prelude::*};
 #[derive(Default)]
-pub(in super::super) struct Cache {
+pub(super) struct Cache {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     cached: Option<(Arc<RenderImage>, Arc<super::mesh_p3::Paint>)>,
     #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -10,7 +10,7 @@ pub(in super::super) struct Cache {
 }
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
 fn straight_bgra(image: &RenderImage) -> anyhow::Result<Vec<u8>> {
-    let mut bytes = image.as_bytes(0).ok_or_else(|| anyhow::anyhow!("Freeform pixels unavailable"))?.to_vec();
+    let mut bytes = image.as_bytes(0).ok_or_else(|| anyhow::anyhow!("Gradient pixels unavailable"))?.to_vec();
     for pixel in bytes.as_chunks_mut::<4>().0 {
         let alpha = pixel[3] as u32;
         for channel in &mut pixel[..3] {
@@ -40,7 +40,7 @@ mod metal {
             backend: &dyn std::any::Any,
             _: Size<DevicePixels>,
         ) -> anyhow::Result<Box<dyn std::any::Any>> {
-            let ctx = backend.downcast_ref::<MetalCustomContext>().context("P3 Freeform requires native Metal")?;
+            let ctx = backend.downcast_ref::<MetalCustomContext>().context("P3 raster requires native Metal")?;
             let descriptor = TextureDescriptor::new();
             unsafe {
                 descriptor.setWidth(self.size.width.0 as usize);
@@ -50,7 +50,7 @@ mod metal {
             descriptor.setUsage(MTLTextureUsage::ShaderRead);
             descriptor.setStorageMode(MTLStorageMode::Shared);
             let texture =
-                ctx.device.newTextureWithDescriptor(&descriptor).context("Freeform source allocation failed")?;
+                ctx.device.newTextureWithDescriptor(&descriptor).context("Gradient source allocation failed")?;
             // Validated RenderImage dimensions and tightly packed BGRA bytes.
             unsafe {
                 texture.replaceRegion_mipmapLevel_withBytes_bytesPerRow(
@@ -64,7 +64,7 @@ mod metal {
                     },
                     0,
                     std::ptr::NonNull::new(self.bytes.as_ptr() as *mut std::ffi::c_void)
-                        .context("Empty freeform source")?,
+                        .context("Empty gradient source")?,
                     self.size.width.0 as usize * 4,
                 );
             }
@@ -82,7 +82,7 @@ impl gpui::CustomContent for Source {
         use anyhow::Context as _;
         let ctx = backend
             .downcast_ref::<gpui_windows::custom_draw::Dx11CustomContext>()
-            .context("P3 Freeform requires Direct3D 11")?;
+            .context("P3 raster requires Direct3D 11")?;
         let output = ctx.create_output(self.size)?;
         let pitch = self.size.width.0 as u32 * 4;
         anyhow::ensure!(self.bytes.len() == pitch as usize * self.size.height.0 as usize, "Invalid BGRA raster size");
@@ -97,7 +97,7 @@ impl gpui::CustomContent for Source {
 }
 
 impl Cache {
-    pub(in super::super) fn element(&mut self, image: Arc<RenderImage>) -> AnyElement {
+    pub(super) fn element(&mut self, image: Arc<RenderImage>) -> AnyElement {
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         {
             use gpui::{Corners, CustomGeometry, canvas};

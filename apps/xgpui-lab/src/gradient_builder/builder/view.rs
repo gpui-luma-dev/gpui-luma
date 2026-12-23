@@ -52,6 +52,9 @@ impl GradientBuilder {
     fn point_canvas_surface(&mut self, frame_size: Size<Pixels>, cx: &mut Context<Self>) -> Option<AnyElement> {
         match self.selected_tab {
             BuilderTab::Gradients => None,
+            BuilderTab::Mesh if !self.mesh_shader_enabled && self.mesh_p3_active() => {
+                self.cached_preview_image().map(|image| self.raster_p3_cache.element(image))
+            }
             // The Shader brush draws when it can; otherwise Shader paint does.
             BuilderTab::Mesh => self.mesh_brush_surface(frame_size).or_else(|| self.mesh_shader_surface(frame_size)),
             // The Shader brush draws when chosen; otherwise the field renderers do.
@@ -62,7 +65,7 @@ impl GradientBuilder {
     /// Mesh shader (sRGB or P3) when enabled; `None` falls back to the CPU raster.
     fn mesh_shader_surface(&mut self, frame_size: Size<Pixels>) -> Option<AnyElement> {
         let mesh_p3_active = self.mesh_p3_active();
-        if !(self.mesh_shader_enabled || mesh_p3_active) {
+        if !self.mesh_shader_enabled {
             return None;
         }
         Some(self.mesh_shader_cache.element(
@@ -80,10 +83,9 @@ impl Render for GradientBuilder {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let now = Instant::now();
         // The raster output (and its cache key) depends on the display.
-        let wide = if self.selected_tab == BuilderTab::Freeform {
-            MeshOutput::available(&window.color_status())
-        } else {
-            super::p3::available(window)
+        let wide = match self.selected_tab {
+            BuilderTab::Mesh | BuilderTab::Freeform => MeshOutput::available(&window.color_status()),
+            BuilderTab::Gradients => super::p3::available(window),
         };
         let mut refresh_image = self.wide_output_available != wide;
         self.wide_output_available = wide;
@@ -136,9 +138,7 @@ impl Render for GradientBuilder {
         if mesh_animating {
             let elapsed = now.duration_since(self.mesh_palette_last_frame).as_secs_f32().min(0.1);
             self.advance_mesh_palette(elapsed);
-            if !self.mesh_p3_active() {
-                let _ = self.ensure_preview_image_cache(self.preview_size, cx);
-            }
+            let _ = self.ensure_preview_image_cache(self.preview_size, cx);
             window.request_animation_frame();
         }
         self.mesh_palette_last_frame = now;

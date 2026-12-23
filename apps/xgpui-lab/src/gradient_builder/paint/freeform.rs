@@ -2,7 +2,7 @@
 //!
 //! - [`rasterize_freeform_preview`]: CPU raster of the Freeform canvas (the
 //!   default renderer, PNG export, and the source for the P3 presentation in
-//!   `builder/freeform/p3.rs`).
+//!   `builder/raster_p3.rs`).
 //! - [`build_color_field`]: converts the same inputs into a
 //!   [`ColorField`] for the GPU path (`builder/freeform/gpu_field.rs`).
 //!

@@ -5,8 +5,8 @@
 //! | Tab | State | Editing | Rendering | P3 |
 //! | --- | --- | --- | --- | --- |
 //! | Gradients | `gradient_stops`, `stop_colors`, `gradient_type`, `preview_renderer` | `actions.rs`, `stops.rs` | `view.rs` → `paint/gradient.rs`, `linear_shader.rs` | `p3.rs` |
-//! | Mesh | `points`, `point_ids`, `background`, `mesh_*` | `actions.rs` (drag, grid, palette), `mesh_stops.rs` | `view.rs` (`mesh_shader_surface`) → `mesh_shader.rs`, `paint/mesh.rs` | `mesh_p3.rs` |
-//! | Freeform | `points`, `point_ids`, `background`, `point_spreads`, `point_transforms`, `freeform_*` | `freeform/actions.rs`, `freeform/handles.rs`, `mesh_stops.rs` | `freeform/mod.rs` (`freeform_surface`) → `paint/freeform.rs`, `freeform/gpu_field.rs` | `freeform/p3.rs` |
+//! | Mesh | `points`, `point_ids`, `background`, `mesh_*` | `actions.rs` (drag, grid, palette), `mesh_stops.rs` | `view.rs` (`mesh_shader_surface`) → `mesh_shader.rs`, `paint/mesh.rs` | `mesh_p3.rs`, `raster_p3.rs` |
+//! | Freeform | `points`, `point_ids`, `background`, `point_spreads`, `point_transforms`, `freeform_*` | `freeform/actions.rs`, `freeform/handles.rs`, `mesh_stops.rs` | `freeform/mod.rs` (`freeform_surface`) → `paint/freeform.rs`, `freeform/gpu_field.rs` | `raster_p3.rs` |
 //!
 //! Mesh and Freeform share `points` / `point_ids` / `background`: the active
 //! tab's set is live and the other tab's is parked in `inactive_*`
@@ -46,6 +46,7 @@ mod actions;
 mod linear_shader;
 mod mesh_shader;
 mod mesh_p3;
+mod raster_p3;
 pub(crate) use mesh_p3::MeshOutput;
 mod p3;
 mod metrics;
@@ -107,7 +108,7 @@ pub struct GradientBuilder {
     freeform_gpu_cache: freeform::gpu_field::Cache,
     freeform_p3: bool,
     freeform_p3_switch: xgpui_luma::controls::switch::Switch,
-    freeform_p3_cache: freeform::p3::Cache,
+    raster_p3_cache: raster_p3::Cache,
     mesh_p3: bool,
     mesh_p3_switch: xgpui_luma::controls::switch::Switch,
     mesh_shader_enabled: bool,
@@ -381,11 +382,8 @@ impl GradientBuilder {
             .look(&look)
             .lab_label("Display P3")
             .checked(false)
-            .on_value_changed(cx, |this: &mut Self, on, cx| {
-                this.mesh_p3 = on;
-                this.render_task = None;
-                cx.notify();
-            })
+            .enabled(MeshOutput::SUPPORTED)
+            .on_value_changed(cx, Self::set_mesh_p3)
             .spawn(cx);
         let p3_switch = radix::Switch::new("gradient-preview-color-space")
             .look(&look)
@@ -446,7 +444,7 @@ impl GradientBuilder {
             freeform_gpu_cache: freeform::gpu_field::Cache::default(),
             freeform_p3: false,
             freeform_p3_switch,
-            freeform_p3_cache: freeform::p3::Cache::default(),
+            raster_p3_cache: raster_p3::Cache::default(),
             mesh_p3: false,
             mesh_p3_switch,
             mesh_shader_enabled: false,
@@ -937,6 +935,25 @@ mod tests {
             let corner = grid.points().iter().find(|p| p.position == [builder.points[0].u, builder.points[0].v]);
             let [r, g, b] = corner.expect("grid point").color;
             assert!((r - 1.0).abs() < 1e-4 && g.abs() < 1e-4 && b.abs() < 1e-4, "{r} {g} {b}");
+
+            // A flat mesh makes the CPU raster's BGRA bytes independent of interpolation.
+            if MeshOutput::SUPPORTED {
+                for point in &mut builder.points {
+                    point.color = p3_red;
+                }
+                builder.mesh_controls_visible = false;
+                builder.mesh_p3 = true;
+                for wide in [false, true, false] {
+                    builder.wide_output_available = wide;
+                    assert!(builder.ensure_preview_image_cache(size(px(40.), px(40.)), cx));
+                    let image = builder.cached_preview_image().unwrap();
+                    let bytes = image.as_bytes(0).unwrap();
+                    let width = image.size(0).width.0 as usize;
+                    let height = image.size(0).height.0 as usize;
+                    let offset = 4 * ((height / 2) * width + width / 2);
+                    assert_eq!(bytes[offset..offset + 4] == [0, 0, 255, 255], wide);
+                }
+            }
         });
 
         // Freeform: point list → host point → P3 color field.

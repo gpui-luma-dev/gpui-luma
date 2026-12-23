@@ -1,9 +1,9 @@
 //! The one boundary between source colors and paint inputs.
 //!
 //! Hosts store [`ColorValue`]s, unclipped. Renderers consume encoded RGB in
-//! their *output* primaries: GPUI paints, the CPU rasterizers and PNG export
+//! their *output* primaries: GPUI paints, sRGB raster previews and PNG export
 //! are sRGB; the Display P3 shaders/producers (`p3`, `mesh_p3`,
-//! `freeform::p3`, the P3 color field) are Display P3. Each render path names
+//! `raster_p3`, the P3 color field) are Display P3. Each render path names
 //! its [`OutputSpace`] and encodes here, mapping into that gamut with the SDK's
 //! CSS local-MINDE policy only at this point.
 //!
