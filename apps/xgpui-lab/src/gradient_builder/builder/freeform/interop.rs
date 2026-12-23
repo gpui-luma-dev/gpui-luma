@@ -1,5 +1,8 @@
 //! UI bridge to the retained producer. Coalesce edits while one background job runs.
-use crate::gradient_builder::color_field::{ColorField, portable::Engine};
+use crate::gradient_builder::color_field::{
+    ColorField,
+    portable::{Engine, fitted_extent},
+};
 use gpui::{Context, Corners, Render, Task, Window, canvas, div, prelude::*};
 use std::time::Duration;
 use xgpui_gpu_interop::EngineSurface;
@@ -53,7 +56,9 @@ impl FieldView {
             self.error = Some(format!("{error}. Switch away and back to wgpu to retry."));
             cx.notify();
         }
-        self.desired = Some(Request { field: self.input.0.clone(), wide: self.input.1, extent });
+        let wide = self.input.1;
+        let extent = fitted_extent(extent, wide);
+        self.desired = Some(Request { field: self.input.0.clone(), wide, extent });
         self.start(cx);
         std::mem::take(&mut self.check_presentation)
     }
@@ -97,7 +102,11 @@ impl FieldView {
                         this.check_presentation = true;
                     }
                     Ok(None) => {}
-                    Err(error) => this.error = Some(format!("{error:#}. Switch away and back to wgpu to retry.")),
+                    Err(error) => {
+                        // Never leave an older picture under the error.
+                        this.surface = None;
+                        this.error = Some(format!("{error:#}. Switch away and back to wgpu to retry."));
+                    }
                 }
                 // The next prepaint schedules only the latest edit and physical extent.
                 cx.notify();
@@ -172,6 +181,18 @@ mod tests {
             view.completed = view.desired.clone();
             view.start(cx);
             assert!(view.task.is_none(), "unchanged field and extent reuse the last frame");
+            view.completed = None;
+            for (wide, extent) in [(false, [5744, 3056]), (true, [4720, 2480]), (true, [9000, 100])] {
+                view.set_input(latest.clone(), wide, cx);
+                view.task = Some(Task::ready(()));
+                view.request(extent, cx);
+                let [w, h] = view.desired.as_ref().unwrap().extent;
+                assert!(u64::from(w) * u64::from(h) * if wide { 8 } else { 4 } <= 64 * 1024 * 1024);
+                assert!(w.max(h) <= 8192);
+                let (fitted, source) = (f64::from(w) / f64::from(h), f64::from(extent[0]) / f64::from(extent[1]));
+                assert!((fitted / source - 1.).abs() < 0.02, "{extent:?} became {w}x{h}");
+            }
+            view.task = None;
             view.completed = None;
             view.error = Some("unsupported adapter".into());
             view.start(cx);
