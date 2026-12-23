@@ -386,6 +386,7 @@ impl Render for XgpuiLabApp {
         _window.set_rem_size(px(16. * self.ui_scale as f32 / 100.));
         if self.hide_titlebar != presentation.hide_titlebar {
             self.hide_titlebar = presentation.hide_titlebar;
+            #[cfg(target_os = "macos")]
             _window.set_native_titlebar_visibility(!self.hide_titlebar);
         }
         let title = if self.hide_titlebar {
