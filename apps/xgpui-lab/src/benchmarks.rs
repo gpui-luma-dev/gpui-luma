@@ -1,5 +1,6 @@
 //! Embedded Parley, Shader and SVG workloads. Isolated jobs launch only this executable.
 pub(crate) mod memory;
+pub(crate) mod hidden_window;
 pub(crate) mod progress;
 pub(crate) mod svg_table;
 mod svg_badge;

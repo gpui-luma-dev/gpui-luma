@@ -4,7 +4,8 @@ mod motion;
 use super::*;
 use crate::screen::{TextRole, panel_surface, text};
 use anyhow::{Context as _, ensure};
-use gpui::{App, Bounds, Div, Task, WindowBounds, WindowOptions, size};
+use crate::benchmarks::hidden_window::HiddenWindow;
+use gpui::{App, AsyncApp, Bounds, Div, Task, WindowBounds, WindowOptions, size};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -150,15 +151,9 @@ impl Sample {
     }
 }
 
-fn measure(
-    model: Case,
-    renderer: usize,
-    space: Space,
-    shader: Option<&FieldShader>,
-    cx: &mut App,
-) -> anyhow::Result<Report> {
-    let mut sample = Sample::new(model, renderer, space, SIDE, None, shader, cx)?;
-    let bounds = Bounds::centered(None, size(px(SIDE), px(SIDE)), cx);
+async fn measure(mut sample: Sample, renderer: usize, space: Space, cx: &mut AsyncApp) -> anyhow::Result<Report> {
+    let requested = size(px(SIDE), px(SIDE));
+    let bounds = cx.update(|cx| Bounds::centered(None, requested, cx));
     let handle = cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -169,7 +164,8 @@ fn measure(
         },
         |_, cx| cx.new(|_| Stage(None)),
     )?;
-    let result = cx.update_window(handle.into(), |root, window, cx| -> anyhow::Result<Report> {
+    let target = HiddenWindow::ready(handle.into(), requested, cx).await?;
+    let stage = cx.update_window(handle.into(), |root, window, cx| -> anyhow::Result<_> {
         // Negotiate the same output for all columns before timing the first draw.
         let mode = match space {
             Space::Srgb => gpui::WindowColorMode::Default,
@@ -179,12 +175,25 @@ fn measure(
         window.refresh();
         window.draw(cx).clear(cx);
         ensure!(window.color_status().effective() == mode, "Requested benchmark output is unavailable");
-        let stage = root.downcast::<Stage>().ok().context("Missing benchmark stage")?;
-        stage.update(cx, |stage, cx| {
-            stage.0 = Some(sample.view());
-            cx.notify();
-        });
-        let mut frame = |rebuild: bool, next: Option<f32>| -> anyhow::Result<Frame> {
+        root.downcast::<Stage>().ok().context("Missing benchmark stage")
+    })??;
+
+    const CACHED: usize = 5;
+    const REBUILD: usize = 1 + CACHED;
+    let mut frames = Vec::with_capacity(REBUILD + 1 + DRAGS);
+    for index in 0..=REBUILD + DRAGS {
+        // Give input and cancellation a turn outside both timers, even within a column.
+        cx.background_executor().timer(Duration::from_millis(1)).await;
+        let frame = cx.update_window(handle.into(), |_, window, cx| -> anyhow::Result<Frame> {
+            target.check_viewport(window)?;
+            if index == 0 {
+                stage.update(cx, |stage, cx| {
+                    stage.0 = Some(sample.view());
+                    cx.notify();
+                });
+            }
+            let rebuild = index == REBUILD;
+            let next = (index > REBUILD).then(|| (index - REBUILD - 1) as f32 / (DRAGS - 1) as f32);
             let start = Instant::now();
             match &mut sample {
                 Sample::Dial(kind, dial) => {
@@ -227,25 +236,27 @@ fn measure(
             let cpu = start.elapsed().as_secs_f64() * 1000.;
             sample.check()?;
             let start = Instant::now();
-            match space {
-                Space::Srgb => ensure!(!window.render_to_image()?.is_empty(), "Empty readback"),
-                Space::P3 => ensure!(!window.render_to_linear_p3()?.pixels.is_empty(), "Empty P3 readback"),
-            }
+            let (width, height) = match space {
+                Space::Srgb => window.render_to_image()?.dimensions(),
+                Space::P3 => {
+                    let image = window.render_to_linear_p3()?;
+                    ensure!(!image.pixels.is_empty(), "Empty P3 readback");
+                    (image.size.width.0 as u32, image.size.height.0 as u32)
+                }
+            };
             let readback = start.elapsed().as_secs_f64() * 1000.;
+            target.check_readback(width, height)?;
             Ok(Frame { cpu, readback })
-        };
-        let first = frame(false, None)?;
-        let cached = (0..5).map(|_| frame(false, None)).collect::<anyhow::Result<_>>()?;
-        let rebuilt = frame(true, None)?;
-        let mut drag = Vec::with_capacity(DRAGS);
-        for i in 0..DRAGS {
-            let t = i as f32 / (DRAGS - 1) as f32;
-            drag.push(frame(false, Some(t))?);
-        }
-        Ok(Report { scale: window.scale_factor(), first, cached, rebuilt, drag })
-    });
-    cx.update_window(handle.into(), |_, window, _| window.remove_window())?;
-    result?
+        })??;
+        frames.push(frame);
+    }
+    Ok(Report {
+        scale: target.scale,
+        first: frames[0],
+        cached: frames[1..REBUILD].to_vec(),
+        rebuilt: frames[REBUILD],
+        drag: frames.split_off(REBUILD + 1),
+    })
 }
 
 type Results = [Option<Result<Report, String>>; COUNT];
@@ -312,9 +323,17 @@ impl Benchmarks {
                     }
                     // Give navigation and cancellation a turn between isolated runs.
                     cx.background_executor().timer(Duration::from_millis(20)).await;
+                    let Ok(sample) = this.update(cx, |page, cx| {
+                        Sample::new(model, renderer, space, SIDE, None, page.shader.as_ref().ok(), cx)
+                    }) else {
+                        return;
+                    };
+                    let result = match sample {
+                        Ok(sample) => measure(sample, renderer, space, cx).await,
+                        Err(error) => Err(error),
+                    };
                     if this
                         .update(cx, |page, cx| {
-                            let result = measure(model, renderer, space, page.shader.as_ref().ok(), cx);
                             page.benchmarks.reports[space as usize][model.index()][renderer] =
                                 Some(result.map_err(|e| format!("{e:#}")));
                             cx.notify();
@@ -435,10 +454,15 @@ impl Benchmarks {
                     Space::P3 => "Display P3 · RGBA16F",
                 };
                 let profile = if cfg!(debug_assertions) { "Debug" } else { "Release" };
+                let pixels = (SIDE * report.scale).round();
                 panel = panel.child(text(
                     look,
                     TextRole::Caption,
-                    format!("{} · {SIDE} × {SIDE} · {}× · {output} · {profile}", model.label(), report.scale),
+                    format!(
+                        "{} · {SIDE} × {SIDE} at {}× · {pixels} × {pixels} px · {output} · {profile}",
+                        model.label(),
+                        report.scale
+                    ),
                 ));
             }
         }
@@ -495,14 +519,31 @@ mod tests {
         let (page, cx) = app.add_window_view(|_, cx| FieldDemo::new(crate::theme::default_look(), cx));
         cx.run_until_parked();
         let before = cx.update(|_, cx| cx.windows().len());
-        page.update(cx, |demo, cx| {
-            // GPUI's test platform has no native readback.
-            for renderer in 0..COUNT {
-                assert!(
-                    measure(Case::Field(Model::HueValue), renderer, demo.space, demo.shader.as_ref().ok(), cx).is_err()
-                );
+        // GPUI's test platform has no native readback. Each failed column must close.
+        page.update(cx, |demo, cx| demo.benchmarks.start(demo.case(), demo.space, false, cx));
+        cx.run_until_parked();
+        for _ in 0..COUNT {
+            for ms in [20, 1] {
+                cx.executor().advance_clock(Duration::from_millis(ms));
+                cx.run_until_parked();
             }
+            cx.update(|_, cx| assert_eq!(cx.windows().len(), before));
+        }
+        page.update(cx, |demo, cx| {
+            assert!(demo.benchmarks.running.is_none());
+            assert!(
+                demo.benchmarks.reports[demo.space as usize][demo.case().index()]
+                    .iter()
+                    .all(|column| matches!(column, Some(Err(_))))
+            );
             demo.benchmarks.start(demo.case(), demo.space, true, cx);
+        });
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(20));
+        cx.run_until_parked();
+        // Cancel while the hidden stage is live, before a whole column completes.
+        cx.update(|_, cx| assert_eq!(cx.windows().len(), before + 1));
+        page.update(cx, |demo, cx| {
             demo.leave(cx);
             assert!(demo.benchmarks.running.is_none());
             assert_eq!(demo.hsv(), demo.model.initial());

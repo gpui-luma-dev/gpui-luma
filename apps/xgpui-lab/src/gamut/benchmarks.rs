@@ -2,7 +2,8 @@
 use crate::language::LabLabel as _;
 use super::*;
 use anyhow::{Context as _, Result, ensure};
-use gpui::{App, AppContext, Bounds, WindowBounds, WindowOptions, img, size};
+use crate::benchmarks::hidden_window::HiddenWindow;
+use gpui::{AsyncApp, AppContext, Bounds, WindowBounds, WindowOptions, img, size};
 use serde_json::{Value, json};
 use std::{
     path::{Path, PathBuf},
@@ -139,9 +140,10 @@ fn median(values: &[f64]) -> f64 {
     }
 }
 
-fn capture(case: Case, current: &Settings, look: Arc<Look>, cx: &mut App) -> Result<Capture> {
+async fn capture(case: Case, current: &Settings, look: Arc<Look>, cx: &mut AsyncApp) -> Result<Capture> {
     let settings = case.settings(current);
-    let bounds = Bounds::centered(None, size(px(1100.), px(920.)), cx);
+    let requested = size(px(1100.), px(920.));
+    let bounds = cx.update(|cx| Bounds::centered(None, requested, cx));
     let handle = cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -158,8 +160,8 @@ fn capture(case: Case, current: &Settings, look: Arc<Look>, cx: &mut App) -> Res
             })
         },
     )?;
-    // Always close the temporary window, including negotiation/readback failures.
-    let result = (|| -> Result<Capture> {
+    let target = HiddenWindow::ready(handle.into(), requested, cx).await?;
+    cx.update(|cx| -> Result<Capture> {
         let mode = if settings.wide {
             WindowColorMode::WideGamutSdr
         } else {
@@ -175,6 +177,7 @@ fn capture(case: Case, current: &Settings, look: Arc<Look>, cx: &mut App) -> Res
         })??;
         let errors = handle.read(cx)?.paint_errors.clone();
         cx.update_window(handle.into(), |_, window, cx| -> Result<Capture> {
+            target.check_viewport(window)?;
             let status = window.color_status();
             let fallback = settings.wide && status.effective() != WindowColorMode::WideGamutSdr;
             let mut draw_ms = Vec::with_capacity(FRAMES);
@@ -187,11 +190,12 @@ fn capture(case: Case, current: &Settings, look: Arc<Look>, cx: &mut App) -> Res
                 draw_ms.push(started.elapsed().as_secs_f64() * 1000.);
                 ensure!(errors.borrow().is_empty(), "Gamut painting failed: {}", errors.borrow().join("; "));
                 let started = Instant::now();
-                image = Some(window.render_to_image().context("reading back Gamut lab pixels")?);
+                let frame = window.render_to_image().context("reading back Gamut lab pixels")?;
                 readback_ms.push(started.elapsed().as_secs_f64() * 1000.);
+                target.check_readback(frame.width(), frame.height())?;
+                image = Some(frame);
             }
             let image = image.context("benchmark produced no frame")?;
-            ensure!(image.width() >= 960 && image.height() >= 640, "incomplete Gamut viewport");
             let report = json!({
                 "case": case.id(), "label": case.label(), "outcome": if fallback { "sRGB fallback" } else { "completed" },
                 "app_version": env!("CARGO_PKG_VERSION"), "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
@@ -211,11 +215,6 @@ fn capture(case: Case, current: &Settings, look: Arc<Look>, cx: &mut App) -> Res
             });
             Ok(Capture { image, report })
         })?
-    })();
-    let closed = cx.update_window(handle.into(), |_, window, _| window.remove_window());
-    result.and_then(|capture| {
-        closed?;
-        Ok(capture)
     })
 }
 
@@ -302,18 +301,21 @@ impl Benchmarks {
         let look = self.look.clone();
         cx.spawn(async move |this, cx| {
             for case in cases {
-                let captured = this.update(cx, |this, cx| {
-                    this.status = format!("Running {}…", case.label());
-                    cx.notify();
-                    capture(case, &settings, look.clone(), cx)
-                });
-                let result = match captured {
-                    Ok(Ok(captured)) => {
+                if this
+                    .update(cx, |this, cx| {
+                        this.status = format!("Running {}…", case.label());
+                        cx.notify();
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+                let result = match capture(case, &settings, look.clone(), cx).await {
+                    Ok(captured) => {
                         let output = output.clone();
                         cx.background_spawn(async move { save_capture(captured, &output, case) }).await
                     }
-                    Ok(Err(error)) => Err(error),
-                    Err(_) => return,
+                    Err(error) => Err(error),
                 };
                 if this
                     .update(cx, |this, cx| {
@@ -412,18 +414,22 @@ pub(crate) fn run_cli(args: &[String]) -> Result<()> {
             let result = crate::app::navigation_regression::run(cx, &output);
             results.push(result.unwrap_or_else(|error| json!({"case": "navigation", "error": format!("{error:#}")})));
         }
-        for case in cases {
-            let result = capture(case, &Settings::default(), crate::theme::default_look(), cx)
-                .and_then(|capture| save_capture(capture, &output, case));
-            results.push(result.unwrap_or_else(|error| json!({"case": case.id(), "error": format!("{error:#}")})));
-        }
-        let saved = write_summary(&output, &results);
+        cx.spawn(async move |cx| {
+            for case in cases {
+                let result = capture(case, &Settings::default(), crate::theme::default_look(), cx)
+                    .await
+                    .and_then(|capture| save_capture(capture, &output, case));
+                results.push(result.unwrap_or_else(|error| json!({"case": case.id(), "error": format!("{error:#}")})));
+            }
+            let saved = write_summary(&output, &results);
 
-        if saved.is_err() || results.iter().any(|result| result.get("error").is_some()) {
-            eprintln!("Gamut benchmarks failed: {results:#?}; report save: {saved:?}");
-            std::process::exit(1);
-        }
-        cx.quit();
+            if saved.is_err() || results.iter().any(|result| result.get("error").is_some()) {
+                eprintln!("Gamut benchmarks failed: {results:#?}; report save: {saved:?}");
+                std::process::exit(1);
+            }
+            cx.update(|cx| cx.quit());
+        })
+        .detach();
     });
     Ok(())
 }
@@ -474,7 +480,10 @@ mod tests {
             assert_eq!(settings.preset, 2);
             assert!(!settings.overlay && settings.half_opacity);
             // The mocked platform has no pixel readback. Failure must still close the hidden window.
-            assert!(capture(Case::Sdr, &settings, crate::theme::default_look(), cx).is_err());
+            cx.spawn(async move |cx| {
+                assert!(capture(Case::Sdr, &settings, crate::theme::default_look(), cx).await.is_err());
+            })
+            .detach();
         });
         cx.run_until_parked();
         cx.update(|_, cx| {
