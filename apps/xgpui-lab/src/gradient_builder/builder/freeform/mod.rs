@@ -47,7 +47,7 @@ impl GradientBuilder {
         let field = super::super::paint::build_color_field(
             &encode_points(&self.render_points(), output),
             encode(self.render_background(), output),
-            self.spread_percent,
+            self.frame_spread(),
             self.freeform_hsl,
             &super::super::paint::FieldShape {
                 mixing: self.freeform_mixing,

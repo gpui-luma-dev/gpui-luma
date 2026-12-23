@@ -86,7 +86,12 @@ impl Render for GradientBuilder {
         // Size shader projections and CPU images before the first frame of a preview or resize.
         // Keep the editor's measured container and aspect setting intact under the overlay.
         let frame = if self.preview_open() {
-            crate::gradient_builder::preview::preview_size(window.viewport_size())
+            let available = crate::gradient_builder::preview::preview_size(window.viewport_size());
+            if self.selected_tab == BuilderTab::Freeform {
+                self.mesh_aspect_ratio_preset.fit_within(available)
+            } else {
+                available
+            }
         } else {
             fit_aspect_ratio(self.mesh_preview_container_size, self.mesh_aspect_ratio_preset)
         };
@@ -113,6 +118,12 @@ impl Render for GradientBuilder {
             refresh_image = true;
             window.request_animation_frame();
         }
+        if self.selected_tab == BuilderTab::Freeform && self.freeform_page.playback.running() {
+            self.freeform_page.playback.tick(now);
+            self.preview_image_cache = None;
+            refresh_image = true;
+            window.request_animation_frame();
+        }
         if refresh_image {
             let _ = self.ensure_preview_image_cache(self.preview_size, cx);
         }
@@ -127,17 +138,6 @@ impl Render for GradientBuilder {
             window.request_animation_frame();
         }
         self.mesh_palette_last_frame = now;
-        if self.spread_animation && self.selected_tab == BuilderTab::Freeform {
-            let elapsed = now.duration_since(self.spread_last_frame).as_secs_f32().min(0.1);
-            self.spread_phase = (self.spread_phase + elapsed * std::f32::consts::TAU * self.spread_speed)
-                .rem_euclid(std::f32::consts::TAU);
-            self.spread_percent = super::freeform::animated_spread(self.spread_phase);
-            self.spread_slider.update(cx, |slider, cx| slider.set_value(self.spread_percent, cx));
-            self.preview_image_cache = None;
-            let _ = self.ensure_preview_image_cache(self.preview_size, cx);
-            window.request_animation_frame();
-        }
-        self.spread_last_frame = now;
         let chrome = self.look.chrome();
         let rotation_deg = self.rotation_deg;
         // Saturation/Vibrance are applied to the colors, so every renderer
@@ -339,7 +339,7 @@ impl Render for GradientBuilder {
                 // Built before the metrics sample so GPU/P3 prep counts as CPU prep time.
                 let canvas_surface = self.point_canvas_surface(frame_size, cx);
                 let (metrics, animating) = if self.selected_tab == BuilderTab::Freeform {
-                    (&mut self.freeform_metrics, self.spread_animation)
+                    (&mut self.freeform_metrics, self.freeform_page.playback.running())
                 } else {
                     (&mut self.mesh_metrics, mesh_animating)
                 };
@@ -373,7 +373,10 @@ impl Render for GradientBuilder {
                             "freeform-preview-artwork".into()
                         }
                     });
-                    let overlay = self.point_editor().preview_controls.overlay(artwork, &self.look, window, cx);
+                    let overlay = self
+                        .point_editor()
+                        .preview_controls
+                        .overlay_in_frame(artwork, frame_size, &self.look, window, cx);
                     return if mesh_page {
                         self.render_mesh_page(overlay, window, cx)
                     } else {
@@ -504,7 +507,7 @@ impl Render for GradientBuilder {
                                 .inset_0(),
                             ),
                     )
-                    .when(self.points_visible(), |this| {
+                    .when(self.points_visible() && !self.freeform_page.playback.running(), |this| {
                         this.child(
                             div()
                                 .absolute()

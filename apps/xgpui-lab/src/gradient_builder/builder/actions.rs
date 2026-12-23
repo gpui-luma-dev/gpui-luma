@@ -22,7 +22,7 @@ impl GradientBuilder {
     /// Mesh/Freeform points with Saturation/Vibrance applied.
     pub(super) fn render_points(&self) -> Vec<ControlPoint> {
         let adjust = self.image_adjustments;
-        self.points.iter().map(|point| point.with_color(adjust.adjust_color(point.color))).collect()
+        self.frame_points().map(|point| point.with_color(adjust.adjust_color(point.color))).collect()
     }
 
     pub(super) fn render_background(&self) -> ColorValue {
@@ -431,7 +431,7 @@ impl GradientBuilder {
                     preview_size,
                     &encode_points(&self.render_points(), self.raster_output()),
                     encode(self.render_background(), self.raster_output()),
-                    self.spread_percent,
+                    self.frame_spread(),
                     self.freeform_hsl,
                     &super::super::paint::FieldShape {
                         mixing: self.freeform_mixing,
@@ -498,7 +498,7 @@ impl GradientBuilder {
                 self.preview_size,
                 &encode_points(&self.render_points(), srgb),
                 encode(self.render_background(), srgb),
-                self.spread_percent,
+                self.frame_spread(),
                 self.freeform_hsl,
                 &super::super::paint::FieldShape {
                     mixing: self.freeform_mixing,

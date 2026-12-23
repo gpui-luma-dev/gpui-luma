@@ -1,5 +1,6 @@
 //! Freeform gradient workshop. The field renderers share spread, transforms and mixing.
 //! Shader brush uses inverse-square blending and exposes grain instead of field controls.
+mod motion;
 mod variations;
 use variations::{FieldSnapshot, Variation};
 
@@ -151,6 +152,7 @@ type BrushCache = (Vec<BrushInput>, f32, Result<Brush, String>);
 /// The Freeform page's own controls and state.
 pub(super) struct FreeformPage {
     pub engine: FreeformEngine,
+    pub(super) playback: motion::Playback,
     pub compare: bool,
     pub grain: f32,
     stats: [Option<Stats>; 4],
@@ -210,6 +212,7 @@ impl FreeformPage {
         .detach();
         Self {
             engine: FreeformEngine::Cpu,
+            playback: motion::Playback::new(look, cx),
             compare: false,
             grain: 0.0,
             stats: [None; 4],
@@ -244,7 +247,7 @@ impl GradientBuilder {
             return;
         }
         if engine == FreeformEngine::ShaderBrush {
-            self.set_spread_animation(false, cx);
+            self.freeform_page.playback.use_drift(cx);
         }
         self.freeform_page.engine = engine;
         self.freeform_page
@@ -263,20 +266,6 @@ impl GradientBuilder {
         let raster_ms = (self.freeform_page.engine == FreeformEngine::Cpu).then_some(self.last_render_ms).flatten();
         self.freeform_page.stats[self.freeform_page.engine.index()] =
             Some(Stats { cpu_ms: self.freeform_metrics.cpu_ms, fps: self.freeform_metrics.fps, raster_ms });
-    }
-
-    pub(super) fn set_spread_animation(&mut self, running: bool, cx: &mut Context<Self>) {
-        if self.spread_animation == running {
-            return;
-        }
-        self.spread_animation = running;
-        self.spread_last_frame = Instant::now();
-        if running {
-            self.spread_phase = ((self.spread_percent.clamp(50., 100.) - 75.) / 25.).acos();
-        }
-        self.spread_animate_button
-            .update(cx, |button, cx| button.set_label(ui(if running { "Stop" } else { "Animate" }), cx));
-        cx.notify();
     }
 
     fn field_shape(&self) -> FieldShape<'_> {
@@ -299,7 +288,7 @@ impl GradientBuilder {
             size,
             points: encode_points(&self.render_points(), OutputSpace::Srgb),
             background: encode(self.render_background(), OutputSpace::Srgb),
-            spread: self.spread_percent,
+            spread: self.frame_spread(),
             softness: self.softness_percent,
             hsl: self.freeform_hsl,
             mixing: self.freeform_mixing,
@@ -372,12 +361,13 @@ impl GradientBuilder {
         let actions = control_row()
             .gap_2()
             .child(self.mesh_reset_button.clone())
-            .when(!page.brush(), |row| row.child(self.spread_animate_button.clone()))
+            .child(page.playback.toggle.clone())
             .child(page.editor.preview_controls.button.clone());
-        let (label, slider, value) = if page.brush() {
+        let playing = page.playback.running();
+        let (label, slider, value) = if playing {
+            ("Speed", &page.playback.speed_slider, format!("{:.2}/s", page.playback.speed))
+        } else if page.brush() {
             ("Grain", &page.grain_slider, format!("{:.3}", page.grain))
-        } else if self.spread_animation {
-            ("Speed", &self.spread_speed_slider, format!("{:.2}/s", self.spread_speed))
         } else {
             ("Spread", &self.spread_slider, format!("{:.0}%", self.spread_percent))
         };
@@ -408,14 +398,24 @@ impl GradientBuilder {
             .child(
                 control_row()
                     .justify_between()
-                    .child(control_row().gap_2().child(self.point_swatches(cx)).children(self.freeform_buttons.clone()))
+                    .when(playing, |row| row.child(page.playback.controls(&self.look, page.brush())))
+                    .when(!playing, |row| {
+                        row.child(
+                            control_row()
+                                .gap_2()
+                                .child(self.point_swatches(cx))
+                                .children(self.freeform_buttons.clone()),
+                        )
+                    })
                     .child(
                         control_row()
-                            .child(
-                                div()
-                                    .debug_selector(|| "point-visibility".into())
-                                    .child(self.visibility_button.clone()),
-                            )
+                            .when(!playing, |row| {
+                                row.child(
+                                    div()
+                                        .debug_selector(|| "point-visibility".into())
+                                        .child(self.visibility_button.clone()),
+                                )
+                            })
                             .child(self.export_button()),
                     ),
             )
@@ -434,10 +434,10 @@ impl GradientBuilder {
             .crumb("Gradients", "Freeform")
             .title("Freeform")
             .title_actions(actions)
-            .lede(if page.brush() {
+            .lede(if playing {
+                "Use + under Variations to save this frame. Stop returns to your original layout."
+            } else if page.brush() {
                 "Drag a point to move it or click to edit its color. Shader brush uses inverse-square RGB blending."
-            } else if self.spread_animation {
-                "Adjust the speed or use + under Variations to save the current frame."
             } else {
                 "Drag a point to move it. Click to edit its color or pull its arrow to rotate and stretch the blend."
             })
@@ -489,8 +489,9 @@ impl GradientBuilder {
             .when(!self.freeform_page.brush(), |panel| {
                 panel.child(text(look, TextRole::Name, "Background")).child(self.background_stop.clone())
             })
-            .child(text(look, TextRole::Name, "Points"))
-            .child(self.freeform_point_list.clone())
+            .when(!self.freeform_page.playback.running(), |panel| {
+                panel.child(text(look, TextRole::Name, "Points")).child(self.freeform_point_list.clone())
+            })
     }
 
     fn freeform_matrix(&self) -> PanelShell {
@@ -518,7 +519,7 @@ impl GradientBuilder {
             self.freeform_page.engine.index(),
             rows,
             &self.freeform_page.stats,
-            "Fps is measured while the spread animates. The CPU raster is not timed while it draws the compare half.",
+            "FPS is measured during playback. The CPU raster is not timed while it draws the compare half.",
         )
     }
 }
@@ -666,6 +667,111 @@ mod tests {
         click(cx, "gradient-close-preview");
         assert!(cx.debug_bounds("field-cpu-half").is_some());
         assert!(cx.debug_bounds("freeform-point-picker").is_none());
+    }
+
+    #[test]
+    fn freeform_motion_previews_and_saves_a_frame_without_overwriting_the_source() {
+        let mut app = TestAppContext::single();
+        let (view, cx) = open_freeform(&mut app, crate::theme::default_look());
+        cx.update(|window, _| window.activate_window());
+        cx.simulate_resize(size(px(1100.), px(1100.)));
+        cx.run_until_parked();
+        let original = view.update(cx, |lab, _| lab.freeform_snapshot());
+        click(cx, "freeform-animate");
+        assert!(cx.debug_bounds("freeform-travel").is_some());
+        assert!(cx.debug_bounds("mesh-handle-1").is_none());
+        let saved = view.update(cx, |lab, cx| {
+            let playback = &mut lab.freeform_page.playback;
+            assert!(playback.running());
+            playback.tick(Instant::now() + std::time::Duration::from_millis(100));
+            let frame = lab.freeform_snapshot();
+            assert!(frame != original);
+            assert_ne!(lab.render_points(), lab.points);
+            lab.save_freeform(cx);
+            frame
+        });
+        cx.run_until_parked();
+        click(cx, "freeform-preview");
+        assert!(cx.debug_bounds("freeform-preview-artwork").is_some());
+        view.update(cx, |lab, _| assert!(lab.freeform_page.playback.running()));
+        click(cx, "gradient-close-preview");
+        click(cx, "freeform-animate");
+        assert!(cx.debug_bounds("mesh-handle-1").is_some());
+        view.update(cx, |lab, _| assert!(lab.freeform_snapshot() == original));
+        click(cx, "freeform-variation-5");
+        view.update(cx, |lab, _| assert!(lab.freeform_snapshot() == saved));
+        click(cx, "freeform-animate");
+        view.update(cx, |lab, cx| lab.freeform_page.playback.motion.select(1, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("freeform-travel").is_none());
+        view.update(cx, |lab, cx| {
+            lab.freeform_page.playback.tick(Instant::now() + std::time::Duration::from_millis(100));
+            assert_ne!(lab.frame_spread(), lab.spread_percent);
+            assert_eq!(lab.render_points(), lab.points);
+            lab.set_freeform_engine(FreeformEngine::ShaderBrush, cx);
+            assert!(lab.freeform_page.playback.running());
+            lab.freeform_page.playback.tick(Instant::now() + std::time::Duration::from_millis(300));
+            assert_ne!(lab.render_points(), lab.points);
+            assert_eq!(lab.frame_spread(), lab.spread_percent);
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("freeform-travel").is_some());
+        click(cx, "freeform-animate");
+        view.update(cx, |lab, _| assert!(lab.freeform_snapshot() == saved));
+        click(cx, "freeform-animate");
+        view.update(cx, |lab, cx| {
+            assert!(lab.freeform_page.playback.running());
+            lab.reset_freeform_workshop(cx);
+            assert!(!lab.freeform_page.playback.running());
+            assert!(lab.freeform_snapshot() == original);
+        });
+    }
+
+    #[test]
+    fn freeform_preview_fits_the_selected_aspect_inside_the_padded_window() {
+        let mut app = TestAppContext::single();
+        let (view, cx) = open_freeform(&mut app, crate::theme::default_look());
+        cx.update(|w, _| w.activate_window());
+        for (id, width, height) in [
+            ("9:19", 288., 608.),
+            ("3:4", 456., 608.),
+            ("1:1", 608., 608.),
+            ("2:3", 608. * 2. / 3., 608.),
+            ("fill", 1000., 608.),
+        ] {
+            cx.simulate_resize(size(px(1104.), px(712.)));
+            view.update(cx, |lab, cx| {
+                lab.handle_mesh_aspect_ratio_event(
+                    &SelectorEvent::SelectionChanged { item_id: id.into(), label: id.into() },
+                    cx,
+                );
+            });
+            cx.run_until_parked();
+            let editor = view.update(cx, |lab, _| lab.preview_size);
+            click(cx, "freeform-preview");
+            let artwork = cx.debug_bounds("freeform-preview-artwork").unwrap();
+            let overlay = cx.debug_bounds("gradient-preview-overlay").unwrap();
+            let close = cx.debug_bounds("gradient-close-preview").unwrap();
+            assert!((artwork.size.width - px(width)).abs() < px(1.), "{id}: {artwork:?}");
+            assert!((artwork.size.height - px(height)).abs() < px(1.), "{id}: {artwork:?}");
+            assert!((artwork.center().x - overlay.center().x).abs() < px(1.));
+            assert!((artwork.center().y - overlay.center().y).abs() < px(1.));
+            assert!(close.bottom() < artwork.top());
+            assert!((close.right() - artwork.right()).abs() < px(1.));
+            let rendered = view.update(cx, |lab, _| lab.preview_size);
+            assert!((rendered.width - artwork.size.width).abs() < px(1.));
+            assert!((rendered.height - artwork.size.height).abs() < px(1.));
+            if id == "3:4" {
+                cx.simulate_resize(size(px(704.), px(1320.)));
+                cx.run_until_parked();
+                let portrait = cx.debug_bounds("freeform-preview-artwork").unwrap();
+                assert_eq!(portrait.size, size(px(600.), px(800.)));
+                cx.simulate_resize(size(px(1104.), px(712.)));
+                cx.run_until_parked();
+            }
+            click(cx, "gradient-close-preview");
+            assert_eq!(view.update(cx, |lab, _| lab.preview_size), editor);
+        }
     }
 
     #[test]

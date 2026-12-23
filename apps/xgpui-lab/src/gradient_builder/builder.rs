@@ -88,12 +88,6 @@ pub struct GradientBuilder {
     image_adjustments: super::paint::ImageAdjustments,
     spread_slider: Entity<SliderControl>,
     spread_percent: f32,
-    spread_animation: bool,
-    spread_phase: f32,
-    spread_speed: f32,
-    spread_speed_slider: Entity<SliderControl>,
-    spread_last_frame: Instant,
-    spread_animate_button: Entity<Button>,
     point_spread_slider: Entity<SliderControl>,
     point_spreads: Vec<f32>,
     point_transforms: Vec<[f32; 2]>,
@@ -201,16 +195,12 @@ impl GradientBuilder {
         self.dismiss_linear_editor(cx);
         self.angle_animation = false;
         self.mesh_palette_animation = false;
-        self.spread_animation = false;
+        self.set_freeform_animation(false, cx);
         self.angle_last_frame = Instant::now();
         self.mesh_palette_last_frame = self.angle_last_frame;
-        self.spread_last_frame = self.angle_last_frame;
         self.render_task = None;
-        for (button, label) in [
-            (&self.animate_angle_button, "Animate"),
-            (&self.mesh_palette_animate_button, "Animate"),
-            (&self.spread_animate_button, "Animate"),
-        ] {
+        for (button, label) in [(&self.animate_angle_button, "Animate"), (&self.mesh_palette_animate_button, "Animate")]
+        {
             button.update(cx, |button, cx| button.set_label(crate::language::ui(label), cx));
         }
     }
@@ -355,21 +345,6 @@ impl GradientBuilder {
                 row.debug_selector(|| "linear-animate".into())
             })
             .spawn(cx);
-        let spread_speed_slider = radix::Slider::new("freeform-spread-speed")
-            .look(&look)
-            .range(0.1..2.0)
-            .step(0.05)
-            .value(0.25)
-            .spawn(cx);
-        let spread_animate_button = radix::Button::new("freeform-animate-spread")
-            .look(&look)
-            .soft()
-            .lab_label("Animate")
-            .with_template_modifier(|row, _| {
-                use gpui::prelude::*;
-                row.debug_selector(|| "freeform-animate".into())
-            })
-            .spawn(cx);
         let mut renderers = freeform::gpu_field::renderer_items();
         renderers.push(
             xgpui_luma::controls::selector::SelectorItem::new("brush")
@@ -452,12 +427,6 @@ impl GradientBuilder {
             image_adjustments: super::paint::ImageAdjustments::default(),
             spread_slider: spread_slider.clone(),
             spread_percent: 100.0,
-            spread_animation: false,
-            spread_phase: 0.,
-            spread_speed: 0.25,
-            spread_speed_slider: spread_speed_slider.clone(),
-            spread_last_frame: Instant::now(),
-            spread_animate_button: spread_animate_button.clone(),
             point_spread_slider: point_spread_slider.clone(),
             point_spreads: vec![100.0; freeform::default_points().len()],
             point_transforms: vec![[0., 1.]; freeform::default_points().len()],
@@ -706,19 +675,6 @@ impl GradientBuilder {
                     cx.notify();
                 }
             }));
-        builder
-            ._subscriptions
-            .push(cx.subscribe(&spread_animate_button, |this, _, event: &ButtonEvent, cx| {
-                if event.is_activate() {
-                    this.set_spread_animation(!this.spread_animation, cx);
-                }
-            }));
-        builder._subscriptions.push(cx.subscribe(&spread_speed_slider, |this, _, event: &SliderEvent, cx| {
-            if let SliderEvent::ValueChanged { value, .. } | SliderEvent::Commit { value, .. } = event {
-                this.spread_speed = *value;
-                cx.notify();
-            }
-        }));
         builder.init_freeform_buttons(cx);
         // Display P3 for the starting Freeform renderer; changing renderer updates it.
         let wide = freeform_page::FreeformEngine::Cpu.wide_supported();
@@ -1345,14 +1301,18 @@ mod tests {
         view.update(cx, |builder, cx| {
             builder.angle_animation = true;
             builder.mesh_palette_animation = true;
-            builder.spread_animation = true;
+            builder.set_freeform_animation(true, cx);
             builder.suspend(cx);
-            assert!(!builder.angle_animation && !builder.mesh_palette_animation && !builder.spread_animation);
+            assert!(
+                !builder.angle_animation
+                    && !builder.mesh_palette_animation
+                    && !builder.freeform_page.playback.running()
+            );
             builder.activate_page("mesh", cx);
             assert!(!builder.mesh_palette_animation);
             builder.mesh_palette_animation = true;
             builder.activate_page("freeform", cx);
-            assert!(!builder.mesh_palette_animation && !builder.spread_animation);
+            assert!(!builder.mesh_palette_animation && !builder.freeform_page.playback.running());
         });
     }
 }

@@ -160,11 +160,11 @@ impl Variation {
 impl GradientBuilder {
     pub(super) fn freeform_snapshot(&self) -> FieldSnapshot {
         FieldSnapshot {
-            points: self.points.clone(),
+            points: self.frame_points().collect(),
             background: self.background,
             spreads: self.point_spreads.clone(),
             transforms: self.point_transforms.clone(),
-            spread: self.spread_percent,
+            spread: self.frame_spread(),
             softness: self.softness_percent,
             hsl: self.freeform_hsl,
             mixing: self.freeform_mixing,
@@ -175,7 +175,7 @@ impl GradientBuilder {
     }
 
     pub(super) fn load_freeform(&mut self, snapshot: FieldSnapshot, cx: &mut Context<Self>) {
-        self.set_spread_animation(false, cx);
+        self.set_freeform_animation(false, cx);
         self.dismiss_point_popup(cx);
         self.points = snapshot.points;
         self.point_ids = (self.next_point_id..self.next_point_id + self.points.len() as u64).collect();
@@ -223,8 +223,7 @@ impl GradientBuilder {
 
     pub(in crate::gradient_builder::builder) fn reset_freeform_workshop(&mut self, cx: &mut Context<Self>) {
         self.freeform_page.previous = None;
-        self.spread_speed = 0.25;
-        self.spread_speed_slider.update(cx, |s, cx| s.set_value(self.spread_speed, cx));
+        self.freeform_page.playback.reset(cx);
         self.load_freeform(FieldSnapshot::default(), cx);
     }
 
@@ -242,7 +241,7 @@ impl GradientBuilder {
     fn recall_freeform(&mut self, i: usize, cx: &mut Context<Self>) {
         let current = self.freeform_snapshot();
         let next = &self.freeform_page.variations[i].snapshot;
-        if *next != current || self.spread_animation {
+        if *next != current || self.freeform_page.playback.running() {
             self.freeform_page.previous = Some(current);
             self.load_freeform(next.clone(), cx);
         }

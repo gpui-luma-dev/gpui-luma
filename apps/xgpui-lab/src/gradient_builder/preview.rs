@@ -70,9 +70,20 @@ impl<M: Render> GradientPreview<M> {
         window: &mut Window,
         cx: &mut Context<M>,
     ) -> AnyElement {
+        self.overlay_in_frame(surface, preview_size(window.viewport_size()), look, window, cx)
+    }
+
+    pub(crate) fn overlay_in_frame(
+        &self,
+        surface: impl IntoElement,
+        frame: Size<Pixels>,
+        look: &Look,
+        window: &mut Window,
+        cx: &mut Context<M>,
+    ) -> AnyElement {
         let viewport = window.viewport_size();
-        let frame = preview_size(viewport);
-        let inset = (viewport.width - frame.width) * 0.5;
+        let right = (viewport.width - frame.width) * 0.5;
+        let top = (viewport.height - frame.height) * 0.5;
         let set_open = self.set_open;
         window.focus(&self.close.focus_handle(cx), cx);
         let overlay = div()
@@ -118,7 +129,7 @@ impl<M: Render> GradientPreview<M> {
                             .child(surface),
                     ),
             )
-            .child(div().absolute().top_0().right(inset).h(inset).flex().items_center().child(self.close.clone()))
+            .child(div().absolute().top_0().right(right).h(top).flex().items_center().child(self.close.clone()))
             .with_animation("gradient-reveal", Animation::new(std::time::Duration::from_millis(140)), |view, t| {
                 view.opacity(0.92 + 0.08 * t)
             });
