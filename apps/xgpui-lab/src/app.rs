@@ -26,6 +26,7 @@ pub(crate) use titlebar::{TestWindow, open_shell, open_shell_test_window};
 /// pages, label and factory live in the `Definition` it declares.
 const REGISTRY: &[&Definition] = &[
     &crate::color_gamut_page::APP,
+    &crate::color_renderers::APP,
     &crate::compositions::APP,
     &crate::gradient_builder::APP,
     &crate::standalone_benchmarks::APP,

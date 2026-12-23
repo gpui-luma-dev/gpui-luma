@@ -28,6 +28,7 @@ mod color_rgb;
 mod color_stop;
 mod color_stop_list;
 mod color_demos;
+mod color_renderers;
 mod display_output;
 mod media_lab;
 mod photo_viewport;
