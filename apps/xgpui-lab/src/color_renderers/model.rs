@@ -52,7 +52,7 @@ impl Model {
         }
     }
 
-    pub fn sdk(self) -> Arc<dyn ColorFieldModel2D> {
+    pub fn sdk(self) -> Arc<dyn ColorFieldModel2D + Send + Sync> {
         match self {
             Self::HueValue => Arc::new(HvAtSaturationModel),
             Self::SaturationValue | Self::Triangle => Arc::new(SvAtHueModel),
@@ -70,7 +70,7 @@ impl Model {
         matches!(self, Self::HsvWheel | Self::WhiteMix | Self::HslWheel | Self::Gamma | Self::Oklch)
     }
 
-    pub fn domain(self) -> Arc<dyn FieldDomain2D> {
+    pub fn domain(self) -> Arc<dyn FieldDomain2D + Send + Sync> {
         match self {
             Self::Triangle => Arc::new(TriangleDomain::up()),
             Self::HueValue | Self::SaturationValue | Self::HueSaturation | Self::Hsl => Arc::new(RectDomain),
@@ -85,6 +85,15 @@ impl Model {
             Self::Hsl => ["Hue", "Lightness"],
             Self::WhiteMix | Self::Gamma | Self::Oklch => ["Hue", "Radius"],
             _ => ["Hue", "Saturation"],
+        }
+    }
+
+    pub fn fixed_channel(self, hsv: Hsv) -> f32 {
+        match self {
+            Model::HueValue => hsv.s,
+            Model::SaturationValue | Model::Triangle => hsv.h,
+            Model::HueSaturation | Model::HsvWheel | Model::HslWheel | Model::Oklch => hsv.v,
+            Model::Hsl | Model::WhiteMix | Model::Gamma => 0.,
         }
     }
 

@@ -1,8 +1,13 @@
-//! Compare the SDK's color fields with the Lab's sRGB and Display P3 shaders.
+//! Compare the SDK's color controls with the Lab's sRGB and Display P3 shaders.
 mod benchmark;
 mod model;
 mod p3;
 mod shader;
+mod radial;
+mod visual;
+use visual::Visual;
+use std::rc::Rc;
+use radial::Radial;
 
 use model::Model;
 use shader::FieldShader;
@@ -27,7 +32,7 @@ pub(crate) const APP: Definition = Definition {
     id: Workspace::new("color-renderers"),
     label: "Color Renderers",
     group: Group::Lab,
-    pages: &[("Field", "Color Fields")],
+    pages: &[("Field", "Color Fields"), ("Radial", "Rings & Arcs")],
     warm: None,
     mount: |services, cx| Box::new(cx.new(|cx| FieldDemo::new(services.look.clone(), cx))),
 };
@@ -39,7 +44,9 @@ fn rim_percent(hsv: Hsv) -> f32 {
     35. + 50. * hsv.v
 }
 
-const RENDERERS: [&str; 3] = ["Vector", "Raster", "Shader"];
+const RENDERERS: [&str; 4] = ["Vector", "Raster", "Shader", "Shader + Thumb"];
+const COUNT: usize = RENDERERS.len();
+const COMBINED: usize = 3;
 
 /// Values match the color spaces in xgpui-color's WGSL helpers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,19 +57,48 @@ enum Space {
 }
 
 impl Space {
-    fn headings(self) -> [&'static str; 3] {
+    fn headings(self) -> [&'static str; COUNT] {
         match self {
             Self::Srgb => RENDERERS,
-            Self::P3 => ["Vector · Display P3", "Raster · Display P3", "Shader · Display P3"],
+            Self::P3 => {
+                ["Vector · Display P3", "Raster · Display P3", "Shader · Display P3", "Shader + Thumb · Display P3"]
+            }
         }
     }
 }
 
+struct Field {
+    state: Entity<ColorFieldState>,
+    visual: Visual,
+}
+
+impl Field {
+    fn mount(state: ColorFieldState, paint: Option<ColorFieldBackgroundPainter>, cx: &mut gpui::App) -> Self {
+        let state = cx.new(|_| state);
+        let view = state.clone().into();
+        let visual = if let Some(paint) = paint {
+            let field = state.clone();
+            Visual::Combined(
+                view,
+                Rc::new(move |bounds, window, cx| {
+                    // The wrapped painter reports failures to the demo or benchmark.
+                    let _ = paint(bounds, field.read(cx).hsv, window, cx);
+                }),
+            )
+        } else {
+            Visual::Sdk(view)
+        };
+        Self { state, visual }
+    }
+}
+
 struct FieldDemo {
+    radial: Option<Radial>,
+    show_radial: bool,
     space: Space,
     space_picker: Choice,
     look: Arc<Look>,
-    fields: [Entity<ColorFieldState>; 3],
+    fields: [Field; COUNT],
     model: Model,
     model_picker: Choice,
     benchmarks: benchmark::Benchmarks,
@@ -73,7 +109,7 @@ struct FieldDemo {
     parameter: Option<Choice>,
     rim_lightness: slider::Slider,
     reset: Entity<Button>,
-    errors: [Option<String>; 3],
+    errors: [Option<String>; COUNT],
 }
 
 impl FieldDemo {
@@ -100,7 +136,7 @@ impl FieldDemo {
             },
         );
         let shader = FieldShader::new().map_err(|error| error.to_string());
-        let errors = [None, None, shader.as_ref().err().cloned()];
+        let errors = [None, None, shader.as_ref().err().cloned(), shader.as_ref().err().cloned()];
         let fields = Self::fields(model, model.initial(), Space::Srgb, shader.as_ref().ok(), cx);
         let parameter = Self::parameter(model, model.initial(), &look, cx);
         let rim_lightness = slider::new("color-renderers-rim-lightness")
@@ -124,7 +160,15 @@ impl FieldDemo {
             0,
             cx,
             |this: &mut Self, index, cx| {
+                let before = this.solo;
                 this.solo = index.checked_sub(1);
+                if this.show_radial {
+                    if before.is_some() != this.solo.is_some() {
+                        this.refresh_radial(cx);
+                    }
+                    cx.notify();
+                    return;
+                }
                 this.sync_visible(cx);
             },
         );
@@ -133,6 +177,12 @@ impl FieldDemo {
             .outline()
             .lab_label("Reset")
             .on_activate(cx, |this: &mut Self, cx| {
+                if this.show_radial
+                    && let Some(radial) = &mut this.radial
+                {
+                    radial.reset(cx);
+                    return;
+                }
                 let hsv = this.model.initial();
                 if this.model == Model::Oklch {
                     this.rim_lightness.update(cx, |slider, cx| slider.set_value(rim_percent(hsv), cx));
@@ -143,6 +193,8 @@ impl FieldDemo {
             })
             .spawn(cx);
         Self {
+            radial: None,
+            show_radial: false,
             fields,
             space: Space::Srgb,
             space_picker,
@@ -161,6 +213,21 @@ impl FieldDemo {
         }
     }
 
+    fn active_radial(&self) -> Option<&Radial> {
+        self.radial.as_ref().filter(|_| self.show_radial)
+    }
+
+    fn case(&self) -> benchmark::Case {
+        self.active_radial().map_or(benchmark::Case::Field(self.model), |r| benchmark::Case::Radial(r.kind))
+    }
+
+    fn refresh_radial(&mut self, cx: &mut Context<Self>) {
+        match &mut self.radial {
+            Some(radial) => radial.refresh(self.space, self.solo, cx),
+            None => self.radial = Some(Radial::new(&self.look, self.space, self.solo, cx)),
+        }
+    }
+
     fn hsv(&self) -> Hsv {
         self.colors[self.model as usize]
     }
@@ -169,7 +236,11 @@ impl FieldDemo {
         if self.space != space {
             self.benchmarks.change_space(cx);
             self.space = space;
-            self.refresh_fields(cx);
+            if self.show_radial {
+                self.refresh_radial(cx);
+            } else {
+                self.refresh_fields(cx);
+            }
             cx.notify();
         }
     }
@@ -208,7 +279,7 @@ impl FieldDemo {
     }
 
     fn refresh_fields(&mut self, cx: &mut Context<Self>) {
-        self.errors = [None, None, self.shader.as_ref().err().cloned()];
+        self.errors = [None, None, self.shader.as_ref().err().cloned(), self.shader.as_ref().err().cloned()];
         self.fields = Self::fields(self.model, self.hsv(), self.space, self.shader.as_ref().ok(), cx);
     }
 
@@ -218,12 +289,19 @@ impl FieldDemo {
         space: Space,
         shader: Option<&FieldShader>,
         cx: &mut Context<Self>,
-    ) -> [Entity<ColorFieldState>; 3] {
+    ) -> [Field; COUNT] {
         std::array::from_fn(|index| {
-            let state = Self::configured(model, hsv, index, space, shader, |paint| {
-                Self::report_errors(paint, model, space, index, cx)
-            });
-            Self::mount_field(state, cx)
+            let page = cx.weak_entity();
+            let field = Self::configured(
+                model,
+                hsv,
+                index,
+                space,
+                shader,
+                |paint| Self::report_errors(paint, model, space, index, page.clone()),
+                cx,
+            );
+            Self::subscribe_field(field, cx)
         })
     }
 
@@ -235,29 +313,34 @@ impl FieldDemo {
         space: Space,
         shader: Option<&FieldShader>,
         watch: impl Fn(ColorFieldBackgroundPainter) -> ColorFieldBackgroundPainter,
-    ) -> ColorFieldState {
+        cx: &mut gpui::App,
+    ) -> Field {
         let state = Self::field(model, hsv, RENDERERS[index]);
-        if index == 2 {
-            return match shader {
-                Some(shader) => shader.attach(state, model, space, watch),
-                None => state,
+        if index >= 2 {
+            let Some(shader) = shader else {
+                return Field::mount(state, None, cx);
             };
+            if index == COMBINED {
+                let paint = watch(shader.combined(&state, model, space, cx));
+                let state = state.background_painter(Arc::new(|_, _, _, _| Ok(())));
+                return Field::mount(state, Some(paint), cx);
+            }
+            return Field::mount(shader.attach(state, model, space, watch), None, cx);
         }
         let state = if index == 1 { state.raster_image() } else { state };
         if space == Space::Srgb {
-            return state;
+            return Field::mount(state, None, cx);
         }
         let paint = if index == 1 {
             p3::raster(model)
         } else {
             p3::vector(model, state.samples_per_axis)
         };
-        state.background_painter(watch(paint)).thumb_painter(watch(p3::thumb(model)))
+        Field::mount(state.background_painter(watch(paint)).thumb_painter(watch(p3::thumb(model))), None, cx)
     }
 
-    fn mount_field(state: ColorFieldState, cx: &mut Context<Self>) -> Entity<ColorFieldState> {
-        let field = cx.new(|_| state);
-        cx.subscribe(&field, |this, _, event, cx| {
+    fn subscribe_field(field: Field, cx: &mut Context<Self>) -> Field {
+        cx.subscribe(&field.state, |this, _, event, cx| {
             if let ColorFieldEvent::ValueChanged(hsv) | ColorFieldEvent::Commit(hsv) = event {
                 this.select_color(*hsv, cx);
             }
@@ -271,9 +354,8 @@ impl FieldDemo {
         model: Model,
         space: Space,
         index: usize,
-        cx: &Context<Self>,
+        page: gpui::WeakEntity<Self>,
     ) -> ColorFieldBackgroundPainter {
-        let page = cx.weak_entity();
         Arc::new(move |bounds, hsv, window, cx| {
             painter(bounds, hsv, window, cx).inspect_err(|error| {
                 // The field draws vector on this frame. Remove the failed painter after paint.
@@ -285,7 +367,8 @@ impl FieldDemo {
                             return;
                         }
                         this.errors[index] = Some(message);
-                        this.fields[index] = Self::mount_field(Self::field(model, this.hsv(), RENDERERS[index]), cx);
+                        let fallback = Field::mount(Self::field(model, this.hsv(), RENDERERS[index]), None, cx);
+                        this.fields[index] = Self::subscribe_field(fallback, cx);
                         cx.notify();
                     });
                 });
@@ -303,70 +386,111 @@ impl FieldDemo {
     fn sync_visible(&self, cx: &mut Context<Self>) {
         // Updating a hidden raster field can synchronously rebuild its image.
         for (index, field) in self.fields.iter().enumerate() {
-            if self.solo.is_none_or(|i| i == index) && field.read(cx).hsv != self.hsv() {
-                field.update(cx, |field, cx| field.set_hsv(self.hsv(), cx));
+            if self.solo.is_none_or(|i| i == index) && field.state.read(cx).hsv != self.hsv() {
+                field.state.update(cx, |field, cx| field.set_hsv(self.hsv(), cx));
             }
         }
         cx.notify();
     }
 
     fn pane(&self, index: usize, preview: bool) -> ComparePane {
-        let title = if self.errors[index].is_some() {
+        let title = if !self.show_radial && self.errors[index].is_some() {
             "Vector fallback · sRGB"
         } else if preview {
-            ["Vector · sRGB preview", "Raster · sRGB preview", "Shader · sRGB preview"][index]
+            [
+                "Vector · sRGB preview",
+                "Raster · sRGB preview",
+                "Shader · sRGB preview",
+                "Shader + Thumb · sRGB preview",
+            ][index]
         } else {
             self.space.headings()[index]
         };
+        if let Some(radial) = self.active_radial() {
+            let dial = &radial.dials[index];
+            let visual = div().size(px(Radial::side(self.solo))).mx_auto().child(dial.visual.clone());
+            return ComparePane::new(title, visual).without_surface();
+        }
         let mut visual = div().w_full().h(px(240.));
         if self.model.is_wheel() {
             // The SDK's wheel raster and pointer mapping both require square bounds.
             let side = if self.solo.is_some() { px(360.) } else { px(240.) };
             visual = div().size(side).mx_auto();
         }
-        let visual = visual.child(self.fields[index].clone());
+        let visual = visual.child(self.fields[index].visual.clone());
         ComparePane::new(title, visual).without_surface()
     }
 }
 
 impl Render for FieldDemo {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(screen) = self.sweep_screen(window, cx) {
+            return screen;
+        }
         let status = window.color_status();
         let preview = self.space == Space::P3 && status.effective() != gpui::WindowColorMode::WideGamutSdr;
         let hero = match self.solo {
             Some(index) => Hero::stage(self.pane(index, preview)),
-            None => Hero::compare_all((0..self.fields.len()).map(|index| self.pane(index, preview))),
+            None => Hero::compare_pairs((0..self.fields.len()).map(|index| self.pane(index, preview))),
         };
-        let sdk = self.fields[0].read(cx).model.as_ref();
+        let radial = self.active_radial();
+        let (label, lede, caption, picker) = if let Some(r) = radial {
+            (
+                "Rings & Arcs",
+                "Drag any ring or arc to compare all four renderers in the same color space.",
+                r.caption(self.space),
+                &r.picker,
+            )
+        } else {
+            let sdk = self.fields[0].state.read(cx).model.as_ref();
+            (
+                "Color Fields",
+                "Drag in any field to compare all four renderers in the same color space.",
+                self.model.caption(sdk, self.hsv(), self.space),
+                &self.model_picker,
+            )
+        };
         let errors: Vec<_> = self
             .errors
             .iter()
             .zip(RENDERERS)
             .filter_map(|(err, name)| err.as_ref().map(|message| format!("{name} · {message}")))
             .collect();
-        let notice = if !errors.is_empty() {
+        let notice = if let Some(error) = radial.and_then(|r| r.dials.iter().find_map(|d| d.error())) {
+            Some(error.clone())
+        } else if radial.is_none() && !errors.is_empty() {
             Some(format!("Using sRGB vector fallback. {}", errors.join(" · ")))
         } else if preview {
-            Some("Display P3 unavailable. All three fields show clipped sRGB previews.".into())
+            Some(
+                if radial.is_some() {
+                    "Display P3 unavailable. Tracks show clipped sRGB previews."
+                } else {
+                    "Display P3 unavailable. All four fields show clipped sRGB previews."
+                }
+                .into(),
+            )
         } else if self.space == Space::P3 {
             crate::display_output::clamp_warning(&status).or_else(|| crate::display_output::depth_warning(&status))
         } else {
             None
         };
         let screen = LabScreen::new("color-renderers", self.look.clone())
-            .crumb(APP.label, "Color Fields")
+            .crumb(APP.label, label)
             .title(APP.label)
-            .lede("Drag in any field to compare all three renderers in the same color space.")
+            .lede(lede)
             .hero(hero)
-            .caption(self.model.caption(sdk, self.hsv(), self.space))
-            .control(labeled_control(&self.look, self.model_picker.clone().into_element()))
+            .caption(caption)
+            .control(labeled_control(&self.look, picker.clone().into_element()))
             .control(labeled_control(&self.look, self.renderer.clone().into_element()))
             .control(labeled_control(&self.look, self.space_picker.clone().into_element()))
             .action(self.reset.clone())
-            .section(self.benchmarks.panel(self.model, self.space, &self.look))
+            .section(self.benchmarks.panel(self.case(), self.space, self.hsv(), &self.look))
             .section(crate::display_output::panel(&self.look, &status))
             .notice(notice)
             .note("Each model remembers its selection. Reset restores the current model’s starting color.");
+        if radial.is_some() {
+            return screen;
+        }
         match &self.parameter {
             Some(choice) => screen.control(labeled_control(&self.look, choice.clone().into_element())),
             None if self.model == Model::Oklch => screen.control(labeled_control(
@@ -395,7 +519,19 @@ impl MiniApp for FieldDemo {
         }
     }
 
-    fn enter(&mut self, _: &'static str, _: &mut Context<Self>) {}
+    fn enter(&mut self, page: &'static str, cx: &mut Context<Self>) {
+        let radial = page == "Radial";
+        if radial != self.show_radial {
+            self.benchmarks.change_space(cx);
+            self.show_radial = radial;
+            if radial {
+                self.refresh_radial(cx);
+            } else {
+                self.refresh_fields(cx);
+            }
+            cx.notify();
+        }
+    }
     fn leave(&mut self, cx: &mut Context<Self>) {
         self.benchmarks.cancel(cx);
     }
@@ -416,7 +552,7 @@ mod tests {
             let demo = page.read(cx);
             (demo.model_picker.clone(), demo.renderer.clone(), demo.space_picker.clone())
         });
-        cx.update(|_, cx| mode.select(3, cx));
+        cx.update(|_, cx| mode.select(COMBINED + 1, cx));
         cx.run_until_parked();
         let mut colors = Vec::new();
         for (index, model) in Model::ALL.into_iter().enumerate() {
@@ -425,17 +561,17 @@ mod tests {
             let bounds = cx.update(|_, cx| {
                 let demo = page.read(cx);
                 assert_eq!(demo.model, model);
-                assert_eq!(demo.errors, [None, None, None]);
+                assert_eq!(demo.errors, [const { None }; COUNT]);
                 assert_eq!(demo.parameter.is_some(), model.presets().is_some());
                 for field in &demo.fields {
-                    let field = field.read(cx);
+                    let field = field.state.read(cx);
                     assert_eq!(field.hsv, model.initial());
                     assert_eq!(field.model.kind(), model.sdk().kind());
                     assert_eq!(field.model.cache_key_part(), model.sdk().cache_key_part());
                     assert_eq!(field.domain.is_circle(), model.is_wheel());
                     assert_eq!(field.domain.is_rect(), model.domain().is_rect());
                 }
-                demo.fields[2].read(cx).bounds
+                demo.fields[COMBINED].state.read(cx).bounds
             });
             if model.is_wheel() {
                 assert_eq!(bounds.size.width, bounds.size.height);
@@ -454,19 +590,22 @@ mod tests {
             cx.update(|_, cx| {
                 let demo = page.read(cx);
                 assert_eq!(demo.presentation(cx), Presentation::WIDE_GAMUT);
-                assert_eq!(demo.errors, [None, None, None]);
+                assert_eq!(demo.errors, [const { None }; COUNT]);
                 assert_eq!(demo.hsv(), color);
-                assert_eq!(demo.fields[2].read(cx).hsv, color);
+                assert_eq!(demo.fields[COMBINED].state.read(cx).hsv, color);
             });
         }
         cx.update(|_, cx| mode.select(0, cx));
         cx.run_until_parked();
         cx.update(|_, cx| {
             let demo = page.read(cx);
-            assert_eq!(demo.errors, [None, None, None]);
-            assert_eq!(demo.space.headings(), ["Vector · Display P3", "Raster · Display P3", "Shader · Display P3"]);
+            assert_eq!(demo.errors, [const { None }; COUNT]);
+            assert_eq!(
+                demo.space.headings(),
+                ["Vector · Display P3", "Raster · Display P3", "Shader · Display P3", "Shader + Thumb · Display P3"]
+            );
             for field in &demo.fields {
-                assert_eq!(field.read(cx).hsv, demo.hsv());
+                assert_eq!(field.state.read(cx).hsv, demo.hsv());
             }
         });
         cx.update(|_, cx| space.select(0, cx));
@@ -512,7 +651,7 @@ mod tests {
                 assert_eq!(rim_percent(demo.hsv()), percent);
                 assert_eq!(demo.hsv(), Hsv { v: position, ..before });
                 for field in &demo.fields {
-                    assert_eq!(field.read(cx).hsv, demo.hsv());
+                    assert_eq!(field.state.read(cx).hsv, demo.hsv());
                 }
             });
         }
@@ -547,12 +686,12 @@ mod tests {
         cx.run_until_parked();
         let (mode, saturation) = cx.update(|_, cx| {
             let demo = page.read(cx);
-            assert_eq!(demo.fields[0].read(cx).renderer, ColorFieldRenderer::Vector);
-            assert_eq!(demo.fields[1].read(cx).renderer, ColorFieldRenderer::RasterImage);
-            assert_eq!(demo.errors, [None, None, None]);
+            assert_eq!(demo.fields[0].state.read(cx).renderer, ColorFieldRenderer::Vector);
+            assert_eq!(demo.fields[1].state.read(cx).renderer, ColorFieldRenderer::RasterImage);
+            assert_eq!(demo.errors, [const { None }; COUNT]);
             (demo.renderer.clone(), demo.parameter.clone().unwrap())
         });
-        let bounds = cx.update(|_, cx| page.read(cx).fields[0].read(cx).bounds);
+        let bounds = cx.update(|_, cx| page.read(cx).fields[0].state.read(cx).bounds);
         let end = point(bounds.left() + bounds.size.width * 0.4, bounds.center().y);
         cx.simulate_mouse_down(bounds.center(), MouseButton::Left, Default::default());
         cx.simulate_mouse_move(end, MouseButton::Left, Default::default());
@@ -561,7 +700,7 @@ mod tests {
             let demo = page.read(cx);
             assert!((demo.hsv().h - 144.).abs() < 8.);
             for field in &demo.fields {
-                assert_eq!(field.read(cx).hsv, demo.hsv(), "all thumbs follow the drag before release");
+                assert_eq!(field.state.read(cx).hsv, demo.hsv(), "all thumbs follow the drag before release");
             }
         });
         cx.simulate_mouse_up(end, MouseButton::Left, Default::default());
@@ -570,9 +709,9 @@ mod tests {
             let before = cx.update(|_, cx| page.read(cx).hsv());
             cx.update(|_, cx| mode.select(index + 1, cx));
             cx.run_until_parked();
-            cx.update(|_, cx| assert_eq!(page.read(cx).fields[index].read(cx).hsv, before));
-            let bounds = cx.update(|_, cx| page.read(cx).fields[index].read(cx).bounds);
-            let u = 0.25 * (index + 1) as f32;
+            cx.update(|_, cx| assert_eq!(page.read(cx).fields[index].state.read(cx).hsv, before));
+            let bounds = cx.update(|_, cx| page.read(cx).fields[index].state.read(cx).bounds);
+            let u = 0.2 * (index + 1) as f32;
             cx.simulate_click(point(bounds.left() + bounds.size.width * u, bounds.center().y), Default::default());
             cx.run_until_parked();
             let hue = cx.update(|_, cx| page.read(cx).hsv().h);
@@ -591,15 +730,15 @@ mod tests {
         cx.run_until_parked();
         page.update(cx, |demo, cx| {
             assert_eq!(demo.hsv().s, 0.5);
-            assert_eq!(demo.fields[1].read(cx).hsv.s, 1., "hidden raster stays idle");
+            assert_eq!(demo.fields[1].state.read(cx).hsv.s, 1., "hidden raster stays idle");
             let failing = FieldDemo::report_errors(
                 Arc::new(|_, _, _, _| anyhow::bail!("test failure")),
                 demo.model,
                 demo.space,
                 2,
-                cx,
+                cx.weak_entity(),
             );
-            demo.fields[2].update(cx, |field, cx| field.set_background_painter(Some(failing), cx));
+            demo.fields[2].state.update(cx, |field, cx| field.set_background_painter(Some(failing), cx));
         });
         cx.run_until_parked();
         cx.update(|_, cx| mode.select(0, cx));
@@ -608,7 +747,7 @@ mod tests {
             let demo = page.read(cx);
             assert_eq!(demo.errors[2].as_deref(), Some("test failure"));
             for field in &demo.fields {
-                assert_eq!(field.read(cx).hsv, demo.hsv());
+                assert_eq!(field.state.read(cx).hsv, demo.hsv());
             }
         });
     }

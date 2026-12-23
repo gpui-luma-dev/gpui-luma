@@ -1,5 +1,5 @@
 //! App Lab replacements for the two sRGB-only SDK backgrounds.
-mod raster;
+pub(super) mod raster;
 
 use super::{ColorFieldBackgroundPainter, Hsv, Model};
 use anyhow::Result;
@@ -56,25 +56,26 @@ pub(super) fn selection(model: Model, hsv: Hsv) -> Result<LinearRgb> {
     samples.color(samples.sdk.uv_from_hsv(&hsv))
 }
 
-fn wide_painter(window: &Window) -> Result<Option<WidePainter>> {
+pub(super) fn wide_painter(window: &Window) -> Result<Option<WidePainter>> {
     (window.color_status().effective() == WindowColorMode::WideGamutSdr)
         .then(WidePainter::new)
         .transpose()
 }
 
-fn fill(
+pub(super) fn fill(
     painter: Option<&WidePainter>,
     window: &mut Window,
     bounds: Bounds<Pixels>,
     radius: Pixels,
     color: LinearRgb,
+    alpha: f32,
 ) -> Result<()> {
     if let Some(painter) = painter {
         let [r, g, b] = color.components().map(|v| v.clamp(0., 1.) as f32);
-        painter.paint_color(window, bounds, radius, &WideColor::linear_p3([r, g, b, 1.])?)
+        painter.paint_color(window, bounds, radius, &WideColor::linear_p3([r, g, b, alpha])?)
     } else {
         let [r, g, b] = color.map_gamut(RgbSpace::Srgb, GamutMapping::Clip)?.encode()?.components().map(|v| v as f32);
-        window.paint_quad(gpui::fill(bounds, gpui::Rgba { r, g, b, a: 1. }).corner_radii(radius));
+        window.paint_quad(gpui::fill(bounds, gpui::Rgba { r, g, b, a: alpha }).corner_radii(radius));
         Ok(())
     }
 }
@@ -82,7 +83,7 @@ fn fill(
 pub(super) fn thumb(model: Model) -> ColorFieldBackgroundPainter {
     Arc::new(move |bounds, hsv, window, _| {
         let radius = bounds.size.width.min(bounds.size.height) * 0.5;
-        fill(wide_painter(window)?.as_ref(), window, bounds, radius, selection(model, hsv)?)
+        fill(wide_painter(window)?.as_ref(), window, bounds, radius, selection(model, hsv)?, 1.)
     })
 }
 
@@ -112,7 +113,7 @@ pub(super) fn vector(model: Model, samples_per_axis: usize) -> ColorFieldBackgro
                 }
                 let left = x(col);
                 let cell = Bounds::new(point(left, top), size(x(col + 1) - left, bottom - top));
-                fill(painter.as_ref(), window, cell, px(0.), samples.background(uv, width)?)?;
+                fill(painter.as_ref(), window, cell, px(0.), samples.background(uv, width)?, 1.)?;
             }
         }
         Ok(())

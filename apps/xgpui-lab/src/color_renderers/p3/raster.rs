@@ -17,7 +17,7 @@ use gpui_windows::custom_draw::{Dx11CustomContext as Host, Dx11CustomOutput as O
 #[cfg(target_os = "linux")]
 use gpui_wgpu::custom_draw::{WgpuCustomContext as Host, WgpuCustomOutput as Output};
 
-struct Texture {
+pub(in super::super) struct Texture {
     data: ImageTextureData,
     wide: bool,
     output: Mutex<Option<Output>>,
@@ -75,15 +75,6 @@ struct Key {
 }
 
 impl Key {
-    fn parameter(model: Model, hsv: Hsv) -> f32 {
-        match model {
-            Model::HueValue => hsv.s,
-            Model::SaturationValue | Model::Triangle => hsv.h,
-            Model::HueSaturation | Model::HsvWheel | Model::HslWheel | Model::Oklch => hsv.v,
-            Model::Hsl | Model::WhiteMix | Model::Gamma => 0.,
-        }
-    }
-
     fn render(self, model: Model, hsv: Hsv) -> Result<Texture> {
         let Self { width, height, logical_width, wide, .. } = self;
         let bytes = rgba16f_payload_bytes(width, height)?;
@@ -112,6 +103,12 @@ impl Key {
                 }
             }
         }
+        Texture::from_pixels(width, height, pixels, wide)
+    }
+}
+
+impl Texture {
+    pub(in super::super) fn from_pixels(width: u32, height: u32, pixels: Vec<[f32; 4]>, wide: bool) -> Result<Self> {
         let primaries = ImagePrimaries::DisplayP3;
         let data = pixels_rgba16f_data(
             width,
@@ -134,7 +131,7 @@ pub(in super::super) fn raster(model: Model) -> ColorFieldBackgroundPainter {
             width: (logical_width * scale).round().max(1.) as u32,
             height: (bounds.size.height.as_f32() * scale).round().max(1.) as u32,
             logical_width,
-            fixed: Key::parameter(model, hsv),
+            fixed: model.fixed_channel(hsv),
             wide: window.color_status().effective() == WindowColorMode::WideGamutSdr,
         };
         let mut cache = cache.lock().unwrap_or_else(|err| err.into_inner());
@@ -158,12 +155,12 @@ mod tests {
     fn cache_tracks_fixed_channels_only_and_keeps_p3_primaries() -> Result<()> {
         for model in Model::ALL {
             let mut hsv = model.initial();
-            let fixed = Key::parameter(model, hsv);
+            let fixed = model.fixed_channel(hsv);
             model.sdk().apply_uv(&mut hsv, (0.38, 0.53));
-            assert_eq!(Key::parameter(model, hsv), fixed, "{model:?} thumb");
+            assert_eq!(model.fixed_channel(hsv), fixed, "{model:?} thumb");
             if model.presets().is_some() || model == Model::Oklch {
                 let changed = model.with_fixed(hsv, 0);
-                assert_ne!(Key::parameter(model, changed), fixed, "{model:?} fixed channel");
+                assert_ne!(model.fixed_channel(changed), fixed, "{model:?} fixed channel");
             }
         }
         let hsv = Model::HueValue.initial();
@@ -195,7 +192,7 @@ mod tests {
                 width: side as u32,
                 height: side as u32,
                 logical_width: side as f32,
-                fixed: Key::parameter(model, hsv),
+                fixed: model.fixed_channel(hsv),
                 wide: true,
             };
             let texture = Arc::new(key.render(model, hsv)?);

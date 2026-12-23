@@ -6,7 +6,10 @@ struct Parameters {
     value: f32,
     space: f32,
     preview: f32,
-    thumb_uv: vec2<f32>,
+    thumb_uv: vec2<f32>, // separate P3 fill
+    thumb: vec4<f32>, // combined UV, radius, reserved
+    edge: vec4<f32>,
+    outline: vec4<f32>,
 }
 
 fn spectrum(turn: f32) -> vec3<f32> {
@@ -14,7 +17,7 @@ fn spectrum(turn: f32) -> vec3<f32> {
     return clamp(wave - 1.0, vec3(0.0), vec3(1.0));
 }
 
-fn field_color(input: ShaderInput, p: Parameters, uv: vec2<f32>) -> vec4<f32> {
+fn field_color(input: ShaderInput, p: Parameters, uv: vec2<f32>, is_fill: bool) -> vec4<f32> {
     let size = max(input.size, vec2(1.0));
     let space = u32(p.space);
     let model = u32(p.model);
@@ -35,7 +38,7 @@ fn field_color(input: ShaderInput, p: Parameters, uv: vec2<f32>) -> vec4<f32> {
         case 2u: { return vec4(p.value * mix(white, spectrum(uv.x), v), 1.0); }
         case 3u: {
             // The SDK reserves six logical pixels for the white and black endpoints.
-            if p.thumb_uv.x < 0.0 && input.position.x >= size.x - 6.0 {
+            if !is_fill && input.position.x >= size.x - 6.0 {
                 return vec4(select(vec3(0.0), white, uv.y < 0.5), 1.0);
             }
             return vec4(mix(white, spectrum(uv.x), min(2.0 * uv.y, 1.0)) * min(2.0 * v, 1.0), 1.0);
@@ -66,22 +69,49 @@ fn field_color(input: ShaderInput, p: Parameters, uv: vec2<f32>) -> vec4<f32> {
     return vec4(rgb, alpha);
 }
 
-fn shade(input: ShaderInput, p: Parameters) -> vec4<f32> {
-    let thumb = p.thumb_uv.x >= 0.0;
-    let uv = select(input.position / max(input.size, vec2(1.0)), p.thumb_uv, thumb);
-    let color = field_color(input, p, clamp(uv, vec2(0.0), vec2(1.0)));
+fn output_color(color: vec4<f32>, p: Parameters) -> vec4<f32> {
     if p.space == 0.0 { return color; }
-
-    var alpha = color.a;
-    if thumb {
-        let radius = min(input.size.x, input.size.y) * 0.5;
-        let inset = radius - length(input.position - input.size * 0.5);
-        alpha = clamp(0.5 + inset * input.scale_factor, 0.0, 1.0);
-    }
     let linear = gamut_decode(color.rgb, 1u);
     if p.preview > 0.5 {
         let srgb = clamp(gamut_convert(linear, 1u, 0u), vec3(0.0), vec3(1.0));
-        return vec4(gamut_encode(srgb, 0u), alpha);
+        return vec4(gamut_encode(srgb, 0u), color.a);
     }
-    return vec4(linear, alpha);
+    return vec4(linear, color.a);
+}
+
+fn shade(input: ShaderInput, p: Parameters) -> vec4<f32> {
+    if p.thumb_uv.x >= 0.0 {
+        let rgb = field_color(input, p, p.thumb_uv, true).rgb;
+        let radius = min(input.size.x, input.size.y) * 0.5;
+        let inset = radius - length(input.position - input.size * 0.5);
+        let alpha = clamp(0.5 + inset * input.scale_factor, 0.0, 1.0);
+        return output_color(vec4(rgb, alpha), p);
+    }
+    let uv = clamp(input.position / max(input.size, vec2(1.0)), vec2(0.0), vec2(1.0));
+    var base = output_color(field_color(input, p, uv, false), p);
+    let radius = p.thumb.z;
+    if radius > 0.0 {
+        let wide = p.space == 1.0 && p.preview == 0.0;
+        let sides = min(input.position, input.size - input.position);
+        var inset = min(sides.x, sides.y);
+        if p.model >= 5.0 {
+            inset = input.size.x * 0.5 - length(input.position - input.size * 0.5);
+        } else if p.model == 4.0 {
+            let slope = input.size.x / (2.0 * input.size.y);
+            let side = input.position.y * slope - abs(input.position.x - input.size.x * 0.5);
+            inset = min(side / length(vec2(1.0, slope)), input.size.y - input.position.y);
+        }
+        let border = clamp(0.5 + (p.edge.w - inset) * input.scale_factor, 0.0, 1.0);
+        if border > 0.0 && p.edge.w > 0.0 {
+            base = vec4(mix(base.rgb, stroke_output(p.edge, wide).rgb, border), base.a);
+        }
+        // InsideField maps the selection into the box inset by one thumb radius.
+        let center = input.size * 0.5 + (p.thumb.xy - 0.5) * max(input.size - 2.0 * radius, vec2(0.0));
+        let delta = input.position - center;
+        if length(delta) < radius + 4.0 {
+            let fill = output_color(field_color(input, p, p.thumb.xy, true), p);
+            return with_thumb(base, delta, radius, stroke_output(p.outline, wide), fill.rgb, input.scale_factor);
+        }
+    }
+    return base;
 }
