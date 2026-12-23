@@ -443,8 +443,8 @@ impl GradientBuilder {
                 ),
                 BuilderTab::Mesh => rasterize_mesh_gradient_preview(
                     preview_size,
-                    &encode_points(&self.render_points(), OutputSpace::Srgb),
-                    encode(self.render_background(), OutputSpace::Srgb),
+                    &encode_points(&self.render_points(), self.raster_output()),
+                    encode(self.render_background(), self.raster_output()),
                     self.mesh_guides(),
                 ),
             };
@@ -540,10 +540,9 @@ impl GradientBuilder {
         .detach();
     }
 
-    /// Output of the CPU raster preview: Display P3 only when the Freeform P3
-    /// path re-presents that image as P3; otherwise the sRGB GPUI image.
+    /// Encode the CPU preview for the same output as its presentation surface.
     pub(super) fn raster_output(&self) -> OutputSpace {
-        OutputSpace::wide(self.freeform_p3_active())
+        OutputSpace::wide(self.freeform_p3_active() || self.mesh_p3_active())
     }
 
     pub(super) fn freeform_p3_active(&self) -> bool {
@@ -554,7 +553,7 @@ impl GradientBuilder {
     }
 
     pub(super) fn mesh_p3_active(&self) -> bool {
-        self.selected_tab == BuilderTab::Mesh && self.mesh_p3 && cfg!(target_os = "macos") && self.wide_output_available
+        self.selected_tab == BuilderTab::Mesh && self.mesh_p3 && MeshOutput::SUPPORTED && self.wide_output_available
     }
 
     pub(super) fn gradient_p3_active(&self) -> bool {
@@ -584,7 +583,7 @@ impl GradientBuilder {
     pub(super) fn renderer_note(&self) -> Option<&'static str> {
         match self.selected_tab {
             BuilderTab::Gradients if self.gradient_p3_active() => Some("Native P3 shader"),
-            BuilderTab::Mesh if self.mesh_p3_active() => Some("Native P3 mesh shader"),
+            BuilderTab::Mesh if self.mesh_shader_enabled && self.mesh_p3_active() => Some("Native P3 mesh shader"),
             BuilderTab::Mesh if self.mesh_shader_enabled => {
                 Some("Native Hermite mesh · opaque colors · interpolation differs from CPU Coons")
             }

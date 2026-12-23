@@ -9,9 +9,7 @@ type Guides = (Vec<PaintPoint>, Size<Pixels>, Option<Arc<RenderImage>>);
 #[derive(Default)]
 pub(super) struct Cache {
     paint: Option<Arc<MeshGradient>>,
-    #[cfg(target_os = "macos")]
     wide: Option<(Arc<MeshGradient>, Arc<dyn gpui::CustomContent>)>,
-    #[cfg(target_os = "macos")]
     output: MeshOutput,
     guides: Option<Guides>,
     /// The Hermite brush for a grid and grain strength; editing points specializes a new program.
@@ -42,18 +40,14 @@ impl Cache {
             Ok(paint) => paint,
             Err(error) => return div().p_3().child(error.to_string()).into_any_element(),
         };
-        let content: Arc<dyn gpui::CustomContent> = paint.clone();
-        #[cfg(target_os = "macos")]
         let content: Arc<dyn gpui::CustomContent> = if wide {
             if self.wide.as_ref().is_none_or(|(old, _)| !Arc::ptr_eq(old, &paint)) {
-                self.wide = Some((paint.clone(), self.output.present(paint.clone(), OutputSpace::DisplayP3)));
+                self.wide = Some((paint.clone(), self.output.present(paint, OutputSpace::DisplayP3)));
             }
             self.wide.as_ref().unwrap().1.clone()
         } else {
-            content
+            paint
         };
-        #[cfg(not(target_os = "macos"))]
-        let _ = wide;
         let guide_image = self.guide_image(points, extent, guides);
         div()
             .size_full()
@@ -150,6 +144,12 @@ mod tests {
         let first = cache.paint.as_ref().unwrap().clone();
         let _ = cache.element(&points, extent, gpui::white(), false, false);
         assert!(Arc::ptr_eq(&first, cache.paint.as_ref().unwrap()));
+        if MeshOutput::SUPPORTED {
+            let _ = cache.element(&points, extent, gpui::white(), false, true);
+            let wide = cache.wide.as_ref().unwrap().1.clone();
+            let _ = cache.element(&points, extent, gpui::white(), true, true);
+            assert!(Arc::ptr_eq(&wide, &cache.wide.as_ref().unwrap().1));
+        }
         let mut changed = points;
         changed[0].u += 0.01;
         let _ = cache.element(&changed, extent, gpui::white(), false, false);

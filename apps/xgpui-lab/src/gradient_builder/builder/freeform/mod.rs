@@ -5,13 +5,13 @@
 //! | State | `GradientBuilder::{points, point_ids, background}` (shared with Mesh, swapped on tab change), `point_spreads`, `point_transforms`, `freeform_*` fields in `builder.rs` |
 //! | Default points, add/remove/shuffle, spread animation | [`actions`] |
 //! | Point list + per-point settings in the inspector | `builder/mesh_stops.rs` (shared with Mesh) |
-//! | Inspector sections (renderer, mixing, P3) | `builder/freeform_page.rs` |
+//! | Inspector and P3 switch | `builder/freeform_page.rs` |
 //! | On-canvas rotate/stretch handle | [`handles`] |
 //! | Point dragging on the canvas | `builder/actions.rs` (shared with Mesh) |
 //! | Surface selection | [`GradientBuilder::freeform_surface`] (called from `builder/view.rs`) |
 //! | CPU raster + field model | `paint/freeform.rs` (`rasterize_freeform_preview`, `build_color_field`) |
 //! | GPU field (wgpu interop / native Metal) | [`gpu_field`] → `color_field/` |
-//! | P3 presentation of the CPU raster | [`p3`] |
+//! | P3 presentation of the CPU raster | `builder/raster_p3.rs` |
 //!
 //! Colors stay source `ColorValue`s until `gradient_builder/encode.rs` encodes
 //! them for the active output (sRGB, or Display P3 when the P3 path is on).
@@ -24,7 +24,6 @@ pub(super) mod gpu_field;
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 mod interop;
 pub(super) mod handles;
-pub(super) mod p3;
 
 pub(super) use actions::{animated_spread, default_points};
 
@@ -36,7 +35,7 @@ impl GradientBuilder {
         if self.freeform_renderer.is_gpu() {
             Some(self.freeform_gpu_surface(freeform_p3_active, cx))
         } else if freeform_p3_active {
-            self.cached_preview_image().map(|image| self.freeform_p3_cache.element(image))
+            self.cached_preview_image().map(|image| self.raster_p3_cache.element(image))
         } else {
             None
         }

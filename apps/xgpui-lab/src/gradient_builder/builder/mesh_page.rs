@@ -25,7 +25,7 @@ pub(super) enum MeshEngine {
     ShaderPaint,
     /// xgpui-shader's Hermite mesh brush: one main pass, up to 3 × 3, optional grain.
     ShaderBrush,
-    /// `MeshGradient` presented as Display P3 (macOS, wide output).
+    /// `MeshGradient` presented as Display P3 on a wide output.
     ShaderP3,
 }
 
@@ -74,7 +74,7 @@ impl Feature {
 
 /// How a renderer handles a feature, from the code: the shader grids take opaque colors
 /// only, `Brush::from_mesh_grid` takes 2..=3 rows and columns and rejects folds and strong
-/// bends (it gets full-length tangents, see `brush_mesh_grid`), and the P3 path is macOS only.
+/// bends (it gets full-length tangents, see `brush_mesh_grid`).
 fn support(engine: MeshEngine, feature: Feature, wide_available: bool) -> (&'static str, bool) {
     use Feature::*;
     use MeshEngine::*;
@@ -83,14 +83,13 @@ fn support(engine: MeshEngine, feature: Feature, wide_available: bool) -> (&'sta
         (Cpu, Folds) => ("draws them", true),
         (Cpu, Transparent) => ("yes", true),
         (Cpu, Grain) => ("no", false),
-        (Cpu, WideOutput) => ("no, 8-bit sRGB", false),
         (ShaderPaint | ShaderP3, SmallGrid | LargeGrid) => ("Hermite mesh", true),
         (ShaderPaint | ShaderP3, Folds) => ("draws them", true),
         (ShaderPaint | ShaderP3 | ShaderBrush, Transparent) => ("opaque only", false),
         (ShaderPaint | ShaderP3, Grain) => ("no", false),
         (ShaderPaint | ShaderBrush, WideOutput) => ("no", false),
-        (ShaderP3, WideOutput) if cfg!(target_os = "macos") && wide_available => ("macOS", true),
-        (ShaderP3, WideOutput) => ("not on this display", false),
+        (Cpu | ShaderP3, WideOutput) if MeshOutput::SUPPORTED && wide_available => ("yes", true),
+        (Cpu | ShaderP3, WideOutput) => ("not on this display", false),
         (ShaderBrush, SmallGrid) => ("Hermite, one pass", true),
         (ShaderBrush, LargeGrid) => ("up to 3 × 3", false),
         (ShaderBrush, Folds) => ("rejects them", false),
@@ -194,9 +193,31 @@ impl MeshPage {
 }
 
 impl GradientBuilder {
-    /// Draw the mesh with `engine`, through the hidden mesh renderer selector and P3 switch.
+    /// Keep the Coons raster on the CPU. Shader paint has separate sRGB and P3 entries.
+    pub(super) fn set_mesh_p3(&mut self, on: bool, cx: &mut Context<Self>) {
+        match self.mesh_page.engine {
+            MeshEngine::Cpu => {
+                self.mesh_p3 = on;
+                let _ = self.ensure_preview_image_cache(self.preview_size, cx);
+                cx.notify();
+            }
+            MeshEngine::ShaderPaint | MeshEngine::ShaderP3 => {
+                let engine = if on {
+                    MeshEngine::ShaderP3
+                } else {
+                    MeshEngine::ShaderPaint
+                };
+                self.set_mesh_engine(engine, cx);
+            }
+            MeshEngine::ShaderBrush => {}
+        }
+    }
+
     pub(super) fn set_mesh_engine(&mut self, engine: MeshEngine, cx: &mut Context<Self>) {
         self.mesh_page.engine = engine;
+        self.mesh_page.renderer.selector.update(cx, |selector, cx| {
+            selector.set_selected_id(engine.index().to_string(), cx);
+        });
         self.mesh_page.brush_fallback = None;
         self.mesh_page
             .compare_switch
@@ -208,7 +229,10 @@ impl GradientBuilder {
         });
         let p3 = engine == MeshEngine::ShaderP3;
         self.mesh_p3 = p3;
-        self.mesh_p3_switch.update(cx, |switch, cx| switch.set_data(p3, cx));
+        self.mesh_p3_switch.update(cx, |switch, cx| {
+            switch.set_enabled(MeshOutput::SUPPORTED && engine != MeshEngine::ShaderBrush, cx);
+            switch.set_data(p3, cx);
+        });
         self.render_task = None;
         let _ = self.ensure_preview_image_cache(self.preview_size, cx);
         cx.notify();
@@ -311,6 +335,7 @@ impl GradientBuilder {
         let page = &self.mesh_page;
         let actions = control_row()
             .gap_2()
+            .child(div().debug_selector(|| "mesh-p3-switch".into()).child(self.mesh_p3_switch.clone()))
             .child(self.mesh_reset_button.clone())
             .child(self.mesh_palette_animate_button.clone())
             .child(page.editor.preview_controls.button.clone());
@@ -376,6 +401,9 @@ impl GradientBuilder {
             .hero(Hero::full(hero))
             .caption(caption)
             .section(control_row().child(page.benchmarks.clone()));
+        if self.mesh_p3 {
+            screen = screen.notice(crate::display_output::clamp_warning(&window.color_status()));
+        }
         if let Some(reason) = &page.brush_fallback {
             screen = screen
                 .notice(Some(format!("Shader paint is drawing this mesh. Shader brush could not draw it ({reason}).")));
@@ -476,6 +504,51 @@ mod tests {
                 assert_eq!(builder.mesh_page.engine, engine);
                 assert_eq!((builder.mesh_shader_enabled, builder.mesh_p3), (shader, p3), "{engine:?}");
                 assert_eq!(builder.points, points, "switching renderer never moves points");
+            });
+        }
+    }
+
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    #[test]
+    fn mesh_p3_switch_preserves_edits_and_tracks_the_renderer() {
+        let mut app = TestAppContext::single();
+        let (view, cx) = open_mesh(&mut app, crate::theme::default_look());
+        cx.update(|w, _| w.activate_window());
+        cx.simulate_resize(size(px(1100.), px(1200.)));
+        let original = view.update(cx, |lab, _| {
+            lab.points[5].color = ColorValue::display_p3(1., 0., 0., 1.);
+            lab.points[5].u = 0.4;
+            lab.mesh_snapshot()
+        });
+        cx.run_until_parked();
+        let selector = view.update(cx, |lab, _| lab.mesh_page.renderer.clone());
+        use MeshEngine::*;
+        for (from, expected, requested) in [
+            (Cpu, Cpu, true),
+            (ShaderPaint, ShaderP3, true),
+            (ShaderP3, ShaderPaint, false),
+            (ShaderBrush, ShaderBrush, false),
+        ] {
+            cx.update(|_, cx| selector.select(from.index(), cx));
+            cx.run_until_parked();
+            click(cx, "mesh-p3-switch");
+            view.update(cx, |lab, cx| {
+                assert_eq!(lab.mesh_page.engine, expected);
+                assert_eq!(selector.selector.read(cx).selected_id().unwrap().as_str(), expected.index().to_string());
+                assert_eq!(*lab.mesh_p3_switch.read(cx).data(), requested);
+                assert_eq!(lab.mesh_p3, requested);
+                assert_eq!(
+                    lab.output_status(),
+                    if requested {
+                        "sRGB (Display P3 unavailable)"
+                    } else {
+                        "sRGB"
+                    }
+                );
+                lab.wide_output_available = true;
+                assert_eq!(lab.mesh_p3_active(), requested);
+                assert!(lab.mesh_snapshot() == original);
+                lab.wide_output_available = false;
             });
         }
     }
@@ -675,6 +748,9 @@ mod tests {
 
     #[test]
     fn mesh_matrix_records_known_renderer_limits() {
+        for engine in MeshEngine::ALL {
+            assert!(!support(engine, Feature::WideOutput, false).1);
+        }
         for (engine, feature, supported) in [
             (MeshEngine::Cpu, Feature::Transparent, true),
             (MeshEngine::ShaderPaint, Feature::Transparent, false),
@@ -682,7 +758,9 @@ mod tests {
             (MeshEngine::ShaderBrush, Feature::LargeGrid, false),
             (MeshEngine::ShaderBrush, Feature::Folds, false),
             (MeshEngine::ShaderBrush, Feature::Grain, true),
-            (MeshEngine::Cpu, Feature::WideOutput, false),
+            (MeshEngine::Cpu, Feature::WideOutput, MeshOutput::SUPPORTED),
+            (MeshEngine::ShaderP3, Feature::WideOutput, MeshOutput::SUPPORTED),
+            (MeshEngine::ShaderBrush, Feature::WideOutput, false),
         ] {
             assert_eq!(support(engine, feature, true).1, supported, "{engine:?}");
         }
@@ -690,7 +768,7 @@ mod tests {
 
     #[test]
     fn mesh_page_fits_in_both_themes_and_widths() {
-        const SLOTS: [&str; 9] = [
+        const SLOTS: [&str; 10] = [
             "gradient-mesh-crumb",
             "gradient-mesh-title",
             "gradient-mesh-hero",
@@ -698,6 +776,7 @@ mod tests {
             "gradient-mesh-section",
             "mesh-canvas",
             "mesh-saturation",
+            "mesh-p3-switch",
             "mesh-swatch-11",
             "mesh-bench",
         ];
