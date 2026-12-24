@@ -86,6 +86,12 @@ impl StyledTable {
 pub struct StyledTableTheme(StyledTable);
 
 impl StyledTableTheme {
+    /// The `table` control's `.lss` read through `binding`, so it follows a live theme.
+    pub fn new(binding: StyleBinding) -> Self {
+        Self(StyledTable::new(binding))
+    }
+
+    /// The SDK alone, in light mode.
     pub fn sdk() -> Self {
         Self(StyledTable::sdk())
     }

@@ -72,6 +72,12 @@ impl StyledAccordion {
 pub struct StyledAccordionTheme(StyledAccordion);
 
 impl StyledAccordionTheme {
+    /// The `accordion` control's `.lss` read through `binding`, so it follows a live theme.
+    pub fn new(binding: StyleBinding) -> Self {
+        Self(StyledAccordion::new(binding))
+    }
+
+    /// The SDK alone, in light mode.
     pub fn sdk() -> Self {
         Self(StyledAccordion::sdk())
     }

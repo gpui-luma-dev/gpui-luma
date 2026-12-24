@@ -113,13 +113,14 @@ mod tests {
             let style = SdkCartesianStyle::new(&look).series("a", 0).series("b", 1).resolve();
             for id in ["a", "b"] {
                 let color = style.series[&id.into()].line.unwrap().stroke.color;
-                assert!(color.s > 0.5, "chart series must stay colored over monochrome UI");
+                assert!(color.s > 0.5, "chart series must stay vivid against the UI colors");
                 assert_ne!(color, look.tokens().palette.data.accent_1);
                 assert_ne!(color, look.tokens().palette.data.accent_2);
             }
-            // Neutral: color conversion leaves float noise (~1e-7) in saturation.
-            assert!(style.axes[0].presentation.stroke.color.s < 1e-4);
-            assert!(style.grid.horizontal.unwrap().color.s < 1e-4);
+            // Chrome follows the SDK theme, whatever its colors.
+            let palette = &look.tokens().palette;
+            assert_eq!(style.axes[0].presentation.stroke.color, palette.app.muted_foreground);
+            assert_eq!(style.grid.horizontal.unwrap().color, palette.border.default);
             assert_ne!(
                 style.series[&"a".into()].line.unwrap().stroke.color,
                 style.series[&"b".into()].line.unwrap().stroke.color

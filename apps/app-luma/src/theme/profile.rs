@@ -80,10 +80,6 @@ impl Scale {
     pub(crate) fn percent(self) -> u32 {
         (self.factor() * 100.0).round() as u32
     }
-
-    pub(crate) fn index(self) -> usize {
-        Self::ALL.iter().position(|scale| *scale == self).unwrap_or(1)
-    }
 }
 
 /// Round to half a pixel so scaled sizes stay crisp.

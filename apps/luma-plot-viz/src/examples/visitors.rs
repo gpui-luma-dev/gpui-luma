@@ -46,7 +46,7 @@ impl VisitorsExample {
                 )
                 .selected_id("90")
                 .template(std::sync::Arc::new(selector::ThemedSelectorTemplate::new(
-                    std::sync::Arc::new(look.clone()),
+                    look.selector_theme(),
                     selector_list::default_selector_items_template(),
                 )))
                 .spawn(cx);

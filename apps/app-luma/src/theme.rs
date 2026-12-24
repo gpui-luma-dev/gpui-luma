@@ -145,7 +145,7 @@ impl xgpui_luma::controls::scrollbar::ScrollbarTheme for ColorVizScrollbarTheme 
             )
             .hsla();
         let root = PartId::ROOT;
-        xgpui_luma::style::StyleBinding::sdk("scrollbar").overrides(
+        self.0.sdk().binding("scrollbar").overrides(
             Overrides::new().set(root, Prop::new("background"), lss_color(gpui::transparent_black())).set(
                 root,
                 Prop::new("thumb"),

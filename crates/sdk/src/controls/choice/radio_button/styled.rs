@@ -76,3 +76,24 @@ pub fn default_template() -> std::sync::Arc<dyn ButtonTemplate<RadioButtonData>>
         std::sync::OnceLock::new();
     TEMPLATE.get_or_init(|| std::sync::Arc::new(StyledRadioButtonTemplate::sdk())).clone()
 }
+
+#[cfg(test)]
+mod dot_tests {
+    use crate::style::lss::PartId;
+    use crate::style::{PartRead, dark_theme, default_theme};
+
+    /// A selected radio is only recognizable if its dot stands out from the circle it sits in.
+    #[test]
+    fn the_selected_dot_differs_from_its_circle_in_both_modes() {
+        for (mode, theme) in [("light", default_theme()), ("dark", dark_theme())] {
+            for states in
+                [&["selected"][..], &["selected", "hover"], &["selected", "pressed"], &["selected", "disabled"]]
+            {
+                let resolved = theme.resolve(&theme.key_named("radio", &[], states).unwrap());
+                let circle = resolved.part(PartId::new("indicator")).color("background");
+                let dot = resolved.part(PartId::new("dot")).color("foreground");
+                assert_ne!(dot, circle, "{mode} {states:?}");
+            }
+        }
+    }
+}

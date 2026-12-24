@@ -9,7 +9,7 @@ use std::sync::Arc;
 use gpui::{Styled, px};
 use xgpui_luma::controls::frame::FrameBuilder;
 use xgpui_luma::style::lss::{Overrides, PartId, Prop};
-use xgpui_luma::style::{StyleBinding, lss_color};
+use xgpui_luma::style::lss_color;
 use xgpui_luma::theme::{LumaChrome, LumaTextStyle, LumaTypography};
 mod live;
 pub(crate) use live::AppTheme;
@@ -36,7 +36,8 @@ pub(crate) fn scroll_surface(look: &AppTheme) -> FrameBuilder {
     let look = look.clone();
     FrameBuilder::new("plot-viz-scroll-surface").style_source(move |_| {
         let background = lss_color(look.tokens().palette.app.background);
-        StyleBinding::sdk("frame").overrides(Overrides::new().set(PartId::ROOT, Prop::new("background"), background))
+        look.binding("frame")
+            .overrides(Overrides::new().set(PartId::ROOT, Prop::new("background"), background))
     })
 }
 
@@ -45,7 +46,7 @@ pub(crate) fn panel_frame(look: &AppTheme, id: &'static str) -> FrameBuilder {
     let look = look.clone();
     FrameBuilder::new(id).style_source(move |_| {
         let (root, palette) = (PartId::ROOT, &look.tokens().palette);
-        StyleBinding::sdk("frame").overrides(
+        look.binding("frame").overrides(
             Overrides::new()
                 .set(root, Prop::new("background"), lss_color(palette.surface.panel.background))
                 .set(root, Prop::new("border"), lss_color(palette.border.default))

@@ -41,9 +41,7 @@ impl ScrollingPlot {
                 .step(0.1)
                 .page_step(WINDOW_SECONDS * 0.8)
                 .viewport(content.0, content.1, content.0, content.0 + WINDOW_SECONDS)
-                .template(std::sync::Arc::new(scrollbar::ThemedScrollbarTemplate::new(std::sync::Arc::new(
-                    look.clone(),
-                ))))
+                .template(std::sync::Arc::new(scrollbar::ThemedScrollbarTemplate::new(look.scrollbar_theme())))
                 .spawn(cx);
             scrollbar.clone().on_event(cx, |this, event: &ScrollbarEvent, cx| {
                 if let ScrollbarEvent::ValueChanged { value } = event {
