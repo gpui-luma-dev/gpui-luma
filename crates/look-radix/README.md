@@ -18,7 +18,7 @@ Provides palette scales, semantic token resolution, custom color generation, lig
 ```sh
 cargo add gpui-luma
 cargo add gpui-luma-look-radix
-cargo add gpui-unofficial --rename gpui
+cargo add gpui-unofficial@=2.3.0 --rename gpui
 ```
 
 The package is named `gpui-luma-look-radix`; Rust imports use `gpui_luma_look_radix`.

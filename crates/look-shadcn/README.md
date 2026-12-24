@@ -17,7 +17,7 @@ Provides token resolution, CSS stylesheet ingestion, shadow ladders, light/dark 
 ```sh
 cargo add gpui-luma
 cargo add gpui-luma-look-shadcn
-cargo add gpui-unofficial --rename gpui
+cargo add gpui-unofficial@=2.3.0 --rename gpui
 ```
 
 The package is named `gpui-luma-look-shadcn`; Rust imports use `gpui_luma_look_shadcn`.
