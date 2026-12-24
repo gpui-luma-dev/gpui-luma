@@ -443,6 +443,10 @@ impl<D: Clone + 'static> ButtonBuilder<D> {
         self
     }
 
+    /// Change the rendered root, for example to add handlers or a test selector.
+    ///
+    /// The root only wraps the button's face. Sizing the root does not resize the face, which then
+    /// overflows it and sits off center; use the template's `height` for that.
     pub fn with_template_modifier<F>(mut self, modifier: F) -> Self
     where
         F: Fn(gpui::Stateful<gpui::Div>, &ButtonRenderModel<D>) -> gpui::Stateful<gpui::Div> + Send + Sync + 'static,

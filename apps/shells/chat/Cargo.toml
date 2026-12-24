@@ -16,6 +16,7 @@ luma-shell-common = { path = "../common" }
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
+xgpui-luma = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

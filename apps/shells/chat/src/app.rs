@@ -161,7 +161,8 @@ fn title_button(
                 .debug_selector(|| format!("{}-icon", face.id))
                 .child(xgpui_luma::infra::icon::lucide_icon(icon(), face.foreground(), TITLE_ICON_SIZE))
         })
-        .with_template_modifier(move |root, _| root.debug_selector(move || id.into()).size(TITLE_BUTTON_SIZE))
+        .face_height(TITLE_BUTTON_SIZE.as_f32())
+        .with_template_modifier(move |root, _| root.debug_selector(move || id.into()))
 }
 
 impl Render for ChatShell {

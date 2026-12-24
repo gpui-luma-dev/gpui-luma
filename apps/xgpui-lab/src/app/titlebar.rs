@@ -131,7 +131,8 @@ fn toolbar_button(id: &'static str, look: &Look) -> xgpui_luma_look_radix::Butto
         .content_only()
         .compact()
         .size(xgpui_luma_look_radix::ButtonSize::Two)
-        .with_template_modifier(move |root, _| root.debug_selector(move || id.into()).size(px(28.)))
+        .face_height(28.)
+        .with_template_modifier(move |root, _| root.debug_selector(move || id.into()))
 }
 
 pub(super) struct Toolbar {

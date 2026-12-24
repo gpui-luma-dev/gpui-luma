@@ -18,6 +18,7 @@ pub struct Button<D = ()> {
     size: ShadcnSize,
     radius: Option<ButtonRadiusPreset>,
     icon: Option<ControlIcon>,
+    face_height: Option<f32>,
     role: ButtonFamilyRole,
     round: bool,
     enabled: bool,
@@ -39,6 +40,7 @@ impl Button<()> {
             size: ShadcnSize::Md,
             radius: None,
             icon: None,
+            face_height: None,
             role: ButtonFamilyRole::Text,
             round: false,
             enabled: true,
@@ -70,6 +72,7 @@ impl Button<()> {
             size: self.size,
             radius: self.radius,
             icon: self.icon,
+            face_height: self.face_height,
             role: self.role,
             round: self.round,
             enabled: self.enabled,
@@ -206,6 +209,17 @@ impl<D: Clone + 'static> Button<D> {
         self.with_icon(icon)
     }
 
+    /// Override the face's height in logical pixels; an icon button's width follows it.
+    ///
+    /// The root wraps the face, so the button stays centered in a row. Non-finite and negative
+    /// values are ignored.
+    pub fn face_height(mut self, height: f32) -> Self {
+        if height.is_finite() && height >= 0.0 {
+            self.face_height = Some(height);
+        }
+        self
+    }
+
     pub fn role(mut self, role: ButtonFamilyRole) -> Self {
         self.role = role;
         self
@@ -236,6 +250,10 @@ impl<D: Clone + 'static> Button<D> {
         self
     }
 
+    /// Change the rendered root, for example to add handlers or a test selector.
+    ///
+    /// The root only wraps the button's face. Sizing the root does not resize the face, which then
+    /// overflows it and sits off center; use [`Self::face_height`] for that.
     pub fn with_template_modifier<F>(mut self, modifier: F) -> Self
     where
         F: Fn(Stateful<Div>, &ButtonRenderModel<D>) -> Stateful<Div> + Send + Sync + 'static,
@@ -262,7 +280,12 @@ impl<D: Clone + 'static> Button<D> {
         let look = look.with_size(self.size);
         let style = self.style;
         let radius = self.radius;
-        let template = std::sync::Arc::new(template_for::<D>(&look, style, radius));
+        let mut template = template_for::<D>(&look, style, radius);
+        if let Some(height) = self.face_height {
+            use xgpui_luma::style::lss::{Overrides, PartId, Prop};
+            template = template.with_overrides(&Overrides::new().set(PartId::ROOT, Prop::<f32>::new("height"), height));
+        }
+        let template = std::sync::Arc::new(template);
         let mut builder = xgpui_luma::controls::button::Button::new(self.id)
             .typed(self.data)
             .with_callbacks(self.callbacks)
@@ -402,6 +425,33 @@ mod callback_tests {
     struct Owner {
         button: Entity<xgpui_luma::controls::button::Button<u32>>,
         log: Vec<String>,
+    }
+
+    #[test]
+    fn face_height_resizes_the_root_with_the_face() {
+        struct Row(Entity<xgpui_luma::controls::button::Button>);
+        impl gpui::Render for Row {
+            fn render(&mut self, _: &mut gpui::Window, _: &mut Context<Self>) -> impl gpui::IntoElement {
+                use gpui::{ParentElement, Styled};
+                gpui::div().flex().items_center().h(gpui::px(44.0)).child(self.0.clone())
+            }
+        }
+        let mut app = TestAppContext::single();
+        let (_, cx) = app.add_window_view(|_, cx| {
+            Row(Button::icon_button("sized", lucide_svg_static::Icon::Sun)
+                .look(&ShadcnLook::built_in())
+                .compact()
+                .face_height(22.0)
+                .with_template_modifier(|root, _| {
+                    use gpui::InteractiveElement;
+                    root.debug_selector(|| "sized-root".into())
+                })
+                .spawn(cx))
+        });
+        cx.run_until_parked();
+        let face = cx.debug_bounds("sized-face").unwrap();
+        assert_eq!(face.size, gpui::size(gpui::px(22.0), gpui::px(22.0)));
+        assert_eq!(face, cx.debug_bounds("sized-root").unwrap());
     }
 
     #[test]

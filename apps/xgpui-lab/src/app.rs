@@ -506,10 +506,11 @@ mod tests {
     fn assert_aligned(cx: &mut VisualTestContext) {
         let workspace = cx.debug_bounds("lab-workspace").unwrap();
         let toggle = cx.debug_bounds("lab-toggle-sidebar").unwrap();
-        let theme = cx.debug_bounds("lab-theme").unwrap();
         assert!(toggle.right() < workspace.left());
-        assert_eq!(toggle.center().y, theme.center().y);
-        assert!((theme.center().y - titlebar::HEIGHT / 2.).abs() <= px(0.5));
+        xgpui_luma::shell::assert_faces_centered_in_title_bar(
+            cx,
+            &["lab-toggle-sidebar-face", "lab-language-face", "lab-theme-face"],
+        );
     }
 
     #[test]

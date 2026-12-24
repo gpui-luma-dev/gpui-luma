@@ -140,7 +140,10 @@ fn icon_button(
         .look(look)
         .content_only()
         .size(ShadcnSize::Sm)
+        // The focus ring paints inside the face, so the button is exactly `BUTTON_SIZE` wide.
+        .compact()
+        .face_height(BUTTON_SIZE)
         .enabled(enabled)
-        .with_template_modifier(move |root, _| root.debug_selector(move || id.into()).size(px(BUTTON_SIZE)))
+        .with_template_modifier(move |root, _| root.debug_selector(move || id.into()))
         .spawn(cx)
 }

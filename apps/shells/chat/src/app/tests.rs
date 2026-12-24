@@ -213,3 +213,13 @@ fn title_bar_switches_modes_without_moving_pinned_panels() {
         assert_eq!(cx.debug_bounds("chat-workspace").unwrap(), bounds);
     }
 }
+
+#[test]
+fn title_bar_buttons_are_centered() {
+    let mut app = TestAppContext::single();
+    let (_view, cx) = open_shell(&mut app);
+    xgpui_luma::shell::assert_faces_centered_in_title_bar(
+        cx,
+        &["chat-toggle-face", "chat-back-face", "chat-forward-face", "chat-theme-face"],
+    );
+}
