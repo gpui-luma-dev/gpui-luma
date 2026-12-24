@@ -35,43 +35,10 @@ pub(crate) fn scroll_container(id: &'static str, look: &Look, window: &mut Windo
 
 /// Anchored editors shrink to their contents up to the available window height.
 pub(crate) fn popup_scroll(id: &'static str, look: &Look, limit: Pixels, content: Div) -> impl IntoElement + use<> {
-    PopupScroll { id, look: look.clone(), limit, content }
+    NativeScroll { id: id.into(), look: look.clone(), viewport: Viewport::Popup(content, limit) }
 }
 
-#[derive(IntoElement)]
-struct PopupScroll {
-    id: &'static str,
-    look: Look,
-    limit: Pixels,
-    content: Div,
-}
-
-impl RenderOnce for PopupScroll {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let scroll = scroll_container(self.id, &self.look, window, cx);
-        // The SDK viewport is absolutely positioned, so its host needs an explicit height.
-        let measured = window.use_keyed_state((self.id, 0usize), cx, |_, _| self.limit);
-        let height = self.limit.min(*measured.read(cx));
-        let content = div().w_full().child(self.content).on_children_prepainted(move |bounds, _, cx| {
-            if let Some(child) = bounds.first()
-                && *measured.read(cx) != child.size.height
-            {
-                let next = child.size.height;
-                let measured = measured.clone();
-                cx.defer(move |cx| {
-                    measured.update(cx, |height, cx| {
-                        *height = next;
-                        cx.notify();
-                    })
-                });
-            }
-        });
-        scroll.render(content.into_any_element()).h(height)
-    }
-}
-
-/// The SDK container scrolls vertically. Horizontal previews and virtualized
-/// lists keep their GPUI handle and use the same SDK scrollbar directly.
+/// Native viewports share the SDK scrollbar and keep content in normal layout.
 pub(crate) fn horizontal_scroll(id: SharedString, look: &Look, content: Div) -> impl IntoElement + use<> {
     NativeScroll { id, look: look.clone(), viewport: Viewport::Horizontal(content) }
 }
@@ -91,6 +58,7 @@ pub(crate) fn scrolling_list(
 
 enum Viewport {
     Horizontal(Div),
+    Popup(Div, Pixels),
     List(gpui::AnyElement, ScrollHandle),
 }
 
@@ -110,11 +78,11 @@ impl RenderOnce for NativeScroll {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let (axis, orientation) = match self.viewport {
             Viewport::Horizontal(_) => (Axis::Horizontal, ScrollbarOrientation::Horizontal),
-            Viewport::List(..) => (Axis::Vertical, ScrollbarOrientation::Vertical),
+            Viewport::Popup(..) | Viewport::List(..) => (Axis::Vertical, ScrollbarOrientation::Vertical),
         };
         let state = window.use_keyed_state(self.id.clone(), cx, |_, cx: &mut Context<NativeState>| {
             let handle = match &self.viewport {
-                Viewport::Horizontal(_) => ScrollHandle::new(),
+                Viewport::Horizontal(_) | Viewport::Popup(..) => ScrollHandle::new(),
                 Viewport::List(_, handle) => handle.clone(),
             };
             let bar = Scrollbar::new(format!("{}-scrollbar", self.id))
@@ -162,6 +130,24 @@ impl RenderOnce for NativeScroll {
                 .flex()
                 .flex_col()
                 .child(content.id(self.id).overflow_x_scroll().track_scroll(&handle).on_scroll(consume_movement)),
+            // Let the anchor see the capped intrinsic height on the first frame.
+            // Overlay the scrollbar in the editor padding so it cannot reflow the content.
+            Viewport::Popup(content, limit) => {
+                return div()
+                    .relative()
+                    .w_full()
+                    .child(
+                        div()
+                            .id(self.id)
+                            .w_full()
+                            .max_h(limit)
+                            .overflow_y_scroll()
+                            .track_scroll(&handle)
+                            .on_scroll(consume_movement)
+                            .child(content),
+                    )
+                    .when(visible, |root| root.child(div().absolute().top_0().right_0().child(bar)));
+            }
             Viewport::List(list, _) => div().size_full().flex().on_scroll(consume_movement).child(list),
         };
         root.children(visible.then_some(bar))
@@ -196,12 +182,14 @@ mod tests {
                     list,
                     &self.rows,
                 )))
-                .child(div().debug_selector(|| "short-editor".into()).child(popup_scroll(
-                    "short",
-                    &look,
-                    px(220.),
-                    div().h(px(80.)),
-                )))
+                .child(
+                    div()
+                        .on_children_prepainted(|bounds, _, _| {
+                            // Anchored pickers must already have their final height on the first frame.
+                            assert_eq!(bounds[0].size.height, px(80.));
+                        })
+                        .child(popup_scroll("short", &look, px(220.), div().h(px(80.)))),
+                )
                 .child(div().debug_selector(|| "tall-editor".into()).child(popup_scroll(
                     "tall",
                     &look,
@@ -218,7 +206,6 @@ mod tests {
         let (probe, cx) = app.add_window_view(|_, _| Probe::default());
         let wide = cx.debug_bounds("wide").unwrap();
         let list = cx.debug_bounds("list").unwrap();
-        assert_eq!(cx.debug_bounds("short-editor").unwrap().size.height, px(80.));
         let editor = cx.debug_bounds("tall-editor").unwrap();
         assert_eq!(editor.size.height, px(220.));
         cx.simulate_click(point(px(280.), wide.bottom() + px(5.)), Default::default());
