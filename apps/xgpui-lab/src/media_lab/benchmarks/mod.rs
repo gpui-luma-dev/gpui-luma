@@ -94,9 +94,13 @@ fn run_background(case: Case, output: &Path, cancel: &AtomicBool) -> Result<Valu
                 video::run(&png, cancel)?;
                 json!({"formats": ["DXGI BGRA8"], "checks": ["shared animated fixture", "RGB and alpha", "rounded corners", "linear exposure", "opacity", "content mask", "placement/resize reuse", "replacement and teardown"], "errors": []})
             }
-            #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+            #[cfg(target_os = "linux")]
             {
-                json!({"outcome": "unavailable", "description": "The generated source requires macOS Metal or Windows D3D11.", "errors": []})
+                video::run(&png, cancel)?
+            }
+            #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+            {
+                json!({"outcome": "unavailable", "description": "The generated source requires macOS Metal, Windows D3D11 or Linux Vulkan DMA-BUF.", "errors": []})
             }
         }
         _ => anyhow::bail!("visible workload requires a native window"),
@@ -366,7 +370,7 @@ impl Render for Benchmarks {
                 let mut row = div().flex().flex_col().gap_2().child(crate::language::display(format!("{} · {}", result["label"].as_str().unwrap_or("Workload"), result["outcome"].as_str().unwrap_or("unknown"))));
                 if let Some(error) = result["error"].as_str() { row = row.child(error.to_owned()); }
                 if let Some(errors) = result["errors"].as_array() { for error in errors { row = row.child(error.to_string()); } }
-                if let Some(description) = result["description"].as_str() { row = row.child(description.to_owned()); }
+                if let Some(description) = result["description"].as_str() { row = row.child(crate::language::display(description.to_owned())); }
                 if let Some(value) = result["upload_render_scene_cpu"]["p95_ms"].as_f64() { row = row.child(crate::language::display(format!("Upload render CPU p95: {value:.3} ms"))); }
                 if result.get("baseline").is_some() { row = row.child(crate::language::display(format!("Cadence p95: baseline {} ms · loading/burst {} ms · cached {} ms", result["baseline"]["p95_ms"], result.get("loading").unwrap_or(&result["burst"])["p95_ms"], result["cached"]["p95_ms"]))); }
                 if let Some(pass) = result["provisional_60hz_pass"].as_bool() { row = row.child(crate::language::display(format!("Provisional release 60 Hz criteria met: {pass}"))); }
@@ -479,8 +483,14 @@ mod tests {
         let output = tempfile::tempdir().unwrap();
         let report = record(Case::Cadence, Ok(json!({"errors": ["timed out"]})), output.path()).unwrap();
         assert_eq!(report["outcome"], "failed");
-        let report = record(Case::Video, Ok(json!({"outcome": "unavailable", "errors": []})), output.path()).unwrap();
+        let skipped = video::linux_report(Err(video_source::Unavailable("missing extension".into()).into()));
+        let report = record(Case::Video, skipped, output.path()).unwrap();
+        assert!(report["description"].as_str().unwrap().contains("missing extension"));
         assert_eq!(report["outcome"], "unavailable");
+        let mismatch = video::linux_report(Err(anyhow::anyhow!("DMA-BUF pixel mismatch")));
+        assert_eq!(record(Case::Video, mismatch, output.path()).unwrap()["outcome"], "failed");
+        let completed = video::linux_report(Ok(()));
+        assert_eq!(record(Case::Video, completed, output.path()).unwrap()["outcome"], "completed");
         assert_eq!(
             record(Case::Atlas, Err(anyhow::anyhow!("readback failed")), output.path()).unwrap()["outcome"],
             "failed"

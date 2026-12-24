@@ -2,6 +2,8 @@
 use crate::language::LabLabel as _;
 use super::*;
 use crate::screen::{Hero, LabScreen, PanelShell, ParametersPanel, Number, properties, labeled_control};
+mod overflow;
+
 struct Snapshot {
     key: (usize, u32, u32, u32),
     layout: Arc<dyn PlatformParagraphLayout>,
@@ -20,6 +22,7 @@ pub(super) struct LinePage {
     snapshot: Option<Snapshot>,
     bounds: Bounds<Pixels>,
     hit: Option<ParagraphPosition>,
+    overflow: [Option<overflow::Measurement>; 3],
 }
 impl LinePage {
     pub fn new(engine: Rc<Engine>, look: Arc<Look>, cx: &mut Context<Self>) -> Self {
@@ -87,6 +90,7 @@ impl LinePage {
             snapshot: None,
             bounds: Default::default(),
             hit: None,
+            overflow: [None; 3],
         };
         page.numbers = page
             .sliders
@@ -207,7 +211,8 @@ impl Render for LinePage {
             .lede("Explore how text wraps and how the pointer finds a character boundary.")
             .hero(Hero::full(surface)).caption(format!("{} · {:.0} px wrap · {:.0} px text", paragraph::TEXTS[self.sample].0, self.width, self.size))
             .control(labeled_control(&self.look, self.sample_choice.clone().into_element()))
-            .panels(ParametersPanel::new("Layout parameters").params(self.numbers.iter().map(|n|n.param())), details)
+            .panels(self.overflow_panel(cx), ParametersPanel::new("Layout parameters").params(self.numbers.iter().map(|n|n.param())))
+            .section_panel(details)
             .note("Move the pointer over the text to inspect cluster boundaries. Width changes reflow the retained source; editing and IME are available in Paragraphs.")
             .credits("Read-only CPU raster preview from the isolated Parley backend. Paper and caret colors are fixed inspection data.");
         for button in &self.buttons {

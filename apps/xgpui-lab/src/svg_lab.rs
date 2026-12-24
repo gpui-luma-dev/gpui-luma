@@ -856,6 +856,8 @@ mod tests {
 
 #[cfg(all(test, feature = "test-support"))]
 mod screen_tests;
+#[cfg(all(test, feature = "test-support"))]
+mod animation_checks;
 
 /// The page entity that serves an SVG page: the tabbed lab, or the benchmark suite.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]

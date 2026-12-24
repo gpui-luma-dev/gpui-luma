@@ -97,3 +97,57 @@ python3 apps/xgpui-lab/scripts/lab_snapshots.py compare target/lab-snapshots/bef
 - Keep the size and theme the same between runs. Animated pages (waves, video,
   sweeps) differ from run to run; leave them out or expect changes.
 - Each capture opens a native window, so run it on a machine where that is fine.
+
+### Zeta Mapping
+
+Zeta Mapping starts playing immediately. To compare fixed poses, run the
+[headless graph test](../src/curve_lab/tests.rs) with a native GPU backend.
+
+```bash
+cargo test --locked -p xgpui-lab --features test-support --bin xgpui-lab paused_zeta_review_frames
+```
+
+The test draws the App Lab page at 1280 × 900 and 1× scale. It pauses at
+0%, 25%, 50%, 72% and 100% with σ = 0.5, then repeats 72% with σ = 0.7.
+It checks trace visibility and compares the graph across poses, themes and
+redraws in memory. The comparison excludes the inset and controls so changes
+there cannot hide a frozen plot. Text uses a headless stub. The upstream
+[Zeta capture task](https://github.com/gpui-luma-dev/xgpui/blob/74db8f3d4b9bcd83e2b840af2ff5cb341ad2e2b0/apps/xgpui-ext-lab/curve-lab/src/review.rs)
+saves full screenshots of the upstream lab and times CPU drawing separately
+from GPU rendering and readback.
+
+Keep the [CPU baseline](https://github.com/gpui-luma-dev/xgpui/blob/74db8f3d4b9bcd83e2b840af2ff5cb341ad2e2b0/apps/xgpui-ext-lab/extensions-web/src/curve/zeta_review.rs)
+upstream. It times evaluation, Bézier fitting, arc-length measurement and
+path construction in a fixed 900 × 600 viewport. Both labs use the same
+12,289 samples, fit tolerance of 0.002 and curve stroker. The baseline skips
+App Lab's layout, camera and interactive trace trimming. App Lab's
+[model tests](../src/curve_lab/zeta.rs) check fitting accuracy and arc-length
+mapping at the same three σ values (0.1, 0.5 and 0.9).
+
+## Parley CPU frame comparisons
+
+Open **xgpui-parley → Scrolling** and select **Compare CPU frames**. This pauses
+live playback. The comparison runs on a headless Parley backend even when the
+shell uses native text. Cancel the run with **Cancel** or leave the page.
+Completed results stay in memory until the next run. **Export JSON…** saves both
+workloads to a file you choose.
+
+- **Layout cost** draws 100 labels, 40 wrapped paragraphs and 40 truncated
+  cells. Compare flat GPUI lines and Parley provider layout over 60 frames per
+  case. Cold uses new strings, warm repeats a page and reflow alternates the
+  paragraph width between 220 and 260 px.
+- **Scrolling table** compares flat lines, provider layout and explicit
+  `typeset()` elements. All three use the same 5,000 multilingual rows.
+  Each of 120 frames advances by eight rows and checks that exactly the
+  intended 24 rows are visible.
+
+Each case starts with fresh caches and discards five warm-up frames. The table
+shows nearest-rank p50, p90 and p95 CPU draw times in milliseconds. These
+exclude GPU work and display pacing. Use a release build for comparisons.
+
+These commands run each case without a display and save its report.
+
+```bash
+cargo run --release -p xgpui-lab -- --parley-benchmark layout-cost --output target/parley-layout
+cargo run --release -p xgpui-lab -- --parley-benchmark scrolling-table --output target/parley-table
+```

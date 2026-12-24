@@ -142,6 +142,7 @@ fn native_producer_pixels_replay_cache_and_failures() -> Result<()> {
 #[::core::prelude::v1::test]
 fn native_mesh_matches_cpu_and_preserves_snapshots() -> Result<()> {
     let mut renderer = gpui_platform::current_headless_renderer()?.expect("native renderer");
+    super::verify_mesh_coverage(renderer.as_mut())?;
     mesh_checks::verify_mesh(renderer.as_mut(), if cfg!(target_os = "macos") { 1 } else { 2 })
 }
 #[cfg(feature = "grid-wgpu")]

@@ -518,6 +518,7 @@ mod saturation_tests {
 enum Slot {
     Tabs,
     Spaces,
+    WhiteBalance,
     Italy,
     Flowers,
 }
@@ -526,6 +527,7 @@ impl crate::mini_app::PageSet for Slot {
     fn for_page(page: &'static str) -> Self {
         match page {
             "Color Spaces" => Self::Spaces,
+            "White Balance" => Self::WhiteBalance,
             "Italy Photo Comparison" => Self::Italy,
             "Flowers Photo Comparison" => Self::Flowers,
             _ => Self::Tabs,
@@ -538,6 +540,7 @@ impl crate::mini_app::PageSet for Slot {
         match self {
             Self::Tabs => Box::new(cx.new(|cx| ColorPage::new(look, cx))),
             Self::Spaces => Box::new(cx.new(|cx| crate::color_demos::InteractiveSpaces::new(look, cx))),
+            Self::WhiteBalance => Box::new(cx.new(|cx| crate::color_demos::WhiteBalance::new(look, cx))),
             Self::Italy => Box::new(cx.new(|cx| crate::color_demos::ItalyLab::new(look, cx))),
             Self::Flowers => Box::new(cx.new(|cx| crate::color_demos::FlowersLab::new(look, cx))),
         }
@@ -563,6 +566,7 @@ pub(crate) const APP: crate::mini_app::Definition = crate::mini_app::Definition 
         ("Interpolation", "Interpolation"),
         ("Gamut Mapping", "Gamut Mapping"),
         ("CPU Gradients", "CPU Gradients"),
+        ("White Balance", "White Balance"),
         ("Italy Photo Comparison", "Italy Photo Comparison"),
         ("Flowers Photo Comparison", "Flowers Photo Comparison"),
     ],

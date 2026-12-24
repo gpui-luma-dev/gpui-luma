@@ -1,4 +1,5 @@
 //! A virtualized list using ordinary GPUI text layout and atlas rendering.
+mod comparison;
 use crate::language::LabLabel as _;
 use gpui::{
     Context, Font, FontWeight, FrameDurationSnapshot, Render, ScrollStrategy, SharedString, StyledText, TextRun,
@@ -72,7 +73,7 @@ pub fn measure(text: Arc<TextSystem>, lines: &[SharedString], base: &Font) -> an
 
 pub struct ScrollLab {
     look: Arc<xgpui_luma_look_radix::Look>,
-    pub(super) embedded: bool,
+    comparison: Option<comparison::Comparison>,
     pub(super) lab_actions: Vec<gpui::Entity<xgpui_luma::controls::button::Button>>,
     pub(super) lab_report: Option<String>,
     controls: Vec<gpui::Entity<xgpui_luma::controls::button::Button>>,
@@ -127,7 +128,14 @@ impl ScrollLab {
             .collect();
     }
 
+    pub(super) fn embed(&mut self, cx: &mut Context<Self>) {
+        self.comparison = Some(comparison::Comparison::new(&self.look, cx));
+    }
+
     pub fn suspend(&mut self) {
+        if let Some(comparison) = &self.comparison {
+            comparison.cancel();
+        }
         self.running = false;
         self.pending_start = false;
     }
@@ -136,7 +144,7 @@ impl ScrollLab {
         let initial_rss = rss();
         Self {
             look: crate::theme::default_look(),
-            embedded: false,
+            comparison: None,
             lab_actions: vec![],
             lab_report: None,
             controls: vec![],
@@ -276,7 +284,7 @@ impl Render for ScrollLab {
                         this.seen[i] = true;
                         let text = this.lines[i].clone();
                         let mut text_runs = runs(&text, &font);
-                        if this.embedded {
+                        if this.comparison.is_some() {
                             text_runs[0].color = this.look.chrome().body_text;
                         }
                         div()
@@ -298,12 +306,25 @@ impl Render for ScrollLab {
             list,
             &self.scroll,
         ));
-        if self.embedded {
+        if let Some(comparison) = &self.comparison {
             use crate::screen::{LabScreen, Hero, PanelShell, properties, text, TextRole};
-            let mut page = LabScreen::new("parley-scroll", self.look.clone()).crumb("xgpui-parley", "Scrolling").title("Scrolling")
+            let mut page = LabScreen::new("parley-scroll", self.look.clone())
+                .crumb("xgpui-parley", "Scrolling")
+                .title("Scrolling")
                 .lede("Explore a long text list that builds only the rows in view.")
                 .hero(Hero::full(div().h(px(480.)).w_full().flex().flex_col().overflow_hidden().child(list)))
-                .caption(format!("{} · {} lines · {:.0} px · weight {:.0} · {}", self.name, self.lines.len(), self.size, self.weight, if self.running {"Running"} else {"Paused"}))
+                .caption(format!(
+                    "{} · {} lines · {:.0} px · weight {:.0} · {}",
+                    self.name,
+                    self.lines.len(),
+                    self.size,
+                    self.weight,
+                    if self.running { "Running" } else { "Paused" }
+                ));
+            for control in &self.controls {
+                page = page.control(control.clone());
+            }
+            page = comparison.screen(page, &self.look)
                 .section_panel(PanelShell::new("Scrolling / live").child(properties(&self.look, [
                     ("Run",format!("{} / {}",self.frame,self.limit)),
                     ("Distinct rows", self.seen.iter().filter(|v|**v).count().to_string()),
@@ -312,9 +333,6 @@ impl Render for ScrollLab {
                 ])))
                 .note("Scroll manually or run the original 600-frame sequence through four font styles. Leaving this page cancels playback.")
                 .credits("Draw measures the full CPU view; submission intervals include pacing. GPU memory, GPU time and confirmed displayed FPS are not measured. RSS covers the whole process.");
-            for control in &self.controls {
-                page = page.control(control.clone());
-            }
             for action in &self.lab_actions {
                 page = page.action(action.clone());
             }
