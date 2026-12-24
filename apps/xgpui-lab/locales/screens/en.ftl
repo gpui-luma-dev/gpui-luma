@@ -2279,3 +2279,22 @@ lab-linear-silk = Silk
 lab-linear-ember = Ember
 lab-linear-blacklight = Blacklight
 lab-linear-rotate = Drag across the canvas to set the angle. Move stops on the bar or click a swatch to edit its color.
+
+# Shader · Continuous Corners
+lab-continuous-corners = Continuous Corners
+lab-corners-lede = Adjust smoothing to see how a straight edge meets a rounded corner. At zero, both cards match.
+lab-corners-circular = Circular
+lab-corners-reference = Outline and curvature
+lab-corners-mixed = Mixed radii
+lab-corners-radius = Radius (px)
+lab-corners-border = Border (px)
+lab-corners-caption = The amber outline follows the CPU reference. Longer ticks indicate greater curvature.
+lab-corners-reach = Edge reach
+lab-corners-effective = Effective smoothing
+lab-corners-limit = Half-edge limit
+lab-corners-samples = Surface samples
+lab-corners-solid = Solid fill
+lab-corners-unequal = Unequal borders
+lab-corners-photo = Masked photo
+lab-corners-note = The samples use 55% of the radius. Backdrop blur always uses circular corners, even at full smoothing.
+lab-corners-credit = Adapted from xgpui paint-lab. The outline uses xgpui-curve and the surfaces use xgpui-shader.
