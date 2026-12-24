@@ -37,7 +37,7 @@ fn chart(data: Dataset, look: &AppTheme) -> PieChartBuilder {
         .slice_tooltip(move |slice| {
             xgpui_luma::controls::tooltip::Tooltip::new(format!("{} · {}", slice.label, slice.series))
                 .shortcut(format!("{} visitors · {:.1}%", slice.sample.y, slice.fraction * 100.0))
-                .theme(std::sync::Arc::new(tooltip_look.clone()))
+                .theme(tooltip_look.tooltip_theme())
                 .delay(Duration::from_millis(250))
         })
         .tooltip_motion(Duration::from_millis(250))
@@ -156,7 +156,7 @@ impl Interactive {
                 )
                 .selected_id("0")
                 .template(std::sync::Arc::new(selector::ThemedSelectorTemplate::new(
-                    std::sync::Arc::new(look.clone()),
+                    look.selector_theme(),
                     selector_list::default_selector_items_template(),
                 )))
                 .spawn(cx);

@@ -91,7 +91,7 @@ impl Render for RadarGallery {
             }).spoke_tooltip(move |spoke| {
                 xgpui_luma::controls::tooltip::Tooltip::new(spoke.category.clone())
                     .shortcut(spoke.points.iter().map(|point| format!("{}: {}",point.label,point.sample.y)).collect::<Vec<_>>().join(" · "))
-                    .theme(std::sync::Arc::new(tooltip_look.clone()))
+                    .theme(tooltip_look.tooltip_theme())
                     .delay(Duration::from_millis(250))
             }).tooltip_motion(Duration::from_millis(250)).on_spoke_event(move|event,cx|{
                 if let xgpui_luma_plot::SelectionEvent::Select{target}=event {

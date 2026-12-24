@@ -48,13 +48,10 @@ impl PlotVizApp {
             .selected(theme::mode_id(look.mode()))
             .template(radio_group::radio_group_buttons_template(look.radio_template()))
             .spawn(cx);
-        let scroll = ScrollContainer::new(
-            "plot-viz-scroll",
-            Arc::new(ThemedScrollbarTemplate::new(Arc::new((*look).clone()))),
-            cx,
-        )
-        .visibility(ScrollbarVisibility::AutoHide)
-        .auto_hide_activate(ScrollbarAutoHideActivate::HoverOrMove);
+        let scroll =
+            ScrollContainer::new("plot-viz-scroll", Arc::new(ThemedScrollbarTemplate::new(look.scrollbar_theme())), cx)
+                .visibility(ScrollbarVisibility::AutoHide)
+                .auto_hide_activate(ScrollbarAutoHideActivate::HoverOrMove);
         mode_selector.clone().on_event(cx, |this, event: &RadioGroupEvent, cx| {
             if let RadioGroupEvent::SelectionChanged { item_id: Some(value), .. } = event {
                 this.set_mode(theme::mode_for_id(value.as_ref()), cx);
@@ -68,7 +65,7 @@ impl PlotVizApp {
             }
         });
         let tabs = Tabs::new("chart-tabs")
-            .template(Arc::new(tabs::ThemedTabsTemplate::new(Arc::new((*look).clone()))))
+            .template(Arc::new(tabs::ThemedTabsTemplate::new(look.tabs_theme())))
             .items(["Line", "Area", "Bar", "Pie", "Radar", "Radial"].map(|name| TabsItem::new(name).label(name)))
             .active("Line")
             .spawn(cx);

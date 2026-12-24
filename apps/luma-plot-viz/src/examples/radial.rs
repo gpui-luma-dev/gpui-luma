@@ -71,7 +71,7 @@ impl Render for RadialGallery {
                 if index==4 {style.inner_radius=0.72;style.palette=vec![crate::theme::palette::BLUE_BRIGHT.into()];}
                 if index==5 {style.inner_radius=0.77;style.rounded=true;}
                 style
-            }).bar_tooltip(move|bar|xgpui_luma::controls::tooltip::Tooltip::new(bar.label.clone()).shortcut(format!("{} visitors",bar.sample.y)).theme(std::sync::Arc::new(tooltip_look.clone())).delay(Duration::from_millis(250))).tooltip_motion(Duration::from_millis(250)).on_bar_event(move|event,cx|{
+            }).bar_tooltip(move|bar|xgpui_luma::controls::tooltip::Tooltip::new(bar.label.clone()).shortcut(format!("{} visitors",bar.sample.y)).theme(tooltip_look.tooltip_theme()).delay(Duration::from_millis(250))).tooltip_motion(Duration::from_millis(250)).on_bar_event(move|event,cx|{
                 if let xgpui_luma_plot::SelectionEvent::Select{target}=event {
                     let text=format!("Selected {}",target.label);let _=host.update(cx,|this,cx|{this.selected=text;cx.notify();});
                 }
