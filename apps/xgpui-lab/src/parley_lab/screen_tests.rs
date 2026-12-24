@@ -97,7 +97,7 @@ fn text_field_variants_fit_with_the_live_parley_backend() {
         let look = crate::theme::default_look();
         look.set_mode(mode);
         let (page, cx) = app.add_window_view(|_, cx| TextFieldPage::new(look, false, true, cx));
-        for screen in [Screen::Fields, Screen::RightToLeft, Screen::TextAreas, Screen::Scrolling, Screen::States] {
+        for (screen, ..) in Screen::ALL {
             page.update(cx, |p, cx| p.set_screen(screen, cx));
             for width in [1280., 720.] {
                 cx.simulate_resize(size(px(width), px(2000.)));

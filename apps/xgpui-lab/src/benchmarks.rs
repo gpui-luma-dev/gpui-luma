@@ -124,6 +124,8 @@ pub enum Suite {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Job {
     TextCpu,
+    LayoutCost,
+    ScrollingTable,
     NativeScroll,
     ParleyScroll,
     Atlas,
@@ -139,7 +141,14 @@ enum Job {
 impl Suite {
     fn jobs(self) -> Vec<Job> {
         match self {
-            Self::Parley => vec![Job::TextCpu, Job::NativeScroll, Job::ParleyScroll, Job::Atlas],
+            Self::Parley => vec![
+                Job::TextCpu,
+                Job::LayoutCost,
+                Job::ScrollingTable,
+                Job::NativeScroll,
+                Job::ParleyScroll,
+                Job::Atlas,
+            ],
             Self::Shader => vec![Job::Paint, Job::Mesh, Job::Wgsl, Job::Grid, Job::Seascape],
             Self::Svg => vec![Job::SvgBuiltin, Job::SvgSelected, Job::SvgCorpus],
         }
@@ -149,6 +158,8 @@ impl Job {
     fn id(self) -> &'static str {
         match self {
             Self::TextCpu => "cpu",
+            Self::LayoutCost => "layout-cost",
+            Self::ScrollingTable => "scrolling-table",
             Self::NativeScroll => "native-scroll",
             Self::ParleyScroll => "parley-scroll",
             Self::Atlas => "atlas",
@@ -165,6 +176,8 @@ impl Job {
     fn label(self) -> &'static str {
         match self {
             Self::TextCpu => "Native / Parley CPU comparison",
+            Self::LayoutCost => "Parley layout cost",
+            Self::ScrollingTable => "Parley scrolling table",
             Self::NativeScroll => "Native scroll · 600 frames",
             Self::ParleyScroll => "Parley scroll · 600 frames",
             Self::Atlas => "Parley glyph atlas capture",
@@ -211,6 +224,8 @@ fn run_job(
                 json!({"native": native, "parley": parley, "summary": "Both backends measured in fresh copies of this executable with the same embedded font/sample corpus.", "errors": []}),
             )
         }
+        Job::LayoutCost => Ok(serde_json::to_value(crate::parley_lab::frame_benchmarks::layout_cost(cancel)?)?),
+        Job::ScrollingTable => Ok(serde_json::to_value(crate::parley_lab::frame_benchmarks::scrolling_table(cancel)?)?),
         Job::NativeScroll => text_job("native", "scroll", output, cancel),
         Job::ParleyScroll => text_job("parley", "scroll", output, cancel),
         Job::Atlas => text_job("parley", "atlas", output, cancel),
@@ -990,6 +1005,15 @@ pub fn run_cli(args: &[String], suite: Suite, flag: &str) -> Result<()> {
     let output = PathBuf::from(argument(args, "--output").context("output directory required")?);
     std::fs::create_dir_all(&output)?;
     let output = output.canonicalize()?;
+    // These two cases use GPUI's test platform and need no display or progress window.
+    if let Some(job @ (Job::LayoutCost | Job::ScrollingTable)) = job {
+        let directory = output.join(job.id());
+        let result = run_job(job, &directory, None, None, &AtomicBool::new(false));
+        let report = record(job, result, &directory)?;
+        summary(&output, std::slice::from_ref(&report), false)?;
+        ensure!(report["outcome"] == "completed", "{}", report["error"]);
+        return Ok(());
+    }
     let selected = argument(args, "--input").map(PathBuf::from);
     let corpus = argument(args, "--corpus").map(PathBuf::from);
     ensure!(

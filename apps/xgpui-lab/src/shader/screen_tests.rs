@@ -137,7 +137,7 @@ fn instancing_choices_and_wgsl_fields_keep_their_source_workloads() {
     app.update(|cx| xgpui_luma::init(cx).unwrap());
     let (page, cx) = app.add_window_view(|_, cx| ShaderPage::new(crate::theme::default_look(), cx));
     page.update(cx, |page, cx| page.activate("Instancing".into(), cx));
-    for (mode, expected) in [(0, 100), (1, 10000), (2, 3)] {
+    for (mode, label, expected) in [(0, "Glow", 100), (1, "Particles", 10000), (2, "Composition", 3)] {
         let (example, count) = cx.update(|_, cx| {
             let page = page.read(cx);
             (
@@ -150,7 +150,12 @@ fn instancing_choices_and_wgsl_fields_keep_their_source_workloads() {
             count.select(3, cx);
         });
         cx.run_until_parked();
-        cx.update(|_, cx| assert_eq!(page.read(cx).instance_count(), expected));
+        cx.update(|_, cx| {
+            let page = page.read(cx);
+            let (_, labels, selected) = page.choice_options(Action::Mode);
+            assert_eq!(labels[selected], label);
+            assert_eq!(page.instance_count(), expected);
+        });
     }
     page.update(cx, |page, cx| page.activate("WGSL Paints".into(), cx));
     let alpha =
@@ -317,5 +322,74 @@ fn gallery_controls_preserve_all_source_routes_and_layer_settings() {
             page.backdrop_disabled && page.layer_blur_full_resolution && page.backdrop_changed && page.backdrop_moved
         );
         assert!(!page.direct_paths);
+    });
+}
+
+#[test]
+fn gradient_paints_preserve_one_mesh_across_coverage_changes_and_analytic_edits() {
+    use std::sync::Arc;
+    let mut app = TestAppContext::single();
+    app.update(|cx| xgpui_luma::init(cx).unwrap());
+    let (page, cx) = app.add_window_view(|_, cx| ShaderPage::new(crate::theme::default_look(), cx));
+    cx.simulate_resize(size(px(1300.), px(1400.)));
+    page.update(cx, |page, cx| page.activate("Gradient Paints".into(), cx));
+    cx.run_until_parked();
+    let (selector, source) = cx.update(|_, cx| {
+        let model = page.read(cx);
+        let selector = model.choices.iter().find(|(id, _)| *id == Action::Effect).unwrap().1.clone();
+        (selector, model.producer().unwrap())
+    });
+    for action in [Action::Clip, Action::Opacity, Action::Native] {
+        let switch =
+            page.read_with(cx, |model, _| model.core_switches.iter().find(|(id, _)| *id == action).unwrap().1.clone());
+        switch.update(cx, |switch, cx| {
+            switch.set_data(true, cx);
+            cx.emit(SwitchEvent::ValueChanged { on: true });
+        });
+        cx.run_until_parked();
+        for id in ["shader-coverage-0", "shader-coverage-1", "shader-coverage-2"] {
+            assert_eq!(cx.debug_bounds(id).unwrap().size, size(px(200.), px(210.)));
+        }
+        assert!(Arc::ptr_eq(&page.read_with(cx, |model, _| model.producer().unwrap()), &source));
+    }
+    page.update(cx, |model, cx| {
+        assert!(model.half_opacity && model.clipped && model.native);
+        model.animated = true;
+        model.mesh.advance(0.4);
+        let center = model.mesh.source.grid().points()[4].position;
+        assert_ne!(center, [0.5, 0.5]);
+        model.edit(Parameter::MeshRed, 0.125, cx);
+        assert!(!model.animated && !model.native);
+        assert_eq!(model.mesh.source.grid().points()[4].position, center);
+        model.edit(Parameter::ULength, 0., cx);
+        model.edit(Parameter::UAngle, 90., cx);
+        model.edit(Parameter::ULength, 1.5, cx);
+        model.edit(Parameter::VAngle, 180., cx);
+        model.edit(Parameter::VLength, 1., cx);
+        let p = model.mesh.source.grid().points()[4];
+        assert_eq!(p.u_tangent, [0., 1.5]);
+        assert_eq!(p.v_tangent, [-1., 0.]);
+        model.action(Action::ResetTangents, cx);
+        let reset = model.mesh.source.grid().points()[4];
+        assert_eq!(reset.u_tangent, [0.5, 0.]);
+        assert_eq!(reset.v_tangent, [0., 0.5]);
+        assert_eq!(reset.position, center);
+        assert_eq!(reset.color[0], 0.125);
+    });
+    let edited = page.read_with(cx, |model, _| model.producer().unwrap());
+    assert!(!Arc::ptr_eq(&source, &edited));
+    cx.update(|_, cx| selector.select(0, cx));
+    cx.run_until_parked();
+    page.update(cx, |model, cx| {
+        assert!(!model.mesh_active());
+        model.action(Action::Add, cx);
+    });
+    cx.update(|_, cx| selector.select(4, cx));
+    cx.run_until_parked();
+    page.update(cx, |model, cx| {
+        assert!(Arc::ptr_eq(&model.producer().unwrap(), &edited));
+        model.action(Action::Reset, cx);
+        assert_eq!(model.mesh.source.grid(), super::mesh_paint::fixture().unwrap().grid());
+        assert_eq!(model.settings[0].stops.len(), 6);
     });
 }

@@ -36,7 +36,7 @@ enum Action {
     Reset,
     Filters,
     Tint,
-    Start,
+    Stop,
     Format,
     Pause,
     VideoBurst,
@@ -170,9 +170,9 @@ pub struct MediaPage {
     filter_fields: Vec<(Parameter, TextField)>,
     sweep_switch: Switch,
     state_switches: Vec<(Action, Switch)>,
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     video: Option<video_source::Demo>,
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     format: video_source::SourceFormat,
     video_paused: bool,
     tint_index: usize,
@@ -228,26 +228,19 @@ impl MediaPage {
                 resource_model::BYTES.iter().position(|&n| n == self.resources.byte_limit).unwrap_or(0),
             ),
             Action::Tint => ("Tint", crate::lab_controls::labels(&["Identity", "Warm", "Cool"]), self.tint_index),
-            Action::Format => (
-                "Video format",
-                crate::lab_controls::labels(&[
-                    "BGRA8",
-                    "NV12 full · BT.601",
-                    "NV12 video · BT.601",
-                    "NV12 full · BT.709",
-                    "NV12 video · BT.709",
-                ]),
+            Action::Format => {
+                #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
                 {
-                    #[cfg(any(target_os = "macos", target_os = "windows"))]
-                    {
-                        video_source::SourceFormat::ALL.iter().position(|&f| f == self.format).unwrap_or(0)
-                    }
-                    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-                    {
-                        0
-                    }
-                },
-            ),
+                    let formats = video_source::SourceFormat::ALL;
+                    let labels = formats.iter().map(|format| format.label().to_owned()).collect();
+                    let selected = formats.iter().position(|&format| format == self.format).unwrap_or(0);
+                    ("Video format", labels, selected)
+                }
+                #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+                {
+                    ("Video format", crate::lab_controls::labels(&["BGRA8"]), 0)
+                }
+            }
             _ => unreachable!("action has no selector"),
         }
     }
@@ -270,16 +263,15 @@ impl MediaPage {
                 self.tint_index = index;
             }
             Action::Format => {
-                #[cfg(any(target_os = "macos", target_os = "windows"))]
+                #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
                 {
-                    let running = self.video.is_some();
-                    self.stop_video();
-                    self.format = video_source::SourceFormat::ALL[index];
-                    if running {
-                        match video_source::Demo::new(self.format) {
-                            Ok(video) => self.video = Some(video),
-                            Err(error) => self.error = Some(error.to_string()),
-                        }
+                    let Some(&format) = video_source::SourceFormat::ALL.get(index) else {
+                        return;
+                    };
+                    if self.format != format {
+                        self.stop_video();
+                        self.format = format;
+                        self.video_stopped = false;
                     }
                 }
             }
@@ -301,20 +293,19 @@ impl MediaPage {
             (Action::Burst, "Burst ×12"),
             (Action::Reset, "Reset view"),
             (Action::Filters, "Reset filters"),
-            (Action::Start, "Stop source"),
+            (Action::Stop, "Stop source"),
             (Action::Pause, "Pause / Resume"),
             (Action::VideoBurst, "Burst 120 frames"),
         ]
         .map(|(action, label)| {
-            (
-                action,
-                radix::Button::new(format!("media-{action:?}"))
-                    .look(look.as_ref())
-                    .outline()
-                    .lab_label(label)
-                    .on_activate(cx, move |this: &mut Self, cx| this.action(action, cx))
-                    .spawn(cx),
-            )
+            let button = radix::Button::new(format!("media-{action:?}"))
+                .look(look.as_ref())
+                .outline()
+                .lab_label(label)
+                .on_activate(cx, move |this: &mut Self, cx| this.action(action, cx))
+                .spawn(cx);
+            button.update(cx, |button, cx| button.set_aria_label(Some(crate::language::ui(label)), cx));
+            (action, button)
         })
         .to_vec();
         let sliders = [
@@ -409,6 +400,7 @@ impl MediaPage {
             let switch = radix::Switch::new(format!("media-switch-{action:?}"))
                 .look(look.as_ref())
                 .lab_label(label)
+                .aria_label(crate::language::ui(label))
                 .checked(checked)
                 .on_value_changed(cx, move |this: &mut Self, on, cx| {
                     match action {
@@ -420,7 +412,7 @@ impl MediaPage {
                         Action::Quality => this.full_quality = on,
                         Action::Pause => {
                             this.video_paused = on;
-                            #[cfg(any(target_os = "macos", target_os = "windows"))]
+                            #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
                             if let Some(video) = &this.video {
                                 video.stream.set_playing(!on);
                             }
@@ -467,9 +459,9 @@ impl MediaPage {
             filter_fields,
             sweep_switch,
             state_switches,
-            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
             video: None,
-            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
             format: Default::default(),
             video_paused: false,
             tint_index: 0,
@@ -544,17 +536,17 @@ impl MediaPage {
         self.resources.reload();
     }
     fn has_video(&self) -> bool {
-        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
         {
             self.video.is_some()
         }
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
         {
             false
         }
     }
     pub fn stop_video(&mut self) {
-        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
         {
             self.video = None;
         }
@@ -671,36 +663,24 @@ impl MediaPage {
                 }
                 self.sync_fields(cx);
             }
-            Action::Start => {
-                #[cfg(any(target_os = "macos", target_os = "windows"))]
-                {
-                    if self.video.is_some() {
-                        if let Some(video) = &self.video {
-                            video.stop();
-                        }
-                        self.video_stopped = true;
-                    } else {
-                        match video_source::Demo::new(self.format) {
-                            Ok(video) => {
-                                self.video = Some(video);
-                                self.video_paused = false;
-                                self.error = None;
-                            }
-                            Err(error) => self.error = Some(error.to_string()),
-                        }
-                    }
+            Action::Stop =>
+            {
+                #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+                if let Some(video) = &self.video {
+                    video.stop();
+                    self.video_stopped = true;
                 }
             }
             Action::Pause => {
                 self.video_paused = !self.video_paused;
-                #[cfg(any(target_os = "macos", target_os = "windows"))]
+                #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
                 if let Some(video) = &self.video {
                     video.stream.set_playing(!self.video_paused);
                 }
             }
             Action::VideoBurst =>
             {
-                #[cfg(any(target_os = "macos", target_os = "windows"))]
+                #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
                 if let Some(video) = &self.video {
                     video.burst();
                 }
@@ -802,6 +782,9 @@ mod tests {
         cx.run_until_parked();
         let (saturation, reset) = cx.update(|_, cx| {
             let page = page.read(cx);
+            let (_, labels, selected) = page.choice_options(Action::Format);
+            assert_eq!(labels[selected], "BGRA8");
+            assert_eq!(labels.len(), if cfg!(target_os = "macos") { 5 } else { 1 });
             (
                 page.sliders.iter().find(|(id, _)| *id == Parameter::Saturation).unwrap().1.clone(),
                 page.buttons.iter().find(|(id, _)| *id == Action::Filters).unwrap().1.clone(),
@@ -814,9 +797,28 @@ mod tests {
         cx.update(|_, cx| assert_eq!(page.read(cx).values[7], 0.));
         reset.update(cx, |_, cx| cx.emit(ButtonEvent::Activate));
         cx.run_until_parked();
-        page.update(cx, |page, _| {
+        page.update(cx, |page, cx| {
             assert_eq!(page.values[7], 1.);
-            page.stop_video();
+            #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+            {
+                let stream = page.video.as_ref().expect("video started").stream.clone();
+                page.select_choice(Action::Format, usize::MAX, cx);
+                assert!(!stream.stats().closed);
+                page.action(Action::Pause, cx);
+                assert!(!stream.stats().playing);
+                page.action(Action::VideoBurst, cx);
+                page.action(Action::Stop, cx);
+                assert!(page.video_stopped && stream.snapshot().is_some());
+                page.action(Action::Restart, cx);
+                assert!(stream.stats().closed);
+                assert!(!page.video_paused && !page.video_stopped);
+            }
+        });
+        cx.run_until_parked();
+        page.update(cx, |page, cx| {
+            assert_eq!(page.has_video(), cfg!(any(target_os = "macos", target_os = "windows", target_os = "linux")));
+            page.activate("Images".into(), cx);
+            assert!(!page.has_video());
         });
     }
     #[cfg(feature = "test-support")]

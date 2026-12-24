@@ -441,6 +441,7 @@ mod tests {
                     "Interpolation",
                     "Gamut Mapping",
                     "CPU Gradients",
+                    "White Balance",
                     "Italy Photo Comparison",
                     "Flowers Photo Comparison"
                 ]

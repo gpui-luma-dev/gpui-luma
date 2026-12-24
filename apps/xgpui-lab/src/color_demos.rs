@@ -1,5 +1,7 @@
 //! Native color exploration views and ports of xgpui's color demonstrations.
 mod chromaticity;
+mod white_balance;
+pub(crate) use white_balance::WhiteBalance;
 mod chromaticity_model;
 mod chromaticity_shader;
 mod hv_field_shader;

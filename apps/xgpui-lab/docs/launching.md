@@ -79,3 +79,31 @@ path construction in a fixed 900 × 600 viewport. Both labs use the same
 App Lab's layout, camera and interactive trace trimming. App Lab's
 [model tests](../src/curve_lab/zeta.rs) check fitting accuracy and arc-length
 mapping at the same three σ values (0.1, 0.5 and 0.9).
+
+## Parley CPU frame comparisons
+
+Open **xgpui-parley → Scrolling** and select **Compare CPU frames**. This pauses
+live playback. The comparison runs on a headless Parley backend even when the
+shell uses native text. Cancel the run with **Cancel** or leave the page.
+Completed results stay in memory until the next run. **Export JSON…** saves both
+workloads to a file you choose.
+
+- **Layout cost** draws 100 labels, 40 wrapped paragraphs and 40 truncated
+  cells. Compare flat GPUI lines and Parley provider layout over 60 frames per
+  case. Cold uses new strings, warm repeats a page and reflow alternates the
+  paragraph width between 220 and 260 px.
+- **Scrolling table** compares flat lines, provider layout and explicit
+  `typeset()` elements. All three use the same 5,000 multilingual rows.
+  Each of 120 frames advances by eight rows and checks that exactly the
+  intended 24 rows are visible.
+
+Each case starts with fresh caches and discards five warm-up frames. The table
+shows nearest-rank p50, p90 and p95 CPU draw times in milliseconds. These
+exclude GPU work and display pacing. Use a release build for comparisons.
+
+These commands run each case without a display and save its report.
+
+```bash
+cargo run --release -p xgpui-lab -- --parley-benchmark layout-cost --output target/parley-layout
+cargo run --release -p xgpui-lab -- --parley-benchmark scrolling-table --output target/parley-table
+```

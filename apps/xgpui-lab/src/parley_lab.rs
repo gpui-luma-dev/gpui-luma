@@ -6,6 +6,7 @@ pub(crate) mod paragraph_api;
 mod raster;
 pub(crate) mod native;
 mod workload;
+pub(crate) mod frame_benchmarks;
 mod line;
 mod screens;
 mod palette;
@@ -115,7 +116,7 @@ impl ParleyPage {
                 false,
             );
             page.init_controls(look.clone(), cx);
-            page.embedded = true;
+            page.embed(cx);
             page
         });
         let buttons = [
@@ -240,6 +241,9 @@ impl ParleyPage {
         page
     }
     pub fn suspend(&mut self, cx: &mut Context<Self>) {
+        if self.active_tab == "Paragraph API" {
+            self.paragraph_api.update(cx, |page, cx| page.reset_plain_direction(cx));
+        }
         self.scroll.update(cx, |scroll, cx| {
             scroll.suspend();
             cx.notify();
