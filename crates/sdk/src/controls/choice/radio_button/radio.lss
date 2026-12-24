@@ -46,15 +46,18 @@ radio {
     :hover    { background = palette.state.hover.background }
     :pressed  { background = palette.state.pressed.background  shadow = [] }
     :disabled { background = palette.state.disabled.background  shadow = [] }
-    :selected          { border = palette.state.selected.background }
-    :selected:pressed  { border = palette.state.pressed.background }
-    :selected:disabled { border = palette.form.input.border }
+    :selected          { background = palette.state.selected.background  border = background }
+    :selected:hover    { background = palette.state.selected.background }
+    :selected:pressed  { background = palette.state.pressed.background  border = background }
+    :selected:disabled { background = palette.state.disabled.background  border = palette.form.input.border }
   }
 
   /// The dot.
   part dot {
     foreground = palette.app.foreground
     :selected { foreground = palette.state.selected.foreground }
+    // The pressed gray is pale in light mode, so the dot takes normal text on it, as a pressed toggle does.
+    :selected:pressed { foreground = palette.app.foreground }
     :disabled { foreground = palette.state.disabled.foreground }
   }
 

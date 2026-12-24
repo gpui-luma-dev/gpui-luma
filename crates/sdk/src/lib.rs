@@ -15,6 +15,7 @@ pub mod interaction;
 pub mod init;
 pub mod key_handling;
 pub mod layouts;
+pub mod look;
 pub mod shell;
 pub mod theme;
 pub mod style;
