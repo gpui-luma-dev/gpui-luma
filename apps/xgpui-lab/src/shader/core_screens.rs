@@ -21,11 +21,27 @@ const GRADIENT_PARAMETERS: [Parameter; 10] = [
     Parameter::Blue,
     Parameter::Alpha,
 ];
+const POINT_GEOMETRY: [Parameter; 6] = [
+    Parameter::X,
+    Parameter::Y,
+    Parameter::UAngle,
+    Parameter::ULength,
+    Parameter::VAngle,
+    Parameter::VLength,
+];
+const POINT_COLOR: [Parameter; 3] = [Parameter::MeshRed, Parameter::MeshGreen, Parameter::MeshBlue];
 const WGSL_PARAMETERS: [Parameter; 2] = [Parameter::Progress, Parameter::ShaderAlpha];
 
+pub(super) fn parameters() -> impl Iterator<Item = Parameter> {
+    GRADIENT_PARAMETERS.into_iter().chain(POINT_GEOMETRY).chain(POINT_COLOR).chain(WGSL_PARAMETERS)
+}
+
 impl Parameter {
+    pub(super) fn is_angle(self) -> bool {
+        matches!(self, Self::Angle | Self::UAngle | Self::VAngle)
+    }
     fn format(self, value: f32) -> String {
-        if self == Self::Angle {
+        if self.is_angle() {
             format!("{value:.1}")
         } else {
             format!("{value:.3}")
@@ -33,9 +49,10 @@ impl Parameter {
     }
     fn range_label(self) -> &'static str {
         match self {
-            Self::Angle => "0–360°",
+            Self::Angle | Self::UAngle | Self::VAngle => "0–360°",
+            Self::ULength | Self::VLength => "0–2",
             Self::RadiusX | Self::RadiusY => "0.01–2",
-            Self::Progress | Self::U | Self::V => "−1–1",
+            Self::Progress => "−1–1",
             _ => "0–1",
         }
     }
@@ -48,9 +65,7 @@ impl Parameter {
 impl ShaderPage {
     pub(super) fn init_core_controls(&mut self, cx: &mut Context<Self>) {
         let look = self.look.clone();
-        self.fields = GRADIENT_PARAMETERS
-            .into_iter()
-            .chain(WGSL_PARAMETERS)
+        self.fields = parameters()
             .map(|parameter| {
                 let field = radix::TextField::new(format!("shader-field-{parameter:?}"))
                     .look(&look)
@@ -66,7 +81,14 @@ impl ShaderPage {
                         }
                     })
                     .on_focus_changed(cx, move |this: &mut Self, focused, cx| {
-                        if !focused {
+                        if focused
+                            && this.animated
+                            && this.mesh_active()
+                            && matches!(parameter, Parameter::X | Parameter::Y)
+                        {
+                            this.freeze();
+                            cx.notify();
+                        } else if !focused {
                             this.sync_field(parameter, cx);
                         }
                     })
@@ -156,7 +178,7 @@ impl ShaderPage {
                 "shader-gradient-paints",
                 "Gradient Paints",
                 "Compare the same gradient filling a rounded surface, a border and a curved shape.",
-                self.coverage(true).map(Hero::full),
+                self.coverage().map(Hero::full),
             ),
             "WGSL Paints" => (
                 "shader-wgsl",
@@ -193,7 +215,12 @@ impl ShaderPage {
                 .notice(Some(format!("Shader lab unavailable: {error:#}"))),
         };
         if gradient {
-            screen = self.core_choices(screen, &[Action::Effect, Action::Stop]);
+            let selection = if self.mesh_active() {
+                Action::Point
+            } else {
+                Action::Stop
+            };
+            screen = self.core_choices(screen, &[Action::Effect, selection]);
         }
         if self.active_tab == "Instancing" {
             screen = self.core_choices(screen, &[Action::Mode]);
@@ -207,6 +234,9 @@ impl ShaderPage {
             {
                 screen = screen.control(switch.clone());
             }
+        }
+        if self.mesh_active() {
+            return self.mesh_controls(screen);
         }
         if gradient {
             for action in [Action::Add, Action::Duplicate, Action::Remove, Action::Reset] {
@@ -266,10 +296,42 @@ impl ShaderPage {
         }
         screen
     }
+    fn mesh_controls(&self, mut screen: LabScreen) -> LabScreen {
+        for (action, button) in &self.buttons {
+            if matches!(action, Action::ResetTangents | Action::Reset) {
+                screen = screen.action(button.clone());
+            }
+        }
+        let point = self.mesh.source.grid().points()[self.selected_point];
+        let [r, g, b] = point.color;
+        let [red, green, blue] = point.color.map(|v| (v * 255.).round() as u8);
+        let color = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(div().w(px(60.)).h(px(24.)).rounded_md().bg(gpui::Rgba { r, g, b, a: 1. }))
+            .child(text(&self.look, TextRole::Value, format!("#{red:02X}{green:02X}{blue:02X}")));
+        screen.panels(
+            self.core_parameters("Point geometry",&POINT_GEOMETRY)
+                .subtitle("Angles run clockwise from the right. Lengths are relative to the mesh size."),
+            self.core_parameters("Point color",&POINT_COLOR).footer(color),
+        )
+        .note("Points run left to right, starting at the top. Animate moves point 5. Editing a point pauses motion and restores the mesh colors.")
+        .credits("All three shapes share one 3 × 3 Hermite mesh. Clipping hides the right edge without rescaling the paint. Native coverage shows the same shapes in white.")
+    }
+
     fn core_caption(&self) -> String {
         let state = if self.animated { "Animating" } else { "Paused" };
         let opacity = if self.half_opacity { "50%" } else { "100%" };
         match self.active_tab.as_ref() {
+            "Gradient Paints" if self.mesh_active() => {
+                let [x, y] = self.mesh.source.grid().points()[self.selected_point].position;
+                let paint = if self.native { "Native coverage" } else { "Hermite mesh" };
+                format!(
+                    "{paint} · Point {} · x {x:.3} · y {y:.3} · {state} · opacity {opacity}",
+                    self.selected_point + 1
+                )
+            }
             "Instancing" => format!(
                 "{} · {} instances · {state} · opacity {opacity}",
                 ["Glow", "Particles", "Composition"][self.mode],

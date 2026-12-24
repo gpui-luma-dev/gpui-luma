@@ -6,6 +6,7 @@
 
 use gpui::{App, AppContext as _};
 
+use super::corners::CornersPane;
 use super::{ShaderPage, grid::GridPane, mesh::MeshPane, seascape::SeaPane, shadows::ShadowPane};
 use super::typography::TypographyDemo;
 use crate::mini_app::{Mounted, PageSet, Router, Services};
@@ -21,6 +22,7 @@ pub(crate) enum Slot {
     Seascape,
     /// Shadows and Borders.
     Shadows,
+    Corners,
     Typography,
     Waves,
 }
@@ -36,6 +38,7 @@ impl PageSet for Slot {
             "Shader Depot: Grid" => Self::Grid,
             "Shadertoy: Seascape" => Self::Seascape,
             "Shadows" | "Borders" => Self::Shadows,
+            "Continuous Corners" => Self::Corners,
             "Typography" => Self::Typography,
             "Pastel Waves" => Self::Waves,
             other => unreachable!("shader page {other:?} is not in shader::PAGES or has no slot"),
@@ -51,6 +54,7 @@ impl PageSet for Slot {
             Self::Grid => Box::new(cx.new(|cx| GridPane::new(look, cx))),
             Self::Seascape => Box::new(cx.new(|cx| SeaPane::new(look, cx))),
             Self::Shadows => Box::new(cx.new(|cx| ShadowPane::new(look, cx))),
+            Self::Corners => Box::new(cx.new(|cx| CornersPane::new(look, cx))),
             Self::Typography => Box::new(cx.new(|cx| TypographyDemo::new(look, cx))),
             Self::Waves => Box::new(cx.new(|cx| PastelWaves::new(look, cx))),
         }
@@ -99,6 +103,7 @@ mod tests {
             ("Layer Effects", Slot::Workbench),
             ("Shadows", Slot::Shadows),
             ("Borders", Slot::Shadows),
+            ("Continuous Corners", Slot::Corners),
         ];
         let ids: Vec<_> = super::super::PAGES.iter().map(|(id, _)| *id).collect();
         assert_eq!(ids, expected.map(|(id, _)| id), "PAGES and the expected slots list the same pages in order");
@@ -114,6 +119,7 @@ mod tests {
         for (page, expected) in [
             ("Typography", ColorRequirement::Sdr),
             ("Brushes", ColorRequirement::Sdr),
+            ("Continuous Corners", ColorRequirement::Sdr),
             ("Pastel Waves", ColorRequirement::Sdr),
             ("Layer Effects", ColorRequirement::Sdr),
             ("Gradients", ColorRequirement::Any),

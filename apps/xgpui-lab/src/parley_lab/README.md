@@ -47,13 +47,13 @@ The control works on any text system with GPUI paragraph layout (`paragraph_supp
 # Standalone Parley window, opened on the text field tabs
 cargo run -p xgpui-lab -- --native-text-backend=parley --text-field
 ```
-Its tabs are Text Fields, Text Right-to-left, Text Areas, Text Scrolling and Text States. Each has a hint on what to try.
+Its tabs are Text Fields, Composition, Text Right-to-left, Text Areas, Text Scrolling and Text States. Each has a hint on what to try.
 
 ```bash
 # The main XGPUI Lab on Parley: xgpui-parley › Text Field
 cargo run -p xgpui-lab -- --text-system=parley
 ```
-Without `--text-system=parley`, the Text Field tab edits through the native fallback, and its caption says so. Only a text system without paragraph layout gets the relaunch note.
+The main lab uses Parley by default. Pass `--text-system=native` to compare the native fallback. On Composition, start a dead key or IME in A and click B. The readouts show focus, marked text and committed text for each field. Only a text system without paragraph layout gets the relaunch note.
 
 ## Public API
 

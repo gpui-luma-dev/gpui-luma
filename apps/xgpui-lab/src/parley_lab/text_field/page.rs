@@ -1,10 +1,10 @@
-//! Lab page: Parley text fields and text areas, on five screens. In the
+//! Lab page: Parley text fields and text areas, on six screens. In the
 //! standalone Parley window each screen is one of the window's own tabs; in
 //! XGPUI Lab's "Text Field" tab a tab bar on the page chooses them.
 use crate::language::LabLabel as _;
 use std::sync::Arc;
 
-use gpui::{Context, Entity, Font, FontFallbacks, Render, Window, div, prelude::*, px};
+use gpui::{Context, Entity, EntityInputHandler, Font, FontFallbacks, Render, Window, div, prelude::*, px};
 use xgpui_luma::controls::{
     button as radix_button,
     tabs::{Tabs, TabsItem},
@@ -27,6 +27,7 @@ const LONG_AREA: usize = 11;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Screen {
     Fields,
+    Composition,
     RightToLeft,
     TextAreas,
     Scrolling,
@@ -35,8 +36,9 @@ pub(crate) enum Screen {
 
 impl Screen {
     /// (screen, id, label); the label is also the screen's tab in the standalone window.
-    pub(crate) const ALL: [(Self, &'static str, &'static str); 5] = [
+    pub(crate) const ALL: [(Self, &'static str, &'static str); 6] = [
         (Self::Fields, "fields", "Text Fields"),
+        (Self::Composition, "composition", "Composition"),
         (Self::RightToLeft, "rtl", "Text Right-to-left"),
         (Self::TextAreas, "areas", "Text Areas"),
         (Self::Scrolling, "scrolling", "Text Scrolling"),
@@ -57,6 +59,9 @@ impl Screen {
                 "Left/Right move visually; Alt moves by word; Home/End go to the ends. Backspace removes whole \
                  characters. Double-click selects a word, triple-click all. Enter submits. Cmd/Ctrl-Z undoes \
                  a run of typing or deleting; Cmd/Ctrl-Shift-Z redoes."
+            }
+            Self::Composition => {
+                "On a U.S. Mac keyboard, press Option-E in A, click B and type e. B should contain e without an accent. With a Japanese IME, start a phrase in A, click B before committing and type a. The phrase should stay in A."
             }
             Self::RightToLeft => {
                 "Right-to-left text starts at the right edge; Left/Right still move visually. In the text area \
@@ -81,7 +86,7 @@ impl Screen {
 }
 
 /// (label, initial value, placeholder, text area rows, screen)
-pub(crate) const FIELDS: [(&str, &str, &str, Option<usize>, Screen); 12] = [
+pub(crate) const FIELDS: [(&str, &str, &str, Option<usize>, Screen); 14] = [
     ("Empty", "", "Type here; try an IME, emoji or Hebrew", None, Screen::Fields),
     ("Disabled (toggle above)", "Not editable while disabled", "", None, Screen::States),
     ("Digits only (validator; type a letter for the invalid state)", "12345", "", None, Screen::States),
@@ -115,6 +120,8 @@ pub(crate) const FIELDS: [(&str, &str, &str, Option<usize>, Screen); 12] = [
         Screen::RightToLeft,
     ),
     ("Text area: long (60 lines)", "", "", Some(6), Screen::Scrolling),
+    ("Field A", "", "Start composing here", None, Screen::Composition),
+    ("Field B", "", "Click here and type", None, Screen::Composition),
 ];
 
 /// Sixty numbered lines, some long enough to wrap, for the long text area.
@@ -142,6 +149,7 @@ pub struct TextFieldPage {
     pub(crate) fields: Vec<Entity<ParleyTextField>>,
     /// Toggles the "Disabled" field.
     toggle: Entity<radix_button::Button>,
+    clear: Entity<radix_button::Button>,
     /// Chooses the screen in XGPUI Lab; the standalone window uses its own tabs.
     tabs: Option<Entity<Tabs>>,
     pub(crate) screen: Screen,
@@ -202,6 +210,29 @@ impl TextFieldPage {
                 field.update(cx, |field, cx| field.set_enabled(!field.is_enabled(), cx));
             })
             .spawn(cx);
+        // Unmarking doesn't change the string, so ValueChanged alone misses it.
+        for (field, spec) in fields.iter().zip(FIELDS) {
+            if spec.4 == Screen::Composition {
+                cx.observe(field, |page: &mut Self, _, cx| {
+                    if page.screen == Screen::Composition {
+                        cx.notify();
+                    }
+                })
+                .detach();
+            }
+        }
+        let clear = radix::Button::new("parley-clear-composition")
+            .look(look.as_ref())
+            .outline()
+            .lab_label("Clear fields")
+            .on_activate(cx, |page: &mut Self, cx| {
+                for (field, spec) in page.fields.iter().zip(FIELDS) {
+                    if spec.4 == Screen::Composition {
+                        field.update(cx, |field, cx| field.set_value("", cx));
+                    }
+                }
+            })
+            .spawn(cx);
         let tabs = tab_bar.then(|| {
             radix::Tabs::new("parley-text-field-screens")
                 .look(look.as_ref())
@@ -214,12 +245,59 @@ impl TextFieldPage {
                 })
                 .spawn(cx)
         });
-        Self { look, fields, toggle, tabs, screen: Screen::Fields, last_event: "No events yet".into() }
+        Self { look, fields, toggle, clear, tabs, screen: Screen::Fields, last_event: "No events yet".into() }
     }
 
     pub(crate) fn set_screen(&mut self, screen: Screen, cx: &mut Context<Self>) {
         self.screen = screen;
         cx.notify();
+    }
+}
+
+/// The handler supplies UTF-16 offsets, including for text after an emoji.
+#[derive(Debug, PartialEq)]
+struct Composition {
+    focused: bool,
+    marked: String,
+    committed: String,
+}
+
+impl Composition {
+    fn read(field: &Entity<ParleyTextField>, window: &mut Window, cx: &mut gpui::App) -> Self {
+        field.update(cx, |field, cx| {
+            let mut committed = field.value();
+            let mut marked = String::new();
+            if let Some(range) = field.marked_text_range(window, cx) {
+                let mut units: Vec<_> = committed.encode_utf16().collect();
+                marked = String::from_utf16_lossy(&units[range.clone()]);
+                units.drain(range);
+                committed = String::from_utf16_lossy(&units);
+            }
+            Self { focused: field.is_focused(), marked, committed }
+        })
+    }
+
+    fn readout(self, look: &Look) -> gpui::Div {
+        let row = |label, value: String| {
+            div().flex().gap_2().child(text(look, TextRole::Label, label).w(px(148.)).flex_none()).child(
+                TextRole::Value
+                    .apply(look, div().flex_1().min_w_0().overflow_wrap_anywhere())
+                    .child(if value.is_empty() { "—".to_owned() } else { value }),
+            )
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div().flex().gap_2().child(text(look, TextRole::Label, "Focus").w(px(148.)).flex_none()).child(text(
+                    look,
+                    TextRole::Field,
+                    if self.focused { "Active" } else { "Inactive" },
+                )),
+            )
+            .child(row("Marked text", self.marked))
+            .child(row("Committed text", self.committed))
     }
 }
 
@@ -238,6 +316,13 @@ impl Render for TextFieldPage {
         }
         let screen = self.screen;
         let rows = self.fields.iter().zip(FIELDS).filter(|(_, field)| field.4 == screen).map(|(field, (label, ..))| {
+            let row =
+                div().flex().flex_col().gap_1().child(text(&self.look, TextRole::Label, label)).child(
+                    div().debug_selector(move || label.to_owned()).w_full().max_w(px(600.)).child(field.clone()),
+                );
+            if screen == Screen::Composition {
+                return row.child(Composition::read(field, window, cx).readout(&self.look));
+            }
             let state = field.read(cx);
             let (anchor, caret) = state.selection();
             let status = match state.layout_error() {
@@ -253,13 +338,7 @@ impl Render for TextFieldPage {
                     f32::from(state.scroll()),
                 ),
             };
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(text(&self.look, TextRole::Label, label))
-                .child(div().w_full().max_w(px(600.)).child(field.clone()))
-                .child(text(&self.look, TextRole::Value, status))
+            row.child(text(&self.look, TextRole::Value, status))
         });
         let mut page = LabScreen::new("parley-fields", self.look.clone())
             .crumb("xgpui-parley", "Text Field")
@@ -275,11 +354,15 @@ impl Render for TextFieldPage {
                     "native fallback paragraphs: right-to-left lines align right; mixed text keeps the native line order"
                 }
             ))
-            .section_panel(
+            .note(screen.hint());
+        if screen == Screen::Composition {
+            page = page.action(self.clear.clone());
+        } else {
+            page = page.section_panel(
                 PanelShell::new("Events / live")
                     .child(properties(&self.look, [("Last event", self.last_event.clone())])),
-            )
-            .note(screen.hint());
+            );
+        }
         if let Some(tabs) = &self.tabs {
             page = page.control(tabs.read(cx).tab_list());
         }
@@ -292,7 +375,10 @@ impl Render for TextFieldPage {
 
 #[cfg(test)]
 mod tests {
-    use gpui::{Context, Entity, Render, TestAppContext, TestDispatcher, VisualTestContext, Window, div, point, px, size};
+    use gpui::{
+        Context, Entity, EntityInputHandler, Render, TestAppContext, TestDispatcher, VisualTestContext, Window, div,
+        point, px, size,
+    };
 
     use super::*;
 
@@ -350,11 +436,58 @@ mod tests {
         window
             .update(&mut cx, |page, _, cx| {
                 let shown = (0..page.fields.len()).filter(|index| page.fields[*index].read(cx).is_laid_out()).collect();
-                let long = page.fields.last().unwrap().read(cx);
+                let long = page.fields[LONG_AREA].read(cx);
                 let scrolls = long.max_scroll() > px(0.0);
                 (shown, scrolls)
             })
             .unwrap()
+    }
+
+    #[test]
+    fn switching_fields_finishes_composition_without_transferring_it() {
+        for parley in [true, false] {
+            let mut app = if parley {
+                let backend = crate::parley_lab::application_text_system().unwrap();
+                TestAppContext::build_with_text_system(TestDispatcher::new(0), None, backend)
+            } else {
+                TestAppContext::single()
+            };
+            app.update(|cx| xgpui_luma::init(cx).unwrap());
+            let (page, cx) = app.add_window_view(|_, cx| {
+                let mut page = TextFieldPage::new(crate::theme::default_look(), false, false, cx);
+                page.screen = Screen::Composition;
+                page
+            });
+            cx.simulate_resize(size(px(900.), px(1100.)));
+            cx.run_until_parked();
+            let [a, b] = page.read_with(cx, |page, _| {
+                ["Field A", "Field B"]
+                    .map(|label| page.fields[FIELDS.iter().position(|spec| spec.0 == label).unwrap()].clone())
+            });
+            let click = |cx: &mut VisualTestContext, label| {
+                let center = cx.debug_bounds(label).unwrap().center();
+                cx.simulate_click(center, Default::default());
+                cx.run_until_parked();
+            };
+            click(cx, "Field A");
+            cx.simulate_input("🌸");
+            cx.update(|window, cx| {
+                a.update(cx, |field, cx| field.replace_and_mark_text_in_range(None, "にほん", None, window, cx));
+            });
+            cx.run_until_parked();
+            let read = |cx: &mut VisualTestContext, field: &Entity<ParleyTextField>| {
+                cx.update(|window, cx| Composition::read(field, window, cx))
+            };
+            assert_eq!(read(cx, &a), Composition { focused: true, marked: "にほん".into(), committed: "🌸".into() });
+            click(cx, "Field B");
+            cx.simulate_input("a");
+            cx.run_until_parked();
+            assert_eq!(
+                read(cx, &a),
+                Composition { focused: false, marked: String::new(), committed: "🌸にほん".into() }
+            );
+            assert_eq!(read(cx, &b), Composition { focused: true, marked: String::new(), committed: "a".into() });
+        }
     }
 
     #[test]
