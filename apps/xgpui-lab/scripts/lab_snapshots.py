@@ -32,8 +32,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-# The screens that use the LabScreen design language.
+# Keep one quoted route per line for the headless Route::resolve regression check.
 DEFAULT_PAGES = [
+    "XGPUI Lab/Introduction",
     "xgpui-color/Color Spaces",
     "xgpui-color/Conversions",
     "xgpui-color/Interpolation",
@@ -46,6 +47,7 @@ DEFAULT_PAGES = [
     "xgpui-gamut/Gamut Mapping",
     "xgpui-gamut/Overlays",
     "xgpui-color/Italy Photo Comparison",
+    "xgpui-curve/Mesh Lattice",
     "xgpui-media/Image Filters",
     "xgpui-media/Images",
     "xgpui-media/Textures & Mipmaps",
@@ -97,6 +99,7 @@ DEFAULT_PAGES = [
     "Compositions/Color Stop List",
     "Gradients/Linear",
     "Gradients/Mesh",
+    "Gradients/Mesh Lattice",
     "Gradients/Freeform",
 ]
 THEMES = ["dark", "light"]
