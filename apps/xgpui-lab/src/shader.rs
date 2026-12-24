@@ -53,7 +53,6 @@ pub(crate) const PAGES: &[(&str, &str)] = &[
     ("Layer Effects", "Layer Effects"),
     ("Shadows", "Shadows"),
     ("Borders", "Borders"),
-    ("Benchmarks", "Benchmarks"),
 ];
 
 use crate::language::LabLabel as _;

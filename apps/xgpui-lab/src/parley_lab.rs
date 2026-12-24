@@ -456,7 +456,7 @@ mod tests {
 #[cfg(all(test, feature = "test-support"))]
 mod screen_tests;
 
-/// The page entity that serves a Parley page: the tabbed lab, or the benchmark suite.
+/// The page entity that serves a Parley page.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Slot {
     Tabs,
@@ -464,13 +464,11 @@ enum Slot {
     TypesetViews,
     Axes,
     L10n,
-    Benchmarks,
 }
 
 impl crate::mini_app::PageSet for Slot {
     fn for_page(page: &'static str) -> Self {
         match page {
-            "Benchmarks" => Self::Benchmarks,
             page if typeset_views::PAGES.contains(&page) => Self::TypesetViews,
             "Variable Axes" => Self::Axes,
             "Localization QA" => Self::L10n,
@@ -486,9 +484,6 @@ impl crate::mini_app::PageSet for Slot {
             Self::TypesetViews => Box::new(cx.new(|cx| typeset_views::TypesetViewsLab::new(look, cx))),
             Self::Axes => Box::new(cx.new(|cx| axes::AxesLab::new(look, cx))),
             Self::L10n => Box::new(cx.new(|cx| l10n::L10nLab::new(look, cx))),
-            Self::Benchmarks => {
-                Box::new(cx.new(|cx| crate::benchmarks::Page::new(crate::benchmarks::Suite::Parley, look, cx)))
-            }
         }
     }
 }
@@ -525,7 +520,6 @@ pub(crate) const APP: crate::mini_app::Definition = crate::mini_app::Definition 
         ("Fonts & Fallback", "Fonts & Fallback"),
         ("Rasterization", "Rasterization"),
         ("Scrolling", "Scrolling"),
-        ("Benchmarks", "Benchmarks"),
     ],
     warm: None,
     mount: |services, cx| {

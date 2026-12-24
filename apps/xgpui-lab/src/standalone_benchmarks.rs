@@ -24,6 +24,7 @@ use crate::lab_controls::{Choice, labels};
 enum Kind {
     Quad,
     Field,
+    /// CLI-only Metal regression worker.
     Dense,
 }
 impl Kind {
@@ -54,7 +55,6 @@ pub struct Page {
     animation: Choice,
     backend: Choice,
     frames: Choice,
-    producers: Choice,
     opacity: Slider,
     hue: Slider,
     count_index: usize,
@@ -64,7 +64,6 @@ pub struct Page {
     animation_index: usize,
     backend_index: usize,
     frames_index: usize,
-    producers_index: usize,
     opacity_value: f32,
     hue_value: f32,
     busy: bool,
@@ -159,18 +158,6 @@ impl Page {
                 cx.notify();
             },
         );
-        let producers = Choice::new(
-            "dense-count",
-            "Independent producers",
-            &look,
-            labels(&["128", "512", "1,024"]),
-            1,
-            cx,
-            |this: &mut Self, i, cx| {
-                this.producers_index = i;
-                cx.notify();
-            },
-        );
         let opacity = radix::Slider::new("quad-opacity")
             .look(&look)
             .range(0.05..1.)
@@ -227,7 +214,6 @@ impl Page {
             animation,
             backend,
             frames,
-            producers,
             opacity,
             hue,
             count_index: 1,
@@ -237,7 +223,6 @@ impl Page {
             animation_index: 0,
             backend_index: 0,
             frames_index: 1,
-            producers_index: 1,
             opacity_value: 0.65,
             hue_value: 210.,
             busy: false,
@@ -250,7 +235,6 @@ impl Page {
     pub fn activate(&mut self, page: &str, cx: &mut Context<Self>) {
         self.kind = match page {
             "Color Field Benchmark" => Kind::Field,
-            "Dense Metal Producers" => Kind::Dense,
             _ => Kind::Quad,
         };
         cx.notify();
@@ -259,9 +243,6 @@ impl Page {
         self.cancel.store(true, Ordering::Relaxed);
     }
     fn args(&self) -> Vec<String> {
-        if self.kind == Kind::Dense {
-            return vec!["--producers".into(), [128, 512, 1024][self.producers_index].to_string()];
-        }
         let mut args =
             vec!["--frames".into(), [5, 60, 600][self.frames_index].to_string(), "--warmup".into(), "10".into()];
         if self.backend_index == 1 {
@@ -366,8 +347,8 @@ impl Render for Page {
                         .child(self.hue.clone()),
                 )
             })
-            .when(self.kind != Kind::Dense, |d| d.child(self.backend.clone()).child(self.frames.clone()))
-            .when(self.kind == Kind::Dense, |d| d.child(self.producers.clone()));
+            .child(self.backend.clone())
+            .child(self.frames.clone());
         let chrome = self.look.chrome();
         let mut root = div()
             .w_full()
@@ -378,25 +359,19 @@ impl Render for Page {
             .child(crate::language::display(self.kind.name()))
             .child(controls)
             .child(div().flex().gap_2().children(self.buttons.iter().cloned()))
-            .child(crate::language::display(self.status.clone()));
-        if self.kind == Kind::Dense {
-            root=root.child(crate::language::display("macOS Metal · isolated control and dense/sparse/replay runs · 15-second timeout per process. A timeout is a failed regression. Preparation markers are retained in logs."));
-        } else {
-            root=root.child(crate::language::display("Live preview uses the same geometry generator. Timings cover CPU work and optional offscreen rendering/readback, including GPU waits; they do not measure presented FPS or GPU-only time."));
-            root = root.child(div().h(px(320.)).w_full().overflow_hidden().bg(rgb(0xf1f0e8)).child(
-                if self.kind == Kind::Quad {
-                    quad::preview(
-                        [100, 1000, 5000, 20000][self.count_index],
-                        self.pattern_index == 1,
-                        self.opacity_value,
-                    )
-                    .into_any_element()
-                } else {
-                    field::preview(self.method_index == 1, [16, 64, 128, 256, 512][self.samples_index], self.hue_value)
-                        .into_any_element()
-                },
+            .child(crate::language::display(self.status.clone()))
+            .child(crate::language::display(
+                "Live preview uses the same geometry generator. Timings cover CPU work and optional offscreen rendering/readback, including GPU waits; they do not measure presented FPS or GPU-only time.",
             ));
-        }
+        root = root.child(div().h(px(320.)).w_full().overflow_hidden().bg(rgb(0xf1f0e8)).child(
+            if self.kind == Kind::Quad {
+                quad::preview([100, 1000, 5000, 20000][self.count_index], self.pattern_index == 1, self.opacity_value)
+                    .into_any_element()
+            } else {
+                field::preview(self.method_index == 1, [16, 64, 128, 256, 512][self.samples_index], self.hue_value)
+                    .into_any_element()
+            },
+        ));
         if let Some(report) = &self.report {
             root = root.child(div().text_size(px(12.)).child(serde_json::to_string_pretty(report).unwrap_or_default()));
         }
@@ -565,11 +540,7 @@ pub(crate) const APP: crate::mini_app::Definition = crate::mini_app::Definition 
     id: crate::mini_app::Workspace::new("standalone"),
     label: "Standalone Benchmarks",
     group: crate::mini_app::Group::Lab,
-    pages: &[
-        ("Quad Benchmark", "Quad Composition"),
-        ("Color Field Benchmark", "Color Field"),
-        ("Dense Metal Producers", "Dense Metal Producers"),
-    ],
+    pages: &[("Quad Benchmark", "Quad Composition"), ("Color Field Benchmark", "Color Field")],
     warm: None,
     mount: |services, cx| {
         use gpui::AppContext as _;

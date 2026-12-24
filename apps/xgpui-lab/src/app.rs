@@ -456,7 +456,6 @@ mod tests {
             (crate::shader::APP.id, "Pastel Waves"),
             (crate::standalone_benchmarks::APP.id, "Quad Benchmark"),
             (crate::standalone_benchmarks::APP.id, "Color Field Benchmark"),
-            (crate::standalone_benchmarks::APP.id, "Dense Metal Producers"),
             (crate::gpu_interop::APP.id, "GPU Interop Lab"),
             (crate::gpu_interop::APP.id, "Interop Boids"),
             (crate::gpu_interop::APP.id, "GPU Canvas Workbench"),
@@ -876,6 +875,26 @@ mod tests {
         let warmed = REGISTRY.iter().filter_map(|app| app.warm).inspect(|warm| warm()).count();
         assert_eq!(warmed, 1, "only the Chromaticity page warms anything today");
         super::warm_start(Route::DEFAULT_START);
+    }
+
+    #[test]
+    fn retired_benchmark_pages_are_absent_from_lab_navigation() {
+        for page in [
+            "xgpui-parley/Benchmarks",
+            "xgpui-shader/Benchmarks",
+            "xgpui-media/Benchmarks",
+            "Standalone Benchmarks/Dense Metal Producers",
+        ] {
+            assert!(Route::resolve(page).is_err(), "{page} still resolves");
+        }
+        for page in [
+            "xgpui-gamut/Benchmarks",
+            "xgpui-svg/Benchmarks",
+            "Standalone Benchmarks/Quad Composition",
+            "Standalone Benchmarks/Color Field",
+        ] {
+            assert!(Route::resolve(page).is_ok(), "{page} should still resolve");
+        }
     }
 
     #[test]
