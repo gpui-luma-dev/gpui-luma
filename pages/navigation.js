@@ -44,6 +44,10 @@
                 "label": "Lookless"
             },
             {
+                "href": "look-sdk.html",
+                "label": "SDK look"
+            },
+            {
                 "href": "look-shadcn.html",
                 "label": "Look-shadcn"
             },

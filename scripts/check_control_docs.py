@@ -33,6 +33,7 @@ EXAMPLES = {
     "index.html": 1,  # Cargo.toml precedes the complete Rust application.
     "look-radix.html": [0, 1],
     "look-shadcn.html": 0,
+    "look-sdk.html": [0, 1],
     "architecture.html": 0,
     "looks.html": 0,
     "create-look.html": [0, 1, 2],
@@ -80,7 +81,7 @@ EXAMPLES = {
 
 
 # Pages whose examples are separate programs rather than parts of one.
-STANDALONE = {"create-look.html"}
+STANDALONE = {"create-look.html", "look-sdk.html"}
 
 
 class CodeBlocks(HTMLParser):
