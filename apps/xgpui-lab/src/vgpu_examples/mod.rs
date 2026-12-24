@@ -286,6 +286,14 @@ fn bytes(values: &[f32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_ne_bytes()).collect()
 }
 
+/// Steps of one measurement. The queries are resolved only once the GPU has finished the frame: resolving in
+/// the frame's own command buffer reads the previous frame's end-of-pass stamp on Metal.
+const IDLE: u8 = 0;
+const SUBMITTED: u8 = 1;
+const WRITTEN: u8 = 2;
+const MAPPING: u8 = 3;
+const MAPPED: u8 = 4;
+
 /// GPU time of the last measured frame, from timestamp queries: slots 0/1 bracket the render pass
 /// and 2/3 an optional compute pass. One measurement is in flight at a time.
 struct Timing {
@@ -294,7 +302,7 @@ struct Timing {
     readback: wgpu::Buffer,
     /// Nanoseconds per timestamp tick.
     period: f32,
-    /// 0 idle, 1 mapping, 2 mapped and ready to read.
+    /// [`IDLE`], [`SUBMITTED`], [`WRITTEN`], [`MAPPING`] or [`MAPPED`].
     state: Arc<AtomicU8>,
     compute: bool,
     gpu_ms: Option<f32>,
@@ -321,29 +329,32 @@ impl Timing {
             ),
             readback: buffer("vgpu-timestamps-readback", wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST),
             period: queue.get_timestamp_period(),
-            state: Arc::new(AtomicU8::new(0)),
+            state: Arc::new(AtomicU8::new(IDLE)),
             compute: false,
             gpu_ms: None,
         }
     }
 
     fn idle(&self) -> bool {
-        self.state.load(Ordering::Acquire) == 0
+        self.state.load(Ordering::Acquire) == IDLE
     }
 
     /// Read a finished measurement, if there is one.
-    fn collect(&mut self, device: &wgpu::Device) {
-        if self.state.load(Ordering::Acquire) == 1 {
+    fn collect(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        if !self.idle() {
             let _ = device.poll(wgpu::PollType::Poll);
         }
-        if self.state.load(Ordering::Acquire) != 2 {
+        if self.state.load(Ordering::Acquire) == WRITTEN {
+            self.read(device, queue);
+        }
+        if self.state.load(Ordering::Acquire) != MAPPED {
             return;
         }
         let mut ticks = [0u64; 4];
         {
             let Ok(view) = self.readback.slice(..).get_mapped_range() else {
                 self.readback.unmap();
-                self.state.store(0, Ordering::Release);
+                self.state.store(IDLE, Ordering::Release);
                 return;
             };
             for (tick, bytes) in ticks.iter_mut().zip(view.chunks_exact(8)) {
@@ -358,21 +369,27 @@ impl Timing {
             0
         };
         self.gpu_ms = Some((render + compute) as f32 * self.period / 1e6);
-        self.state.store(0, Ordering::Release);
+        self.state.store(IDLE, Ordering::Release);
     }
 
-    fn resolve(&mut self, encoder: &mut wgpu::CommandEncoder, compute: bool) {
+    /// Call after a measured frame is submitted; `compute` says whether its compute pass was stamped.
+    fn submitted(&mut self, queue: &wgpu::Queue, compute: bool) {
         self.compute = compute;
+        self.state.store(SUBMITTED, Ordering::Release);
+        let state = self.state.clone();
+        queue.on_submitted_work_done(move || state.store(WRITTEN, Ordering::Release));
+    }
+
+    /// Resolve the finished frame's queries and start mapping the result.
+    fn read(&self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        let mut encoder = device.create_command_encoder(&Default::default());
         encoder.resolve_query_set(&self.set, 0..4, &self.resolve, 0);
         encoder.copy_buffer_to_buffer(&self.resolve, 0, &self.readback, 0, 32);
-    }
-
-    /// Start reading the resolved timestamps; call after the frame is submitted.
-    fn begin_read(&self) {
-        self.state.store(1, Ordering::Release);
+        queue.submit([encoder.finish()]);
+        self.state.store(MAPPING, Ordering::Release);
         let state = self.state.clone();
         self.readback.slice(..).map_async(wgpu::MapMode::Read, move |result| {
-            state.store(if result.is_ok() { 2 } else { 0 }, Ordering::Release);
+            state.store(if result.is_ok() { MAPPED } else { IDLE }, Ordering::Release);
         });
     }
 }
@@ -528,7 +545,7 @@ impl Core {
     /// Render and present one frame of `scene`; `false` when every slot is in use.
     fn frame(&mut self, scene: &mut dyn Scene) -> Result<bool> {
         if let Some(timing) = &mut self.timing {
-            timing.collect(&self.device);
+            timing.collect(&self.device, &self.queue);
         }
         let slot = match self.target.surface().acquire() {
             Ok(slot) => slot,
@@ -589,12 +606,9 @@ impl Core {
             });
             scene.record(&*self, &mut pass, time);
         }
-        if measure && let Some(timing) = &mut self.timing {
-            timing.resolve(&mut encoder, compute);
-        }
         self.target.present(slot, [encoder.finish()])?;
-        if measure && let Some(timing) = &self.timing {
-            timing.begin_read();
+        if measure && let Some(timing) = &mut self.timing {
+            timing.submitted(&self.queue, compute);
         }
         Ok(true)
     }
