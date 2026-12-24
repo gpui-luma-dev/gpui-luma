@@ -144,7 +144,7 @@ pub(crate) fn choose(
 }
 
 /// Move a slider's thumb as a person would, for tests: the setter is silent, so report the change too.
-#[cfg(test)]
+#[cfg(all(test, feature = "test-support"))]
 pub(crate) fn move_thumb(
     slider: &mut xgpui_luma::controls::slider::SliderControl,
     position: f32,
