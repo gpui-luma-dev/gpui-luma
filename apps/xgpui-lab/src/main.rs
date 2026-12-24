@@ -113,6 +113,12 @@ fn run(command: cli::Command, args: &[String]) {
     }
 }
 
+#[cfg(target_os = "linux")]
+struct LinuxCursors(gpui_linux::system_cursor::LinuxCursorAccess);
+
+#[cfg(target_os = "linux")]
+impl gpui::Global for LinuxCursors {}
+
 /// Open the Lab window. The shell receives its startup settings as a value, not from the process.
 fn run_lab(launch: launch::LaunchOptions, text_system: cli::TextSystem) {
     // The first `Look` built in a process pays about 15 ms of one-time setup (shared stylesheet and
@@ -128,15 +134,26 @@ fn run_lab(launch: launch::LaunchOptions, text_system: cli::TextSystem) {
                 .ok()
         })
         .flatten();
+    // Native cursors must use the same connection as the window. Match the default
+    // Linux platform's headless policy for both Parley and native text.
+    #[cfg(target_os = "linux")]
+    let (platform, cursors) =
+        gpui_linux::system_cursor::LinuxCursorAccess::create_platform(if std::env::var_os("ZED_HEADLESS").is_some() {
+            gpui::WindowingModes::HEADLESS
+        } else {
+            gpui::WindowingModes::all()
+        });
+    #[cfg(not(target_os = "linux"))]
+    let platform = gpui_platform::current_platform(false);
     let app = match parley_text_system.clone() {
-        Some(text_system) => {
-            gpui::Application::with_platform_and_text_system(gpui_platform::current_platform(false), text_system)
-        }
-        None => gpui_platform::application(),
+        Some(text_system) => gpui::Application::with_platform_and_text_system(platform, text_system),
+        None => gpui::Application::with_platform(platform),
     }
     .with_assets(Assets);
 
     app.run(move |cx| {
+        #[cfg(target_os = "linux")]
+        cx.set_global(LinuxCursors(cursors));
         if let Some(backend) = parley_text_system {
             parley_lab::paragraph_api::install_typeset(backend.clone(), cx);
             // Plain text too is laid out as Parley paragraphs, not only `typeset()` elements.

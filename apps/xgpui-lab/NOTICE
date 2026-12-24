@@ -181,8 +181,10 @@ The Cursor Gallery page adapts apps/xgpui-ext-lab/shell-lab/src/
 {cursor_gallery,macos_cursor_gallery}.rs, and the Shell Lab caption-height
 comparison adapts compare_caption_heights in shell-lab/src/main.rs, at revision
 a91def8e21296ba5d7fdcdf9a3961bcc812f85c3 (Apache-2.0). The cursor lists are
-retained; the separate gallery windows become one Lab page, and the Linux
-gallery stays upstream because it needs its own platform setup.
+retained and the separate gallery windows become one Lab page.
+The Linux panel adapts shell-lab/src/linux_cursor_gallery.rs at revision
+9ca30671451ec592deb36c97919d8bc8a93401ce (Apache-2.0). It shares the Lab's
+display connection and the gallery's per-window hover handling.
 The embedded quad, color-field and dense Metal producer benchmarks adapt
 quad-bench/src/main.rs, color-field-bench/src/{main,workload}.rs, and
 metal-producer-regression/src/main.rs at the same revision. The SV workload
