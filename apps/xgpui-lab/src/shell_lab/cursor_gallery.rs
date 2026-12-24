@@ -59,13 +59,19 @@ fn tile(
     name: impl Into<SharedString>,
     detail: impl Into<SharedString>,
 ) -> Stateful<Div> {
-    let chrome = look.chrome();
-    let hovered = look.interaction_colors().hovered;
     let name = name.into();
     let selector = name.clone();
+    tile_frame(look, id)
+        .debug_selector(move || format!("cursor-tile-{selector}"))
+        .child(text(look, TextRole::Label, name))
+        .child(text(look, TextRole::Caption, detail))
+}
+
+pub(super) fn tile_frame(look: &Look, id: impl Into<ElementId>) -> Stateful<Div> {
+    let chrome = look.chrome();
+    let hovered = look.interaction_colors().hovered;
     div()
         .id(id)
-        .debug_selector(move || format!("cursor-tile-{selector}"))
         .w(px(TILE_WIDTH))
         .min_h(px(56.))
         .p_2()
@@ -78,11 +84,9 @@ fn tile(
         .border_color(chrome.border)
         .bg(chrome.panel_background)
         .hover(move |style| style.bg(hovered))
-        .child(text(look, TextRole::Label, name))
-        .child(text(look, TextRole::Caption, detail))
 }
 
-fn tiles(children: impl IntoIterator<Item = impl IntoElement>) -> Div {
+pub(super) fn tiles(children: impl IntoIterator<Item = impl IntoElement>) -> Div {
     div().flex().flex_wrap().gap_2().children(children)
 }
 
@@ -337,7 +341,7 @@ mod tests {
     use super::*;
 
     #[::core::prelude::v1::test]
-    fn the_gallery_lists_every_xgpui_cursor_style_once() {
+    fn the_gallery_lists_every_builtin_xgpui_cursor_style_once() {
         let listed: Vec<CursorStyle> = STYLE_GROUPS.iter().flat_map(|(_, styles)| styles.iter().map(|s| s.0)).collect();
         // Exhaustive on purpose: a new xgpui cursor style fails to compile here until it's listed.
         let all = |style: CursorStyle| match style {
