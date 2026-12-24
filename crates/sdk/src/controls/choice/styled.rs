@@ -148,7 +148,7 @@ impl<D: ChoiceData> StyledChoiceTemplate<D> {
 
     /// The SDK alone.
     pub fn sdk() -> Self {
-        Self::new(crate::style::default_theme())
+        Self::live(std::sync::Arc::new(crate::style::app_theme))
     }
 
     pub(crate) fn theme(&self) -> Theme {

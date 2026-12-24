@@ -13,7 +13,7 @@ use crate::style::StyleBinding;
 /// The listbox's `.lss` values for one binding (the `listbox` control).
 #[derive(Clone)]
 pub struct StyledListBox {
-    binding: StyleBinding,
+    pub(super) binding: StyleBinding,
 }
 
 impl StyledListBox {
@@ -24,11 +24,6 @@ impl StyledListBox {
     /// The SDK alone.
     pub fn sdk() -> Self {
         Self { binding: StyleBinding::sdk("listbox") }
-    }
-
-    /// The theme this reads.
-    pub(crate) fn theme(&self) -> crate::style::lss::Theme {
-        self.binding.theme()
     }
 
     /// The surface's resolved style, enabled or not, with or without focus (#433): read its root part.
