@@ -49,6 +49,7 @@
 //! | --- | --- |
 //! | Standard control appearance | Builder options such as `variant`, `size`, `tone`, and `radius`, where supported |
 //! | Application-specific label/icon composition | Presenter via [`xgpui_luma::infra::presenter::HasPresenter::content`] |
+//! | Local button size | [`Button::face_height`], [`Button::icon_size`] |
 //! | Local button/tab layout | [`Button::with_template_modifier`] or [`Tabs::with_template_modifier`] |
 //! | Local display styling | [`Avatar::style_override`] and [`Card::style_override`] |
 //! | Local toolbar geometry | [`Toolbar::style`], [`Toolbar::command_size`], [`Toolbar::icon_size`] |

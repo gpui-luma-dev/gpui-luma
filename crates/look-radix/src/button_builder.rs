@@ -23,6 +23,7 @@ pub struct Button<D = ()> {
     radius: Radius,
     icon: Option<ControlIcon>,
     icon_size: Option<f32>,
+    face_height: Option<f32>,
     role: ButtonFamilyRole,
     enabled: bool,
     tab_stop: bool,
@@ -44,6 +45,7 @@ impl Button<()> {
             radius: Radius::default(),
             icon: None,
             icon_size: None,
+            face_height: None,
             role: ButtonFamilyRole::Text,
             enabled: true,
             tab_stop: true,
@@ -70,6 +72,7 @@ impl Button<()> {
             radius: self.radius,
             icon: self.icon,
             icon_size: self.icon_size,
+            face_height: self.face_height,
             role: self.role,
             enabled: self.enabled,
             tab_stop: self.tab_stop,
@@ -232,10 +235,21 @@ impl<D: Clone + 'static> Button<D> {
     }
 
     /// Override the icon and its SDK layout slot in logical pixels.
-    /// The button's outer dimensions still follow its size.
+    /// The button's outer dimensions still follow its size or [`Self::face_height`].
     pub fn icon_size(mut self, size: f32) -> Self {
         if size.is_finite() && size >= 0.0 {
             self.icon_size = Some(size);
+        }
+        self
+    }
+
+    /// Override the face's height in logical pixels; an icon button's width follows it.
+    ///
+    /// The root wraps the face, so the button stays centered in a row. Non-finite and negative
+    /// values are ignored.
+    pub fn face_height(mut self, height: f32) -> Self {
+        if height.is_finite() && height >= 0.0 {
+            self.face_height = Some(height);
         }
         self
     }
@@ -260,6 +274,10 @@ impl<D: Clone + 'static> Button<D> {
         self
     }
 
+    /// Change the rendered root, for example to add handlers or a test selector.
+    ///
+    /// The root only wraps the button's face. Sizing the root does not resize the face, which then
+    /// overflows it and sits off center; use [`Self::face_height`] for that.
     pub fn with_template_modifier<F>(mut self, modifier: F) -> Self
     where
         F: Fn(Stateful<Div>, &ButtonRenderModel<D>) -> Stateful<Div> + Send + Sync + 'static,
@@ -282,19 +300,24 @@ impl<D: Clone + 'static> Button<D> {
         resolve_look(self.look.as_ref(), cx.try_global::<Look>())
     }
 
-    /// The cell's template: its variant, paint, size and radius, with an explicit icon size over it.
+    /// The cell's template: its variant, paint, size and radius, with an explicit icon size and face
+    /// height over it.
     fn cell_template(&self, look: &Look) -> StyledButtonTemplate<D> {
         use xgpui_luma::style::lss::{Overrides, PartId, Prop};
         let template = button_cell_template::<D>(look, self.variant, self.paint, self.size, self.radius);
-        let Some(size) = self.icon_size else {
-            return template;
-        };
-        // The cell's own corner overrides (classic, page) stay; the icon size is set over them.
-        template.with_overrides(&Overrides::new().set(PartId::ROOT, Prop::<f32>::new("icon_size"), size).set(
-            PartId::ROOT,
-            Prop::<f32>::new("text_icon_size"),
-            size,
-        ))
+        // The cell's own corner overrides (classic, page) stay; these are set over them.
+        let mut overrides = Overrides::new();
+        if let Some(size) = self.icon_size {
+            overrides = overrides.set(PartId::ROOT, Prop::<f32>::new("icon_size"), size).set(
+                PartId::ROOT,
+                Prop::<f32>::new("text_icon_size"),
+                size,
+            );
+        }
+        if let Some(height) = self.face_height {
+            overrides = overrides.set(PartId::ROOT, Prop::<f32>::new("height"), height);
+        }
+        template.with_overrides(&overrides)
     }
 
     fn into_sdk_builder(self, look: Look) -> ButtonBuilder<D> {
@@ -362,6 +385,19 @@ mod tests {
                 assert_eq!(root.number("height"), 24.0);
                 assert!(root.painted("border").is_none());
             }
+        }
+    }
+
+    #[test]
+    fn face_height_resizes_the_face_and_ignores_invalid_values() {
+        let look = Look::built_in();
+        let height = |button: Button| {
+            let face = button.cell_template(&look).resolve_face(ButtonFamilyRole::Icon, Default::default(), 1.0);
+            face.root().number("height")
+        };
+        for (requested, expected) in [(28.0, 28.0), (f32::NAN, 32.0), (f32::INFINITY, 32.0), (-1.0, 32.0)] {
+            let button = Button::new("title").size(ButtonSize::Two).face_height(requested).typed(());
+            assert_eq!(height(button), expected, "{requested}");
         }
     }
 

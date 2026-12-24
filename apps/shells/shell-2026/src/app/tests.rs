@@ -12,6 +12,15 @@ fn assert_aligned(cx: &mut VisualTestContext) {
         "separator {separator:?}, workspace {workspace:?}"
     );
     assert_eq!(cx.debug_bounds("shell-2026-sidebar-fill").unwrap().right(), workspace.left());
+    xgpui_luma::shell::assert_faces_centered_in_title_bar(
+        cx,
+        &[
+            "shell-2026-toggle-sidebar-face",
+            "shell-2026-back-face",
+            "shell-2026-forward-face",
+            "shell-2026-theme-face",
+        ],
+    );
     assert!(separator.bottom() < workspace.top(), "the two separators must remain disconnected");
     assert_eq!(cx.debug_bounds("shell-2026-rail-bounds").unwrap().size.width, RAIL_WIDTH);
     assert_eq!(cx.debug_bounds("shell-2026-rail-bounds").unwrap().top(), SHELL_TITLEBAR_HEIGHT);

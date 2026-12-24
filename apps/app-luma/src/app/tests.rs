@@ -112,3 +112,13 @@ fn sidebar_switches_pages_by_keyboard_and_follows_the_locale() {
     });
     cx.run_until_parked();
 }
+
+#[test]
+fn title_bar_buttons_are_centered() {
+    let mut app = TestAppContext::single();
+    let (_view, cx) = open(&mut app);
+    xgpui_luma::shell::assert_faces_centered_in_title_bar(
+        cx,
+        &["shell-toggle-sidebar-face", "shell-language-face", "shell-theme-face"],
+    );
+}

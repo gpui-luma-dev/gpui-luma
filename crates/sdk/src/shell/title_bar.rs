@@ -45,6 +45,21 @@ pub fn is_left_mouse_down() -> bool {
     }
 }
 
+/// Assert that each button face named in `faces` is vertically centered in the rendered [`TitleBar`].
+///
+/// Pass the face selectors (`"{button id}-face"`). A button's root can be centered while its face
+/// overflows it, so checking the root would miss a glyph that sits low.
+#[cfg(any(test, feature = "test-support"))]
+#[track_caller]
+pub fn assert_faces_centered_in_title_bar(cx: &mut gpui::VisualTestContext, faces: &[&'static str]) {
+    let row = cx.debug_bounds("title-bar-row").expect("the window renders a TitleBar").center().y;
+    for face in faces {
+        assert!(face.ends_with("-face"), "{face} is not a button face selector");
+        let center = cx.debug_bounds(face).unwrap_or_else(|| panic!("{face} is not rendered")).center().y;
+        assert!((center - row).abs() <= px(0.5), "{face} is centered at {center}, the title bar row at {row}");
+    }
+}
+
 type CloseWindowHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 /// TitleBar used to customize the look of the title bar.
@@ -449,6 +464,7 @@ impl RenderOnce for TitleBar {
                 .child(
                     div()
                         .id("bar")
+                        .debug_selector(|| "title-bar-row".into())
                         .window_control_area(WindowControlArea::Drag)
                         .when(window.is_fullscreen(), |this| this.pl(px(geometry.fullscreen_left_padding)))
                         .h_full()
