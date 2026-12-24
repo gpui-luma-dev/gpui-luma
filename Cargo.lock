@@ -3503,7 +3503,6 @@ dependencies = [
  "gpui-luma",
  "gpui-luma-color",
  "gpui-luma-look-shadcn",
- "gpui-platform-gpui-unofficial",
  "gpui-unofficial",
  "lucide-static-svg",
  "luma-app-common",

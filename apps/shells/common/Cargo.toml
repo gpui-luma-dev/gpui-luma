@@ -11,7 +11,9 @@ gpui = { workspace = true }
 gpui-luma.workspace = true
 gpui-luma-color.workspace = true
 luma-app-common.workspace = true
-gpui_platform = { workspace = true }
 lucide-svg-static = { workspace = true }
 gpui-luma-look-shadcn.workspace = true
 tracing = "0.1"
+
+[lints]
+workspace = true
