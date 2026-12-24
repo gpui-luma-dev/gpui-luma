@@ -4,15 +4,35 @@ use super::palette;
 use crate::screen::Number;
 use crate::screen::{ComparePane, Hero, LabScreen, PanelShell, ParametersPanel, TextRole, properties, text};
 use gpui::{prelude::*, *};
+use xgpui_luma::controls::button::StyledButtonTemplate;
 use xgpui_shader::{
     instanced::{AnimatedBorder, AnimatedBorderStyle, ShadowPainter, ShadowStop, ShadowStyle},
     painted,
 };
 
+const BORDER_PERIOD_SECS: f32 = 2.5;
+
+fn animated_border_button_template(look: &Look) -> StyledButtonTemplate<f32> {
+    let border = AnimatedBorder::new().expect("border shader");
+    radix::button_cell_template::<f32>(
+        look,
+        radix::ButtonVariant::Outline,
+        radix::Paint::accent(),
+        radix::ButtonSize::Four,
+        radix::Radius::Full,
+    )
+    .with_modifier(move |face, model| {
+        // Paint on the face inside Luma's focus ring. Keep the look's interaction fills.
+        let idle = !model.state.hovered && !model.state.pressed && !model.state.disabled;
+        let face = face.border_0().when(idle, |face| face.bg(rgb(palette::BORDER_SURFACE)));
+        let layer = border.layer(AnimatedBorderStyle::default(), model.data).expect("border frame");
+        face.child(painted().absolute().inset_0().size_full().rounded(px(999.)).animated_border(layer))
+    })
+}
+
 #[derive(Clone)]
 pub struct ShadowDemo {
     painter: ShadowPainter,
-    border: AnimatedBorder,
     pub blur: f32,
     pub spread: f32,
     pub falloff: f32,
@@ -25,7 +45,6 @@ pub struct ShadowDemo {
 impl ShadowDemo {
     pub fn new() -> Self {
         Self {
-            border: AnimatedBorder::new().expect("border shader"),
             painter: ShadowPainter::new().expect("shadow shader"),
             blur: 24.,
             spread: 0.,
@@ -36,17 +55,6 @@ impl ShadowDemo {
             card_dim: false,
             clicks: 0,
         }
-    }
-    pub fn border_button(&self, phase: f32, buttons: &[Entity<Button>]) -> impl IntoElement {
-        div().child(
-            painted()
-                .rounded(px(999.))
-                .bg(rgb(palette::BORDER_SURFACE))
-                .animated_border(self.border.layer(AnimatedBorderStyle::default(), phase).expect("border frame"))
-                .px_6()
-                .py_3()
-                .child(buttons[2].clone()),
-        )
     }
     fn style(&self) -> ShadowStyle {
         ShadowStyle {
@@ -141,9 +149,9 @@ pub(super) struct ShadowPane {
     switches: Vec<Switch>,
     pub borders: bool,
     pub animated: bool,
-    phase: f32,
+    generate: Entity<Button<f32>>,
     last: std::time::Instant,
-    buttons: Vec<Entity<Button>>,
+    buttons: [Entity<Button>; 2],
     sliders: Vec<Slider>,
     last_clicks: usize,
 }
@@ -151,38 +159,19 @@ impl ShadowPane {
     pub fn new(look: Arc<Look>, cx: &mut Context<Self>) -> Self {
         let light = Arc::new(xgpui_luma_look_radix::Look::built_in());
         light.set_mode(xgpui_luma::theme::ThemeMode::Light);
-        let buttons = [
-            "Native child",
-            "Extension child",
-            "Generate",
-            "Animate / Pause",
-            "Gradient / solid",
-            "Inset / outset",
-            "Card opacity",
-        ]
-        .into_iter()
-        .enumerate()
-        .map(|(id, label)| {
+        let buttons = [0, 1].map(|id| {
             radix::Button::new(format!("shadow-{id}"))
-                .look(if id < 3 { light.as_ref() } else { look.as_ref() })
+                .look(&light)
                 .outline()
-                .lab_label(label)
-                .on_activate(cx, move |this: &mut Self, cx| {
-                    match id {
-                        0..=2 => this.shadow.clicks += 1,
-                        3 => {
-                            this.animated = !this.animated;
-                            this.last = std::time::Instant::now();
-                        }
-                        4 => this.shadow.gradient = !this.shadow.gradient,
-                        5 => this.shadow.inset = !this.shadow.inset,
-                        _ => this.shadow.card_dim = !this.shadow.card_dim,
-                    }
-                    cx.notify();
-                })
+                .on_activate(cx, Self::count_click)
                 .spawn(cx)
-        })
-        .collect();
+        });
+        let generate = Button::new("shadow-2")
+            .typed(0.0_f32)
+            .template(Arc::new(animated_border_button_template(&light)))
+            .label(crate::language::ui("Generate"))
+            .on_activate(cx, Self::count_click)
+            .spawn(cx);
         let sliders = [(0., 64., 24.), (-12., 24., 0.), (0.5, 4., 1.), (0., 24., 12.)]
             .into_iter()
             .enumerate()
@@ -235,7 +224,7 @@ impl ShadowPane {
             shadow: ShadowDemo::new(),
             borders: false,
             animated: false,
-            phase: 0.,
+            generate,
             last: std::time::Instant::now(),
             buttons,
             sliders,
@@ -274,6 +263,11 @@ impl ShadowPane {
             .collect();
         pane
     }
+
+    fn count_click(&mut self, cx: &mut Context<Self>) {
+        self.shadow.clicks += 1;
+        cx.notify();
+    }
 }
 /// One pane serves both the Shadows and Borders pages.
 impl crate::mini_app::MiniApp for ShadowPane {
@@ -292,13 +286,16 @@ impl Render for ShadowPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let now = std::time::Instant::now();
         if self.borders && self.animated && !cx.reduce_motion() {
-            self.phase += (now - self.last).as_secs_f32().min(0.1);
+            let turns = (now - self.last).as_secs_f32().min(0.1) / BORDER_PERIOD_SECS;
+            self.generate.update(cx, |button, cx| {
+                button.set_data((*button.data() + turns).fract(), cx);
+            });
             window.request_animation_frame();
         }
         self.last = now;
         if self.last_clicks != self.shadow.clicks {
             self.last_clicks = self.shadow.clicks;
-            for button in self.buttons.iter().take(3) {
+            for button in &self.buttons {
                 button.update(cx, |button, cx| {
                     button.set_label(crate::language::ui(format!("Child clicks: {}", self.shadow.clicks)), cx)
                 });
@@ -324,13 +321,31 @@ impl Render for ShadowPane {
             }
         }
         if self.borders {
+            let stage = div()
+                .w_full()
+                .min_h(px(280.))
+                .p_8()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgb(palette::BORDER_STAGE))
+                .child(self.generate.clone());
+            let motion = PanelShell::new("Motion").child(properties(
+                &self.look,
+                [("Period", format!("{BORDER_PERIOD_SECS} s")), ("Highlights", "Soft blue and orange".into())],
+            ));
+            let interaction = PanelShell::new("Interaction").child(properties(
+                &self.look,
+                [("Type", "Retained Luma button".into()), ("Clicks", self.shadow.clicks.to_string())],
+            ));
+            let status = if self.animated { "Animating" } else { "Paused" };
             LabScreen::new("shader-borders", self.look.clone()).crumb("xgpui-shader", "Borders").title("Borders")
                 .lede("Explore moving highlights around an ordinary interactive button.")
-                .hero(Hero::stage(ComparePane::new("Animated border", div().w_full().min_h(px(280.)).p_8().flex().items_center().justify_center().bg(rgb(palette::BORDER_STAGE)).child(self.shadow.border_button(self.phase, &self.buttons)))))
-                .caption(format!("{} · phase {:.2} · child clicks {}", if self.animated {"Animating"} else {"Paused"}, self.phase, self.shadow.clicks))
+                .hero(Hero::stage(ComparePane::new("Animated border", stage)))
+                .caption(format!("{status} · phase {:.2}", self.generate.read(cx).data()))
                 .control(self.switches[0].clone())
-                .panels(PanelShell::new("Motion").child(properties(&self.look, [("Period", "2.5 s"), ("Highlights", "Soft blue and orange"), ("Interaction", "Retained Luma button")])), PanelShell::new("Child interaction").child(properties(&self.look, [("Clicks", self.shadow.clicks.to_string())])))
-                .note("Click the decorated button to verify child interaction. Pausing retains the phase; reduced motion freezes automatic animation.")
+                .panels(motion, interaction)
+                .note("Click near the edge of Generate or press Space while focused. Pause or reduce motion to freeze the highlights.")
                 .credits("Adapted from xgpui shader-examples/shadows.rs. The fixed light reference surface reveals the border signal in both themes. This page does not measure GPU time.")
         } else {
             let mut screen = LabScreen::new("shader-shadows", self.look.clone())
@@ -366,7 +381,10 @@ mod tests {
     #[::core::prelude::v1::test]
     fn shadow_numeric_controls_and_children_remain_live_in_both_views() {
         let mut app = TestAppContext::single();
-        app.update(|cx| xgpui_luma::init(cx).unwrap());
+        app.update(|cx| {
+            xgpui_luma::init(cx).unwrap();
+            xgpui_luma::key_handling::bind_default_control_keys(cx);
+        });
         let (page, cx) = app.add_window_view(|_, cx| ShadowPane::new(crate::theme::default_look(), cx));
         let blur = cx.update(|_, cx| page.read(cx).numbers[0].field.clone());
         blur.update(cx, |field, cx| {
@@ -397,16 +415,23 @@ mod tests {
         });
         page.update(cx, |page, cx| {
             page.borders = true;
-            page.phase = 1.25;
+            page.generate.update(cx, |button, cx| button.set_data(0.25, cx));
             cx.notify();
         });
-        let generate = cx.update(|_, cx| page.read(cx).buttons[2].clone());
-        generate.update(cx, |_, cx| cx.emit(ButtonEvent::Activate));
         cx.run_until_parked();
         assert!(cx.debug_bounds("shader-borders-hero").is_some());
+        let face = cx.debug_bounds("shadow-2-face").expect("Generate button face");
+        // Just inside the 48 px pill, where the old wrapper only painted decoration.
+        cx.simulate_click(face.center() - point(px(0.), px(22.)), Default::default());
+        cx.run_until_parked();
         cx.update(|_, cx| {
             assert_eq!(page.read(cx).shadow.clicks, 3);
-            assert_eq!(page.read(cx).phase, 1.25);
+        });
+        cx.simulate_keystrokes("space");
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(page.read(cx).shadow.clicks, 4);
+            assert_eq!(*page.read(cx).generate.read(cx).data(), 0.25);
         });
     }
 }
