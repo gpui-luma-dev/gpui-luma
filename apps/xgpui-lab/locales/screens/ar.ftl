@@ -1179,6 +1179,32 @@ lab-paragraphalignment-lays-out-each-paragraph-at-its-start = يضبط Paragraph
 lab-paragraphs = الفقرات
 lab-paragraphspan-overrides-the-language-or-font-size-of = يغيّر ParagraphSpan لغة مقطع أو حجم خطه داخل فقرة تلتف وتُحدّد وتُنسخ كوحدة واحدة.
 lab-parameters = الخصائص
+lab-parley-auto-ltr = تلقائي أو من اليسار
+lab-parley-auto-rtl = تلقائي أو من اليمين
+lab-parley-fixed-ltr = ثابت من اليسار
+lab-parley-fixed-rtl = ثابت من اليمين
+lab-parley-plain-direction = اتجاه النص العادي
+lab-parley-select-copy = التحديد والنسخ
+lab-parley-select-native = شغّل التطبيق باستخدام ‎--text-system=parley لتحديد النص العادي وتغيير اتجاهه الأساسي.
+lab-parley-select-hint = اسحب من 32 إلى الخلف داخل النص العبري ثم انسخ. عند نسخ السعر المختصر يُنسخ الطرفان الظاهران فقط.
+lab-parley-middle-ellipsis = حذف من الوسط
+lab-parley-base-direction = الاتجاه الأساسي
+lab-parley-direction-hint = غيّر اتجاه النص العادي في التطبيق كله. يبقى النص المرجعي من اليسار إلى اليمين. يعود الاتجاه إلى الوضع التلقائي عند مغادرة الصفحة.
+lab-parley-explicit-ltr = من اليسار إلى اليمين دائمًا
+lab-parley-overflow = التفاف النص الزائد
+lab-parley-overflow-hint = عُرض التسمية الألمانية نفسها 199 بكسل بجوار قيمة. قارن أبعادها المقاسة وعدد الأسطر.
+lab-parley-anywhere = في أي موضع
+lab-parley-break-word = تقسيم الكلمة
+lab-parley-provider-wrap = يُبقي Parley الكلمة كاملة في الوضع العادي ويقسّمها في الوضعين الآخرين. استخدم ‎--text-system=native للمقارنة.
+lab-parley-native-wrap = يقسّم نظام النص الأصلي الكلمة في الأوضاع الثلاثة. استخدم ‎--text-system=parley للمقارنة.
+lab-parley-ime-first = الحقل A
+lab-parley-ime-second = الحقل B
+lab-parley-ime-start = ابدأ تأليف النص هنا
+lab-parley-ime-transfer = انقر هنا واكتب
+lab-parley-ime-clear = مسح الحقلين
+lab-parley-ime-marked = النص قيد التأليف
+lab-parley-ime-committed = النص المُثبَت
+lab-parley-ime-hint = على لوحة مفاتيح Mac الأمريكية، اضغط Option-E في الحقل A ثم انقر في B واكتب e. يجب أن يظهر e بلا علامة نبر. باستخدام محرر إدخال ياباني، ابدأ عبارة في A ثم انقر في B قبل تثبيتها واكتب a. يجب أن تبقى العبارة في A.
 lab-parley-benchmarks = اختبارات أداء Parley
 lab-parley-glyph-atlas-capture = التقاط أطلس محارف Parley
 lab-parley-paragraphs = فقرات Parley

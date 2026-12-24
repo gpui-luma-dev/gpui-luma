@@ -240,6 +240,9 @@ impl ParleyPage {
         page
     }
     pub fn suspend(&mut self, cx: &mut Context<Self>) {
+        if self.active_tab == "Paragraph API" {
+            self.paragraph_api.update(cx, |page, cx| page.reset_plain_direction(cx));
+        }
         self.scroll.update(cx, |scroll, cx| {
             scroll.suspend();
             cx.notify();
