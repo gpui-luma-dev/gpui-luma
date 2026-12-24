@@ -208,7 +208,7 @@ impl TextArea {
         }
     }
 
-    fn navigate(&mut self, event: &KeyDownEvent, word: bool, line: bool) -> Option<()> {
+    fn navigate(&mut self, event: &KeyDownEvent, word: bool, line: bool, mac: bool) -> Option<()> {
         use gpui::{ParagraphPosition, TextAffinity, VisualDirection};
         let modifiers = event.keystroke.modifiers;
         let key = event.keystroke.key.as_str();
@@ -224,6 +224,8 @@ impl TextArea {
         };
         let mut preferred = None;
         let next = match key {
+            "home" | "homekey" if paragraph::home_end_spans_text(modifiers, mac) => at(0),
+            "end" | "endkey" if paragraph::home_end_spans_text(modifiers, mac) => at(self.model.value.len()),
             "home" | "homekey" | "end" | "endkey" => line_end(key.starts_with("end"))?,
             "up" | "down" if line => at(if key == "up" { 0 } else { self.model.value.len() }),
             "up" | "down" => {
@@ -277,8 +279,9 @@ impl TextArea {
             return;
         }
         let secondary = event.keystroke.modifiers.secondary(cx);
-        let (word, line) = paragraph::key_units(event.keystroke.modifiers, cx.platform_info().is_mac());
-        if self.navigate(event, word, line).is_some() {
+        let mac = cx.platform_info().is_mac();
+        let (word, line) = paragraph::key_units(event.keystroke.modifiers, mac);
+        if self.navigate(event, word, line, mac).is_some() {
             self.ensure_cursor_visible();
             self.pause_caret_blink(cx);
             window.prevent_default();

@@ -69,6 +69,12 @@ pub(super) fn key_units(modifiers: gpui::Modifiers, mac: bool) -> (bool, bool) {
     (modifiers.alt || (!mac && modifiers.control), mac && modifiers.platform)
 }
 
+/// Whether Home and End go to the ends of the whole text instead of the line: with Control, except on
+/// macOS, where Command-Up and Command-Down do.
+pub(super) fn home_end_spans_text(modifiers: gpui::Modifiers, mac: bool) -> bool {
+    !mac && modifiers.control
+}
+
 pub(super) fn previous_grapheme(text: &str, index: usize) -> usize {
     text.grapheme_indices(true).rev().find(|(start, _)| *start < index).map_or(0, |(start, _)| start)
 }
