@@ -116,35 +116,45 @@ fn arc_path(
     start: f64,
     sweep: f64,
     rounded: bool,
-) -> Option<gpui::Path<Pixels>> {
+) -> Option<gpui::Path> {
     if outer <= inner || sweep.abs() <= f64::EPSILON {
         return None;
     }
     if !rounded || sweep.abs() >= TAU - 1e-6 {
         return super::pie::sector_path(center, outer, inner, start, sweep);
     }
+    let mut path = gpui::PathBuilder::fill();
+    rounded_arc_outline(&mut path, center, inner, outer, start, sweep);
+    path.build().ok()
+}
+fn rounded_arc_outline(
+    path: &mut impl super::outline::OutlineSink,
+    center: Point<Pixels>,
+    inner: Pixels,
+    outer: Pixels,
+    start: f64,
+    sweep: f64,
+) {
     let mid = (inner + outer) / 2.0;
     let cap = cap_radius(inner, outer, sweep);
     let end = start + sweep;
-    let mut path = gpui::PathBuilder::fill();
     path.move_to(polar(center, outer, start));
-    super::pie::append_arc(&mut path, center, outer, start, sweep);
+    super::pie::append_arc(path, center, outer, start, sweep);
     let end_center = polar(center, mid, end);
     path.line_to(polar(end_center, cap, end));
-    super::pie::append_arc(&mut path, end_center, cap, end, sweep.signum() * std::f64::consts::PI);
+    super::pie::append_arc(path, end_center, cap, end, sweep.signum() * std::f64::consts::PI);
     path.line_to(polar(center, inner, end));
-    super::pie::append_arc(&mut path, center, inner, end, -sweep);
+    super::pie::append_arc(path, center, inner, end, -sweep);
     let start_center = polar(center, mid, start);
     path.line_to(polar(start_center, cap, start + std::f64::consts::PI));
     super::pie::append_arc(
-        &mut path,
+        path,
         start_center,
         cap,
         start + std::f64::consts::PI,
         sweep.signum() * std::f64::consts::PI,
     );
     path.close();
-    path.build().ok()
 }
 fn paint_arc(
     center: Point<Pixels>,
@@ -384,6 +394,7 @@ mod tooltip;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::outline::RecordedOutline;
     use crate::{Dataset, Series, Sample};
     fn builder() -> RadialChartBuilder {
         let data = Dataset::new()
@@ -408,32 +419,21 @@ mod tests {
     }
     #[test]
     fn rounded_outline_covers_body_and_caps_once_in_both_directions() {
-        fn contains(triangle: &[gpui::PathVertex<Pixels>], p: Point<Pixels>) -> bool {
-            let cross =
-                |a: Point<Pixels>, b: Point<Pixels>| f32::from(a.x) * f32::from(b.y) - f32::from(a.y) * f32::from(b.x);
-            let a = triangle[0].xy_position - p;
-            let b = triangle[1].xy_position - p;
-            let c = triangle[2].xy_position - p;
-            let edges = [cross(a, b), cross(b, c), cross(c, a)];
-            edges.iter().all(|v| *v > 1e-4) || edges.iter().all(|v| *v < -1e-4)
-        }
         for sign in [-1.0, 1.0] {
             let sweep = sign * std::f64::consts::FRAC_PI_2;
-            let path = arc_path(Point::default(), px(60.0), px(100.0), 0.0, sweep, true).unwrap();
+            let outline = |sweep| {
+                assert!(arc_path(Point::default(), px(60.0), px(100.0), 0.0, sweep, true).is_some());
+                let mut outline = RecordedOutline::default();
+                rounded_arc_outline(&mut outline, Point::default(), px(60.0), px(100.0), 0.0, sweep);
+                outline
+            };
+            let quarter = outline(sweep);
             for angle in [-sign * 0.08, sign * 0.12, sweep + sign * 0.08] {
                 let p = polar(Point::default(), px(81.0), angle);
-                assert_eq!(
-                    path.vertices.as_chunks::<3>().0.iter().filter(|triangle| contains(*triangle, p)).count(),
-                    1
-                );
+                assert_eq!(quarter.winding(p).abs(), 1);
             }
             for sweep in [sign * 0.01, sign * (TAU - 0.01), sign * TAU] {
-                let path = arc_path(Point::default(), px(60.0), px(100.0), 0.0, sweep, true).unwrap();
-                assert!(
-                    path.vertices
-                        .iter()
-                        .all(|v| f32::from(v.xy_position.x).is_finite() && f32::from(v.xy_position.y).is_finite())
-                );
+                assert!(outline(sweep).is_finite());
             }
         }
     }

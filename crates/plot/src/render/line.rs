@@ -52,7 +52,11 @@ pub(super) fn paint_line(
 }
 
 /// Append the identical boundary for strokes and filled paths.
-pub(super) fn append_boundary(path: &mut PathBuilder, run: &[gpui::Point<Pixels>], interpolation: Interpolation) {
+pub(super) fn append_boundary(
+    path: &mut impl super::outline::OutlineSink,
+    run: &[gpui::Point<Pixels>],
+    interpolation: Interpolation,
+) {
     let Some(first) = run.first() else { return };
     path.move_to(*first);
     if interpolation == Interpolation::Monotone

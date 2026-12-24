@@ -29,7 +29,8 @@ fn main() {
             gpui_luma::focus::bind_default_focus_keys(cx);
             gpui_luma::key_handling::bind_default_control_keys(cx);
             luma_app_common::register_all(cx)?;
-            app_shell::open(cx, launch_options.clone())
+            app_shell::open(cx, launch_options.clone());
+            Ok(())
         }) {
             eprintln!("failed to open Luma Studio: {error:?}");
         }

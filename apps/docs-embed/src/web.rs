@@ -408,17 +408,25 @@ pub fn start(example_id: &str) -> Result<(), JsValue> {
                 let picker_look = gpui_luma_look_shadcn::ShadcnLook::built_in();
                 picker_look.set_mode(if DARK.get() { ThemeMode::Dark } else { ThemeMode::Light });
                 cx.set_global(picker_look);
-                cx.open_window(WindowOptions::default(), |_, cx| {
+                let window = cx.open_window(WindowOptions::default(), move |_, cx| {
                     let sample = spawn(cx);
                     let view = cx.new(|_| Preview { sample, look });
                     VIEW.with_borrow_mut(|state| *state = Some((view.clone(), cx.to_async())));
                     view
-                })?;
-                if let Some(window) = web_sys::window() {
-                    if let Ok(event) = web_sys::Event::new("luma-ready") {
-                        let _ = window.dispatch_event(&event);
+                });
+                cx.spawn(async move |_| match window.await {
+                    Ok(_) => {
+                        if let Some(window) = web_sys::window() {
+                            if let Ok(event) = web_sys::Event::new("luma-ready") {
+                                let _ = window.dispatch_event(&event);
+                            }
+                        }
                     }
-                }
+                    Err(error) => {
+                        web_sys::console::error_1(&format!("Luma embed failed: {error:#}").into());
+                    }
+                })
+                .detach();
                 Ok(())
             });
             if let Err(error) = result {

@@ -8,9 +8,9 @@ bounds, theme synchronization, and callback readouts.
 
 ## Build and preview
 
-The workspace uses the published `gpui-unofficial` and `gpui-platform-gpui-unofficial` 1.27.0 crates.
-See [gpui-unofficial](https://docs.rs/gpui-unofficial/1.27.0/gpui/) for framework documentation.
-This browser app uses `gpui-web-gpui-unofficial` 1.27.0, aliased as `gpui_web`; Rust imports
+The workspace uses the published `gpui-unofficial` and `gpui-platform-gpui-unofficial` 2.3.0 crates.
+See [gpui-unofficial](https://docs.rs/gpui-unofficial/2.3.0/gpui/) for framework documentation.
+This browser app uses `gpui-platform-web-gpui-unofficial` 2.3.0, aliased as `gpui_web`; Rust imports
 retain the `gpui` name through the workspace dependency alias.
 
 Requirements: Rust, Python 3, the `wasm32-unknown-unknown` target, and a

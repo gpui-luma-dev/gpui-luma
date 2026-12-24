@@ -319,7 +319,11 @@ mod tests {
         let mut app = TestAppContext::single();
         let (panel, cx) = app
             .add_window_view(|_, cx| PaymentsPanel::new(cx, Arc::new(ShadcnLook::built_in()), shadcn::ShadcnSize::Sm));
-        cx.update(|window, _| window.activate_window());
+        cx.update(|window, app| {
+            window.activate_window();
+            // Rows cross each other while a drop animates, so a press could land on the wrong one.
+            app.set_reduce_motion(true);
+        });
         cx.run_until_parked();
         for selector in ["payments-checkbox-1", "payments-checkbox-2"] {
             let checkbox = cx.debug_bounds(selector).unwrap();

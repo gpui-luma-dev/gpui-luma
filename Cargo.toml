@@ -45,12 +45,13 @@ gpui-luma-look-radix = { version = "2.0.0", path = "crates/look-radix" }
 gpui-luma-plot = { version = "2.0.0", path = "crates/plot" }
 luma-app-common = { path = "apps/common" }
 # Keep the GPUI crate family aligned with the validated upstream release.
-gpui = { package = "gpui-unofficial", version = "=1.27.0" }
+gpui = { package = "gpui-unofficial", version = "=2.3.0" }
 lucide-svg-static = { package = "lucide-static-svg", version = "1.45.0" }
 gpui_platform = {
   package = "gpui-platform-gpui-unofficial",
-  version = "=1.27.0",
-  features = ["font-kit"],
+  version = "=2.3.0",
+  # The Linux windowing backends are opt-in since 2.x.
+  features = ["font-kit", "wayland", "x11"],
 }
 image = "0.25"
 serde = "1"
@@ -110,7 +111,7 @@ opt-level = 3
 [profile.dev.package.resvg]
 opt-level = 3
 
-[profile.dev.package.rustybuzz]
+[profile.dev.package.harfrust]
 opt-level = 3
 
 [profile.dev.package.ttf-parser]

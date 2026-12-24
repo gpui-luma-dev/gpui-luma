@@ -25,7 +25,8 @@ fn main() {
             gpui_luma::focus::bind_default_focus_keys(cx);
             gpui_luma::key_handling::bind_default_control_keys(cx);
             fonts::register_all(cx)?;
-            app_shell::open(cx, theme_choice)
+            app_shell::open(cx, theme_choice);
+            Ok(())
         }) {
             eprintln!("failed to open shell-2026: {error:?}");
         }

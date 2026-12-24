@@ -3,10 +3,10 @@ use gpui_luma::shell::TitleBar;
 
 use crate::app::RadixStudioApp;
 
-pub fn open(cx: &mut App) -> anyhow::Result<()> {
+pub fn open(cx: &mut App) {
     let bounds = Bounds::centered(None, size(px(1300.0), px(800.0)), cx);
 
-    cx.open_window(
+    let window = cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitleBar::title_bar_options()),
@@ -16,8 +16,12 @@ pub fn open(cx: &mut App) -> anyhow::Result<()> {
             ..Default::default()
         },
         |window, cx| cx.new(|cx| RadixStudioApp::new(window, cx)),
-    )?;
-
-    cx.activate(true);
-    Ok(())
+    );
+    cx.spawn(async move |cx| match window.await {
+        Ok(_) => cx.update(|cx| cx.activate(true)),
+        Err(error) => {
+            eprintln!("failed to open Radix Studio: {error:?}");
+        }
+    })
+    .detach();
 }

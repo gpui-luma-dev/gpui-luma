@@ -20,30 +20,38 @@ fn main() -> anyhow::Result<()> {
             luma_app_common::register_all(cx)?;
             gpui_luma::key_handling::bind_default_control_keys(cx);
             let bounds = Bounds::centered(None, size(px(1200.0), px(800.0)), cx);
-            let handle = cx.open_window(
+            let window = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     #[cfg(target_os = "macos")]
                     window_background: gpui::WindowBackgroundAppearance::Blurred,
                     ..Default::default()
                 },
-                |_, cx| {
+                move |_, cx| {
                     // Inputs above are validated; dataset IDs in the fixture are fixed.
                     cx.new(|cx| Scene::new(kind, look, count, cx).expect("validated profiling fixture"))
                 },
-            )?;
-            let start = std::time::Instant::now();
-            let frames = std::rc::Rc::new(std::cell::Cell::new(0));
-            if driven {
-                handle.update(cx, |_, window, cx| {
-                    let weak = cx.entity().downgrade();
-                    drive(window, weak, frames.clone());
-                })?;
-            }
-            if driven || idle {
-                cx.spawn(async move |cx| {
+            );
+            cx.spawn(async move |cx| {
+                let start = std::time::Instant::now();
+                let frames = std::rc::Rc::new(std::cell::Cell::new(0));
+                let opened = match window.await {
+                    Ok(handle) if driven => handle.update(cx, |_, window, cx| {
+                        let weak = cx.entity().downgrade();
+                        drive(window, weak, frames.clone());
+                    }),
+                    Ok(_) => Ok(()),
+                    Err(error) => Err(error),
+                };
+                if let Err(error) = opened {
+                    eprintln!("could not open profiling fixture: {error:#}");
+                    cx.update(|cx| cx.quit());
+                    return;
+                }
+                cx.update(|cx| cx.activate(true));
+                if driven || idle {
                     cx.background_executor().timer(std::time::Duration::from_secs(12)).await;
-                    let _ = cx.update(|cx| {
+                    cx.update(|cx| {
                         if driven {
                             eprintln!("native workload: {} frame callbacks in {:?}; callbacks are not GPU presentation timestamps", frames.get(), start.elapsed());
                         } else {
@@ -51,10 +59,9 @@ fn main() -> anyhow::Result<()> {
                         }
                         cx.quit();
                     });
-                })
-                .detach();
-            }
-            cx.activate(true);
+                }
+            })
+            .detach();
             Ok(())
         });
         if let Err(error) = result {
