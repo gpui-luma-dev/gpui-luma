@@ -15,11 +15,13 @@ use crate::{
 
 mod cursor_gallery;
 mod custom_cursors;
+pub(crate) mod native_views;
 
 pub(crate) const PAGES: &[(&str, &str)] = &[
     ("Shell Lab", "Shell Lab"),
     ("Desktop Preferences", "Desktop Preferences"),
     ("Cursor Gallery", "Cursor Gallery"),
+    ("Native Views", "Native Views"),
 ];
 
 /// Windows caption row heights for new Lab windows: the platform default, or xgpui#463's 48 px.
@@ -102,9 +104,11 @@ pub(crate) struct ShellPage {
     subscriptions: Vec<Subscription>,
     observing_window: bool,
     cursors: custom_cursors::Gallery,
+    native_views: native_views::Launcher,
 }
 impl ShellPage {
     pub(crate) fn new(look: Arc<Look>, cx: &mut Context<Self>) -> Self {
+        let native_views = native_views::Launcher::new(&look, cx);
         let values = Self::defaults();
         let choices = SETTINGS
             .into_iter()
@@ -204,6 +208,7 @@ impl ShellPage {
             cursors: custom_cursors::Gallery::new(&look, cx),
             look,
             active_page: PAGES[0].0.into(),
+            native_views,
             values,
             choices,
             reset,
@@ -539,6 +544,9 @@ fn detected<T: std::fmt::Debug>(value: Option<T>) -> String {
 }
 impl Render for ShellPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.active_page == "Native Views" {
+            return self.native_views.screen(&self.look);
+        }
         self.observe_window(window, cx);
         let resolved = self.options().resolved_preferences(&cx.desktop_preferences());
         let look = resolved.resolved_look(self.appearance(window), self.values[Setting::Active as usize] == 1);

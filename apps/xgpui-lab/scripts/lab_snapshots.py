@@ -58,6 +58,7 @@ DEFAULT_PAGES = [
     "xgpui-shell/Shell Lab",
     "xgpui-shell/Desktop Preferences",
     "xgpui-shell/Cursor Gallery",
+    "xgpui-shell/Native Views",
     "xgpui-shader/Typography",
     "xgpui-shader/Gradients",
     "xgpui-shader/Gradient Paints",
