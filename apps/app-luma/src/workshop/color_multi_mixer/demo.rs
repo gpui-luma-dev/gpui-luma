@@ -8,16 +8,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyView, AnyWindowHandle, App, Context, Entity, EventEmitter, FontWeight, Hsla, Render, SharedString, Subscription,
-    Window, WindowColorMode, canvas, div, prelude::*, px,
+    AnyView, App, Context, Entity, EventEmitter, FontWeight, Hsla, Render, SharedString, Subscription, Window, div,
+    prelude::*, px,
 };
 use gpui_luma::color::{GamutMapping, RgbSpace};
-use xgpui_gamut::WideColor;
-use xgpui_gamut::instanced::WidePainter;
 use gpui_luma::color::{ColorValue, gpui_bridge};
 use gpui_luma::controls::badge::{Badge, StyledBadge};
-use gpui_luma::controls::button::ButtonTemplate;
-use gpui_luma::controls::switch::{StyledSwitchTemplate, Switch, SwitchData};
 use gpui_luma::controls::control_group::ControlGroupItem;
 use gpui_luma::controls::radio_group::{self, RadioGroup, RadioGroupEvent};
 use gpui_luma::controls::control_group::ControlGroupTemplate;
@@ -142,15 +138,6 @@ pub struct MultiMixerDemo {
     sdk_theme: Theme,
     /// The one color every space edits. It can lie outside sRGB.
     color: ColorValue,
-    /// Whether the user asked for Display P3 output; the window may not grant it.
-    p3: bool,
-    /// Whether the window can negotiate wide gamut, as of the last render.
-    p3_available: bool,
-    p3_error: Option<String>,
-    p3_switch: Switch,
-    window: Option<AnyWindowHandle>,
-    /// Paints the swatch as linear Display P3 on a wide-gamut window.
-    painter: Option<WidePainter>,
     spaces: Vec<Space>,
     space: usize,
     mode: usize,
@@ -178,11 +165,6 @@ fn sdk_theme(look: &Look) -> Theme {
 /// The segmented track drawn from `theme`'s `segmented.lss`.
 fn track_template(theme: &Theme) -> ControlGroupTemplate<ControlGroupItem> {
     segmented_template(StyledSegmented::new(StyleBinding::new("segmented", ThemeSource::Fixed(theme.clone()))))
-}
-
-/// The switch drawn from `theme`'s `switch.lss`.
-fn switch_template(theme: &Theme) -> Arc<dyn ButtonTemplate<SwitchData>> {
-    Arc::new(StyledSwitchTemplate::new(theme.clone()))
 }
 
 fn space_id(index: usize) -> SharedString {
@@ -266,23 +248,10 @@ impl MultiMixerDemo {
             }
         }));
 
-        let p3_switch = gpui_luma::controls::switch::new("workshop-multi-mixer-p3")
-            .template(look.switch_template())
-            .aria_label(msg_wsc_mixer_p3())
-            .template(switch_template(&sdk_theme(&look)))
-            .enabled(false)
-            .on_value_changed(cx, |this: &mut Self, on, cx| this.set_p3(on, cx))
-            .spawn(cx);
         let mut demo = Self {
             sdk_theme: sdk_theme(&look),
             look,
             color: RgbaSpec::from_hsla(initial).to_color_value(),
-            p3: false,
-            p3_available: false,
-            p3_error: None,
-            p3_switch,
-            window: None,
-            painter: WidePainter::new().ok(),
             spaces,
             space: 1,
             mode: 0,
@@ -319,39 +288,9 @@ impl MultiMixerDemo {
         cx.notify();
     }
 
-    /// Ask the window for Display P3 output (or sRGB again). Turning it off maps the color into sRGB.
-    fn set_p3(&mut self, on: bool, cx: &mut Context<Self>) {
-        let Some(handle) = self.window else {
-            return;
-        };
-        let mode = if on {
-            WindowColorMode::WideGamutSdr
-        } else {
-            WindowColorMode::Default
-        };
-        let result = handle.update(cx, |_, window, _| window.set_color_mode(mode)).and_then(|result| result);
-        match result {
-            Ok(_) => {
-                self.p3 = on;
-                self.p3_error = None;
-                if !on {
-                    self.color = into_srgb(self.color);
-                    self.active().load(self.color, cx);
-                }
-            }
-            Err(error) => {
-                self.p3_error = Some(error.to_string());
-                self.p3_switch.update(cx, |switch, cx| switch.set_data(!on, cx));
-            }
-        }
-        cx.notify();
-    }
-
     pub fn sync_look(&mut self, look: Arc<Look>, cx: &mut Context<Self>) {
         self.look = look.clone();
         self.sdk_theme = sdk_theme(&look);
-        let template = switch_template(&self.sdk_theme);
-        self.p3_switch.update(cx, |switch, cx| switch.set_template(template, cx));
         for group in [&self.space_group, &self.mode_group] {
             let inner = group.read(cx).inner_group();
             let template = track_template(&self.sdk_theme);
@@ -366,24 +305,9 @@ impl MultiMixerDemo {
     }
 }
 
-/// `color` mapped into sRGB, keeping its look as far as sRGB allows.
-fn into_srgb(color: ColorValue) -> ColorValue {
-    color
-        .map_gamut(RgbSpace::Srgb, GamutMapping::ReduceChroma)
-        .and_then(ColorValue::from_linear_rgba)
-        .unwrap_or(color)
-}
-
 /// Whether `color` lies inside the gamut of `space`.
 fn in_gamut(color: ColorValue, space: RgbSpace) -> bool {
     color.is_in_gamut(space).unwrap_or(true)
-}
-
-/// `color` as a linear Display P3 fill, mapped into the P3 cube when it lies outside it.
-fn wide_fill(color: ColorValue) -> anyhow::Result<WideColor> {
-    let linear = color.map_gamut(RgbSpace::DisplayP3, GamutMapping::ReduceChroma)?;
-    let [r, g, b] = linear.rgb().components();
-    WideColor::linear_p3([r as f32, g as f32, b as f32, linear.alpha() as f32])
 }
 
 fn mixer<S: ColorSpecification>(
@@ -399,16 +323,8 @@ fn mixer<S: ColorSpecification>(
 }
 
 impl Render for MultiMixerDemo {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
-        self.window = Some(window.window_handle());
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
         let rtl = cx.layout_direction() == LayoutDirection::Rtl;
-        let status = window.color_status();
-        let available = status.supports_wide_gamut_sdr() && status.display_wide_gamut() != Some(false);
-        if available != self.p3_available {
-            self.p3_available = available;
-            self.p3_switch.update(cx, |switch, cx| switch.set_enabled(available, cx));
-        }
-        let wide = self.p3 && status.effective() == WindowColorMode::WideGamutSdr;
         let look = self.look.clone();
         let chrome = look.chrome();
         let active = self.active();
@@ -417,42 +333,15 @@ impl Render for MultiMixerDemo {
             gpui_bridge::to_hsla(color, GamutMapping::CssLocalMinde).unwrap_or_else(|_| gpui::transparent_black());
         let has_modes = self.spaces[self.space].modes.iter().any(|mode| mode.label.is_some());
         let badge = StyledBadge::new(StyleBinding::new("badge", ThemeSource::Fixed(self.sdk_theme.clone())));
-        let target = if wide { RgbSpace::DisplayP3 } else { RgbSpace::Srgb };
-        let gamut = if !in_gamut(color, target) {
-            Badge::new(msg_wsc_mixer_out_of_gamut())
-        } else if wide {
-            Badge::new(msg_wsc_mixer_in_gamut_p3())
-        } else {
+        let gamut = if in_gamut(color, RgbSpace::Srgb) {
             Badge::new(msg_wsc_mixer_in_gamut())
+        } else {
+            Badge::new(msg_wsc_mixer_out_of_gamut())
         }
         .styled(badge);
         let small = look.typography_scale(TextSize::Xs);
         let radius = px(composition_inset_radius(&look));
-        let swatch =
-            match self.painter.clone().filter(|_| wide).and_then(|painter| Some((painter, wide_fill(color).ok()?))) {
-                Some((painter, fill)) => div()
-                    .w_full()
-                    .h(px(132.))
-                    .child(
-                        canvas(
-                            |_, _, _| (),
-                            move |bounds, _, window, _| {
-                                if let Err(error) = painter.paint_color(window, bounds, radius, &fill) {
-                                    tracing::error!("Multi mixer P3 swatch: {error:#}");
-                                }
-                            },
-                        )
-                        .size_full(),
-                    )
-                    .into_any_element(),
-                None => active.swatch(cx).checkerboard(true).height(px(132.)).rounded(radius).into_any_element(),
-            };
-        let p3_note = match (&self.p3_error, available, wide) {
-            (Some(error), _, _) => SharedString::from(error.clone()),
-            (None, false, _) => cx.tr_message(msg_wsc_mixer_p3_unavailable()),
-            (None, true, true) => cx.tr_message(msg_wsc_mixer_p3_on()),
-            (None, true, false) => cx.tr_message(msg_wsc_mixer_p3_off()),
-        };
+        let swatch = active.swatch(cx).checkerboard(true).height(px(132.)).rounded(radius);
 
         let header = row(rtl)
             .w_full()
@@ -490,11 +379,7 @@ impl Render for MultiMixerDemo {
                     .gap(px(12.))
                     .child(control_label(&look, language::label(msg_wsc_mixer_gamut)))
                     .child(gamut),
-            )
-            .child(row(rtl).w_full().items_center().gap(px(8.)).child(self.p3_switch.clone()).child(
-                div().typography_style(small).text_color(chrome.body_text).child(language::label(msg_wsc_mixer_p3)),
-            ))
-            .child(div().typography_style(small).text_color(chrome.muted_text).child(p3_note));
+            );
 
         let editor = div()
             .debug_selector(|| "workshop-multi-mixer-editor".into())
@@ -841,29 +726,12 @@ mod tests {
         assert_eq!(demo.read_with(cx, |demo, _| (demo.space, demo.mode)), (1, 0));
     }
 
-    /// Display P3 red is outside sRGB but inside Display P3, and turning P3 off maps it into sRGB.
+    /// Display P3 red is outside sRGB but inside Display P3.
     #[test]
-    fn gamut_checks_follow_the_target_and_p3_off_maps_into_srgb() {
+    fn gamut_checks_follow_the_target() {
         let red = ColorValue::display_p3(1., 0., 0., 1.);
         assert!(in_gamut(red, RgbSpace::DisplayP3));
         assert!(!in_gamut(red, RgbSpace::Srgb));
-        let mapped = into_srgb(red);
-        assert!(in_gamut(mapped, RgbSpace::Srgb), "{mapped:?}");
-        assert!(wide_fill(red).is_ok());
-    }
-
-    /// A window that cannot negotiate wide gamut (the test platform) refuses it: the switch goes back off
-    /// and the reason is kept.
-    #[test]
-    fn a_window_without_wide_gamut_keeps_p3_off() {
-        let mut app = TestAppContext::single();
-        let (demo, cx) = open(&mut app);
-        cx.run_until_parked();
-        demo.update(cx, |demo, cx| demo.set_p3(true, cx));
-        cx.run_until_parked();
-        let (p3, error, switch) =
-            demo.read_with(cx, |demo, cx| (demo.p3, demo.p3_error.clone(), *demo.p3_switch.read(cx).data()));
-        assert!(!p3 && error.is_some() && !switch, "p3 {p3}, error {error:?}, switch {switch}");
     }
 
     /// A channel value reads as a short number, not the digits of its f32 neighbour.

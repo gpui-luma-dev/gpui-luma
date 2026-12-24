@@ -553,7 +553,6 @@ mod tests {
                 let surface = side.read(cx).control_as::<ListBoxSurface>().unwrap();
                 (surface.host.clone(), surface.orientation.clone())
             });
-            cx.simulate_hover_status_change(true);
             cx.update(|_, cx| {
                 orientation.select(1, cx);
                 crate::language::set_language(usize::from(rtl), cx);

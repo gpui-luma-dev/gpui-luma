@@ -7,10 +7,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
 
-use xgpui_parley::{TextDirection, typeset::typeset};
 use gpui::{
-    AnyElement, Context, Div, Entity, HighlightStyle, Hsla, StrikethroughStyle, Render, SharedString, WeakEntity,
-    Window, div, prelude::*, px,
+    StyledText, AnyElement, Context, Div, Entity, HighlightStyle, Hsla, StrikethroughStyle, Render, SharedString,
+    WeakEntity, Window, div, prelude::*, px,
 };
 use gpui_luma::controls::accordion::{Accordion, AccordionContent, AccordionEvent, AccordionItem, AccordionTrigger};
 use gpui_luma::controls::button::Button;
@@ -937,21 +936,14 @@ impl LssInspector {
                     .overflow_y_scroll()
                     .py(px(self.look.space(6.)))
                     .font_family(pane_type::MONO)
-                    .child(self.file_body(id, file, marks, unmarked)),
+                    .child(self.file_body(file, marks, unmarked)),
             )
             .into_any_element()
     }
 
-    /// The numbered lines of a style file. The text is one selectable Parley paragraph, so a drag selects
-    /// across lines and copy keeps the line breaks; the numbers, swatches and highlight bars are rows of the
-    /// same height behind and beside it, so they stay out of the copied text.
-    fn file_body(
-        &self,
-        id: &'static str,
-        file: &Source,
-        marks: &HashMap<u32, LineMark>,
-        unmarked: LineMark,
-    ) -> AnyElement {
+    /// The numbered lines of a style file. The text is one styled block; the numbers, swatches and highlight
+    /// bars are rows of the same height behind and beside it.
+    fn file_body(&self, file: &Source, marks: &HashMap<u32, LineMark>, unmarked: LineMark) -> AnyElement {
         const GUTTER: f32 = 46.;
         let chrome = self.look.chrome();
         let accent_soft = self.look.accent(4);
@@ -1004,12 +996,12 @@ impl LssInspector {
             .whitespace_nowrap()
             .child(div().flex().flex_col().children(rows))
             .child(
-                div().absolute().top_0().left(px(GUTTER)).right_0().child(
-                    typeset(file.text.to_string())
-                        .direction(TextDirection::LeftToRight)
-                        .with_highlights(highlights)
-                        .selectable(id),
-                ),
+                div()
+                    .absolute()
+                    .top_0()
+                    .left(px(GUTTER))
+                    .right_0()
+                    .child(StyledText::new(file.text.clone()).with_highlights(highlights)),
             )
             .into_any_element()
     }

@@ -35,27 +35,13 @@ fn set_menus(cx: &mut App) {
 }
 
 fn main() {
-    let parley = fonts::parley_text_system()
-        .inspect_err(|error| eprintln!("Parley text system unavailable, using the native one: {error:#}"))
-        .ok();
-    let app = match parley.clone() {
-        Some(text_system) => {
-            gpui::Application::with_platform_and_text_system(gpui_platform::current_platform(false), text_system)
-        }
-        None => gpui_platform::application(),
-    }
-    .with_assets(Assets);
+    let app = gpui_platform::application().with_assets(Assets);
 
     app.run(move |cx| {
-        if let Some(backend) = parley {
-            xgpui_parley::typeset::install(backend.clone(), cx);
-            // Plain text too is laid out as Parley paragraphs, not only `typeset()` elements.
-            xgpui_parley::install_text_layout(backend, cx);
-        }
         cx.on_action(quit);
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
         if let Err(error) = gpui_luma::init(cx).and_then(|_| {
-            theme::register_fonts(cx)?;
+            fonts::register(cx)?;
             language::install_messages(cx)?;
             gpui_luma::focus::bind_default_focus_keys(cx);
             gpui_luma::key_handling::bind_default_control_keys(cx);

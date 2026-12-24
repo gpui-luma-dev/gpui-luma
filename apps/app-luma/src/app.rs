@@ -41,9 +41,6 @@ pub(crate) struct LumaApp {
 
 impl LumaApp {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        if let Err(error) = window.set_color_mode(gpui::WindowColorMode::WideGamutSdr) {
-            log::warn!("wide gamut unavailable: {error}");
-        }
         let focus_scope = cx.focus_handle();
         let look = crate::theme::default_look();
         sync_color_control_theme(&look);

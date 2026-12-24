@@ -15,13 +15,6 @@ pub(crate) use profile::{Profile, Scale};
 /// Monospace family bundled with the lab (`assets/fonts/ibm-plex-mono`, OFL).
 /// Bundled so values render the same on every platform.
 pub(crate) const MONO_FAMILY: &str = "IBM Plex Mono";
-const IBM_PLEX_MONO: &[u8] = include_bytes!("../assets/fonts/ibm-plex-mono/IBMPlexMono-IBMPlexMonoRegular.ttf");
-
-/// Register the lab's bundled fonts with GPUI. Call once at startup, before any window opens.
-pub(crate) fn register_fonts(cx: &mut gpui::App) -> anyhow::Result<()> {
-    cx.text_system().add_fonts(vec![std::borrow::Cow::Borrowed(IBM_PLEX_MONO)])
-}
-
 /// The SDK default theme (light/dark tokens and stylesheet), starting in dark mode.
 /// The mode the app opens in, and the one "Reset to default" returns to.
 pub(crate) const DEFAULT_MODE: ThemeMode = ThemeMode::Dark;

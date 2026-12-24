@@ -29,10 +29,8 @@ const POSITIONS: [OverlayWindowPosition; 5] = [
 ];
 
 fn content(cx: &App) -> gpui::Div {
-    // Both messages start in the language's own script. Parley already aligns
-    // each paragraph to its reading start. The native backend uses physical edges.
-    let right = ReadingDirection::of(cx) == LayoutDirection::RightToLeft
-        && !cx.text_system().paragraph_support().supports_bidi();
+    // GPUI aligns flat lines to physical edges.
+    let right = ReadingDirection::of(cx) == LayoutDirection::RightToLeft;
     div()
         .flex()
         .flex_col()

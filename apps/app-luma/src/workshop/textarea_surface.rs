@@ -1,5 +1,4 @@
-//! SDK and Parley text areas share the textarea style and localized prompts.
-//! A digit triggers the invalid state in either editor.
+//! The SDK text area on the design surface page. A digit makes it invalid.
 
 use std::sync::Arc;
 
@@ -14,10 +13,9 @@ use gpui_luma::style::lss::Theme;
 
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
-use super::textfield_surface::{no_digits, PinnedParleyTemplate};
+use super::textfield_surface::no_digits;
 use super::choice_labels::{messages::*};
 use gpui_luma_l10n::L10nExt;
-use gpui_luma::controls::parley_text::{ParleyTextField, ParleyTextFieldEvent, ThemedParleyFieldTemplate};
 use crate::theme::Look;
 
 /// The `.lss` states the textarea theme reads.
@@ -31,46 +29,18 @@ const CELL_WIDTH: f32 = 300.;
 
 pub(super) struct TextAreaSurface {
     area: Entity<TextArea>,
-    /// The lab's Parley text area, drawn under the SDK one and bound the same way.
-    parley: Entity<ParleyTextField>,
-    /// The stage view: both areas, each under a small caption.
-    stage: Entity<CompareAreas>,
+    stage: Entity<AreaStage>,
 }
 
-/// The two areas on one stage, each under a small caption naming its text engine.
-struct CompareAreas {
-    sdk: Entity<TextArea>,
-    parley: Entity<ParleyTextField>,
+/// The area on the stage.
+struct AreaStage {
+    area: Entity<TextArea>,
 }
 
-impl Render for CompareAreas {
+impl Render for AreaStage {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let caption = |text: fn() -> gpui_luma_l10n::Message<'static>| {
-            div().text_size(px(11.)).text_color(gpui::rgb(0x6b6b6b)).child(crate::language::label(text))
-        };
-        // Fill the box the stage gives the area (its width, zoom and resize), as the SDK area did on its own.
-        div()
-            .debug_selector(|| "workshop-textarea-compare".into())
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(px(14.))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .child(caption(crate::language::messages::msg_wss_sdk_textarea))
-                    .child(self.sdk.clone()),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .child(caption(crate::language::messages::msg_wss_parley_textarea))
-                    .child(self.parley.clone()),
-            )
+        // Fill the box the stage gives the area (its width, zoom and resize).
+        div().debug_selector(|| "workshop-textarea-fill".into()).w_full().child(self.area.clone())
     }
 }
 
@@ -83,21 +53,8 @@ impl TextAreaSurface {
             .full_width(true)
             .validator(no_digits())
             .spawn(cx);
-        let parley = gpui_luma::controls::parley_text::ParleyTextFieldBuilder::new("workshop-parley-textarea")
-            .placeholder(msg_textarea_prompt())
-            .aria_label(msg_textarea_notes())
-            .rows(ROWS)
-            .full_width(true)
-            .validator(no_digits())
-            .spawn(cx);
-        let stage = cx.new(|_| CompareAreas { sdk: area.clone(), parley: parley.clone() });
-        Box::new(Self { area, parley, stage })
-    }
-
-    /// The Parley text area, for tests.
-    #[cfg(all(test, feature = "test-support"))]
-    pub(super) fn parley(&self) -> Entity<ParleyTextField> {
-        self.parley.clone()
+        let stage = cx.new(|_| AreaStage { area: area.clone() });
+        Box::new(Self { area, stage })
     }
 
     /// The SDK textarea, for tests.
@@ -197,13 +154,6 @@ impl SurfaceControl for TextAreaSurface {
 
     fn bind(&self, theme: Theme, pinned: Option<&StateSet>, cx: &mut App) {
         let theme = theme_for(theme);
-        let parley_theme = Arc::new(gpui_luma::controls::text::StyledTextFieldTheme::sdk().with(|_| theme.style()));
-        let field_template = PinnedParleyTemplate {
-            base: ThemedParleyFieldTemplate::new(parley_theme.clone()),
-            pinned: pinned.cloned(),
-        };
-        self.parley
-            .update(cx, |area, cx| area.set_theme_and_template(parley_theme, Arc::new(field_template), cx));
         let template =
             PinnedTextAreaTemplate { base: ThemedTextAreaTemplate::new(theme.clone()), theme, pinned: pinned.cloned() };
         self.area.update(cx, |area, cx| area.set_template(Arc::new(template), cx));
@@ -211,7 +161,6 @@ impl SurfaceControl for TextAreaSurface {
 
     fn set_enabled(&self, enabled: bool, cx: &mut App) {
         self.area.update(cx, |area, cx| area.set_enabled(enabled, cx));
-        self.parley.update(cx, |area, cx| area.set_enabled(enabled, cx));
     }
 
     fn template_states(&self) -> Vec<&'static str> {
@@ -223,8 +172,7 @@ impl SurfaceControl for TextAreaSurface {
     }
 
     fn subscribe(&self, cx: &mut Context<ControlSide>, on_event: OnSurfaceEvent) -> Subscription {
-        let on_parley = on_event;
-        let sdk = cx.subscribe(&self.area, move |side: &mut ControlSide, area, event: &TextAreaEvent, cx| {
+        cx.subscribe(&self.area, move |side: &mut ControlSide, area, event: &TextAreaEvent, cx| {
             let state = match event {
                 TextAreaEvent::ValueChanged { .. } => Some(("invalid", area.read(cx).state().invalid)),
                 TextAreaEvent::FocusChanged { focused } => Some(("focused", *focused)),
@@ -232,19 +180,7 @@ impl SurfaceControl for TextAreaSurface {
                 _ => None,
             };
             on_event(side, SurfaceEvent { line: format!("SDK {event:?}"), state }, cx);
-        });
-        let parley =
-            cx.subscribe(&self.parley, move |side: &mut ControlSide, area, event: &ParleyTextFieldEvent, cx| {
-                let state = match event {
-                    ParleyTextFieldEvent::ValueChanged { .. } => Some(("invalid", area.read(cx).is_invalid())),
-                    ParleyTextFieldEvent::FocusChanged { focused } => Some(("focused", *focused)),
-                    ParleyTextFieldEvent::HoverChanged { hovered } => Some(("hover", *hovered)),
-                    ParleyTextFieldEvent::Submit { .. } | ParleyTextFieldEvent::Commit { .. } => None,
-                    _ => None,
-                };
-                on_parley(side, SurfaceEvent { line: format!("Parley {event:?}"), state }, cx);
-            });
-        Subscription::join(sdk, parley)
+        })
     }
 
     fn cell(
@@ -299,20 +235,18 @@ mod tests {
     fn changing_language_keeps_multiline_edits_focus_and_selection() {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "textarea");
-        let (sdk, parley) = cx.update(|_, cx| {
+        let sdk = cx.update(|_, cx| {
             let side = page.read(cx).side();
-            let surface = side.read(cx).control_as::<TextAreaSurface>().unwrap();
-            (surface.area(), surface.parley())
+            side.read(cx).control_as::<TextAreaSurface>().unwrap().area()
         });
         assert!(cx.debug_bounds("workshop-surface-options").is_none());
-        for handle in cx.update(|_, cx| [parley.read(cx).focus_handle(cx), sdk.read(cx).focus_handle(cx)]) {
-            cx.update(|window, cx| handle.focus(window, cx));
-            cx.run_until_parked();
-            cx.simulate_input("First");
-            cx.simulate_keystrokes("enter");
-            cx.simulate_input("مرحبا Luma");
-            cx.run_until_parked();
-        }
+        let handle = cx.update(|_, cx| sdk.read(cx).focus_handle(cx));
+        cx.update(|window, cx| handle.focus(window, cx));
+        cx.run_until_parked();
+        cx.simulate_input("First");
+        cx.simulate_keystrokes("enter");
+        cx.simulate_input("مرحبا Luma");
+        cx.run_until_parked();
         cx.simulate_keystrokes("shift-home");
         cx.run_until_parked();
         let before = cx.update(|_, cx| {
@@ -327,7 +261,6 @@ mod tests {
             assert!(sdk.read(cx).focus_handle(cx).is_focused(window));
             assert_eq!(sdk.read(cx).state().selection_range(), before);
             assert_eq!(sdk.read(cx).value(), "First\nمرحبا Luma");
-            assert_eq!(parley.read(cx).value(), sdk.read(cx).value());
         });
     }
 
@@ -359,48 +292,22 @@ mod tests {
     }
 
     #[test]
-    fn the_parley_area_edits_and_drives_the_state_key_beside_the_sdk_area() {
-        let mut app = TestAppContext::single();
-        let (page, cx) = open_surface(&mut app, "textarea");
-        let side = cx.update(|_, cx| page.read(cx).side());
-        let (sdk, parley) = cx.update(|_, cx| {
-            let surface = side.read(cx).control_as::<TextAreaSurface>().expect("a textarea");
-            (surface.area(), surface.parley())
-        });
-
-        cx.update(|window, cx| parley.read(cx).focus_handle(cx).focus(window, cx));
-        cx.run_until_parked();
-        cx.simulate_input("Quietly");
-        cx.simulate_keystrokes("enter");
-        cx.simulate_input("typed 2");
-        cx.run_until_parked();
-        cx.update(|_, cx| {
-            assert_eq!(parley.read(cx).value(), "Quietly\ntyped 2");
-            assert!(parley.read(cx).state().invalid);
-            assert_eq!(sdk.read(cx).value(), "", "the SDK area beside it is untouched");
-        });
-        let text = cx.update(|_, cx| side.read(cx).events_text(cx));
-        assert!(text.contains("Parley ValueChanged"), "its edits are logged: {text}");
-        assert!(cx.update(|_, cx| side.read(cx).state_on("invalid")), "the key follows :invalid");
-    }
-
-    #[test]
-    fn both_areas_fill_the_stage_as_it_is_zoomed() {
+    fn the_area_fills_the_stage_as_it_is_zoomed() {
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "textarea");
         let side = cx.update(|_, cx| page.read(cx).side());
         let widths = |cx: &mut gpui::VisualTestContext| {
             cx.run_until_parked();
             let stage = cx.debug_bounds("workshop-surface-control").expect("the stage control");
-            let compare = cx.debug_bounds("workshop-textarea-compare").expect("the two areas");
-            (f32::from(stage.size.width), f32::from(compare.size.width))
+            let filled = cx.debug_bounds("workshop-textarea-fill").expect("the area");
+            (f32::from(stage.size.width), f32::from(filled.size.width))
         };
-        let (stage, compare) = widths(cx);
-        assert_eq!(stage, compare, "the areas fill the stage at actual size");
+        let (stage, filled) = widths(cx);
+        assert_eq!(stage, filled, "the area fills the stage at actual size");
 
         side.update(cx, |side, cx| side.choose_zoom(2., cx));
-        let (stage, compare) = widths(cx);
+        let (stage, filled) = widths(cx);
         assert!(stage > 400., "the stage grows with the zoom: {stage}");
-        assert_eq!(stage, compare, "and the areas grow with it");
+        assert_eq!(stage, filled, "and the areas grow with it");
     }
 }

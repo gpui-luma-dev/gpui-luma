@@ -143,16 +143,7 @@ opt-level = 3
 lto = "thin"
 codegen-units = 1
 
-[profile.dev.package.xgpui-shader]
-opt-level = 3
-
-[profile.dev.package.xgpui-apple]
-opt-level = 3
-
 [profile.dev.package.naga]
-opt-level = 3
-
-[profile.dev.package.lyon_tessellation]
 opt-level = 3
 
 [profile.dev.package.lyon_path]

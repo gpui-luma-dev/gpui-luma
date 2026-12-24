@@ -42,8 +42,7 @@ fn size_config(edge: SlidePanelEdge) -> SlidePanelSizeConfig {
 }
 
 fn content(cx: &App) -> gpui::Div {
-    let right = ReadingDirection::of(cx) == LayoutDirection::RightToLeft
-        && !cx.text_system().paragraph_support().supports_bidi();
+    let right = ReadingDirection::of(cx) == LayoutDirection::RightToLeft;
     div()
         .size_full()
         .p(px(16.))
