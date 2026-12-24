@@ -82,6 +82,12 @@ impl StyledTreeView {
 pub struct StyledTreeViewTheme(StyledTreeView);
 
 impl StyledTreeViewTheme {
+    /// The `tree_view` control's `.lss` read through `binding`, so it follows a live theme.
+    pub fn new(binding: StyleBinding) -> Self {
+        Self(StyledTreeView::new(binding))
+    }
+
+    /// The SDK alone, in light mode.
     pub fn sdk() -> Self {
         Self(StyledTreeView::sdk())
     }

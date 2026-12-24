@@ -1,4 +1,4 @@
-//! The app's theme handle, built on the SDK's default tokens and stylesheet (no look crate).
+//! The app's theme handle: the SDK's look ([`SdkLook`]) plus this app's scales, profiles and customization.
 //!
 //! The SDK has no scale vocabulary, so `gray` / `accent` steps are mixed from the SDK palette here.
 
@@ -7,7 +7,8 @@ use std::sync::{Arc, RwLock};
 use super::custom::{Colors, Customization};
 use super::profile::{Profile, Scale};
 use gpui::Hsla;
-use xgpui_luma::style::lss::{Color, FunctionSig, Theme, TokenCx, TokenSource, Value};
+use xgpui_luma::look::{SdkLook, SdkLookSource};
+use xgpui_luma::style::lss::{Color, FunctionSig, Source, Theme, TokenCx, TokenSource, Value};
 use xgpui_luma::theme::{MetricTokens, MotionDefaults, ThemeMode, ThemeTokens};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -38,23 +39,85 @@ pub(crate) struct Radii {
 struct Custom {
     colors: [Customization; 2],
     font: Option<String>,
-    /// Bumped on every change, so cached stylesheets are rebuilt.
-    version: u64,
 }
 
 /// The shared, mode-switchable theme handle. Clones share the mode.
 #[derive(Clone)]
 pub(crate) struct Look {
-    mode: Arc<RwLock<ThemeMode>>,
+    /// The SDK looks for the two density profiles; they share the mode.
+    shell: SdkLook,
+    studio: SdkLook,
     profile: Profile,
+    state: State,
+}
+
+/// What both profiles' stylesheets are built from.
+#[derive(Clone)]
+struct State {
     /// The user's text-and-layout size, shared by every clone like the mode.
     scale: Arc<RwLock<Scale>>,
     /// The colors chosen for light and dark, and the font; shared by every clone.
     custom: Arc<RwLock<Custom>>,
-    /// The bound stylesheet per mode, profile, scale and customization, built on first use.
-    themes: Arc<RwLock<std::collections::HashMap<(usize, u64), Theme>>>,
     light: Arc<ThemeTokens>,
     dark: Arc<ThemeTokens>,
+}
+
+impl State {
+    fn colors_for(&self, mode: ThemeMode) -> Colors {
+        let (tokens, index) = match mode {
+            ThemeMode::Light => (&self.light, 0),
+            ThemeMode::Dark => (&self.dark, 1),
+        };
+        Colors::of(tokens, self.custom.read().unwrap_or_else(|e| e.into_inner()).colors[index])
+    }
+
+    fn ui_scale(&self) -> Scale {
+        *self.scale.read().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// One profile's additions to the SDK stylesheet.
+struct AppSource {
+    profile: Profile,
+    state: State,
+}
+
+impl SdkLookSource for AppSource {
+    fn layer(&self, mode: ThemeMode) -> Vec<Source> {
+        let scale = self.state.ui_scale();
+        let custom = self.state.custom.read().unwrap_or_else(|e| e.into_inner()).clone();
+        // Switches keep the SDK default size (a 40 x 18 track and 14 thumb, what the Workshop shows) in fixed
+        // lengths, so the Shell and Studio profiles don't shrink them; only the text-size menu scales them.
+        let k = scale.factor();
+        let switch = format!(
+            "switch {{ track_width := {:.1}  track_height := {:.1}  thumb_size := {:.1} }}",
+            40.0 * k,
+            18.0 * k,
+            14.0 * k
+        );
+        let dark = mode == ThemeMode::Dark;
+        let tokens = if dark { &self.state.dark } else { &self.state.light };
+        let chosen = custom.colors[usize::from(dark)];
+        let palette = if chosen.is_default() {
+            String::new()
+        } else {
+            Colors::of(tokens, chosen).lss(dark)
+        };
+        let font = custom
+            .font
+            .as_ref()
+            .map(|family| format!("\ntokens {{ typography {{ font {{ sans = \"{family}\" }} }} }}"))
+            .unwrap_or_default();
+        let source = format!("{APP_LSS}\n{}\n{switch}\n{palette}{font}", self.profile.lss(scale));
+        vec![Source::new("app-look.lss", source)]
+    }
+
+    fn tokens(&self) -> Arc<dyn TokenSource> {
+        Arc::new(Scales {
+            light: self.state.colors_for(ThemeMode::Light),
+            dark: self.state.colors_for(ThemeMode::Dark),
+        })
+    }
 }
 
 fn mix(a: Hsla, b: Hsla, t: f32) -> Hsla {
@@ -69,39 +132,54 @@ const ACCENT_T: [f32; 12] = [0.02, 0.05, 0.1, 0.16, 0.24, 0.34, 0.5, 0.7, 1.0, 0
 
 impl Look {
     pub(crate) fn sdk_default() -> Self {
-        Self {
-            mode: Arc::new(RwLock::new(ThemeMode::Light)),
-            profile: Profile::Shell,
+        let state = State {
             scale: Arc::new(RwLock::new(Scale::default())),
             custom: Arc::new(RwLock::new(Custom::default())),
-            themes: Arc::new(RwLock::new(std::collections::HashMap::new())),
             light: Arc::new(ThemeTokens::light()),
             dark: Arc::new(ThemeTokens::dark()),
+        };
+        let source = |profile| Arc::new(AppSource { profile, state: state.clone() });
+        let shell = SdkLook::with_source(ThemeMode::Light, source(Profile::Shell))
+            .unwrap_or_else(|d| panic!("app-look.lss compiles and binds:\n{d}"));
+        let studio = shell
+            .variant(source(Profile::Studio))
+            .unwrap_or_else(|d| panic!("app-look.lss compiles and binds:\n{d}"));
+        Self { shell, studio, profile: Profile::Shell, state }
+    }
+
+    /// The SDK look for this profile.
+    pub(crate) fn sdk(&self) -> &SdkLook {
+        match self.profile {
+            Profile::Shell => &self.shell,
+            Profile::Studio => &self.studio,
+        }
+    }
+
+    /// Rebuild both profiles' themes after the scale or a customization changed.
+    fn refresh(&self) {
+        for look in [&self.shell, &self.studio] {
+            look.refresh().unwrap_or_else(|d| panic!("app-look.lss compiles and binds:\n{d}"));
         }
     }
 
     pub(crate) fn mode(&self) -> ThemeMode {
-        *self.mode.read().unwrap_or_else(|e| e.into_inner())
+        self.sdk().mode()
     }
 
     pub(crate) fn set_mode(&self, mode: ThemeMode) {
-        *self.mode.write().unwrap_or_else(|e| e.into_inner()) = mode;
+        self.sdk().set_mode(mode);
     }
 
     pub(crate) fn tokens(&self) -> &ThemeTokens {
         match self.mode() {
-            ThemeMode::Light => &self.light,
-            ThemeMode::Dark => &self.dark,
+            ThemeMode::Light => &self.state.light,
+            ThemeMode::Dark => &self.state.dark,
         }
     }
 
     /// The colors in use for `mode`: the SDK's own or the ones derived from the user's choices.
     pub(crate) fn colors_for(&self, mode: ThemeMode) -> Colors {
-        let (tokens, index) = match mode {
-            ThemeMode::Light => (&self.light, 0),
-            ThemeMode::Dark => (&self.dark, 1),
-        };
-        Colors::of(tokens, self.custom.read().unwrap_or_else(|e| e.into_inner()).colors[index])
+        self.state.colors_for(mode)
     }
 
     /// The colors in use for the current mode.
@@ -111,35 +189,31 @@ impl Look {
 
     /// What the user chose for the current mode.
     pub(crate) fn customization(&self) -> Customization {
-        self.custom.read().unwrap_or_else(|e| e.into_inner()).colors[usize::from(self.mode() == ThemeMode::Dark)]
+        let custom = self.state.custom.read().unwrap_or_else(|e| e.into_inner());
+        custom.colors[usize::from(self.mode() == ThemeMode::Dark)]
     }
 
     /// Change the colors chosen for the current mode. The caller refreshes the app.
     pub(crate) fn customize(&self, change: impl FnOnce(&mut Customization)) {
-        let mut custom = self.custom.write().unwrap_or_else(|e| e.into_inner());
-        change(&mut custom.colors[usize::from(self.mode() == ThemeMode::Dark)]);
-        custom.version += 1;
-        self.themes.write().unwrap_or_else(|e| e.into_inner()).clear();
+        let dark = self.mode() == ThemeMode::Dark;
+        change(&mut self.state.custom.write().unwrap_or_else(|e| e.into_inner()).colors[usize::from(dark)]);
+        self.refresh();
     }
 
     /// Drop every customization: colors in both modes and the font.
     pub(crate) fn reset_customization(&self) {
-        let mut custom = self.custom.write().unwrap_or_else(|e| e.into_inner());
-        let version = custom.version + 1;
-        *custom = Custom { version, ..Custom::default() };
-        self.themes.write().unwrap_or_else(|e| e.into_inner()).clear();
+        *self.state.custom.write().unwrap_or_else(|e| e.into_inner()) = Custom::default();
+        self.refresh();
     }
 
     /// The user's font family for interface text, if they chose one.
     pub(crate) fn font(&self) -> Option<String> {
-        self.custom.read().unwrap_or_else(|e| e.into_inner()).font.clone()
+        self.state.custom.read().unwrap_or_else(|e| e.into_inner()).font.clone()
     }
 
     pub(crate) fn set_font(&self, family: Option<String>) {
-        let mut custom = self.custom.write().unwrap_or_else(|e| e.into_inner());
-        custom.font = family;
-        custom.version += 1;
-        self.themes.write().unwrap_or_else(|e| e.into_inner()).clear();
+        self.state.custom.write().unwrap_or_else(|e| e.into_inner()).font = family;
+        self.refresh();
     }
 
     /// This look in another density profile. The mode stays shared with the original.
@@ -160,11 +234,12 @@ impl Look {
 
     /// The text-and-layout size, shared with every clone of this look.
     pub(crate) fn ui_scale(&self) -> Scale {
-        *self.scale.read().unwrap_or_else(|e| e.into_inner())
+        self.state.ui_scale()
     }
 
     pub(crate) fn set_ui_scale(&self, scale: Scale) {
-        *self.scale.write().unwrap_or_else(|e| e.into_inner()) = scale;
+        *self.state.scale.write().unwrap_or_else(|e| e.into_inner()) = scale;
+        self.refresh();
     }
 
     pub(crate) fn profile(&self) -> Profile {
@@ -204,104 +279,38 @@ impl Look {
         self.resolve_step(ScaleFamily::Color, step).hsla()
     }
 
-    /// The SDK stylesheet bound to this look's scales in the current mode. Cached per mode.
+    /// The SDK stylesheet bound to this look's scales in the current mode.
     pub(crate) fn style_theme(&self) -> Theme {
-        let mode = self.mode();
-        let (profile, scale) = (self.profile, self.ui_scale());
-        let custom = self.custom.read().unwrap_or_else(|e| e.into_inner()).clone();
-        let key = (
-            (usize::from(mode == ThemeMode::Dark) * 2 + usize::from(profile == Profile::Studio)) * 4 + scale.index(),
-            custom.version,
-        );
-        if let Some(theme) = self.themes.read().unwrap_or_else(|e| e.into_inner()).get(&key) {
-            return theme.clone();
-        }
-        let theme = Theme::bind(
-            &self.app_stylesheet(profile, scale, mode, &custom),
-            Arc::new(Scales::new(self)),
-            xgpui_luma::style::scheme_name(mode),
-        )
-        .unwrap_or_else(|d| panic!("the SDK stylesheet binds to the app scales:\n{d}"));
-        self.themes.write().unwrap_or_else(|e| e.into_inner()).insert(key, theme.clone());
-        theme
-    }
-
-    /// The SDK stylesheet with the app's own layer over it.
-    fn app_stylesheet(
-        &self,
-        profile: Profile,
-        scale: Scale,
-        mode: ThemeMode,
-        custom: &Custom,
-    ) -> xgpui_luma::style::lss::Stylesheet {
-        // Switches keep the SDK default size (a 40 x 18 track and 14 thumb, what the Workshop shows) in fixed
-        // lengths, so the Shell and Studio profiles don't shrink them; only the text-size menu scales them.
-        let k = scale.factor();
-        let switch = format!(
-            "switch {{ track_width := {:.1}  track_height := {:.1}  thumb_size := {:.1} }}",
-            40.0 * k,
-            18.0 * k,
-            14.0 * k
-        );
-        let dark = mode == ThemeMode::Dark;
-        let tokens = if dark { &self.dark } else { &self.light };
-        let chosen = custom.colors[usize::from(dark)];
-        let palette = if chosen.is_default() {
-            String::new()
-        } else {
-            Colors::of(tokens, chosen).lss(dark)
-        };
-        let font = custom
-            .font
-            .as_ref()
-            .map(|family| format!("\ntokens {{ typography {{ font {{ sans = \"{family}\" }} }} }}"))
-            .unwrap_or_default();
-        let source = format!("{APP_LSS}\n{}\n{switch}\n{palette}{font}", profile.lss(scale));
-        xgpui_luma::style::stylesheet()
-            .with_source("app", xgpui_luma::style::lss::Source::new("app-look.lss", source))
-            .unwrap_or_else(|d| panic!("app-look.lss compiles:\n{d}"))
+        self.sdk().style_theme()
     }
 
     /// A theme provider that follows this look's mode, for the SDK's live templates.
     pub(crate) fn provider(&self) -> Arc<dyn Fn() -> Theme + Send + Sync> {
-        let look = self.clone();
-        Arc::new(move || look.style_theme())
+        self.sdk().theme_provider()
     }
 
-    pub(crate) fn style_source(&self) -> xgpui_luma::style::ThemeSource {
-        xgpui_luma::style::ThemeSource::Live(self.provider())
-    }
-
-    /// The SDK switch, following this look's mode.
     pub(crate) fn switch_template(
         &self,
     ) -> Arc<dyn xgpui_luma::controls::button::ButtonTemplate<xgpui_luma::controls::switch::SwitchData>> {
-        Arc::new(xgpui_luma::controls::switch::StyledSwitchTemplate::live(self.provider()))
+        self.sdk().switch_template()
     }
 
-    /// The SDK checkbox, following this look's mode.
     pub(crate) fn checkbox_template(
         &self,
     ) -> Arc<dyn xgpui_luma::controls::button::ButtonTemplate<xgpui_luma::controls::checkbox::CheckboxData>> {
-        Arc::new(xgpui_luma::controls::checkbox::StyledCheckboxTemplate::live(self.provider()))
+        self.sdk().checkbox_template()
     }
 
-    /// The SDK tabs, following this look's mode.
     pub(crate) fn tabs_template(&self) -> Arc<dyn xgpui_luma::controls::tabs::TabsTemplate> {
-        let binding = xgpui_luma::style::StyleBinding::new("tabs", self.style_source());
-        Arc::new(xgpui_luma::controls::tabs::ThemedTabsTemplate::new(Arc::new(
-            xgpui_luma::controls::tabs::StyledTabsTheme::new(binding),
-        )))
+        self.sdk().tabs_template()
     }
 
-    /// The SDK button, following this look's mode.
     pub(crate) fn button_template<D: Clone + 'static>(&self) -> xgpui_luma::controls::button::StyledButtonTemplate<D> {
-        xgpui_luma::controls::button::StyledButtonTemplate::<D>::live(self.provider())
+        self.sdk().button_template()
     }
 
-    /// An SDK button builder that follows this look's mode.
     pub(crate) fn button(&self, id: impl Into<gpui::SharedString>) -> xgpui_luma::controls::button::ButtonBuilder {
-        xgpui_luma::controls::button::Button::new(id).template(Arc::new(self.button_template()))
+        self.sdk().button(id)
     }
 
     /// The SDK button drawn as a ghost: no fill, outline or shadow of its own. Rows paint hover and selection on top.
@@ -319,95 +328,49 @@ impl Look {
         )
     }
 
-    /// The SDK slider, following this look's mode.
     pub(crate) fn slider_theme(&self) -> Arc<dyn xgpui_luma::controls::slider::SliderTheme> {
-        Arc::new(xgpui_luma::controls::slider::StyledSliderTheme::new(xgpui_luma::style::StyleBinding::new(
-            "slider",
-            self.style_source(),
-        )))
+        self.sdk().slider_theme()
     }
 
     pub(crate) fn slider_template(&self) -> Arc<dyn xgpui_luma::controls::slider::SliderTemplate> {
-        Arc::new(xgpui_luma::controls::slider::ThemedSliderTemplate::new(self.slider_theme()))
-    }
-
-    /// The SDK text field, following this look's mode.
-    pub(crate) fn textfield_theme(&self) -> Arc<dyn xgpui_luma::controls::textfield::TextFieldTheme> {
-        Arc::new(xgpui_luma::controls::text::StyledTextFieldTheme::new(self.style_source()))
+        self.sdk().slider_template()
     }
 
     pub(crate) fn textfield_template(&self) -> Arc<dyn xgpui_luma::controls::textfield::TextFieldTemplate> {
-        Arc::new(xgpui_luma::controls::textfield::ThemedTextFieldTemplate::new(self.textfield_theme()))
+        self.sdk().textfield_template()
     }
 
-    /// The SDK textarea theme, following this look's mode.
     pub(crate) fn textarea_theme(&self) -> Arc<dyn xgpui_luma::controls::textarea::TextAreaTheme> {
-        Arc::new(xgpui_luma::controls::text::StyledTextAreaTheme::new(self.style_source()))
+        self.sdk().textarea_theme()
     }
 
-    /// The SDK selector and its popup panel, following this look's mode.
     pub(crate) fn selector_template<T>(&self) -> Arc<dyn xgpui_luma::controls::selector::SelectorTemplate<T>>
     where
         T: xgpui_luma::controls::selector::SelectorItemLike + 'static,
     {
-        let menu = xgpui_luma::controls::selector_list::selector_items_panel_source(self.style_source());
-        let theme = xgpui_luma::controls::selector::StyledSelectorTheme::new(self.style_source(), menu);
-        Arc::new(xgpui_luma::controls::selector::ThemedSelectorTemplate::new(
-            Arc::new(theme),
-            xgpui_luma::controls::selector_list::default_selector_items_template::<T>(),
-        ))
-    }
-
-    /// The SDK accordion, following this look's mode.
-    pub(crate) fn accordion_theme(&self) -> Arc<dyn xgpui_luma::controls::accordion::AccordionTheme> {
-        Arc::new(LookAccordionTheme {
-            styled: xgpui_luma::controls::accordion::StyledAccordion::new(xgpui_luma::style::StyleBinding::new(
-                "accordion",
-                self.style_source(),
-            )),
-        })
+        self.sdk().selector_template()
     }
 
     pub(crate) fn accordion_template(&self) -> Arc<dyn xgpui_luma::controls::accordion::AccordionTemplate> {
-        Arc::new(xgpui_luma::controls::accordion::ThemedAccordionTemplate::new(self.accordion_theme()))
+        self.sdk().accordion_template()
     }
 
-    /// The SDK listbox surface and rows, following this look's mode.
     pub(crate) fn listbox_template(&self) -> Arc<dyn xgpui_luma::controls::listbox::ListBoxTemplate> {
-        let binding = xgpui_luma::style::StyleBinding::new("listbox", self.style_source());
-        Arc::new(xgpui_luma::controls::listbox::ThemedListBoxTemplate::new(
-            xgpui_luma::controls::listbox::StyledListBox::new(binding),
-        ))
+        self.sdk().listbox_template()
     }
 
-    /// The SDK tooltip, following this look's mode.
     pub(crate) fn tooltip_theme(&self) -> Arc<dyn xgpui_luma::controls::tooltip::TooltipTheme> {
-        Arc::new(xgpui_luma::controls::tooltip::StyledTooltipTheme::new(xgpui_luma::style::StyleBinding::new(
-            "tooltip",
-            self.style_source(),
-        )))
+        self.sdk().tooltip_theme()
     }
 
-    /// The SDK sidebar panel, following this look's mode.
     pub(crate) fn sidebar_template(&self) -> Arc<dyn xgpui_luma::controls::sidebar::SidebarPanelTemplate> {
-        let menu = xgpui_luma::controls::floating_menu::StyledFloatingMenuTheme::new(
-            xgpui_luma::style::StyleBinding::new("floating_menu", self.style_source()),
-        );
-        Arc::new(xgpui_luma::controls::sidebar::ThemedSidebarPanelTemplate::new_with_floating_menu_theme(
-            Arc::new(LookSidebarTheme {
-                binding: xgpui_luma::style::StyleBinding::new("sidebar", self.style_source()),
-            }),
-            Arc::new(menu),
-        ))
+        self.sdk().sidebar_template()
     }
 
-    /// The SDK resizable panels (dividers and grips), following this look's mode.
     pub(crate) fn resizable_panels_theme(
         &self,
     ) -> Arc<dyn xgpui_luma::controls::resizable_panels::ResizablePanelsTheme> {
-        Arc::new(xgpui_luma::controls::resizable_panels::StyledResizablePanelsTheme::new(
-            xgpui_luma::style::StyleBinding::new("resizable_panels", self.style_source()),
-        ))
+        self.sdk().resizable_panels_theme()
     }
 }
 
@@ -415,11 +378,6 @@ impl Look {
 struct Scales {
     light: Colors,
     dark: Colors,
-}
-impl Scales {
-    fn new(look: &Look) -> Self {
-        Self { light: look.colors_for(ThemeMode::Light), dark: look.colors_for(ThemeMode::Dark) }
-    }
 }
 impl TokenSource for Scales {
     fn roots(&self) -> &[&str] {
@@ -443,38 +401,6 @@ impl TokenSource for Scales {
     }
     fn function(&self, _name: &str) -> Option<FunctionSig> {
         None
-    }
-}
-
-/// `accordion.lss` read from the look's live theme.
-struct LookAccordionTheme {
-    styled: xgpui_luma::controls::accordion::StyledAccordion,
-}
-impl xgpui_luma::controls::accordion::AccordionTheme for LookAccordionTheme {
-    fn resolve_trigger(
-        &self,
-        state: xgpui_luma::theme::InteractionState,
-    ) -> xgpui_luma::controls::accordion::AccordionPalette {
-        self.styled.trigger(state)
-    }
-    fn resolve_content(&self, _expanded: bool) -> xgpui_luma::controls::accordion::AccordionContentPalette {
-        self.styled.content()
-    }
-    fn metrics(&self) -> MetricTokens {
-        MetricTokens::default()
-    }
-    fn resolve_scale(&self, scale_factor: f32) -> xgpui_luma::controls::accordion::AccordionScale {
-        self.styled.scale(scale_factor)
-    }
-}
-
-/// `sidebar.lss` read from the look's live theme.
-struct LookSidebarTheme {
-    binding: xgpui_luma::style::StyleBinding,
-}
-impl xgpui_luma::controls::sidebar::SidebarTheme for LookSidebarTheme {
-    fn style(&self) -> xgpui_luma::style::StyleBinding {
-        self.binding.clone()
     }
 }
 

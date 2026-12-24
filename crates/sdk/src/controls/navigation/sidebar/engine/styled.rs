@@ -53,6 +53,12 @@ impl StyledSidebar {
 pub struct StyledSidebarTheme(StyledSidebar);
 
 impl StyledSidebarTheme {
+    /// The `sidebar` control's `.lss` read through `binding`, so it follows a live theme.
+    pub fn new(binding: StyleBinding) -> Self {
+        Self(StyledSidebar::new(binding))
+    }
+
+    /// The SDK alone, in light mode.
     pub fn sdk() -> Self {
         Self(StyledSidebar::sdk())
     }
