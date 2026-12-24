@@ -38,6 +38,7 @@ DEFAULT_PAGES = [
     "xgpui-color/Conversions",
     "xgpui-color/Interpolation",
     "xgpui-color/Gamut Mapping",
+    "xgpui-color/White Balance",
     "xgpui-color/CPU Gradients",
     "Color & Gamut/Chromaticity & Gamut",
     "xgpui-gamut/Wide Color Fills",
