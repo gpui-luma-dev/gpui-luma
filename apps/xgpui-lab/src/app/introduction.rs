@@ -44,7 +44,10 @@ impl Introduction {
                     .size(radix::ButtonSize::One)
                     .with_template_modifier(move |row, _| row.debug_selector(move || format!("intro-{label}")))
                     .content(move |face, _| {
-                        let mut label = text(&theme, TextRole::Name, label).text_color(theme.chrome().body_text);
+                        // The sidebar translation also includes a long category prefix.
+                        // Keep the crate ID visible at narrow widths and localize the accessible name.
+                        let mut label =
+                            TextRole::Name.apply(&theme, div()).text_color(theme.chrome().body_text).child(label);
                         if face.state.hovered || face.state.focused {
                             label = label.bg(theme.interaction_colors().hovered).rounded_sm();
                         }
@@ -136,6 +139,7 @@ impl Render for Introduction {
             .hero(Hero::full(spectrum()))
             .section(self.section(navigation::EXPLORER, cx.tr("lab-intro-explorer")).child(self.extension_guide(cx)))
             .section(self.section(navigation::DEMOS, cx.tr("lab-intro-demos")))
+            .section(self.section("Benchmarks", cx.tr("lab-intro-benchmarks")))
             .note(cx.tr("lab-intro-navigation"))
     }
 }
