@@ -124,7 +124,7 @@ workspace-clippy *args:
 
 # Build all native app binaries without launching them.
 apps-build *args:
-    cargo build {{ run-options }} --bins -p luma-studio -p luma-radix-studio -p luma-plot-viz -p luma-neumorphic-demo -p luma-shell-detached -p luma-shell-split-titlebar -p luma-shell-chat -p luma-shell-vscode -p luma-shell-2026 -p luma-sdk-perf -p xgpui-lab --features luma-sdk-perf/native "$@"
+    cargo build {{ run-options }} --bins -p luma-studio -p luma-radix-studio -p luma-plot-viz -p luma-neumorphic-demo -p luma-shell-detached -p luma-shell-split-titlebar -p luma-shell-chat -p luma-shell-vscode -p luma-shell-2026 -p luma-sdk-perf --features luma-sdk-perf/native "$@"
 
 # --- Formatting ---
 
@@ -228,75 +228,3 @@ _wasm-bindgen-check:
 
 _control-docs-check:
     {{ python }} -B scripts/check_control_docs.py
-
-# --- XGPUI Lab ---
-
-# Run XGPUI Lab with Parley text by default.
-app-lab *args:
-    {{ app-run }} -p xgpui-lab "${app_args[@]}"
-
-# Run XGPUI Lab with the native text system for backend comparisons.
-app-lab-nativetext *args:
-    set -- --text-system=native "$@"; {{ app-run }} -p xgpui-lab "${app_args[@]}"
-
-# Build the lab without launching it.
-lab-build:
-    cargo build {{ run-options }} -p xgpui-lab
-
-# Run the lab headless tests.
-lab-test:
-    cargo test --locked -p xgpui-lab --all-targets --features test-support
-
-# Lint the lab and its test targets.
-lab-clippy:
-    cargo clippy --locked -p xgpui-lab --all-targets --features test-support -- -D warnings
-
-# --- XGPUI Lab: Parley text field (apps/xgpui-lab/src/parley_lab) ---
-
-# Open the standalone Parley window on the text field tabs.
-lab-parley-field *args:
-    set -- --native-text-backend=parley --text-field "$@"; {{ app-run }} -p xgpui-lab "${app_args[@]}"
-
-# Run the whole lab on the Parley text system (xgpui-parley › Text Field).
-lab-parley *args:
-    set -- --text-system=parley "$@"; {{ app-run }} -p xgpui-lab "${app_args[@]}"
-
-# Run the Parley text field headless tests (the SDK control, then the lab's look builders and page).
-lab-parley-test *args:
-    cargo test --locked -p xgpui-luma --features test-support --lib controls::text::parley "$@"
-    cargo test --locked -p xgpui-lab --features test-support --bin xgpui-lab text_field "$@"
-
-# Run the control's headless tests on GPUI's native text system (left-to-right paragraphs).
-lab-parley-test-native *args:
-    PARLEY_FIELD_TEXT_SYSTEM=native cargo test --locked -p xgpui-luma --features test-support --lib controls::text::parley "$@"
-
-# Run the ignored Parley text field performance measurements in release.
-lab-parley-perf:
-    cargo test --release --locked -p xgpui-luma --features test-support --lib measure_ -- --ignored --nocapture
-
-lab-coverage-report:
-    {{ python }} apps/xgpui-lab/scripts/render_objc2_coverage.py
-
-# Explicit native GUI regressions; run only when app launches are intended.
-lab-regression-tests:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    mkdir -p artifacts/regression-tests
-    output=$(mktemp -d "$PWD/artifacts/regression-tests/$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")
-    printf 'Regression results: %s\n' "$output"
-    cargo build --locked -p xgpui-lab 2>&1 | tee "$output/build.log"
-    status=0
-    ./target/debug/xgpui-lab --media-benchmark atlas --output "$output/atlas" 2>&1 | tee "$output/atlas.log" || status=1
-    ./target/debug/xgpui-lab --gamut-benchmark all --output "$output/gamut" 2>&1 | tee "$output/gamut.log" || status=1
-    # Closing a hidden window can terminate the CLI with status 0 between cases.
-    for file in report.json {texture,instanced,gradient,sdr,controls}.{json,png}; do
-        if [[ ! -s "$output/gamut/$file" ]]; then
-            printf 'Missing Gamut benchmark output: %s\n' "$file" >&2
-            status=1
-        fi
-    done
-    # The video workload includes the independent native PaintSurface assertions.
-    ./target/debug/xgpui-lab --media-benchmark video --output "$output/native-surface" 2>&1 | tee "$output/native-surface.log" || status=1
-    ./target/debug/xgpui-lab --media-benchmark lifecycle --output "$output/lifecycle" 2>&1 | tee "$output/lifecycle.log" || status=1
-    printf 'Regression results: %s\n' "$output"
-    exit "$status"

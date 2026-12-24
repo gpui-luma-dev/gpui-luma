@@ -51,7 +51,6 @@ suite look-shadcn tests 'xgpui-luma-look-shadcn'
 suite look-radix tests 'xgpui-luma-look-radix'
 suite plot tests 'xgpui-luma-plot'
 suite common tests 'luma-app-common luma-shell-common luma-docs-embed'
-suite lab bins 'xgpui-lab'
 suite sample-apps tests 'luma-studio luma-radix-studio luma-plot-viz luma-neumorphic-demo luma-sdk-perf luma-shell-detached luma-shell-split-titlebar luma-shell-vscode luma-shell-2026'
 suite doc-tests docs ''
 if [[ ${#names[@]} -eq 0 ]]; then

@@ -19,10 +19,9 @@ fn quit(_: &Quit, cx: &mut App) {
 
 fn main() {
     let launch_options = LumaStudioLaunchOptions::from_args();
-    let app = luma_app_parley::application().with_assets(Assets);
+    let app = gpui_platform::application().with_assets(Assets);
 
     app.run(move |cx| {
-        luma_app_parley::install(cx);
         cx.on_action(quit);
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
         cx.set_menus([Menu::new("Luma Studio").items([MenuItem::action("Quit", Quit)])]);

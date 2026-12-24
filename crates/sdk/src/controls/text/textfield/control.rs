@@ -1185,9 +1185,8 @@ mod tests {
     #[cfg(feature = "test-support")]
     #[test]
     fn visual_navigation_hit_testing_and_ime_share_the_same_mixed_line() {
-        use crate::controls::text::parley::test_backend;
-        use gpui::{TestDispatcher, point};
-        let mut cx = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, test_backend::backend());
+        use gpui::point;
+        let mut cx = TestAppContext::single();
         cx.update(|cx| crate::init(cx).unwrap());
         let window = cx.open_window(size(px(300.), px(100.)), |_, cx| {
             TextFieldControl::from_builder(TextFieldBuilder::new("mixed").full_width(true).value("שלום Luma"), cx)

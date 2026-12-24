@@ -9,8 +9,6 @@ repository.workspace = true
 homepage.workspace = true
 keywords = ["xgpui", "gpui", "ui", "widgets", "desktop"]
 categories = ["gui"]
-# Fonts for the Parley text field tests (about 2 MB) stay out of the published crate.
-exclude = ["tests/fonts/"]
 
 [features]
 # Headless GPUI event-dispatch regression tests; does not launch Studio.
@@ -33,10 +31,6 @@ toml.workspace = true
 unicode-bidi = "0.3.18"
 icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 unicode-segmentation = "1"
-
-[dev-dependencies]
-# Headless tests of the Parley text field run on the real Parley backend.
-xgpui-parley = { version = "0.15.0", features = ["system-fonts"] }
 
 [[bench]]
 name = "render_hot_paths"

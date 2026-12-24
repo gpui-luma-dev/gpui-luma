@@ -2,7 +2,6 @@
 resolver = "2"
 members = [
   "tools/release",
-  "apps/xgpui-lab",
   "apps/app-luma",
   "apps/docs-embed",
   "apps/sdk-perf",
@@ -13,7 +12,6 @@ members = [
   "crates/plot",
   "crates/l10n",
   "apps/common",
-  "apps/parley",
   "apps/luma-studio",
   "apps/radix-studio",
   "apps/luma-plot-viz",
@@ -144,9 +142,6 @@ opt-level = 3
 lto = "thin"
 codegen-units = 1
 
-[profile.dev.package.xgpui-lab]
-opt-level = 1
-
 [profile.dev.package.xgpui-shader]
 opt-level = 3
 
@@ -163,11 +158,6 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.lyon_geom]
-opt-level = 3
-
-# The color labs map whole photographs on the CPU (decode, gamut mapping, RGBA16F packing);
-# unoptimized, the Flowers page took several seconds per storage variant.
-[profile.dev.package.xgpui-media]
 opt-level = 3
 
 [profile.dev.package.xgpui-color]

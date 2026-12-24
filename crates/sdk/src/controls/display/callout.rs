@@ -149,15 +149,12 @@ mod element_tests {
                 });
                 div()
                     .w(px(320.))
-                    .font(crate::controls::text::parley::test_backend::font())
                     .underline()
                     .child(Callout::new(message).icon(lucide_svg_static::Icon::Info).styled(style))
             }
         }
-        let backend = crate::controls::text::parley::test_backend::backend();
-        let parley = TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, backend.clone());
-        parley.update(|cx| xgpui_parley::install_text_layout(backend, cx));
-        for mut app in [TestAppContext::single(), parley] {
+        let mut app = TestAppContext::single();
+        {
             let (_, cx) = app.add_window_view(|_, _| Example);
             for direction in [LayoutDirection::LeftToRight, LayoutDirection::RightToLeft] {
                 cx.update(|_, cx| {

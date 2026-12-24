@@ -24,13 +24,13 @@ Radix and Shadcn can style the same SDK control.
 1. Enable `sdk` on `xgpui-luma-l10n`. Add `format-numbers` for locale-aware
    integer display. The SDK remains usable with plain strings and no localizer.
 2. Give each locale the same message IDs, attributes and argument names.
-   See the Lab’s [English](../apps/xgpui-lab/locales/en.ftl) and
-   [Arabic](../apps/xgpui-lab/locales/ar.ftl) resources. The
-   [build script](../apps/xgpui-lab/build.rs) uses the `build-support` feature
+   See `app-luma`’s [English](../apps/app-luma/locales/en/) and
+   [Arabic](../apps/app-luma/locales/ar/) resources. The
+   [build script](../apps/app-luma/build.rs) uses the `build-support` feature
    to compare catalogs and generate typed constructors from English.
 3. At startup, create a `Localizer`, add the resources, and call
    `xgpui_luma_l10n::install(localizer, cx)?`. Pass the generated messages
-   to controls. The [Lab integration](../apps/xgpui-lab/src/language.rs)
+   to controls. The [app integration](../apps/app-luma/src/language.rs)
    shows the complete setup and shared language picker.
 4. Call `xgpui_luma_l10n::set_locale("ar".parse()?, cx)` to refresh open
    windows. A return value of `false` means the app has no installed localizer.
@@ -102,7 +102,7 @@ button { icon_position = { ltr: left, rtl: right } }
 trigger_button { chevron_position = { ltr: right, rtl: left } }
 ```
 
-In app-lab, choose Trigger Button on the Button page. Use Design mode to
+In app-luma, choose Trigger Button on the Button page. Use Design mode to
 switch between a title and a title with a description or to change placement.
 
 ## Checkbox, Radio Button and Switch
@@ -220,7 +220,7 @@ callout { icon_position = { ltr: left, rtl: right } }
 
 For example, set `icon_position = left` to keep the icon on the left while
 Arabic text stays right-aligned. Omit `.icon()` to give the message the full
-width. In app-lab, use Language in either mode and Content and Icon position
+width. In app-luma, use Language in either mode and Content and Icon position
 in Design mode.
 
 The SDK and Radix helper now accept `UiText` and share the same renderer.
@@ -248,7 +248,7 @@ card { footer_position = { ltr: right, rtl: left } }
 Shadcn positions its existing footer as a unit. Its children keep their
 order. To pin it to a physical side, set `left` or `right`. The SDK's
 `card::header` and `card::footer` helpers let looks share this layout.
-Pass a style resolved for the current reading direction. The app-lab Card
+Pass a style resolved for the current reading direction. The app-luma Card
 page uses the same footer helper for its status badge.
 
 Strings still work. Build cards on the UI thread because localized
@@ -492,7 +492,7 @@ Remove that field from custom channel definitions and use `channel.name`
 to choose an app message. Channel identifiers, numeric ranges and serialized
 colors are unchanged. The accessibility methods are additive across looks.
 
-In app-lab, choose a gradient in Color Slider, then Multiple stops. Click
+In app-luma, choose a gradient in Color Slider, then Multiple stops. Click
 the track to add a stop, use Tab to move between stops and Delete to remove
 the active stop. At least two stops remain.
 
@@ -583,7 +583,7 @@ hand needs the new field. For standalone previews, pass a binding with
 the current reading direction to `resolve_tooltip` and use `from_resolved`.
 Serialization is unchanged.
 
-In app-lab, hover or keyboard-focus the Copy style button in Test mode.
+In app-luma, hover or keyboard-focus the Copy style button in Test mode.
 Design mode and the matrix show the open bubble.
 
 ## Field label and `form_field!`
@@ -600,12 +600,12 @@ There are no LSS or serialization changes.
 
 The macro places the caption above its child. A row keeps its own layout
 and each input needs its own accessible name. Try switching languages in
-app-lab’s **Compositions → Color Harmonies** to see both a row and a single
+app-luma’s **Compositions → Color Harmonies** to see both a row and a single
 selector under their captions.
 
 ## Text Field
 
-The SDK and Parley implementations of Text Field and Text Area expose
+Text Field and Text Area expose
 grapheme boundaries, word starts, run direction and selection. Measured
 runs include character positions and widths in window coordinates, with
 scroll and scale applied. Runs can split at a soft wrap or direction change.
@@ -620,11 +620,11 @@ textfield::new("reply")
     .spawn(cx);
 ```
 
-Both engines expose the caret and selection through AccessKit text runs in
+They expose the caret and selection through AccessKit text runs in
 Text Field and Text Area. Enabled editors accept selection changes, selection
 replacement and whole-value replacement through their normal editing path.
 
-Both Text Field and Parley Text Field resolve the hint and accessible name
+Text Field resolves the hint and accessible name
 at render time. The hint, name and user-entered value are separate. The
 app language positions the hint and the empty caret. LSS places the icon.
 
@@ -635,9 +635,8 @@ textfield { prefix_icon_position = { ltr: left, rtl: right } }
 Use a fixed `left` or `right` to pin the icon. Physical content insets stay
 on their assigned sides. Text follows the first strong character by default.
 Use `.direction(gpui::TextDirection::RightToLeft)` for a field that needs
-a fixed paragraph direction, including a digits-only value. Mixed-script
-editing requires a text backend with full bidirectional layout, such as
-Parley. The native fallback supports start alignment.
+a fixed paragraph direction, including a digits-only value. The platform text
+system has limited mixed-direction layout and supports start alignment.
 
 Strings still work. Both look builders forward the SDK options. Build fields
 on the UI thread because `UiText` can retain a localized message. Custom SDK
@@ -661,7 +660,7 @@ and accessible name without replacing the user's text. Each paragraph takes
 its direction from its first strong character. Soft wraps keep that direction.
 Empty paragraphs follow the app language. Use
 `.direction(gpui::TextDirection::RightToLeft)` to force every paragraph to RTL.
-Full mixed-script editing requires a bidi-capable backend such as Parley.
+The platform text system has limited mixed-direction layout.
 
 ```lss
 textarea {
@@ -1229,7 +1228,7 @@ the current command with `leaf_by_id` on both pointer and accessible clicks.
 Accessible clicks arrive as keyboard events. IDs must be unique within each
 pane. A child can only be activated or hovered while its parent is open.
 
-The host controls dismissal. In app-lab, Escape closes the submenu and
+The host controls dismissal. In app-luma, Escape closes the submenu and
 returns to its parent. The main panel stays visible after selection.
 Existing previews can continue using `render_panes` with no API or LSS changes.
 

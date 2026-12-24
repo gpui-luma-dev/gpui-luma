@@ -39,7 +39,7 @@ tables below describe the code as it was then, not as it is now.
    chromaticity/gamut demos.
 2. **No bridge.** There is no `ColorValue` ↔ `xgpui_color` adapter. The lab builds
    `EncodedRgb::new(RgbSpace::DisplayP3, [x as f64, ...])` by hand
-   (`apps/xgpui-lab/src/gamut/labs.rs`, `gamut/reference.rs`,
+   (in xgpui-luma's lab: `apps/xgpui-lab/src/gamut/labs.rs`, `gamut/reference.rs`,
    `color_demos/interactive_spaces.rs`), and nothing feeds a `ColorValue` into
    `xgpui-gamut`.
 3. **Palette's unclamped HSL clips.** `Hsl::from_color_unclamped` clips negative

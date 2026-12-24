@@ -168,7 +168,7 @@ floating_menu {
     checkmark_position = { ltr: right, rtl: left }
 }</code></pre></div>
 <p>The checkbox label and menu checkmark follow reading order. The selector chevron stays on the left in both languages. To declare a new property, include its type, as in <code>label_position: inline_position = right</code>. An override can reuse the declared type.</p>
-<p>When writing a custom template, resolve the style with the current reading direction. Use the result for placement. Keep text alignment, paragraph direction and keyboard behavior separate. Inspect the selected branch by changing Language in <a href="xgpui-lab.html#language">XGPUI Lab</a>.</p>
+<p>When writing a custom template, resolve the style with the current reading direction. Use the result for placement. Keep text alignment, paragraph direction and keyboard behavior separate. Inspect the selected branch by changing Language in app-luma.</p>
 </section>
 <section id="rust"><h2>How Rust reads the files</h2>
 <p>A control binds to its style with a <code>StyleBinding</code>: the control name, a theme source and any fixed attributes. A <code>Styled*</code> reader resolves the binding for the current states and turns the values into the structs the control’s template draws:</p>

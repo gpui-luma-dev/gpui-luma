@@ -352,8 +352,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn editing_actions_use_the_existing_input_handler_in_all_four_editors() {
-        use crate::controls::text::{parley::ParleyTextField, textarea::TextAreaBuilder, textfield::TextFieldBuilder};
+    fn editing_actions_use_the_existing_input_handler_in_both_editors() {
+        use crate::controls::text::{textarea::TextAreaBuilder, textfield::TextFieldBuilder};
         fn check<T: Editor>(field: gpui::Entity<T>, window: &mut Window, app: &mut gpui::App) {
             field.update(app, |editor, cx| {
                 let runs = [Run { id: NodeId(12), start: 0, lengths: character_lengths("a🙂b") }];
@@ -373,8 +373,6 @@ mod tests {
         cx.update(|window, app| {
             check(TextFieldBuilder::new("input").value("a🙂b").spawn(app), window, app);
             check(TextAreaBuilder::new("area").value("a🙂b").spawn(app), window, app);
-            check(ParleyTextField::new("input-p").value("a🙂b").spawn(app), window, app);
-            check(ParleyTextField::new("area-p").rows(3).value("a🙂b").spawn(app), window, app);
         });
     }
 
@@ -412,14 +410,13 @@ mod tests {
     #[cfg(feature = "test-support")]
     #[test]
     fn measured_runs_follow_bidi_wraps_scroll_and_display_scale() {
-        use super::super::{parley::test_backend, stacked::StackedLayout};
+        use super::super::stacked::StackedLayout;
         use gpui::{point, px};
-        let mut app =
-            gpui::TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, test_backend::backend());
+        let mut app = gpui::TestAppContext::single();
         let (_, cx) = app.add_window_view(|_, _| gpui::Empty);
         cx.update(|window, app| {
             let text = "abc אבג\none two three four five\n";
-            let font = window.text_system().resolve_font(&test_backend::font());
+            let font = window.text_system().resolve_font(&gpui::font("IBM Plex Sans"));
             let layout =
                 StackedLayout::shape(text, font, px(16.), px(85.), gpui::TextDirection::Auto, window, app).unwrap();
             let origin = point(px(-7.), px(13.));

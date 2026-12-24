@@ -148,7 +148,7 @@ impl ResolvedLabel {
     pub(crate) fn block(&self, description_style: Div, gap: f32) -> Div {
         let mut block = div().min_w(gpui::px(0.)).flex().flex_col().child(self.title.clone());
         if self.direction == LayoutDirection::RightToLeft {
-            // Align the two lines as a block. Parley handles each paragraph's text direction.
+            // Align the two lines as a block. The text system handles each paragraph's text direction.
             block = block.items_end();
         }
         if let Some(description) = &self.description {
@@ -158,7 +158,7 @@ impl ResolvedLabel {
     }
 }
 
-/// GPUI aligns flat lines to physical edges. Parley maps left/right to paragraph start/end.
+/// GPUI aligns flat lines to physical edges. Paragraph layout maps left/right to paragraph start/end.
 pub(crate) fn edge_alignment(text: &str, right: bool, cx: &App) -> TextAlign {
     let rtl_paragraph = cx.text_system().paragraph_support().supports_bidi()
         && unicode_bidi::get_base_direction_full(text) == unicode_bidi::Direction::Rtl;

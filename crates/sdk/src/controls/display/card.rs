@@ -150,9 +150,8 @@ mod tests {
     #[cfg(feature = "test-support")]
     #[test]
     fn title_and_description_align_each_multiline_paragraph_to_the_app_language() {
-        use crate::controls::text::parley::test_backend;
         use crate::infra::popup_placement::LayoutDirection;
-        use gpui::{Context, Render, TestAppContext, TestDispatcher, Window};
+        use gpui::{Context, Render, TestAppContext, Window};
 
         struct Example;
         impl Render for Example {
@@ -160,16 +159,13 @@ mod tests {
                 // Opposite base directions catch accidentally reusing one alignment for both fields.
                 div()
                     .w(px(300.))
-                    .font(test_backend::font())
                     .underline()
                     .child(Card::new().title("Delivery preferences\nThursday").description("تفضيلات التوصيل\nالخميس"))
             }
         }
 
-        let backend = test_backend::backend();
-        let parley = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, backend.clone());
-        parley.update(|cx| xgpui_parley::install_text_layout(backend, cx));
-        for mut app in [TestAppContext::single(), parley] {
+        let mut app = TestAppContext::single();
+        {
             let (_, cx) = app.add_window_view(|_, _| Example);
             for direction in [LayoutDirection::LeftToRight, LayoutDirection::RightToLeft] {
                 cx.update(|_, cx| {

@@ -25,10 +25,9 @@ fn quit(_: &Quit, cx: &mut App) {
 
 fn main() {
     let theme_choice = ShellThemeChoice::from_args();
-    let app = luma_app_parley::application().with_assets(Assets);
+    let app = gpui_platform::application().with_assets(Assets);
 
     app.run(move |cx| {
-        luma_app_parley::install(cx);
         cx.on_action(quit);
         let layout_bindings = [
             KeyBinding::new(

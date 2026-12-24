@@ -1,7 +1,7 @@
 //! A text area's hard lines laid out as separate paragraphs, stacked vertically
 //! behind one [`PlatformParagraphLayout`].
 //!
-//! Parley gives a paragraph one base direction, set by its first strong
+//! A paragraph layout gives a paragraph one base direction, set by its first strong
 //! character. A text area that is one paragraph would make every line follow
 //! its first line; as in native editors, each hard line here gets its own
 //! direction and alignment. Positions stay byte offsets into the whole text,

@@ -83,7 +83,7 @@ fn quality&lt;T: 'static&gt;(cx: &amp;mut Context&lt;T&gt;) -&gt; gpui::Entity&l
 
 <section id="editing"><h2>Text editing</h2>
 <p>Give a <a href="textfield.html">Text Field</a> or Text Area a name that still makes sense after the placeholder disappears. A language change updates the hint and name while preserving user input.</p>
-<p>Both SDK and Parley editors expose selection ranges, word starts and text direction. When the layout is measured, character bounds follow wrapping and scrolling. Try selecting across <bdi>Order 42 — مرحبا — café</bdi> and replacing the selection. Use a bidi-capable text backend such as Parley for full mixed-script editing.</p>
+<p>The SDK editors expose selection ranges, word starts and text direction. When the layout is measured, character bounds follow wrapping and scrolling. Try selecting across <bdi>Order 42 — مرحبا — café</bdi> and replacing the selection. The platform text system has limited mixed-direction layout.</p>
 </section>
 
 <section id="templates"><h2>Custom templates</h2>
@@ -96,7 +96,7 @@ fn quality&lt;T: 'static&gt;(cx: &amp;mut Context&lt;T&gt;) -&gt; gpui::Entity&l
 </section>
 
 <section id="test"><h2>Screen reader checklist</h2>
-<p>Run <code>just app-luma</code> and open <a href="xgpui-lab.html#language">Control Workshop</a>. On macOS, Command+F5 toggles VoiceOver. Check the native app with a screen reader as well as using the keyboard.</p>
+<p>Run <code>just app-luma</code> and open Control Workshop. On macOS, Command+F5 toggles VoiceOver. Check the native app with a screen reader as well as using the keyboard.</p>
 <ol>
 <li>In Checkbox, try all three content modes. Listen for the localized name, checked state and any supporting text. A box without visible text should still have a name.</li>
 <li>In Selector, move the highlight, cancel, then choose a different item. Verify the announced option and committed value separately.</li>

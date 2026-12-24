@@ -39,7 +39,7 @@ Five crates share one workspace version (`[workspace.package].version`):
 `xgpui-luma`, `xgpui-luma-color`, `xgpui-luma-look-radix`,
 `xgpui-luma-look-shadcn`, `xgpui-luma-plot`.
 
-The apps, `xgpui-lab`, `luma-docs-embed` and `luma-release` are not published.
+The apps, `luma-docs-embed` and `luma-release` are not published.
 The `.lss` style language ships inside `xgpui-luma` as `xgpui_luma::style::lss`. Luma and xgpui have separate version
 numbers. Luma's releases generally follow an xgpui release.
 
@@ -89,7 +89,7 @@ the tag. For the candidate:
   --all-features`). Include migration notes for any breaking change.
 - Review every merged PR since the baseline and group
   the changes by crate. Include the example apps' user-visible work (for
-  example XGPUI Lab) in the notes even though they are not published.
+  example `app-luma`) in the notes even though they are not published.
 - Draft the full release notes in the issue, since they become the body of the
   draft GitHub release. Write each migration row from a verified replacement;
   don't leave placeholder rows such as "see #NNN", which would be published.

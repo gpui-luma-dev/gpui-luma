@@ -606,9 +606,8 @@ mod tests {
 
 #[cfg(all(test, feature = "test-support"))]
 #[test]
-fn multiline_body_uses_the_reading_edge_in_both_text_engines() {
+fn multiline_body_uses_the_reading_edge() {
     use gpui::{Context, Render, TestAppContext, div, px};
-    use crate::controls::text::parley::test_backend;
 
     struct Body;
     impl Render for Body {
@@ -619,7 +618,6 @@ fn multiline_body_uses_the_reading_edge_in_both_text_engines() {
             div()
                 .debug_selector(|| "column".into())
                 .w(px(300.))
-                .font(test_backend::font())
                 .underline()
                 .child(label.aligned_block(detail, 0., right, cx))
                 .child(
@@ -630,10 +628,8 @@ fn multiline_body_uses_the_reading_edge_in_both_text_engines() {
         }
     }
 
-    let backend = test_backend::backend();
-    let parley = TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, backend.clone());
-    parley.update(|cx| xgpui_parley::install_text_layout(backend, cx));
-    for mut app in [TestAppContext::single(), parley] {
+    let mut app = TestAppContext::single();
+    {
         let (_, cx) = app.add_window_view(|_, _| Body);
         for direction in [LayoutDirection::RightToLeft, LayoutDirection::LeftToRight] {
             cx.update(|_, app| {
@@ -648,8 +644,7 @@ fn multiline_body_uses_the_reading_edge_in_both_text_engines() {
                 let scale = window.scale_factor();
                 let bounds = column.scale(scale);
                 let lines = window.painted_underlines();
-                // Check the short last line of each field. Parley may split or omit
-                // underline segments on lines ending in a hard break.
+                // Check the short last line of each field.
                 for (top, bottom) in
                     [(column.top(), description.top()), (description.top(), body.top()), (body.top(), body.bottom())]
                 {

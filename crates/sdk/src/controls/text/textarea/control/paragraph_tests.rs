@@ -1,9 +1,7 @@
 use super::*;
-use crate::controls::text::{field::AreaPlacement, parley::test_backend};
+use crate::controls::text::field::AreaPlacement;
 use crate::infra::popup_placement::LayoutDirection;
-use gpui::{
-    Element, EntityInputHandler, InteractiveElement, Role, TestAppContext, TestDispatcher, accesskit::Node, div, point,
-};
+use gpui::{Element, EntityInputHandler, InteractiveElement, Role, TestAppContext, accesskit::Node, div, point};
 
 #[test]
 fn live_template_and_accessible_input_resolve_the_same_prompt() {
@@ -75,7 +73,7 @@ fn scrollbar_and_resize_corner_can_be_pinned_independently() {
 
 #[test]
 fn mixed_paragraphs_share_geometry_for_arrows_ime_hits_and_scroll() {
-    let mut app = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, test_backend::backend());
+    let mut app = TestAppContext::single();
     app.update(|cx| {
         crate::init(cx).unwrap();
         cx.set_global(LayoutDirection::RightToLeft);
@@ -147,7 +145,7 @@ fn mixed_paragraphs_share_geometry_for_arrows_ime_hits_and_scroll() {
 #[test]
 fn home_and_end_preserve_the_clicked_wrapped_rtl_row() {
     use gpui::Styled;
-    let mut app = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, test_backend::backend());
+    let mut app = TestAppContext::single();
     app.update(|cx| crate::init(cx).unwrap());
     let text = "مرحبا بكم في Luma ".repeat(15);
     let (editor, cx) = app.add_window_view(|window, cx| {

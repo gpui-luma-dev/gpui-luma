@@ -9,7 +9,6 @@ publish = false
 test-support = ["xgpui-luma/test-support"]
 
 [dependencies]
-luma-app-parley = { path = "../parley" }
 xgpui-color.workspace = true
 image.workspace = true
 smallvec.workspace = true

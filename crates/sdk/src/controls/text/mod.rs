@@ -12,7 +12,6 @@ pub use styled::{
     resolve_text_input,
 };
 
-pub mod parley;
 pub mod textarea;
 pub mod textfield;
 
@@ -25,7 +24,7 @@ pub(crate) use state::{EditableTextPolicy, TextSelectionState, select_all};
 
 /// The width a label takes when it is drawn as plain GPUI text, from its `shape_line` width.
 ///
-/// Under a text layout provider (Parley's `install_text_layout`) plain text is laid out as a paragraph, whose width
+/// Under a text layout provider plain text is laid out as a paragraph, whose width
 /// is rounded up to a whole pixel, so a box sized to the exact shaped width is up to a pixel narrower than its label
 /// and the label wraps or truncates. Rounding up here sizes the box for either layout; on the platform's text it
 /// only adds the sub-pixel of slack. Use it wherever a box is sized from a `shape_line` width but holds plain text.

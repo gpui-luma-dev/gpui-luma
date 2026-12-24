@@ -15,8 +15,7 @@ fn quit(_: &Quit, cx: &mut App) {
 }
 
 fn main() {
-    luma_app_parley::application().with_assets(assets::Assets).run(|cx| {
-        luma_app_parley::install(cx);
+    gpui_platform::application().with_assets(assets::Assets).run(|cx| {
         cx.on_action(quit);
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None), KeyBinding::new("ctrl-q", Quit, None)]);
         cx.set_menus([Menu::new("Plot Viz").items([MenuItem::action("Quit", Quit)])]);

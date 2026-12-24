@@ -23,16 +23,6 @@
             {
                 "href": "control-specialization.html",
                 "label": "Create a control specialization"
-            },
-            {
-                "href": "xgpui-lab.html",
-                "label": "XGPUI Lab App",
-                "children": [
-                    {
-                        "href": "xgpui-lab-screen-design.html",
-                        "label": "Lab Screen Design"
-                    }
-                ]
             }
         ]
     },
