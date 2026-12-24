@@ -38,3 +38,16 @@ pub(super) const SHADOW_STOPS: [(f32, [f32; 4]); 4] = [
 pub(super) const SHADOW_SOLID: [f32; 4] = [0., 0., 0., 0.6];
 
 pub(super) mod gallery;
+
+// Continuous Corners retains Paint Lab's gradient and CPU reference colors in both themes.
+pub(super) const CORNER_STOPS: [(f32, [f32; 4]); 3] =
+    [(0., [0.36, 0.88, 0.86, 1.]), (0.52, [0.22, 0.44, 0.86, 1.]), (1., [0.37, 0.2, 0.68, 1.])];
+pub(super) const CORNER_STAGE: u32 = 0x101828;
+pub(super) const CORNER_BORDER: u32 = 0xe3f7ffcf;
+pub(super) const CORNER_SHADOW: u32 = 0x000416aa;
+pub(super) const CORNER_INSET: u32 = 0x160d6955;
+pub(super) const CORNER_COMB: u32 = 0xffc77eb0;
+pub(super) const CORNER_OUTLINE: u32 = 0xffce88;
+pub(super) const CORNER_FILL: u32 = 0x63d6ba;
+pub(super) const CORNER_UNEQUAL: u32 = 0xa599ff;
+pub(super) const CORNER_DASHES: u32 = 0xf9ba72;

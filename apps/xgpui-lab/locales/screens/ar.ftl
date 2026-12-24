@@ -2279,3 +2279,22 @@ lab-linear-silk = حرير
 lab-linear-ember = جمرة
 lab-linear-blacklight = ضوء فوق بنفسجي
 lab-linear-rotate = اسحب عبر اللوحة لضبط الزاوية. حرّك نقاط اللون على الشريط أو انقر على عينة لتعديل لونها.
+
+# التظليل · الزوايا المتصلة
+lab-continuous-corners = الزوايا المتصلة
+lab-corners-lede = اضبط التنعيم لترى كيف تلتقي الحافة المستقيمة بالزاوية المستديرة. عند الصفر تتطابق البطاقتان.
+lab-corners-circular = دائرية
+lab-corners-reference = المحيط والانحناء
+lab-corners-mixed = أنصاف أقطار مختلفة
+lab-corners-radius = نصف القطر (بكسل)
+lab-corners-border = سُمك الحد (بكسل)
+lab-corners-caption = يتتبع الخط الكهرماني المحيط المرجعي الذي يحسبه المعالج المركزي. تدل العلامات الأطول على انحناء أكبر.
+lab-corners-reach = الامتداد على الحافة
+lab-corners-effective = التنعيم الفعلي
+lab-corners-limit = حد نصف الحافة
+lab-corners-samples = نماذج الأسطح
+lab-corners-solid = تعبئة بلون موحّد
+lab-corners-unequal = حدود متفاوتة السُمك
+lab-corners-photo = صورة بقناع
+lab-corners-note = تستخدم النماذج 55٪ من نصف القطر. يستخدم تمويه الخلفية زوايا دائرية دائمًا، حتى عند أقصى تنعيم.
+lab-corners-credit = مقتبس من مختبر الرسم في xgpui. يستخدم المحيط xgpui-curve وتستخدم الأسطح xgpui-shader.

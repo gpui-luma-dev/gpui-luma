@@ -1,4 +1,5 @@
 //! Embedded paint-lab and shader-examples models, with Luma-owned controls.
+mod corners;
 mod editor;
 pub(crate) mod grid;
 pub(crate) mod seascape;
@@ -53,6 +54,7 @@ pub(crate) const PAGES: &[(&str, &str)] = &[
     ("Layer Effects", "Layer Effects"),
     ("Shadows", "Shadows"),
     ("Borders", "Borders"),
+    ("Continuous Corners", "Continuous Corners"),
 ];
 
 use crate::language::LabLabel as _;
