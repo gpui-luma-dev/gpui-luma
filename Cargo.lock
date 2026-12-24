@@ -7599,9 +7599,9 @@ checksum = "163b33ed8786455e2fa5d72f554057ce3f3182425434f756cd39c99839d88e23"
 
 [[package]]
 name = "xgpui"
-version = "9.0.0"
+version = "9.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5e5dbf3c91a4e138f8c5ac8a7de9f8ebd4a36d2b0f7f7d4e90190d2b8e7c220e"
+checksum = "85eef0c4252527ae4796c7acf3286f0546bc00a3101078e599d9992006ccaa5e"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -8095,9 +8095,9 @@ dependencies = [
 
 [[package]]
 name = "xgpui-shader"
-version = "0.10.0"
+version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b9bc85d9aee02b3fad5c97468ef9be2147b747394160c6aae36701466f3f7265"
+checksum = "8907a7ca0428f798e157487365f3f933f11d6615ee5b1b38b5919c5a0dac74dc"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -8112,6 +8112,7 @@ dependencies = [
  "windows 0.62.2",
  "xgpui",
  "xgpui-apple",
+ "xgpui-curve",
  "xgpui-wgpu",
  "xgpui-windows",
 ]
@@ -8200,9 +8201,9 @@ dependencies = [
 
 [[package]]
 name = "xgpui-windows"
-version = "8.0.0"
+version = "8.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d16bcff784b55da1fe29fa2a87fa90638dd0ef7547525b4c40e86247871e87e0"
+checksum = "df9f881faa37319244051f0c9f1b2ded46598daee12785df8033332bcad034c2"
 dependencies = [
  "accesskit",
  "accesskit_windows",
