@@ -1,6 +1,6 @@
 # gpui-luma
 
-Component library built on [gpui-unofficial](https://docs.rs/gpui-unofficial/1.27.0/gpui/), with a lookless
+Component library built on [gpui-unofficial](https://docs.rs/gpui-unofficial/2.3.0/gpui/), with a lookless
 control SDK, Shadcn and Radix look adapters, color controls, and desktop example apps. Documentation is hosted at
 [gpui-luma.dev](https://gpui-luma.dev). Source lives at
 [gpui-luma-dev/gpui-luma](https://github.com/gpui-luma-dev/gpui-luma).
@@ -9,10 +9,11 @@ Requires a recent Rust stable toolchain (`rust-toolchain.toml` tracks `stable`).
 
 ## Build an app
 
-Luma 2.0.0 uses gpui-unofficial 1.27.0. This is a breaking backend change;
-applications must use the same gpui-unofficial version. The dependency aliases
-`gpui` and `gpui_platform` keep existing Rust imports unchanged. Browser builds
-use `gpui-web-gpui-unofficial`, aliased as `gpui_web`.
+Luma 3.0 uses gpui-unofficial 2.3.0. Applications must use the same
+gpui-unofficial version. The dependency aliases `gpui` and `gpui_platform` keep
+Rust imports short. Browser builds use `gpui-platform-web-gpui-unofficial`,
+aliased as `gpui_web`. If your app uses Luma 2.0, see
+[Upgrade from 2.0](#upgrade-from-20).
 
 Use the published crates directly; a GitHub checkout is only needed to run the
 repository’s example apps or contribute to the libraries.
@@ -20,28 +21,43 @@ repository’s example apps or contribute to the libraries.
 ```bash
 cargo new my-luma-app
 cd my-luma-app
-cargo add gpui-luma@2.0 gpui-luma-look-shadcn@2.0
-cargo add gpui-unofficial@=1.27.0 --rename gpui
-cargo add gpui-platform-gpui-unofficial@=1.27.0 --rename gpui_platform --features font-kit
+cargo add gpui-luma@3.0 gpui-luma-look-shadcn@3.0
+cargo add gpui-unofficial@=2.3.0 --rename gpui
+cargo add gpui-platform-gpui-unofficial@=2.3.0 --rename gpui_platform --features font-kit,wayland,x11
 ```
+
+The `wayland` and `x11` features enable windows on Linux. They have no effect on
+other platforms.
 
 Add the [complete app example](https://gpui-luma.dev/#sample) to `src/main.rs`, then
 run `cargo build` or `cargo run`. Choose the Radix look instead of Shadcn, or use
 the SDK’s built-in styling. Add color controls and plots as needed.
 
-Use `2.0` for Luma dependencies to accept compatible `2.x` releases. Run
+Use `3.0` for Luma dependencies to accept compatible `3.x` releases. Run
 `cargo update` to refresh versions already recorded in `Cargo.lock`.
 
 ```toml
 [dependencies]
-gpui = { package = "gpui-unofficial", version = "=1.27.0" }
-gpui_platform = { package = "gpui-platform-gpui-unofficial", version = "=1.27.0", features = ["font-kit"] }
-gpui-luma = "2.0"
-gpui-luma-look-shadcn = "2.0"
-# Alternatively: gpui-luma-look-radix = "2.0"
-# Optional: gpui-luma-color = "2.0"
-# Optional: gpui-luma-plot = "2.0"
+gpui = { package = "gpui-unofficial", version = "=2.3.0" }
+gpui_platform = { package = "gpui-platform-gpui-unofficial", version = "=2.3.0", features = ["font-kit", "wayland", "x11"] }
+gpui-luma = "3.0"
+gpui-luma-look-shadcn = "3.0"
+# Alternatively: gpui-luma-look-radix = "3.0"
+# Optional: gpui-luma-color = "3.0"
+# Optional: gpui-luma-plot = "3.0"
 ```
+
+### Upgrade from 2.0
+
+- Update the Luma and GPUI crates together, using the versions above.
+- **Linux:** add the `wayland` and `x11` features. GPUI no longer enables them by default,
+  and an app without them cannot open a window.
+- **Browser:** replace `gpui-web-gpui-unofficial` with `gpui-platform-web-gpui-unofficial`.
+- **Opening windows:** `open_window` now returns a `Task`. Await it in `cx.spawn`, as the
+  [complete app example](https://gpui-luma.dev/#sample) does. Dropping the task cancels the window.
+- **Custom elements:** remove `IntoElement` implementations from types that implement
+  `Element`. GPUI now provides them.
+- **Paths:** `gpui::Path` no longer takes a type parameter, so write `Path` instead of `Path<Pixels>`.
 
 ## Library crates
 

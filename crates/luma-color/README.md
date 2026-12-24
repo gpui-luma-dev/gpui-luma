@@ -19,7 +19,7 @@ Provides domain renderers, checkerboard painting, palette calculations, and inte
 ```sh
 cargo add gpui-luma
 cargo add gpui-luma-color
-cargo add gpui-unofficial --rename gpui
+cargo add gpui-unofficial@=2.3.0 --rename gpui
 ```
 
 The package is named `gpui-luma-color`; Rust imports use `gpui_luma_color`.
