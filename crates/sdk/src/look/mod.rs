@@ -1,6 +1,9 @@
 //! The SDK's own look: the SDK stylesheet, an optional app `.lss` layer and a light or dark mode, with
 //! templates and themes that follow all three (#641).
 //!
+//! It is deliberately basic: usable as it is, and the skeleton an app or a look crate builds on. Add `.lss`
+//! rules and tokens through [`SdkLookSource`], and wrap [`SdkLook`] in a type of your own to name choices.
+//!
 //! ```
 //! use xgpui_luma::look::SdkLook;
 //! use xgpui_luma::theme::ThemeMode;

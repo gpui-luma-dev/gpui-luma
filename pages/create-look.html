@@ -20,7 +20,7 @@
 <div data-site-mobile-nav></div>
 <div class="layout">
 <aside class="sidebar" data-site-sidebar aria-label="Documentation navigation"></aside>
-<main id="main"><div class="breadcrumb"><span>Luma</span><span aria-hidden="true">/</span><span>Create your own Look</span></div><h1>Create your own Look</h1><p class="intro">Start with one control. Reuse its SDK behavior.</p><section id="start"><h2>Start small</h2><p>A Look can begin as an application helper. Keep your visual decisions together and return SDK control entities.</p><div class="codebox"><div class="codebar"><span>Local Look helper · integration snippet</span><button class="copy" aria-label="Copy Local Look helper · integration snippet">Copy</button></div><pre><code class="language-rust">use gpui::{prelude::*, Context, Entity, px};
+<main id="main"><div class="breadcrumb"><span>Luma</span><span aria-hidden="true">/</span><span>Create your own Look</span></div><h1>Create your own Look</h1><p class="intro">Start with one control. Reuse its SDK behavior.</p><section id="start"><h2>Start small</h2><p>To start with every control already wired, build on the <a href="look-sdk.html">SDK look</a>. A Look can also begin as an application helper. Keep your visual decisions together and return SDK control entities.</p><div class="codebox"><div class="codebar"><span>Local Look helper · integration snippet</span><button class="copy" aria-label="Copy Local Look helper · integration snippet">Copy</button></div><pre><code class="language-rust">use gpui::{prelude::*, Context, Entity, px};
 use xgpui_luma::controls::button::Button;
 use xgpui_luma::infra::presenter::HasPresenter;
 
