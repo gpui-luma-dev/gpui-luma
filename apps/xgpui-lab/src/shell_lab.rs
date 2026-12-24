@@ -14,6 +14,7 @@ use crate::{
 };
 
 mod cursor_gallery;
+mod custom_cursors;
 
 pub(crate) const PAGES: &[(&str, &str)] = &[
     ("Shell Lab", "Shell Lab"),
@@ -100,6 +101,7 @@ pub(crate) struct ShellPage {
     events: VecDeque<String>,
     subscriptions: Vec<Subscription>,
     observing_window: bool,
+    cursors: custom_cursors::Gallery,
 }
 impl ShellPage {
     pub(crate) fn new(look: Arc<Look>, cx: &mut Context<Self>) -> Self {
@@ -199,6 +201,7 @@ impl ShellPage {
             });
         });
         Self {
+            cursors: custom_cursors::Gallery::new(&look, cx),
             look,
             active_page: PAGES[0].0.into(),
             values,
@@ -240,6 +243,7 @@ impl ShellPage {
         values
     }
     pub(crate) fn activate(&mut self, page: SharedString, cx: &mut Context<Self>) {
+        self.cursors.clear_hover();
         self.active_page = page;
         cx.notify();
     }
@@ -547,7 +551,8 @@ impl Render for ShellPage {
                 LabScreen::new("cursor-gallery", self.look.clone())
                     .crumb("xgpui-shell", "Cursor Gallery")
                     .title("Cursor Gallery")
-                    .lede("Hover a tile to see its cursor: every xgpui cursor style, then this platform's native system cursors."),
+                    .lede("Hover a tile to compare custom SVG cursors, built-in xgpui styles and native system cursors.")
+                    .section_panel(self.cursors.panel(&self.look, window, cx)),
                 LabScreen::section_panel,
             )
             .note("xgpui styles map to the platform's nearest cursor; Windows has no native grab, copy or context-menu cursors, so those fall back. Native tiles load the cursor straight from AppKit or Win32 and show when one is unavailable on this OS version.");
@@ -785,7 +790,9 @@ impl crate::mini_app::MiniApp for ShellPage {
         self.activate(page.into(), cx);
     }
 
-    fn leave(&mut self, _cx: &mut gpui::Context<Self>) {}
+    fn leave(&mut self, _cx: &mut gpui::Context<Self>) {
+        self.cursors.clear_hover();
+    }
 }
 
 pub(crate) const APP: crate::mini_app::Definition = crate::mini_app::Definition {

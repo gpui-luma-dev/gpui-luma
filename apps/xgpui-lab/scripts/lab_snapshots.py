@@ -56,6 +56,7 @@ DEFAULT_PAGES = [
     "xgpui-media/Resource Limits",
     "xgpui-shell/Shell Lab",
     "xgpui-shell/Desktop Preferences",
+    "xgpui-shell/Cursor Gallery",
     "xgpui-shader/Typography",
     "xgpui-shader/Gradients",
     "xgpui-shader/Gradient Paints",
