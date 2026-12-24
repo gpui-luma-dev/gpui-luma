@@ -542,7 +542,7 @@ impl Render for ShellPage {
             let os = cx.platform_info().os;
             let panels = cursor_gallery::style_panels(&self.look, os)
                 .into_iter()
-                .chain(cursor_gallery::native_panels(&self.look, os));
+                .chain(cursor_gallery::native_panels(&self.look, os, window, cx));
             return panels.fold(
                 LabScreen::new("cursor-gallery", self.look.clone())
                     .crumb("xgpui-shell", "Cursor Gallery")
@@ -629,23 +629,29 @@ mod tests {
         let mut app = TestAppContext::single();
         app.update(|cx| xgpui_luma::init(cx).unwrap());
         let (page, cx) = app.add_window_view(|_, cx| ShellPage::new(crate::theme::default_look(), cx));
+        cx.simulate_resize(size(px(1600.), px(3000.)));
         page.update(cx, |page, cx| page.activate("Cursor Gallery".into(), cx));
         cx.run_until_parked();
         assert!(cx.debug_bounds("cursor-gallery-title").is_some(), "the gallery page renders");
-        let (styles, native) = cx.update(|_, cx| {
-            let look = page.read(cx).look.clone();
-            let os = cx.platform_info().os;
-            (cursor_gallery::style_panels(&look, os).len(), cursor_gallery::native_panels(&look, os).len())
-        });
-        assert_eq!(styles, cursor_gallery::STYLE_GROUPS.len());
-        let expected = if cfg!(target_os = "macos") {
-            4
+        let os = cx.update(|_, cx| cx.platform_info().os);
+        let look = page.read_with(cx, |page, _| page.look.clone());
+        assert_eq!(cursor_gallery::style_panels(&look, os).len(), cursor_gallery::STYLE_GROUPS.len());
+        // One tile from each native section on this platform.
+        let native: &[&'static str] = if cfg!(target_os = "macos") {
+            &[
+                "cursor-tile-Disappearing item",
+                "cursor-tile-Column · left",
+                "cursor-tile-Top · inward",
+                "cursor-tile-Up and down",
+            ]
         } else if cfg!(target_os = "windows") {
-            2
+            &["cursor-tile-IDC_ARROW", "cursor-tile-Pen"]
         } else {
-            1
+            &[]
         };
-        assert_eq!(native, expected, "native cursor sections for this platform");
+        for &tile in native {
+            assert!(cx.debug_bounds(tile).is_some(), "{tile} is shown");
+        }
     }
 
     #[test]
