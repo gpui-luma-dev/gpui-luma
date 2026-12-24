@@ -502,6 +502,40 @@ fn scrollbar_focus_does_not_allow_ancestor_text_editing() {
 
 #[cfg(all(test, feature = "test-support"))]
 #[test]
+fn the_text_end_shortcuts_cross_lines_and_extend_with_shift() {
+    let text = "one\ntwo\nthree";
+    let mut app = gpui::TestAppContext::single();
+    let (editor, cx) = app.add_window_view(|window, cx| {
+        window.activate_window();
+        TextArea::from_builder(TextAreaBuilder::new("text-ends").value(text).rows(3), cx)
+    });
+    cx.run_until_parked();
+    cx.update(|window, app| {
+        let focus = editor.read(app).focus_handle.clone();
+        focus.focus(window, app);
+    });
+    cx.run_until_parked();
+    let mac = cx.update(|_, app| app.platform_info().is_mac());
+    let [start, end, extend_start] = if mac {
+        ["cmd-up", "cmd-down", "cmd-shift-up"]
+    } else {
+        ["ctrl-home", "ctrl-end", "ctrl-shift-home"]
+    };
+    for (keys, expected) in [
+        (start, (0, 0)),
+        (end, (text.len(), text.len())),
+        ("home", (text.len() - "three".len(), text.len() - "three".len())),
+        (extend_start, (text.len() - "three".len(), 0)),
+    ] {
+        cx.simulate_keystrokes(keys);
+        cx.run_until_parked();
+        let (anchor, caret) = cx.update(|_, app| editor.read(app).positions());
+        assert_eq!((anchor.byte_index, caret.byte_index), expected, "{keys}");
+    }
+}
+
+#[cfg(all(test, feature = "test-support"))]
+#[test]
 fn shaped_lines_reuse_and_invalidate_on_editing_and_style_changes() {
     use std::sync::Arc;
 

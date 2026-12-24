@@ -74,6 +74,11 @@ impl ParleyTextField {
                 self.set_caret(at(if key == "down" { self.value.len() } else { 0 }), modifiers.shift, cx);
                 true
             }
+            // Ctrl-Home/End on Windows and Linux: the text's ends.
+            "home" | "end" if home_end_spans_text(modifiers, cx.platform_info().is_mac()) => {
+                self.set_caret(at(if key == "end" { self.value.len() } else { 0 }), modifiers.shift, cx);
+                true
+            }
             "home" | "end" => {
                 self.move_to_line_end(key == "end", modifiers.shift, cx);
                 true

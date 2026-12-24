@@ -97,6 +97,29 @@ impl Fixture {
         }
     }
 
+    /// The platform's shortcut for the start of the text.
+    pub(super) fn text_start(&mut self) {
+        self.keys(if self.secondary == "cmd" { "cmd-up" } else { "ctrl-home" });
+    }
+
+    /// The platform's shortcut for the end of the text.
+    pub(super) fn text_end(&mut self) {
+        self.keys(if self.secondary == "cmd" {
+            "cmd-down"
+        } else {
+            "ctrl-end"
+        });
+    }
+
+    /// Delete from the caret to its row's start. Only macOS has one key for it.
+    pub(super) fn delete_to_row_start(&mut self) {
+        self.keys(if self.secondary == "cmd" {
+            "cmd-backspace"
+        } else {
+            "shift-home backspace"
+        });
+    }
+
     pub(super) fn read<R>(&mut self, f: impl FnOnce(&ParleyTextField) -> R) -> R {
         let field = self.field.clone();
         self.visual.update(|_, cx| f(field.read(cx)))
@@ -351,8 +374,7 @@ fn text_area_wraps_at_its_width() {
 #[test]
 fn up_and_down_keep_the_caret_column_across_short_lines() {
     let mut f = Fixture::area("abcdefgh\nab\nabcdefgh", 4);
-    let top = format!("{}-up", f.secondary);
-    f.keys(&top);
+    f.text_start();
     f.keys("right right right right right right");
     assert_eq!(f.selection(), (6, 6));
     let line = |text: &str| text.len() + LINE_SEPARATOR.len_utf8();
@@ -389,9 +411,7 @@ fn home_and_end_stay_on_the_visual_line() {
     let end = f.selection().1;
     assert!(end > start && end < text.len(), "end of this row: {end}");
     assert_eq!(caret_row(&mut f), clicked_row, "the end caret stays on its row");
-    // Cmd/Ctrl-Backspace deletes back to this row's start only.
-    let delete_line = format!("{}-backspace", f.secondary);
-    f.keys(&delete_line);
+    f.delete_to_row_start();
     assert_eq!(f.value(), format!("{}{}", &text[..start], &text[end..]));
 }
 
@@ -400,8 +420,7 @@ fn text_area_scrolls_vertically_to_the_caret_and_with_the_wheel() {
     let mut f = Fixture::area("one\ntwo\nthree\nfour\nfive\nsix", 2);
     f.draw();
     assert!(f.read(|field| field.scroll()) > px(0.0), "caret starts on the last line");
-    let top = format!("{}-up", f.secondary);
-    f.keys(&top);
+    f.text_start();
     assert_eq!(f.read(|field| field.scroll()), px(0.0));
     let center = f.geometry().viewport.center();
     f.visual.simulate_event(ScrollEvent {
@@ -578,10 +597,32 @@ fn each_text_area_line_has_its_own_direction() {
 }
 
 #[test]
+fn the_text_end_shortcuts_cross_lines_and_extend_with_shift() {
+    let text = "one\ntwo\nthree";
+    let mut f = Fixture::area(text, 3);
+    f.text_start();
+    assert_eq!(f.selection(), (0, 0));
+    f.text_end();
+    assert_eq!(f.selection(), (text.len(), text.len()));
+    f.keys("up");
+    let middle = f.selection().1;
+    let (extend_start, extend_end) = if f.secondary == "cmd" {
+        ("cmd-shift-up", "cmd-shift-down")
+    } else {
+        ("ctrl-shift-home", "ctrl-shift-end")
+    };
+    f.keys(extend_start);
+    assert_eq!(f.selection(), (middle, 0));
+    f.keys(extend_end);
+    assert_eq!(f.selection(), (middle, text.len()));
+    f.keys("home");
+    assert_eq!(f.selection().1, text.len() - "three".len(), "Home alone stays on the line");
+}
+
+#[test]
 fn left_and_right_continue_onto_neighbouring_lines() {
     let mut f = Fixture::area("ab\ncd", 3);
-    let top = format!("{}-up", f.secondary);
-    f.keys(&top);
+    f.text_start();
     f.keys("right right");
     assert_eq!(f.selection().1, 2, "end of the first line");
     f.keys("right");
@@ -594,7 +635,7 @@ fn left_and_right_continue_onto_neighbouring_lines() {
     if !f.supports_bidi() {
         return;
     }
-    f.keys(&top);
+    f.text_start();
     f.keys("left left");
     assert_eq!(f.selection().1, "אב".len());
     f.keys("left");
@@ -959,8 +1000,7 @@ fn press_and_move(f: &mut Fixture, from: Point<Pixels>, to: Point<Pixels>) {
 fn holding_a_drag_below_a_text_area_keeps_scrolling_and_selecting() {
     let text = (0..30).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n");
     let mut f = Fixture::area(&text, 3);
-    let top = format!("{}-up", f.secondary);
-    f.keys(&top);
+    f.text_start();
     let viewport = f.geometry().viewport;
     let start = f.point_at(0);
     press_and_move(&mut f, start, point(viewport.left() + px(10.0), viewport.bottom() + px(40.0)));
@@ -1185,15 +1225,13 @@ fn home_and_end_reach_the_logical_ends_of_mixed_direction_rows() {
     // run at the end: in both, a visual edge falls inside the text.
     for line in ["abc אבג", "שלום abc"] {
         let mut f = Fixture::area(&format!("{line}\nnext"), 3);
-        let top = format!("{}-up", f.secondary);
-        f.keys(&top);
+        f.text_start();
         f.keys("end");
         assert_eq!(f.selection().1, line.len(), "{line}: End goes to the row's logical end");
         f.keys("home");
         assert_eq!(f.selection().1, 0, "{line}: Home goes to its logical start");
         f.keys("end");
-        let delete_line = format!("{}-backspace", f.secondary);
-        f.keys(&delete_line);
+        f.delete_to_row_start();
         assert_eq!(f.value(), "\nnext", "{line}: deleting to the row start removes the whole row");
     }
 }
@@ -1346,8 +1384,7 @@ fn scrolled_area(
 ) -> Fixture {
     let text = (0..lines).map(|line| format!("line {line}")).collect::<Vec<_>>().join("\n");
     let mut f = Fixture::with(&text, move |builder| configure(builder.rows(rows)));
-    let top = format!("{}-up", f.secondary);
-    f.keys(&top);
+    f.text_start();
     f.draw();
     f
 }

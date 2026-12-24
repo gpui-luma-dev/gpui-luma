@@ -117,9 +117,9 @@ mod tests {
     }
 
     /// `color_field`: the field's edge reads the border token and disabled fades it; the thumb answers hover, press
-    /// and focus; only the rectangle `shape` has corners (#545).
+    /// and focus; only the rectangle `shape` sets a corner radius, square by default (#545).
     #[test]
-    fn color_field_reads_border_token_and_gives_only_the_rectangle_corners() {
+    fn color_field_reads_border_token_and_sets_only_the_rectangle_corners() {
         for theme in fixture::themes() {
             fixture::assert_reads(&theme, "color_field", &[], "field", "border", "palette.border.default");
             let field = |attrs: &[(&str, &str)], states: &[&str]| {
@@ -129,7 +129,7 @@ mod tests {
             };
             let (_, opacity) = field(&[], &["disabled"]);
             assert!(opacity.is_some_and(|o| o > 0.0 && o < 1.0), "disabled fades the field: {opacity:?}");
-            assert!(field(&[("shape", "rect")], &[]).0.is_some_and(|r| r > 0.0), "the rectangle has corners");
+            assert!(field(&[("shape", "rect")], &[]).0.is_some(), "the rectangle sets its corners");
             for shape in ["triangle", "wheel"] {
                 assert_eq!(field(&[("shape", shape)], &[]).0, None, "the {shape} has none");
             }

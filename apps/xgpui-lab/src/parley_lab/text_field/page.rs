@@ -65,7 +65,7 @@ impl Screen {
             }
             Self::TextAreas => {
                 "Enter adds a line break; Up/Down move by line and keep the column; Home/End go to the line's \
-                 ends; Cmd/Ctrl-Up/Down go to the start or end."
+                 ends; Cmd-Up/Down on macOS and Ctrl-Home/End elsewhere go to the start or end."
             }
             Self::Scrolling => {
                 "Long field: the caret scrolls into view; press inside and drag past the right edge, then hold \

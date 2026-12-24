@@ -114,14 +114,12 @@ fn composition_spans_wrapped_rows_and_disappears_when_unmarked() {
 fn vertical_scroll_is_clamped_and_reveals_the_caret_both_ways() {
     let text = (0..20).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n");
     let mut f = Fixture::area(&text, 3);
-    let top = format!("{}-up", f.secondary);
-    let bottom = format!("{}-down", f.secondary);
-    f.keys(&top);
+    f.text_start();
     assert_eq!(f.read(|field| field.scroll()), px(0.0), "revealed upwards");
     let geometry = f.geometry();
     let max = geometry.layout.size().height - geometry.viewport.size.height;
     assert!(max > px(0.0));
-    f.keys(&bottom);
+    f.text_end();
     assert_eq!(f.read(|field| field.scroll()), max, "revealed downwards, at the end of the range");
     let wheel = |f: &mut Fixture, dy: f32| {
         let position = f.geometry().viewport.center();
