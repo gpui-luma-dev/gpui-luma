@@ -8,90 +8,91 @@
 //
 // Colors are Radix Colors 3.0.0: `slate` for text and plain surfaces, `indigo` for the primary and for
 // tinted subtle surfaces, interaction states, borders and the title bar. `red` marks invalid input and
-// `green` marks completion. The step is noted beside each value.
+// `green` marks completion. Values are written as `oklch(lightness, chroma, hue)`; the Radix step is
+// noted beside each one.
 
 tokens {
   palette {
     app {
-      background       = #f9f9fb   // slate 2
-      foreground       = #1c2024   // slate 12
-      muted_foreground = #60646c   // slate 11
+      background       = oklch(0.9827, 0.0026, 286.35) // slate 2
+      foreground       = oklch(0.2411, 0.0097, 248.23) // slate 12
+      muted_foreground = oklch(0.5025, 0.0136, 264.44) // slate 11
     }
     shell {
-      background              = #1f2d5c   // indigo 12
-      foreground              = #ffffff
+      background              = oklch(0.3126, 0.0858, 268.6) // indigo 12
+      foreground              = oklch(1, 0, 0)
       border                  = gray(100, 0.1)
       hover_background        = gray(100, 0.12)
       active_background       = gray(100, 0.2)
-      close_hover_background  = #3a4f97   // indigo dark 7
-      close_active_background = #435db1   // indigo dark 8
-      close_foreground        = #ffffff
+      close_hover_background  = oklch(0.4491, 0.1201, 268.94) // indigo dark 7
+      close_active_background = oklch(0.5021, 0.1366, 268.25) // indigo dark 8
+      close_foreground        = oklch(1, 0, 0)
     }
     surface {
       panel {
-        background = #ffffff
-        foreground = #1c2024   // slate 12
-        border     = #c1d0ff   // indigo 6
+        background = oklch(1, 0, 0)
+        foreground = oklch(0.2411, 0.0097, 248.23) // slate 12
+        border     = oklch(0.862, 0.0675, 271.09) // indigo 6
       }
       floating {
-        background = #ffffff
-        foreground = #1c2024   // slate 12
-        border     = #c1d0ff   // indigo 6
+        background = oklch(1, 0, 0)
+        foreground = oklch(0.2411, 0.0097, 248.23) // slate 12
+        border     = oklch(0.862, 0.0675, 271.09) // indigo 6
       }
       subtle {
-        background = #edf2fe   // indigo 3
-        foreground = #3a5bc7   // indigo 11
+        background = oklch(0.9609, 0.017, 267.79) // indigo 3
+        foreground = oklch(0.5092, 0.1725, 267.17) // indigo 11
       }
     }
     state {
       hover {
-        background = #e1e9ff   // indigo 4
-        foreground = #1c2024   // slate 12
+        background = oklch(0.9346, 0.031, 269.82) // indigo 4
+        foreground = oklch(0.2411, 0.0097, 248.23) // slate 12
       }
       pressed {
-        background = #d2deff   // indigo 5
+        background = oklch(0.9019, 0.0471, 269.62) // indigo 5
       }
       selected {
-        background = #3e63dd   // indigo 9
-        foreground = #ffffff
+        background = oklch(0.5438, 0.191, 267.01) // indigo 9
+        foreground = oklch(1, 0, 0)
       }
       disabled {
-        background = #f0f0f3   // slate 3
-        foreground = #8b8d98   // slate 9
+        background = oklch(0.956, 0.004, 286.32)  // slate 3
+        foreground = oklch(0.6453, 0.0165, 277.7) // slate 9
       }
     }
     form {
       input {
-        background     = #ffffff
-        foreground     = #1c2024   // slate 12
-        border         = #abbdf9   // indigo 7
-        invalid_border = #e5484d   // red 9
-        placeholder    = #80838d   // slate 10
+        background     = oklch(1, 0, 0)
+        foreground     = oklch(0.2411, 0.0097, 248.23) // slate 12
+        border         = oklch(0.8062, 0.0875, 271.41) // indigo 7
+        invalid_border = oklch(0.6256, 0.1933, 23.03) // red 9
+        placeholder    = oklch(0.6108, 0.0155, 272.56) // slate 10
       }
     }
     focus {
-      ring = #3e63dd   // indigo 9
+      ring = oklch(0.5438, 0.191, 267.01) // indigo 9
     }
     border {
-      default = #c1d0ff   // indigo 6
-      strong  = #8b8d98   // slate 9
+      default = oklch(0.862, 0.0675, 271.09) // indigo 6
+      strong  = oklch(0.6453, 0.0165, 277.7) // slate 9
     }
     navigation {
-      background          = #ffffff
-      foreground          = #1c2024   // slate 12
-      muted_foreground    = #60646c   // slate 11
-      hover_background    = #e1e9ff   // indigo 4
-      selected_background = #d2deff   // indigo 5
-      selected_foreground = #1f2d5c   // indigo 12
-      border              = #c1d0ff   // indigo 6
+      background          = oklch(1, 0, 0)
+      foreground          = oklch(0.2411, 0.0097, 248.23) // slate 12
+      muted_foreground    = oklch(0.5025, 0.0136, 264.44) // slate 11
+      hover_background    = oklch(0.9346, 0.031, 269.82) // indigo 4
+      selected_background = oklch(0.9019, 0.0471, 269.62) // indigo 5
+      selected_foreground = oklch(0.3126, 0.0858, 268.6) // indigo 12
+      border              = oklch(0.862, 0.0675, 271.09) // indigo 6
     }
     data {
-      positive = #218358   // green 11
-      accent_1 = #1f2d5c   // indigo 12
-      accent_2 = #3a5bc7   // indigo 11
-      accent_3 = #3e63dd   // indigo 9
-      accent_4 = #8da4ef   // indigo 8
-      accent_5 = #abbdf9   // indigo 7
+      positive = oklch(0.5435, 0.1116, 159.5) // green 11
+      accent_1 = oklch(0.3126, 0.0858, 268.6) // indigo 12
+      accent_2 = oklch(0.5092, 0.1725, 267.17) // indigo 11
+      accent_3 = oklch(0.5438, 0.191, 267.01) // indigo 9
+      accent_4 = oklch(0.7309, 0.1123, 270.43) // indigo 8
+      accent_5 = oklch(0.8062, 0.0875, 271.41) // indigo 7
     }
   }
 
@@ -114,70 +115,70 @@ tokens {
   mode dark {
     palette {
       app {
-        background       = #111113   // slate 1
-        foreground       = #edeef0   // slate 12
-        muted_foreground = #b0b4ba   // slate 11
+        background       = oklch(0.1785, 0.0041, 285.98) // slate 1
+        foreground       = oklch(0.9489, 0.0029, 264.54) // slate 12
+        muted_foreground = oklch(0.7686, 0.0096, 258.34) // slate 11
       }
       surface {
         panel {
-          background = #18191b   // slate 2
-          foreground = #edeef0   // slate 12
-          border     = #304384   // indigo 6
+          background = oklch(0.2132, 0.0042, 264.48) // slate 2
+          foreground = oklch(0.9489, 0.0029, 264.54) // slate 12
+          border     = oklch(0.4033, 0.1112, 268.76) // indigo 6
         }
         floating {
-          background = #18191b   // slate 2
-          foreground = #edeef0   // slate 12
-          border     = #304384   // indigo 6
+          background = oklch(0.2132, 0.0042, 264.48) // slate 2
+          foreground = oklch(0.9489, 0.0029, 264.54) // slate 12
+          border     = oklch(0.4033, 0.1112, 268.76) // indigo 6
         }
         subtle {
-          background = #182449   // indigo 3
-          foreground = #9eb1ff   // indigo 11
+          background = oklch(0.2716, 0.0705, 267.98) // indigo 3
+          foreground = oklch(0.7759, 0.1138, 273.02) // indigo 11
         }
       }
       state {
         hover {
-          background = #1d2e62   // indigo 4
-          foreground = #edeef0   // slate 12
+          background = oklch(0.3185, 0.0946, 267.25) // indigo 4
+          foreground = oklch(0.9489, 0.0029, 264.54) // slate 12
         }
         pressed {
-          background = #253974   // indigo 5
+          background = oklch(0.3625, 0.1044, 267.03) // indigo 5
         }
         disabled {
-          background = #212225   // slate 3
-          foreground = #696e77   // slate 9
+          background = oklch(0.2521, 0.0058, 271.18) // slate 3
+          foreground = oklch(0.537, 0.0153, 262.34) // slate 9
         }
       }
       form {
         input {
-          background  = #18191b   // slate 2
-          foreground  = #edeef0   // slate 12
-          border      = #3a4f97   // indigo 7
-          placeholder = #777b84   // slate 10
+          background  = oklch(0.2132, 0.0042, 264.48) // slate 2
+          foreground  = oklch(0.9489, 0.0029, 264.54) // slate 12
+          border      = oklch(0.4491, 0.1201, 268.94) // indigo 7
+          placeholder = oklch(0.5825, 0.0145, 266.63) // slate 10
         }
       }
       focus {
-        ring = #5472e4   // indigo 10
+        ring = oklch(0.5891, 0.1758, 269.3) // indigo 10
       }
       border {
-        default = #304384   // indigo 6
-        strong  = #696e77   // slate 9
+        default = oklch(0.4033, 0.1112, 268.76) // indigo 6
+        strong  = oklch(0.537, 0.0153, 262.34) // slate 9
       }
       navigation {
-        background          = #18191b   // slate 2
-        foreground          = #edeef0   // slate 12
-        muted_foreground    = #b0b4ba   // slate 11
-        hover_background    = #1d2e62   // indigo 4
-        selected_background = #253974   // indigo 5
-        selected_foreground = #d6e1ff   // indigo 12
-        border              = #304384   // indigo 6
+        background          = oklch(0.2132, 0.0042, 264.48) // slate 2
+        foreground          = oklch(0.9489, 0.0029, 264.54) // slate 12
+        muted_foreground    = oklch(0.7686, 0.0096, 258.34) // slate 11
+        hover_background    = oklch(0.3185, 0.0946, 267.25) // indigo 4
+        selected_background = oklch(0.3625, 0.1044, 267.03) // indigo 5
+        selected_foreground = oklch(0.9108, 0.0427, 269.55) // indigo 12
+        border              = oklch(0.4033, 0.1112, 268.76) // indigo 6
       }
       data {
-        positive = #3dd68c   // green 11
-        accent_1 = #d6e1ff   // indigo 12
-        accent_2 = #9eb1ff   // indigo 11
-        accent_3 = #5472e4   // indigo 10
-        accent_4 = #3e63dd   // indigo 9
-        accent_5 = #435db1   // indigo 8
+        positive = oklch(0.7794, 0.1655, 157.29) // green 11
+        accent_1 = oklch(0.9108, 0.0427, 269.55) // indigo 12
+        accent_2 = oklch(0.7759, 0.1138, 273.02) // indigo 11
+        accent_3 = oklch(0.5891, 0.1758, 269.3) // indigo 10
+        accent_4 = oklch(0.5438, 0.191, 267.01) // indigo 9
+        accent_5 = oklch(0.5021, 0.1366, 268.25) // indigo 8
       }
     }
     elevation {
