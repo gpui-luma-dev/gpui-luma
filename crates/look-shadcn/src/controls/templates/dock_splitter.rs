@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use xgpui_luma::controls::dock_splitter::{DockSplitterTheme, StyledDockSplitterTheme};
+use gpui_luma::controls::dock_splitter::{DockSplitterTheme, StyledDockSplitterTheme};
 
 use crate::look::ShadcnLook;
 

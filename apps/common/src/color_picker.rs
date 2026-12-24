@@ -1,28 +1,28 @@
 //! Color picker composition shared by Studio and browser documentation demos.
 
 use xgpui_color::GamutMapping;
-use xgpui_luma::controls::slider::SliderEventExt;
-use xgpui_luma::controls::button::ButtonEventExt;
-use xgpui_luma::color::{ColorValue, gpui_bridge};
+use gpui_luma::controls::slider::SliderEventExt;
+use gpui_luma::controls::button::ButtonEventExt;
+use gpui_luma::color::{ColorValue, gpui_bridge};
 use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, ClipboardItem, Context, Entity, EventEmitter, IntoElement, Render, Subscription, Window, div,
     prelude::*, px, size,
 };
-use xgpui_luma_color::{ColorSwatchButtonTemplate, ColorSwatchData};
-use xgpui_luma::controls::button::{Button, HasPresenter};
-use xgpui_luma_color::color_field::{ColorFieldEvent, ColorFieldState};
-use xgpui_luma_color::color_slider::color_spec::{Hsv, ColorSpecification};
-use xgpui_luma_color::color_slider::{
+use gpui_luma_color::{ColorSwatchButtonTemplate, ColorSwatchData};
+use gpui_luma::controls::button::{Button, HasPresenter};
+use gpui_luma_color::color_field::{ColorFieldEvent, ColorFieldState};
+use gpui_luma_color::color_slider::color_spec::{Hsv, ColorSpecification};
+use gpui_luma_color::color_slider::{
     AlphaDelegate, ColorSliderBuilder, ColorSliderDomainRenderer, primary_slider_value, sizing,
 };
-use xgpui_luma_color::composition::ColorCompositionSync;
-use xgpui_luma::infra::popup_dismiss::PopupDismiss;
-use xgpui_luma::controls::popover_button::{PopoverButton, PopoverPlacement};
-use xgpui_luma::controls::slider::{SliderControl, SliderEvent};
-use xgpui_luma_look_shadcn::{ShadcnLook, ShadcnSize};
-use xgpui_luma_look_shadcn as shadcn;
+use gpui_luma_color::composition::ColorCompositionSync;
+use gpui_luma::infra::popup_dismiss::PopupDismiss;
+use gpui_luma::controls::popover_button::{PopoverButton, PopoverPlacement};
+use gpui_luma::controls::slider::{SliderControl, SliderEvent};
+use gpui_luma_look_shadcn::{ShadcnLook, ShadcnSize};
+use gpui_luma_look_shadcn as shadcn;
 
 #[derive(Clone, Debug)]
 pub enum ColorPickerEvent {
@@ -211,7 +211,7 @@ impl ColorPickerPopover {
             .dismiss(PopupDismiss::CLICK_OUTSIDE)
             .offset_y(px(0.0))
             .initial_content_size(size(px(260.0), px(254.0)))
-            .open_on(xgpui_luma::infra::trigger::TriggerOpenOn::Never)
+            .open_on(gpui_luma::infra::trigger::TriggerOpenOn::Never)
             .on_open_changed(cx, |picker: &mut Self, open, cx| {
                 picker.button.update(cx, |button, cx| {
                     let mut data = button.data().clone();

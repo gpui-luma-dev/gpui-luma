@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use gpui::{App, Context, FocusHandle, Focusable, KeyDownEvent, Render, ScrollEvent, Subscription, Window, px};
 
-use xgpui_luma::controls::scroll_container::ScrollContainer;
-use xgpui_luma::controls::scrollbar::ScrollbarEvent;
-use xgpui_luma::theme::{StandardBoxScale, observe_theme_revision};
+use gpui_luma::controls::scroll_container::ScrollContainer;
+use gpui_luma::controls::scrollbar::ScrollbarEvent;
+use gpui_luma::theme::{StandardBoxScale, observe_theme_revision};
 
 use super::model::{EventLogViewBuilder, EventLogViewModel, EventLogViewRenderModel};
 use super::template::{EventLogViewTemplate, EventLogViewTemplateHandlers, default_event_log_template};

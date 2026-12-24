@@ -45,7 +45,7 @@ impl ShadcnRadii {
             medium: (base_px - 2.0).max(0.0),
             large: base_px,
             xl: base_px + 4.0,
-            full: xgpui_luma::theme::FULL_RADIUS_PX,
+            full: gpui_luma::theme::FULL_RADIUS_PX,
         }
     }
 

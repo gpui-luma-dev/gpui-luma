@@ -4,11 +4,11 @@ mod hue;
 use std::sync::Arc;
 
 use gpui::{prelude::*, *};
-use xgpui_luma::prelude::UiText;
+use gpui_luma::prelude::UiText;
 use crate::theme::Look;
 
 use crate::language::{self, messages::*};
-use xgpui_luma_l10n::L10nExt;
+use gpui_luma_l10n::L10nExt;
 use crate::custom_controls::kit::type_scale::*;
 use crate::custom_controls::kit::{Body, CardSize, Gallery, Rung, Sample};
 use crate::screen::TextRole;
@@ -16,7 +16,7 @@ use crate::theme::ColorVizLookExt;
 
 /// Color: a hue rainbow track with a swatch. A domain track (`hue.rs`) under the themed template.
 fn body(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Body {
-    let slider = xgpui_luma::controls::slider::new("custom-controls-color")
+    let slider = gpui_luma::controls::slider::new("custom-controls-color")
         .template(look.slider_template())
         .domain()
         .aria_label(language::text(msg_cc_color_title))

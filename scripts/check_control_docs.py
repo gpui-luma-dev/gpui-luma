@@ -161,15 +161,15 @@ def main():
                       f'version = {json.dumps(spec["req"])}',
                       f'features = {json.dumps(spec["features"])}']
             manifest.append(f'{name} = {{ {", ".join(fields)} }}')
-        for name, path in [("xgpui-luma", "sdk"), ("xgpui-luma-look-radix", "look-radix"),
-                           ("xgpui-luma-look-shadcn", "look-shadcn"), ("xgpui-luma-plot", "plot"),
-                           ("xgpui-luma-color", "luma-color")]:
+        for name, path in [("gpui-luma", "sdk"), ("gpui-luma-look-radix", "look-radix"),
+                           ("gpui-luma-look-shadcn", "look-shadcn"), ("gpui-luma-plot", "plot"),
+                           ("gpui-luma-color", "luma-color")]:
             manifest.append(f'{name} = {{ path = {json.dumps(str(ROOT / "crates" / path))} }}')
         manifest.append(f'luma-app-common = {{ path = {json.dumps(str(ROOT / "apps/common"))} }}')
         l10n = json.dumps(str(ROOT / "crates/l10n"))
-        manifest.append(f'xgpui-luma-l10n = {{ path = {l10n}, features = ["sdk", "format-numbers"] }}')
+        manifest.append(f'gpui-luma-l10n = {{ path = {l10n}, features = ["sdk", "format-numbers"] }}')
         manifest.append('[build-dependencies]')
-        manifest.append(f'xgpui-luma-l10n = {{ path = {l10n}, default-features = false, features = ["build-support"] }}')
+        manifest.append(f'gpui-luma-l10n = {{ path = {l10n}, default-features = false, features = ["build-support"] }}')
         (package / "Cargo.toml").write_text("\n".join(manifest) + "\n")
         (package / "src").mkdir()
         (package / "src/lib.rs").write_text(example_source() + "\n" + localization_example(package))

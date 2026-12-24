@@ -4,12 +4,12 @@ mod native_appearance;
 
 use gpui::{prelude::*, *};
 use lucide_svg_static::Icon;
-use xgpui_luma::controls::button::{Button, ButtonBuilder};
-use xgpui_luma::controls::button_family::ButtonFamilyRole;
-use xgpui_luma::prelude::HasPresenter;
-use xgpui_luma::shell::{TITLE_BAR_HEIGHT, TitleBar};
-use xgpui_luma::theme::ThemeMode;
-use xgpui_luma_l10n::{L10nExt, Localizer};
+use gpui_luma::controls::button::{Button, ButtonBuilder};
+use gpui_luma::controls::button_family::ButtonFamilyRole;
+use gpui_luma::prelude::HasPresenter;
+use gpui_luma::shell::{TITLE_BAR_HEIGHT, TitleBar};
+use gpui_luma::theme::ThemeMode;
+use gpui_luma_l10n::{L10nExt, Localizer};
 
 use super::LumaApp;
 use crate::language::{Named, label, messages::*, text, toggle_language};
@@ -64,7 +64,7 @@ impl Toolbar {
         })
         .detach();
         let toggle = button("shell-toggle-sidebar", look)
-            .content(|face, _| xgpui_luma::infra::icon::lucide_icon(Icon::PanelLeft, face.foreground(), 18.))
+            .content(|face, _| gpui_luma::infra::icon::lucide_icon(Icon::PanelLeft, face.foreground(), 18.))
             .on_hover_changed(cx, |app, hovered, cx| {
                 if hovered {
                     app.preview_sidebar(cx);
@@ -88,7 +88,7 @@ impl Toolbar {
                 } else {
                     Icon::Moon
                 };
-                xgpui_luma::infra::icon::lucide_icon(icon, face.foreground(), 18.)
+                gpui_luma::infra::icon::lucide_icon(icon, face.foreground(), 18.)
             })
             .on_activate(cx, |app, cx| {
                 let mode = match app.look.mode() {

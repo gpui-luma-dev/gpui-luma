@@ -1,5 +1,5 @@
 use xgpui_color::{EncodedRgb, GamutMapping, LinearRgba, RgbSpace, WhitePoint};
-use xgpui_luma::color::{ColorValue, gpui_bridge};
+use gpui_luma::color::{ColorValue, gpui_bridge};
 use anyhow::Result;
 use gpui::{Hsla, Rgba};
 

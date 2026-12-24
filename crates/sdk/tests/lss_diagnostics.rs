@@ -5,7 +5,7 @@ mod lss_common;
 use std::sync::Arc;
 
 use lss_common::*;
-use xgpui_luma::style::lss::{Code, ControlId, Diagnostics, NoNativeTokens, Source, StyleKey, Stylesheet, Theme};
+use gpui_luma::style::lss::{Code, ControlId, Diagnostics, NoNativeTokens, Source, StyleKey, Stylesheet, Theme};
 
 /// Compile the SDK fixtures plus one extra file in `layer`.
 fn compile_with(layer: &str, text: &str) -> Result<Stylesheet, Diagnostics> {
@@ -22,7 +22,7 @@ fn errors(layer: &str, text: &str) -> Diagnostics {
     }
 }
 
-fn first(d: &Diagnostics) -> &xgpui_luma::style::lss::Diagnostic {
+fn first(d: &Diagnostics) -> &gpui_luma::style::lss::Diagnostic {
     d.iter().next().expect("at least one diagnostic")
 }
 
@@ -215,7 +215,7 @@ fn unknown_controls_and_names_are_reported_not_panicked() {
 fn references_to_another_control_find_the_attribute_from_the_files() {
     // The crate does not assume an attribute called "variant".
     let config = Arc::new(
-        xgpui_luma::style::lss::Config::builder()
+        gpui_luma::style::lss::Config::builder()
             .layers(&["sdk"])
             .states(&["hover"])
             .attributes(&["style", "size"])
@@ -252,7 +252,7 @@ fn references_to_another_control_find_the_attribute_from_the_files() {
 fn check_reports_partial_coverage_and_bad_modes() {
     let names: Vec<String> = (0..12).map(|i| format!("s{i}")).collect();
     let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-    let config = Arc::new(xgpui_luma::style::lss::Config::builder().layers(&["sdk"]).states(&refs).build().unwrap());
+    let config = Arc::new(gpui_luma::style::lss::Config::builder().layers(&["sdk"]).states(&refs).build().unwrap());
     let rules: String = names.iter().map(|s| format!(":{s} {{ gap = 1 }} ")).collect();
     let src = format!("chip {{ gap = 0  {rules} }}");
     let sheet = Stylesheet::builder(config).layer("sdk", [Source::new("c.lss", src)]).compile().expect("compiles");

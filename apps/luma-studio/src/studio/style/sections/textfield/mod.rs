@@ -1,13 +1,13 @@
-use xgpui_luma::style::PartRead;
+use gpui_luma::style::PartRead;
 use std::sync::Arc;
 
 use gpui::{AnyElement, App, Entity, FontWeight, IntoElement, SharedString, TextRun, Window, div, font, prelude::*, px};
-use xgpui_luma::controls::button::ControlIcon;
-use xgpui_luma::controls::tabs::Tabs;
-use xgpui_luma::controls::textfield::{
+use gpui_luma::controls::button::ControlIcon;
+use gpui_luma::controls::tabs::Tabs;
+use gpui_luma::controls::textfield::{
     TextFieldRenderModel, TextFieldState, TextFieldTemplate, TextFieldTheme, ThemedTextFieldTemplate,
 };
-use xgpui_luma_look_shadcn::ShadcnLook;
+use gpui_luma_look_shadcn::ShadcnLook;
 use lucide_svg_static::Icon as LucideIcon;
 
 use crate::studio::style::shared::button_matrix::button_size_id;
@@ -121,7 +121,7 @@ fn render_textfield_template_body(look: &Arc<ShadcnLook>, window: &mut Window, c
                         theme.clone(),
                         sample,
                         style.id,
-                        xgpui_luma_look_shadcn::ShadcnSize::Md,
+                        gpui_luma_look_shadcn::ShadcnSize::Md,
                         window,
                         cx,
                     )
@@ -137,9 +137,9 @@ fn render_textfield_template_body(look: &Arc<ShadcnLook>, window: &mut Window, c
 fn render_textfield_sizes_body(look: &Arc<ShadcnLook>, window: &mut Window, cx: &mut App) -> AnyElement {
     let chrome = look.chrome();
     let sizes = [
-        (xgpui_luma_look_shadcn::ShadcnSize::Sm, "Sm"),
-        (xgpui_luma_look_shadcn::ShadcnSize::Md, "Md"),
-        (xgpui_luma_look_shadcn::ShadcnSize::Lg, "Lg"),
+        (gpui_luma_look_shadcn::ShadcnSize::Sm, "Sm"),
+        (gpui_luma_look_shadcn::ShadcnSize::Md, "Md"),
+        (gpui_luma_look_shadcn::ShadcnSize::Lg, "Lg"),
     ];
     let sample = InputTextFieldSample { id: "size", label: "Size", state: TextFieldState::default(), enabled: true };
 
@@ -219,7 +219,7 @@ fn render_textfield_cell(
     theme: Arc<dyn TextFieldTheme>,
     sample: InputTextFieldSample,
     style_id: &str,
-    size: xgpui_luma_look_shadcn::ShadcnSize,
+    size: gpui_luma_look_shadcn::ShadcnSize,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -307,7 +307,7 @@ fn input_textfield_look(
     state: TextFieldState,
     enabled: bool,
     window: &Window,
-) -> std::sync::Arc<xgpui_luma::style::lss::Resolved> {
+) -> std::sync::Arc<gpui_luma::style::lss::Resolved> {
     let _ = window;
     theme.resolve_style(state, enabled)
 }

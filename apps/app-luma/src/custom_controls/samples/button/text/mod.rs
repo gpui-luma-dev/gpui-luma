@@ -6,9 +6,9 @@ use std::rc::Rc;
 
 use gpui::{Context, IntoElement, ParentElement, Styled, div};
 use std::sync::Arc;
-use xgpui_luma::controls::button::{ButtonEvent, ButtonEventExt};
-use xgpui_luma::prelude::UiText;
-use xgpui_luma_l10n::L10nExt;
+use gpui_luma::controls::button::{ButtonEvent, ButtonEventExt};
+use gpui_luma::prelude::UiText;
+use gpui_luma_l10n::L10nExt;
 use crate::theme::Look;
 
 use crate::custom_controls::kit::type_scale::sample_header;

@@ -9,9 +9,9 @@
 use std::sync::Arc;
 
 use gpui::{App, Div, Hsla, PathBuilder, Stateful, Window, canvas, div, point, prelude::*, px, relative};
-use xgpui_luma::style::lss::InlinePosition;
-use xgpui_luma::theme::InteractionState;
-use xgpui_luma::controls::slider::{
+use gpui_luma::style::lss::InlinePosition;
+use gpui_luma::theme::InteractionState;
+use gpui_luma::controls::slider::{
     display_position, SliderInteractionHandlers, SliderRenderModel, SliderTemplate, SliderTemplateHandlers, ThumbId,
     attach_linear_interaction, attach_thumb_drag, track_bounds_canvas,
 };

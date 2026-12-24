@@ -6,23 +6,23 @@ use crate::language::MessageFn;
 use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, Context, SharedString, Subscription, Window, prelude::*};
-use xgpui_luma::controls::button::default_button_template;
-use xgpui_luma::controls::control_group::{ControlGroup, ControlGroupEvent, ControlGroupItem};
-use xgpui_luma::controls::pager::{
+use gpui_luma::controls::button::default_button_template;
+use gpui_luma::controls::control_group::{ControlGroup, ControlGroupEvent, ControlGroupItem};
+use gpui_luma::controls::pager::{
     self, Pager, PagerEvent, PagerIcons, PagerRenderModel, PagerStyle, PagerTemplate, PagerTemplateHandlers,
     PagerTemplateParameters, StyledPagerTheme, ThemedPagerTemplate,
 };
-use xgpui_luma::style::lss::Theme;
-use xgpui_luma::style::{StyleBinding, ThemeSource};
+use gpui_luma::style::lss::Theme;
+use gpui_luma::style::{StyleBinding, ThemeSource};
 
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
 use crate::theme::Look;
 use crate::lab_controls::{Choice, labels};
 use super::choice_labels::{messages};
-use xgpui_luma::infra::label::{IntegerFormatter, ReadingDirection, UiText};
-use xgpui_luma::infra::popup_placement::LayoutDirection;
-use xgpui_luma_l10n::{L10nExt, Localizer};
+use gpui_luma::infra::label::{IntegerFormatter, ReadingDirection, UiText};
+use gpui_luma::infra::popup_placement::LayoutDirection;
+use gpui_luma_l10n::{L10nExt, Localizer};
 
 const PAGE_COUNT: usize = 12;
 const PAGE_SIZE: usize = 10;

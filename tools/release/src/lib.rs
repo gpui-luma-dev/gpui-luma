@@ -7,13 +7,8 @@ use std::{collections::BTreeMap, io::Read, path::Component};
 
 pub mod registry;
 
-pub const PACKAGES: [&str; 5] = [
-    "xgpui-luma",
-    "xgpui-luma-color",
-    "xgpui-luma-look-radix",
-    "xgpui-luma-look-shadcn",
-    "xgpui-luma-plot",
-];
+pub const PACKAGES: [&str; 5] =
+    ["gpui-luma", "gpui-luma-color", "gpui-luma-look-radix", "gpui-luma-look-shadcn", "gpui-luma-plot"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

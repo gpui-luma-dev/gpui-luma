@@ -2,12 +2,12 @@ use std::sync::Arc;
 
 use gpui::{App, Div, KeyDownEvent, MouseButton, MouseDownEvent, ScrollEvent, Stateful, Window, div, prelude::*, px};
 
-use xgpui_luma::controls::scroll_container::ScrollContainer;
+use gpui_luma::controls::scroll_container::ScrollContainer;
 
 use super::model::EventLogViewRenderModel;
 use super::theme::EventLogTheme;
 use crate::language::messages::msg_wsc_event_log;
-use xgpui_luma_l10n::L10nExt;
+use gpui_luma_l10n::L10nExt;
 
 type ScrollWheelHandler = Box<dyn Fn(&ScrollEvent, &mut Window, &mut App) + 'static>;
 

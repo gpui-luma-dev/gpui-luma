@@ -5,13 +5,13 @@
 use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, Context, Entity, SharedString, Subscription, Window, prelude::*};
-use xgpui_luma::controls::tabs::{
+use gpui_luma::controls::tabs::{
     ControlFocusState, StyledTabsTheme, Tabs, TabsBuilder, TabsEvent, TabsItem, TabsItemState, TabsRenderItem,
     TabsRenderModel, TabsTemplate, TabsTemplateHandlers, TabsWidthMode, ThemedTabsTemplate,
 };
-use xgpui_luma::infra::icon::DisclosureIcons;
-use xgpui_luma::style::lss::Theme;
-use xgpui_luma::style::{StyleBinding, ThemeSource};
+use gpui_luma::infra::icon::DisclosureIcons;
+use gpui_luma::style::lss::Theme;
+use gpui_luma::style::{StyleBinding, ThemeSource};
 
 use super::choice_labels::{messages::*};
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};

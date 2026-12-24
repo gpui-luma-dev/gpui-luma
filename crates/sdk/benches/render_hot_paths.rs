@@ -1,5 +1,5 @@
 //! Isolated headless costs, not application frame times. Run with:
-//! `cargo bench -p xgpui-luma --bench render_hot_paths -- --measure`
+//! `cargo bench -p gpui-luma --bench render_hot_paths -- --measure`
 use std::{collections::HashMap, hint::black_box, rc::Rc, sync::Arc};
 
 #[path = "../src/perf_measure.rs"]
@@ -7,7 +7,7 @@ mod perf_measure;
 use perf_measure::measure;
 
 use gpui::{BoxShadow, ElementId, SharedString};
-use xgpui_luma::{
+use gpui_luma::{
     controls::{sidebar::SidebarPanelTemplateHandlers, tree_view::TreeViewTemplateHandlers},
     theme::{MetricTokens, StandardBoxScale, ThemeTokens},
 };

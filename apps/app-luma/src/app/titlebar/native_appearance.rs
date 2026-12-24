@@ -4,7 +4,7 @@ use gpui::Window;
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSView};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use xgpui_luma::theme::ThemeMode;
+use gpui_luma::theme::ThemeMode;
 
 pub(super) fn sync(window: &Window, mode: ThemeMode) -> anyhow::Result<()> {
     let _main_thread = MainThreadMarker::new().context("native appearance requires the main thread")?;

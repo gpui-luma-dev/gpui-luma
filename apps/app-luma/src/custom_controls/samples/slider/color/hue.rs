@@ -3,7 +3,7 @@
 //! The themed slider template already draws a domain track under its handle, so this design needs
 //! nothing beyond the renderer: the rung is "domain track".
 use gpui::{Bounds, Hsla, Pixels, Window, fill, hsla, linear_color_stop, linear_gradient, point, px, size};
-use xgpui_luma::controls::slider::{DomainTrackRenderer, SliderOrientation};
+use gpui_luma::controls::slider::{DomainTrackRenderer, SliderOrientation};
 
 /// The color at a hue in degrees (0..360), at a fixed saturation and lightness.
 pub(crate) fn at(hue: f32) -> Hsla {

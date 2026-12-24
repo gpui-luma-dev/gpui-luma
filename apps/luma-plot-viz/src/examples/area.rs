@@ -1,18 +1,16 @@
-use xgpui_luma::controls::button;
-use xgpui_luma::motion::{Transition, Easing};
+use gpui_luma::controls::button;
+use gpui_luma::motion::{Transition, Easing};
 use std::time::Duration;
 
 use gpui::{App, Context, Entity, IntoElement, Render, Window, div, prelude::*, px};
-use xgpui_luma::controls::button::ButtonEventExt;
-use xgpui_luma::{
+use gpui_luma::controls::button::ButtonEventExt;
+use gpui_luma::{
     controls::button::{Button},
     motion::VisualTransition,
     hstack, vstack,
 };
 use crate::theme::AppTheme;
-use xgpui_luma_plot::{
-    AreaLayer, CartesianChartBuilder, Dataset, DatasetError, Interpolation, NumericScale, Sample, Series,
-};
+use gpui_luma_plot::{AreaLayer, CartesianChartBuilder, Dataset, DatasetError, Interpolation, NumericScale, Sample, Series};
 use crate::theme::{self, TypographyExt};
 
 pub(crate) struct AreaExample {

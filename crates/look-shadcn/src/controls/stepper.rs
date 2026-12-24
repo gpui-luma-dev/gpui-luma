@@ -5,9 +5,9 @@ use crate::size::ShadcnSize;
 use crate::mode::ShadcnModeTokens;
 
 /// The Shadcn stepper's style at `size` (`style/stepper.lss`) for `mode`'s catalog (#433).
-pub fn stepper_style(mode: &ShadcnModeTokens, size: ShadcnSize) -> xgpui_luma::style::StyleBinding {
+pub fn stepper_style(mode: &ShadcnModeTokens, size: ShadcnSize) -> gpui_luma::style::StyleBinding {
     let binding =
-        xgpui_luma::style::StyleBinding::new("stepper", xgpui_luma::style::ThemeSource::Fixed(mode.style_theme()));
+        gpui_luma::style::StyleBinding::new("stepper", gpui_luma::style::ThemeSource::Fixed(mode.style_theme()));
     let binding = if size != ShadcnSize::Md {
         binding.attr("size", size.key())
     } else {
@@ -20,14 +20,14 @@ pub fn stepper_style(mode: &ShadcnModeTokens, size: ShadcnSize) -> xgpui_luma::s
 mod tests {
     use std::collections::BTreeMap;
 
-    use xgpui_luma::theme::ThemeMode;
+    use gpui_luma::theme::ThemeMode;
 
     use crate::catalog::CssTokenMap;
     use crate::mode::ShadcnModeTokens;
 
     use super::stepper_style;
-    use xgpui_luma::controls::stepper::resolve_stepper;
-    use xgpui_luma::style::PartRead;
+    use gpui_luma::controls::stepper::resolve_stepper;
+    use gpui_luma::style::PartRead;
 
     fn sample_catalog() -> CssTokenMap {
         CssTokenMap::from_map(BTreeMap::from([

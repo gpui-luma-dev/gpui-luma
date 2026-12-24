@@ -102,7 +102,7 @@ impl Registry {
                 "--max-time",
                 "60",
                 "--user-agent",
-                "xgpui-luma-release",
+                "gpui-luma-release",
                 "--output",
             ])
             .arg(file.path())

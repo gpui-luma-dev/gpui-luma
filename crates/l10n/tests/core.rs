@@ -1,4 +1,4 @@
-use xgpui_luma_l10n::{FluentArgs, LayoutDirection, Locale, Localizer};
+use gpui_luma_l10n::{FluentArgs, LayoutDirection, Locale, Localizer};
 
 fn locale(tag: &str) -> Locale {
     tag.parse().unwrap()
@@ -77,9 +77,9 @@ fn localizer_is_send_and_sync_for_gpui_global() {
 #[cfg(all(feature = "sdk", feature = "test-support"))]
 #[test]
 fn retained_text_owns_borrowed_arguments_and_resolves_attributes_again_after_locale_changes() {
-    use xgpui_luma::prelude::UiText;
-    use xgpui_luma::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
-    use xgpui_luma_l10n::{Message, install, set_locale};
+    use gpui_luma::prelude::UiText;
+    use gpui_luma::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
+    use gpui_luma_l10n::{Message, install, set_locale};
     let text: UiText = {
         let project = String::from("Luma");
         let mut args = FluentArgs::new();
@@ -114,8 +114,8 @@ fn retained_text_owns_borrowed_arguments_and_resolves_attributes_again_after_loc
 #[cfg(all(feature = "sdk", feature = "format-numbers", feature = "test-support"))]
 #[test]
 fn sdk_integer_format_uses_the_current_numbering_system() {
-    use xgpui_luma::infra::label::IntegerFormatter;
-    use xgpui_luma_l10n::{install, set_locale};
+    use gpui_luma::infra::label::IntegerFormatter;
+    use gpui_luma_l10n::{install, set_locale};
     gpui::TestAppContext::single().update(|cx| {
         assert_eq!(IntegerFormatter::format(1234, cx).as_ref(), "1234");
         install(Localizer::new(locale("en")), cx).unwrap();

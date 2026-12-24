@@ -2,8 +2,8 @@
 use std::sync::Arc;
 
 use gpui::{Context, IntoElement, ParentElement, Styled, div, px};
-use xgpui_luma::controls::selector::{SelectorBuilder, SelectorItem};
-use xgpui_luma::controls::textarea::TextAreaBuilder;
+use gpui_luma::controls::selector::{SelectorBuilder, SelectorItem};
+use gpui_luma::controls::textarea::TextAreaBuilder;
 
 use super::{row, sample};
 use crate::custom_controls::kit::{CardSize, Gallery, Sample};
@@ -11,7 +11,7 @@ use crate::language::{self, messages::*};
 use crate::theme::Look;
 
 pub(crate) fn text_field(look: &Arc<Look>, _index: usize, cx: &mut Context<Gallery>) -> Sample {
-    let field = xgpui_luma::controls::textfield::new("look-textfield")
+    let field = gpui_luma::controls::textfield::new("look-textfield")
         .template(look.textfield_template())
         .placeholder(language::text(msg_cc_look_placeholder))
         .aria_label(language::text(msg_cc_look_textfield_name))
@@ -53,7 +53,7 @@ pub(crate) fn selector(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>
 }
 
 pub(crate) fn slider(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Sample {
-    let slider = xgpui_luma::controls::slider::new("look-slider")
+    let slider = gpui_luma::controls::slider::new("look-slider")
         .template(look.slider_template())
         .range(0.0..100.0)
         .step(1.0)

@@ -2,10 +2,10 @@ use std::sync::{Arc, RwLock};
 
 use gpui::{AppContext, Entity, Hsla, SharedString};
 
-use xgpui_luma::controls::slider::{SliderBuilder, SliderControl, SliderValueMapping, new as new_slider};
-use xgpui_luma::infra::label::UiText;
-use xgpui_luma::infra::value::{ControlRange, value_from_input};
-use xgpui_luma::style::StyleBinding;
+use gpui_luma::controls::slider::{SliderBuilder, SliderControl, SliderValueMapping, new as new_slider};
+use gpui_luma::infra::label::UiText;
+use gpui_luma::infra::value::{ControlRange, value_from_input};
+use gpui_luma::style::StyleBinding;
 
 use super::delegates::{HueRingDelegate, LightnessRingDelegate, SaturationRingDelegate};
 use super::domain_renderer::ColorRingDomainRenderer;
@@ -247,7 +247,7 @@ impl ColorRingBuilder {
     fn sync_angular_strategy(&mut self) {
         let (min_angle, max_angle) = self.track_context.angle_range();
         self.slider
-            .set_strategy(xgpui_luma::controls::slider::SliderInputStrategy::Angular { min_angle, max_angle });
+            .set_strategy(gpui_luma::controls::slider::SliderInputStrategy::Angular { min_angle, max_angle });
     }
 }
 

@@ -3,7 +3,7 @@
 use crate::mode::ShadcnModeTokens;
 
 /// The Shadcn autocomplete's style at `size` (#433): `style/autocomplete.lss` for `mode`'s catalog.
-pub fn autocomplete_style(mode: &ShadcnModeTokens, size: crate::ShadcnSize) -> xgpui_luma::style::StyleBinding {
+pub fn autocomplete_style(mode: &ShadcnModeTokens, size: crate::ShadcnSize) -> gpui_luma::style::StyleBinding {
     super::selector_items_panel::mode_binding(mode, "autocomplete", size)
 }
 
@@ -12,14 +12,14 @@ mod tests {
 
     use std::collections::BTreeMap;
 
-    use xgpui_luma::theme::ThemeMode;
+    use gpui_luma::theme::ThemeMode;
 
     use crate::size::ShadcnSize;
 
     use crate::catalog::CssTokenMap;
     use crate::mode::ShadcnModeTokens;
     use super::autocomplete_style;
-    use xgpui_luma::style::PartRead;
+    use gpui_luma::style::PartRead;
 
     fn sample_catalog() -> CssTokenMap {
         CssTokenMap::from_map(BTreeMap::from([

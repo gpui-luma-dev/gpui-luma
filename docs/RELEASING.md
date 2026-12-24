@@ -1,10 +1,10 @@
-# Releasing XGPUI-Luma
+# Releasing GPUI-Luma
 
 This guide covers publishing the five library crates to crates.io and deploying
 the documentation site. It is adapted from the xgpui repository's
 [RELEASING.md](https://github.com/gpui-luma-dev/xgpui/blob/main/docs/RELEASING.md);
 Luma is simpler (one shared version, no per-crate version table), so several of
-xgpui's steps collapse.
+its steps collapse.
 
 > **Status: draft.** Written from the workflow and tooling. Items marked *Open*
 > need an owner decision before this is the authoritative guide.
@@ -28,20 +28,19 @@ process has proven itself, the owner can hand dispatch to the agent by
 updating this section. (For 1.1.0 the agent dispatched each run, but only
 when the owner told it to for that specific run.)
 
-Before starting or advancing a release, verify that every repository involved
-(including `../xgpui`) has no uncommitted or untracked changes. Keep trial edits
-out of other repositories.
+Before starting or advancing a release, verify that the repository has no
+uncommitted or untracked changes.
 
 ## What is published
 
 Five crates share one workspace version (`[workspace.package].version`):
 
-`xgpui-luma`, `xgpui-luma-color`, `xgpui-luma-look-radix`,
-`xgpui-luma-look-shadcn`, `xgpui-luma-plot`.
+`gpui-luma`, `gpui-luma-color`, `gpui-luma-look-radix`,
+`gpui-luma-look-shadcn`, `gpui-luma-plot`.
 
 The apps, `luma-docs-embed` and `luma-release` are not published.
-The `.lss` style language ships inside `xgpui-luma` as `xgpui_luma::style::lss`. Luma and xgpui have separate version
-numbers. Luma's releases generally follow an xgpui release.
+The `.lss` style language ships inside `gpui-luma` as `gpui_luma::style::lss`. Luma and `gpui-unofficial` have
+separate version numbers.
 
 ## Versioning policy
 
@@ -50,14 +49,12 @@ Luma follows semver on its public API.
 - **Patch:** compatible fixes and documentation.
 - **Minor:** new capabilities that keep supported APIs.
 - **Major:** deliberate breaking changes to supported public APIs. This includes
-  raising the minimum `xgpui` major, because Luma re-exports and exchanges xgpui
-  types.
-- The libraries accept compatible xgpui releases (for example `6.0.0` admits
-  `6.x`). Raise the minimum only when Luma needs a newer xgpui API or fix.
-  `Cargo.lock` pins what CI and local builds validate.
+  changing the `gpui-unofficial` version, because applications must use the same
+  one and Luma exchanges its types.
+- The workspace pins `gpui-unofficial` exactly (`=2.3.0`). Move it only when Luma
+  needs a newer API or fix.
 
-*Open:* the xgpui guide asks for a written rationale per crate. Luma bumps all
-five together; state here if that should change.
+*Open:* state here whether the five crates should keep being bumped together.
 
 ## 1. Release issue — agent
 
@@ -65,8 +62,8 @@ Start a release only when the owner says the project structure is settled. A
 refactor or reorganization that turns up while preparing a release is its own
 issue and PR, merged to `main` first; it never becomes a decision inside the
 release issue, and the release is restarted from the new `main`. (The first
-attempt for 1.1.0, #499, was closed for this reason: a crate-layout decision
-was buried in the issue, and the release restarted on a new issue, #506.)
+attempt for 1.1.0, xgpui-luma#499, was closed for this reason: a crate-layout decision
+was buried in the issue, and the release restarted on a new issue, xgpui-luma#506.)
 
 When the owner asks for a release, open an issue from the **Release** template
 (`.github/ISSUE_TEMPLATE/release.md`) titled
@@ -84,9 +81,9 @@ the tag. For the candidate:
 - Run the local equivalent of CI: `just pre-pr`. It runs formatting, script
   tests, workspace Clippy, the library and doc tests, workflow, pages and Wasm
   checks, and `git diff --check`.
-- If an xgpui release is the reason for this one, read its release notes and
-  confirm Luma compiles against it (`cargo check --workspace --all-targets
-  --all-features`). Include migration notes for any breaking change.
+- If the `gpui-unofficial` version moves, read its release notes and confirm Luma
+  compiles against it (`cargo check --workspace --all-targets --all-features`).
+  Include migration notes for any breaking change.
 - Review every merged PR since the baseline and group
   the changes by crate. Include the example apps' user-visible work (for
   example `app-luma`) in the notes even though they are not published.
@@ -112,8 +109,8 @@ Run focused checks on each PR; the full cross-platform CI runs on the PR from th
 epic into `main`. The release PR contains:
 
 - the new workspace version and every internal requirement
-  (`xgpui-luma = { version = ... }` and the other four) in the root `Cargo.toml`;
-- the xgpui requirements, if they changed;
+  (`gpui-luma = { version = ... }` and the other four) in the root `Cargo.toml`;
+- the `gpui-unofficial` requirement, if it changed;
 - install snippets in the crate READMEs and `pages/index.html` (versions,
   framework versions and the "Updating to" section);
 - `Cargo.lock`.
@@ -134,7 +131,7 @@ Both modes upload nothing and can run from any branch. In GitHub Actions run
 `dry-run` already performs everything `plan` does, so a separate `plan`
 dispatch adds nothing: use one `dry-run` (or the local plan) as the check, then
 `publish`. For a first release of a crate set, expect `dry-run` to verify only
-the root crate (`xgpui-luma`) and report `blocked-unpublished-dependencies` for
+the root crate (`gpui-luma`) and report `blocked-unpublished-dependencies` for
 the other four; that is normal, because they are verified while publishing.
 These jobs run on macOS, where queue waits of 10 to 25 minutes occurred.
 
@@ -185,7 +182,7 @@ tests and lints the release tool, runs Clippy and the tests for the five crates,
 publishes missing versions in dependency order and verifies each upload's registry
 contents. Last, it:
 
-1. builds `xgpui-luma-<tag>.tar.gz`, its SHA-256 and a `manifest.json`;
+1. builds `gpui-luma-<tag>.tar.gz`, its SHA-256 and a `manifest.json`;
 2. attaches them to the draft, appends the verification table to the reviewed
    notes (see [Release records](#release-records)) and publishes the draft. A
    pre-release version (containing `-`) is marked as a pre-release.
@@ -247,8 +244,8 @@ result:
 ```markdown
 | Crate | Version | Result |
 | --- | --- | --- |
-| `xgpui-luma` | VERSION | published-verified |
-| `xgpui-luma-color` | VERSION | already-published |
+| `gpui-luma` | VERSION | published-verified |
+| `gpui-luma-color` | VERSION | already-published |
 ```
 
 A release is **completed** when it is published, its tag matches
@@ -280,7 +277,7 @@ just release-baseline
 
 - There is no `release-check` equivalent: version, pin and README-snippet drift
   are checked by hand (step 3).
-- Publishing is one workflow job; xgpui runs separate preflight, packaging and
+- Publishing is one workflow job; the xgpui repository runs separate preflight, packaging and
   publish stages that each require the previous stage's report.
 - Nothing automates the fresh-consumer check. Step 7 describes the by-hand
   version used for 1.1.0.

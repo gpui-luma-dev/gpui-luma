@@ -1,17 +1,17 @@
 [package]
-name = "xgpui-luma-l10n"
+name = "gpui-luma-l10n"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 publish.workspace = true
-description = "Fluent localization and locale handling for XGPUI-Luma"
+description = "Fluent localization and locale handling for GPUI-Luma"
 
 [features]
 default = ["gpui"]
 gpui = ["dep:gpui"]
-sdk = ["gpui", "dep:xgpui-luma"]
+sdk = ["gpui", "dep:gpui-luma"]
 test-support = ["gpui", "gpui/test-support"]
 build-support = ["dep:fluent-syntax"]
 formatting = ["format-numbers", "format-percent", "format-duration", "format-datetime", "format-lists"]
@@ -27,7 +27,7 @@ path = "src/bin/check.rs"
 required-features = ["build-support"]
 
 [dependencies]
-xgpui-luma = { workspace = true, optional = true }
+gpui-luma = { workspace = true, optional = true }
 fluent-bundle = "0.16"
 fluent-syntax = { version = "0.12", optional = true }
 icu_locale = "2.1"

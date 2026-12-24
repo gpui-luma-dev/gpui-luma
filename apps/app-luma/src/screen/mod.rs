@@ -11,7 +11,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, Background, Bounds, Pixels, canvas, div, px,
 };
 use gpui::prelude::FluentBuilder;
-use xgpui_luma::hstack;
+use gpui_luma::hstack;
 use crate::theme::Look;
 
 use crate::theme::{ColorVizLookExt, TypographyExt};
@@ -353,12 +353,12 @@ pub(crate) fn control_row() -> Div {
 
 /// Apply the reference switch label typography (the SDK `.lss` switch label) to a labeled control.
 pub(crate) fn labeled_control(look: &Look, element: Div) -> Div {
-    use xgpui_luma::style::lss::{ControlId, PartId, StyleKey, Value};
+    use gpui_luma::style::lss::{ControlId, PartId, StyleKey, Value};
     let theme = look.style_theme();
     let key = StyleKey::new(ControlId::new("switch"));
     let resolved = theme.resolve(&key);
     let label = resolved.part(PartId::new("label"));
-    let typography = xgpui_luma::theme::LumaTextStyle {
+    let typography = gpui_luma::theme::LumaTextStyle {
         size: label.font_size().unwrap_or(14.0),
         line_height: label.line_height().unwrap_or(20.0),
         weight: gpui::FontWeight(label.value("font_weight").and_then(Value::as_number).unwrap_or(400.0)),
@@ -412,7 +412,7 @@ mod tests {
     #[test]
     fn filled_slots_render_and_empty_slots_do_not() {
         let mut app = TestAppContext::single();
-        app.update(|cx| xgpui_luma::init(cx).unwrap());
+        app.update(|cx| gpui_luma::init(cx).unwrap());
         let (probe, cx) = app.add_window_view(|_, _| Probe(true));
         cx.run_until_parked();
         let filled = ["probe-crumb", "probe-title", "probe-hero", "probe-caption"];

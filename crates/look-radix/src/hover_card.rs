@@ -4,13 +4,13 @@ use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, IntoElement, Render, SharedString, Subscription, Task, Window, div,
     prelude::*, px,
 };
-use xgpui_luma::controls::button::{Button, ButtonEvent};
-use xgpui_luma::infra::popup_dismiss::PopupDismiss;
-use xgpui_luma::controls::popover_button::{PopoverButton, PopoverButtonEvent};
-use xgpui_luma::controls::overlay_window::{OverlayWindowMode, resolve_overlay_window};
-use xgpui_luma::style::PartRead;
-use xgpui_luma::style::lss::{Overrides, PartId, Prop, Resolved};
-use xgpui_luma::theme::{ThemeMode};
+use gpui_luma::controls::button::{Button, ButtonEvent};
+use gpui_luma::infra::popup_dismiss::PopupDismiss;
+use gpui_luma::controls::popover_button::{PopoverButton, PopoverButtonEvent};
+use gpui_luma::controls::overlay_window::{OverlayWindowMode, resolve_overlay_window};
+use gpui_luma::style::PartRead;
+use gpui_luma::style::lss::{Overrides, PartId, Prop, Resolved};
+use gpui_luma::theme::{ThemeMode};
 use crate::{Look, ScaleFamily};
 use crate::look::resolve_look;
 
@@ -21,7 +21,7 @@ pub fn hover_card_style(look: &Look) -> Arc<Resolved> {
     let binding = crate::overlay_window_theme(look).style().with_overrides(&Overrides::new().set(
         PartId::ROOT,
         Prop::new("background"),
-        xgpui_luma::style::lss_color(fill),
+        gpui_luma::style::lss_color(fill),
     ));
     resolve_overlay_window(&binding, OverlayWindowMode::Modeless)
 }
@@ -46,9 +46,9 @@ type HoverCardContent = Arc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
 
 /// Look-owned builder for an interactive card attached to an SDK button.
 pub struct HoverCardBuilder {
-    motion: xgpui_luma::motion::MotionOverrides<xgpui_luma::controls::popover_button::PopoverMotion>,
+    motion: gpui_luma::motion::MotionOverrides<gpui_luma::controls::popover_button::PopoverMotion>,
     motion_enabled: bool,
-    callbacks: xgpui_luma::infra::callbacks::EventCallbacks<HoverCardEvent>,
+    callbacks: gpui_luma::infra::callbacks::EventCallbacks<HoverCardEvent>,
     id: SharedString,
     trigger: Entity<Button>,
     look: Option<Look>,
@@ -102,7 +102,7 @@ impl HoverCard {
     }
 }
 impl HoverCardBuilder {
-    xgpui_luma::forward_motion!(xgpui_luma::controls::popover_button::PopoverMotion, edits motion);
+    gpui_luma::forward_motion!(gpui_luma::controls::popover_button::PopoverMotion, edits motion);
     pub fn motion_enabled(mut self, enabled: bool) -> Self {
         self.motion_enabled = enabled;
         self
@@ -180,7 +180,7 @@ impl HoverCardBuilder {
                     .dismiss(PopupDismiss::CLICK_OUTSIDE)
                     .offset_y(px(6.0))
                     .initial_content_size(gpui::size(px(440.0), px(180.0)))
-                    .open_on(xgpui_luma::infra::trigger::TriggerOpenOn::Never)
+                    .open_on(gpui_luma::infra::trigger::TriggerOpenOn::Never)
                     .spawn(cx);
                 let subscriptions = vec![
                     cx.subscribe(&self.trigger, |this: &mut HoverCard, _, event: &ButtonEvent, cx| match event {
@@ -262,7 +262,7 @@ impl HoverCardEventExt for Entity<HoverCard> {
         cx: &mut Context<M>,
         callback: impl Fn(&mut M, &HoverCardEvent, &mut Context<M>) + 'static,
     ) -> Self {
-        xgpui_luma::infra::callbacks::EventCallbacks::default().on_event(cx, callback).bind(&self, cx);
+        gpui_luma::infra::callbacks::EventCallbacks::default().on_event(cx, callback).bind(&self, cx);
         self
     }
 }

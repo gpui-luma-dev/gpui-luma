@@ -4,13 +4,13 @@
 use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, Context, Entity, SharedString, Subscription, Window, prelude::*};
-use xgpui_luma::controls::scrollbar::{
+use gpui_luma::controls::scrollbar::{
     Scrollbar, ScrollbarBuilder, ScrollbarEvent, ScrollbarRenderModel, ScrollbarTemplate, ScrollbarTemplateHandlers,
     StyledScrollbarTheme, ThemedScrollbarTemplate,
 };
-use xgpui_luma::style::lss::Theme;
-use xgpui_luma::style::{StyleBinding, ThemeSource};
-use xgpui_luma::theme::{InteractionState, MetricTokens};
+use gpui_luma::style::lss::Theme;
+use gpui_luma::style::{StyleBinding, ThemeSource};
+use gpui_luma::theme::{InteractionState, MetricTokens};
 
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
@@ -80,8 +80,8 @@ impl ScrollbarTemplate for PinnedScrollbarTemplate {
 
     fn min_thumb_length(
         &self,
-        orientation: xgpui_luma::controls::scrollbar::ScrollbarOrientation,
-        style: xgpui_luma::controls::scrollbar::ScrollbarStyle,
+        orientation: gpui_luma::controls::scrollbar::ScrollbarOrientation,
+        style: gpui_luma::controls::scrollbar::ScrollbarStyle,
     ) -> f32 {
         self.base.min_thumb_length(orientation, style)
     }

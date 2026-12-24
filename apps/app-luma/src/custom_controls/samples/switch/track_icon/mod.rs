@@ -5,14 +5,14 @@
 
 use std::sync::Arc;
 
-use xgpui_luma_l10n::Message;
+use gpui_luma_l10n::Message;
 use gpui::{prelude::*, *};
-use xgpui_luma::controls::button::ButtonContentContext;
-use xgpui_luma::controls::switch::{Switch, SwitchData};
+use gpui_luma::controls::button::ButtonContentContext;
+use gpui_luma::controls::switch::{Switch, SwitchData};
 use crate::theme::Look;
 
 use crate::language::{self, messages::*};
-use xgpui_luma_l10n::L10nExt;
+use gpui_luma_l10n::L10nExt;
 use crate::custom_controls::kit::type_scale::*;
 use crate::custom_controls::kit::{Body, CardSize, Gallery, Rung, Sample};
 use crate::screen::TextRole;
@@ -38,7 +38,7 @@ fn track_icon(model: &ButtonContentContext<SwitchData>, _: &mut App) -> AnyEleme
 }
 
 fn switch(id: String, travel: Travel, on: bool, look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Switch {
-    let mut builder = xgpui_luma::controls::switch::new(id)
+    let mut builder = gpui_luma::controls::switch::new(id)
         .template(look.switch_template())
         .with_data(on)
         .aria_label(language::text(if travel == Travel::Vertical {

@@ -3,7 +3,7 @@
 mod lss_common;
 
 use lss_common::*;
-use xgpui_luma::style::lss::{Color, PartId};
+use gpui_luma::style::lss::{Color, PartId};
 
 const INDICATOR: PartId = PartId::new("indicator");
 const GLYPH: PartId = PartId::new("glyph");

@@ -20,12 +20,12 @@
 <div data-site-mobile-nav></div>
 <div class="layout">
 <aside class="sidebar" data-site-sidebar aria-label="Documentation navigation"></aside>
-<main id="main"><div class="breadcrumb"><span>SDK</span><span aria-hidden="true">/</span><span>Controls</span></div><h1>Split View</h1><div class="look-badges" role="group" aria-label="Available Looks"><a class="look-badge look-badge--shadcn" href="look-shadcn.html#support" aria-label="look-shadcn styling support">look-shadcn</a><a class="look-badge look-badge--radix" href="look-radix.html#support" aria-label="look-radix styling support">look-radix</a></div><p class="intro">A resizable sidebar and content region.</p><section id="use"><h2>Basic use</h2><div class="codebox"><div class="codebar"><span>Radix · integration snippet</span><button class="copy" aria-label="Copy Radix · integration snippet">Copy</button></div><pre><code class="language-rust">use xgpui_luma_look_radix as radix;
+<main id="main"><div class="breadcrumb"><span>SDK</span><span aria-hidden="true">/</span><span>Controls</span></div><h1>Split View</h1><div class="look-badges" role="group" aria-label="Available Looks"><a class="look-badge look-badge--shadcn" href="look-shadcn.html#support" aria-label="look-shadcn styling support">look-shadcn</a><a class="look-badge look-badge--radix" href="look-radix.html#support" aria-label="look-radix styling support">look-radix</a></div><p class="intro">A resizable sidebar and content region.</p><section id="use"><h2>Basic use</h2><div class="codebox"><div class="codebar"><span>Radix · integration snippet</span><button class="copy" aria-label="Copy Radix · integration snippet">Copy</button></div><pre><code class="language-rust">use gpui_luma_look_radix as radix;
 use gpui::{Context};
 use gpui::{div, prelude::*};
 
 struct Example {
-    control: gpui::Entity&lt;xgpui_luma::controls::split_view::SplitView&gt;,
+    control: gpui::Entity&lt;gpui_luma::controls::split_view::SplitView&gt;,
     sidebar_width: gpui::Pixels,
 }
 
@@ -52,10 +52,10 @@ impl Example {
 <div class="event-table"><table>
 <thead><tr><th>Style</th><th>Parts</th><th>Files</th></tr></thead>
 <tbody>
-<tr><td><code>split_view</code></td><td><code>root</code></td><td><a href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/sdk/src/controls/layout/split_view/split_view.lss">SDK</a> · <a href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/look-shadcn/src/style/split_view.lss">Shadcn</a> · <a href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/look-radix/src/style/split_view.lss">Radix</a></td></tr>
+<tr><td><code>split_view</code></td><td><code>root</code></td><td><a href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/sdk/src/controls/layout/split_view/split_view.lss">SDK</a> · <a href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/look-shadcn/src/style/split_view.lss">Shadcn</a> · <a href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/look-radix/src/style/split_view.lss">Radix</a></td></tr>
 </tbody></table></div>
 </section>
-<section id="source"><h2>Source</h2><p><a class="source-link" href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/sdk/src/controls/layout/split_view/mod.rs">SDK module</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/look-radix/src/splitters.rs">Radix adapter</a></p></section><footer data-site-footer></footer></main>
+<section id="source"><h2>Source</h2><p><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/sdk/src/controls/layout/split_view/mod.rs">SDK module</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/look-radix/src/splitters.rs">Radix adapter</a></p></section><footer data-site-footer></footer></main>
 <nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#events">Events</a><a href="#use">Basic use</a><a href="#radix">Radix styling</a><a href="#sdk">SDK behavior</a><a href="#language">Sidebar placement and focus</a><a href="#style-files">Style files</a><a href="#source">Source</a></nav>
 </div>
 </body>

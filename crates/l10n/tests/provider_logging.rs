@@ -8,7 +8,7 @@
 ))]
 
 use std::process::Command;
-use xgpui_luma_l10n::Locale;
+use gpui_luma_l10n::Locale;
 
 const LOCALES: &[&str] = &[
     "en",
@@ -45,7 +45,7 @@ fn format_everything(locale: &Locale) {
     let _ = locale.fmt_percent(0.125, 1);
     #[cfg(feature = "format-datetime")]
     {
-        use xgpui_luma_l10n::formatting::DateStyle;
+        use gpui_luma_l10n::formatting::DateStyle;
         for style in [DateStyle::Long, DateStyle::Medium, DateStyle::Short] {
             let _ = locale.fmt_date(2024, 5, 8, style);
         }
@@ -53,7 +53,7 @@ fn format_everything(locale: &Locale) {
     }
     #[cfg(feature = "format-lists")]
     {
-        use xgpui_luma_l10n::formatting::ListKind;
+        use gpui_luma_l10n::formatting::ListKind;
         for kind in [ListKind::And, ListKind::Or, ListKind::Unit] {
             let _ = locale.fmt_list(&["a", "b", "c"], kind);
         }

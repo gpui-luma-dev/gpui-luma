@@ -45,11 +45,11 @@ suite() {
     packages+=("$3")
 }
 suite release-tool tests 'luma-release'
-suite sdk tests 'xgpui-luma'
-suite color tests 'xgpui-luma-color'
-suite look-shadcn tests 'xgpui-luma-look-shadcn'
-suite look-radix tests 'xgpui-luma-look-radix'
-suite plot tests 'xgpui-luma-plot'
+suite sdk tests 'gpui-luma'
+suite color tests 'gpui-luma-color'
+suite look-shadcn tests 'gpui-luma-look-shadcn'
+suite look-radix tests 'gpui-luma-look-radix'
+suite plot tests 'gpui-luma-plot'
 suite common tests 'luma-app-common luma-shell-common luma-docs-embed'
 suite sample-apps tests 'luma-studio luma-radix-studio luma-plot-viz luma-neumorphic-demo luma-sdk-perf luma-shell-detached luma-shell-split-titlebar luma-shell-vscode luma-shell-2026'
 suite doc-tests docs ''

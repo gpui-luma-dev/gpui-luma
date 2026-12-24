@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use gpui::{App, Div, Hsla, PathBuilder, Stateful, Window, canvas, div, point, prelude::*, px};
 use lucide_svg_static::Icon;
-use xgpui_luma::infra::icon::lucide_icon;
-use xgpui_luma::controls::slider::{
+use gpui_luma::infra::icon::lucide_icon;
+use gpui_luma::controls::slider::{
     SliderInteractionHandlers, SliderRenderModel, SliderTemplate, SliderTemplateHandlers, ThumbId,
     attach_linear_interaction, display_position, track_bounds_canvas,
 };
@@ -48,7 +48,7 @@ impl PillTemplate {
 }
 
 impl SliderTemplate for PillTemplate {
-    fn resolve_style(&self, state: xgpui_luma::theme::InteractionState) -> Arc<xgpui_luma::style::lss::Resolved> {
+    fn resolve_style(&self, state: gpui_luma::theme::InteractionState) -> Arc<gpui_luma::style::lss::Resolved> {
         self.themed.resolve_style(state)
     }
 

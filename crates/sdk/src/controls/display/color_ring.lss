@@ -1,4 +1,4 @@
-// SDK color ring. Layer: sdk. Read by the color ring template (`xgpui-luma-color`,
+// SDK color ring. Layer: sdk. Read by the color ring template (`gpui-luma-color`,
 // `color_ring/template.rs`): its geometry, edges on both sides of the ring, a ringed thumb, and a disabled
 // wash over the ring. A builder's own dial size, thickness or thumb size wins over these.
 

@@ -9,35 +9,35 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
-use xgpui_luma::controls::context_menu::{
+use gpui_luma::controls::context_menu::{
     ContextMenu, ContextMenuBuilder, ContextMenuEvent, ContextMenuTheme, StyledContextMenuTheme,
     ThemedContextMenuTemplate,
 };
-use xgpui_luma::controls::floating_menu::{
+use gpui_luma::controls::floating_menu::{
     FloatingMenuActivateResult, FloatingMenuHoverHandler, FloatingMenuRenderModel, FloatingMenuState,
     FloatingMenuStepDirection, FloatingMenuTemplateHandlers, MenuInteraction, ThemedFloatingMenuTemplate,
     default_floating_menu_template, floating_menu_source,
 };
-use xgpui_luma::focus::EscapeFocus;
-use xgpui_luma::infra::icon::DisclosureIcons;
-use xgpui_luma::infra::label::ReadingDirection;
-use xgpui_luma::key_handling::{
+use gpui_luma::focus::EscapeFocus;
+use gpui_luma::infra::icon::DisclosureIcons;
+use gpui_luma::infra::label::ReadingDirection;
+use gpui_luma::key_handling::{
     ActivateControl, CloseSubmenu, ControlKeyProfile, OpenSubmenu, SelectFirstItem, SelectLastItem, SelectNextItem,
     SelectPreviousItem,
 };
-use xgpui_luma::infra::menu_item::MenuItem;
-use xgpui_luma::infra::state::MenuPath;
-use xgpui_luma::motion::overlay_presence::OverlayPresence;
-use xgpui_luma::controls::popup_menu::{PopupMenu, PopupMenuBuilder, PopupMenuEvent, ThemedPopupMenuTemplate};
-use xgpui_luma::style::{StyleBinding, ThemeSource};
-use xgpui_luma::style::lss::Theme;
-use xgpui_luma::theme::MetricTokens;
+use gpui_luma::infra::menu_item::MenuItem;
+use gpui_luma::infra::state::MenuPath;
+use gpui_luma::motion::overlay_presence::OverlayPresence;
+use gpui_luma::controls::popup_menu::{PopupMenu, PopupMenuBuilder, PopupMenuEvent, ThemedPopupMenuTemplate};
+use gpui_luma::style::{StyleBinding, ThemeSource};
+use gpui_luma::style::lss::Theme;
+use gpui_luma::theme::MetricTokens;
 
 use super::choice_labels::{messages, POSITIONS};
 use super::selection_surface::popup_menu_theme;
 use crate::lab_controls::{Choice, labels};
-use xgpui_luma::prelude::Label;
-use xgpui_luma::style::lss::ControlId;
+use gpui_luma::prelude::Label;
+use gpui_luma::style::lss::ControlId;
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
 use crate::theme::Look;

@@ -1,9 +1,9 @@
 // Headless integration coverage for windowed rendering on both axes.
 use std::{cell::RefCell, rc::Rc};
 use gpui::{Bounds, Pixels, ScrollDelta, ScrollEvent, TestAppContext, TouchPhase, VisualTestContext, point};
-use xgpui_luma::controls::listbox::{ListBoxSnapshot, SelectionMode};
+use gpui_luma::controls::listbox::{ListBoxSnapshot, SelectionMode};
 use gpui::{App, Context, Div, Render, Stateful, Window, div, prelude::*, px};
-use xgpui_luma::controls::listbox::{
+use gpui_luma::controls::listbox::{
     ListBoxControl, ListBoxFlow, ListBoxInput, ListBoxItemRenderModel, ListBoxState, ListBoxVirtualization,
 };
 
@@ -127,7 +127,7 @@ fn wheel(cx: &mut VisualTestContext, horizontal: bool, delta: f32) {
 
 #[test]
 fn horizontal_listbox_mirrors_cards_and_keeps_logical_positions() {
-    use xgpui_luma::infra::popup_placement::{LayoutDirection, set_layout_direction};
+    use gpui_luma::infra::popup_placement::{LayoutDirection, set_layout_direction};
 
     for virtualized in [false, true] {
         let mut app = TestAppContext::single();

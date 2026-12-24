@@ -7,25 +7,25 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, Context, Entity, SharedString, Subscription, Window, div, prelude::*};
-use xgpui_luma::controls::scroll_container::ScrollContainer;
-use xgpui_luma::controls::scrollbar::default_scrollbar_template;
-use xgpui_luma::controls::sidebar::{
+use gpui_luma::controls::scroll_container::ScrollContainer;
+use gpui_luma::controls::scrollbar::default_scrollbar_template;
+use gpui_luma::controls::sidebar::{
     self, SidebarControl, SidebarEvent, SidebarNodeKind, SidebarNodeState, SidebarPanelRenderModel,
     SidebarPanelTemplate, SidebarPanelTemplateHandlers, SidebarRenderedNode, SidebarTheme, StyledSidebar,
     ThemedSidebarPanelTemplate,
 };
-use xgpui_luma::infra::icon::DisclosureIcons;
-use xgpui_luma::style::lss::Theme;
-use xgpui_luma::style::{StyleBinding, ThemeSource};
+use gpui_luma::infra::icon::DisclosureIcons;
+use gpui_luma::style::lss::Theme;
+use gpui_luma::style::{StyleBinding, ThemeSource};
 
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
 use crate::theme::Look;
 use crate::lab_controls::{Choice, labels};
 use super::choice_labels::{messages::*};
-use xgpui_luma::controls::sidebar::{SidebarDragDrop, SidebarPresentation};
-use xgpui_luma::prelude::Label;
-use xgpui_luma_l10n::L10nExt;
+use gpui_luma::controls::sidebar::{SidebarDragDrop, SidebarPresentation};
+use gpui_luma::prelude::Label;
+use gpui_luma_l10n::L10nExt;
 use lucide_svg_static::Icon;
 
 /// The current page at the start.

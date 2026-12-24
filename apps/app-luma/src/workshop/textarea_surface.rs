@@ -4,20 +4,20 @@
 use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, Context, Entity, Render, SharedString, Subscription, Window, div, prelude::*, px};
-use xgpui_luma::controls::text::StyledTextAreaTheme;
-use xgpui_luma::controls::textarea::{
+use gpui_luma::controls::text::StyledTextAreaTheme;
+use gpui_luma::controls::textarea::{
     TextArea, TextAreaBuilder, TextAreaEvent, TextAreaRenderModel, TextAreaState, TextAreaTemplate,
     TextAreaTemplateHandlers, TextAreaTheme, ThemedTextAreaTemplate,
 };
-use xgpui_luma::style::ThemeSource;
-use xgpui_luma::style::lss::Theme;
+use gpui_luma::style::ThemeSource;
+use gpui_luma::style::lss::Theme;
 
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
 use super::textfield_surface::{no_digits, PinnedParleyTemplate};
 use super::choice_labels::{messages::*};
-use xgpui_luma_l10n::L10nExt;
-use xgpui_luma::controls::parley_text::{ParleyTextField, ParleyTextFieldEvent, ThemedParleyFieldTemplate};
+use gpui_luma_l10n::L10nExt;
+use gpui_luma::controls::parley_text::{ParleyTextField, ParleyTextFieldEvent, ThemedParleyFieldTemplate};
 use crate::theme::Look;
 
 /// The `.lss` states the textarea theme reads.
@@ -45,7 +45,7 @@ struct CompareAreas {
 
 impl Render for CompareAreas {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let caption = |text: fn() -> xgpui_luma_l10n::Message<'static>| {
+        let caption = |text: fn() -> gpui_luma_l10n::Message<'static>| {
             div().text_size(px(11.)).text_color(gpui::rgb(0x6b6b6b)).child(crate::language::label(text))
         };
         // Fill the box the stage gives the area (its width, zoom and resize), as the SDK area did on its own.
@@ -83,7 +83,7 @@ impl TextAreaSurface {
             .full_width(true)
             .validator(no_digits())
             .spawn(cx);
-        let parley = xgpui_luma::controls::parley_text::ParleyTextFieldBuilder::new("workshop-parley-textarea")
+        let parley = gpui_luma::controls::parley_text::ParleyTextFieldBuilder::new("workshop-parley-textarea")
             .placeholder(msg_textarea_prompt())
             .aria_label(msg_textarea_notes())
             .rows(ROWS)
@@ -197,7 +197,7 @@ impl SurfaceControl for TextAreaSurface {
 
     fn bind(&self, theme: Theme, pinned: Option<&StateSet>, cx: &mut App) {
         let theme = theme_for(theme);
-        let parley_theme = Arc::new(xgpui_luma::controls::text::StyledTextFieldTheme::sdk().with(|_| theme.style()));
+        let parley_theme = Arc::new(gpui_luma::controls::text::StyledTextFieldTheme::sdk().with(|_| theme.style()));
         let field_template = PinnedParleyTemplate {
             base: ThemedParleyFieldTemplate::new(parley_theme.clone()),
             pinned: pinned.cloned(),
@@ -266,7 +266,7 @@ impl SurfaceControl for TextAreaSurface {
             rows: ROWS,
             state: pinned_state(
                 TextAreaState {
-                    reading_direction: xgpui_luma::infra::label::ReadingDirection::of(cx),
+                    reading_direction: gpui_luma::infra::label::ReadingDirection::of(cx),
                     ..Default::default()
                 },
                 states,

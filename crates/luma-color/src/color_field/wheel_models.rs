@@ -3,7 +3,7 @@
 use super::model::{ColorFieldModel2D, ColorFieldModelKind};
 use crate::color_slider::color_spec::Hsv;
 use gpui::Hsla;
-use xgpui_luma::color::gpui_bridge;
+use gpui_luma::color::gpui_bridge;
 use xgpui_color::{EncodedRgb, GamutMapping, LinearRgb, Oklch, RgbSpace};
 use std::f32::consts::TAU;
 

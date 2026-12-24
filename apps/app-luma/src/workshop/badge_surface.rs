@@ -4,9 +4,9 @@
 use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
-use xgpui_luma::controls::badge::{Badge, StyledBadge};
-use xgpui_luma::style::lss::Theme;
-use xgpui_luma::style::{StyleBinding, ThemeSource};
+use gpui_luma::controls::badge::{Badge, StyledBadge};
+use gpui_luma::style::lss::Theme;
+use gpui_luma::style::{StyleBinding, ThemeSource};
 
 use super::choice_labels::{messages::*, POSITIONS};
 use crate::lab_controls::{Choice, labels};
@@ -110,7 +110,7 @@ mod tests {
     #[test]
     fn badges_follow_language_and_design_overrides_in_the_live_view_and_matrix() {
         use crate::workshop::surface_page::WorkMode;
-        use xgpui_luma_l10n::L10nExt;
+        use gpui_luma_l10n::L10nExt;
 
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "badge");

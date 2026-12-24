@@ -1,10 +1,10 @@
 //! The same content-sized template in eager and measured-virtualized lists.
-use xgpui_luma::controls::selector::SelectorEventExt;
-use xgpui_luma::controls::checkbox::CheckboxEventExt;
+use gpui_luma::controls::selector::SelectorEventExt;
+use gpui_luma::controls::checkbox::CheckboxEventExt;
 use std::{cell::Cell, sync::Arc};
 use gpui::{Context, Div, Entity, Render, Window, div, prelude::*, px};
-use xgpui_luma::controls::button::ButtonEventExt;
-use xgpui_luma::controls::{
+use gpui_luma::controls::button::ButtonEventExt;
+use gpui_luma::controls::{
     checkbox::{Checkbox},
     button::{Button},
     selector::{Selector, SelectorEvent, SelectorItem},
@@ -13,10 +13,10 @@ use xgpui_luma::controls::{
         ListBoxVirtualWindow, SelectionMode, SelectionPolicy,
     },
 };
-use xgpui_luma::{hstack, vstack};
-use xgpui_luma::infra::presenter::HasPresenter;
-use xgpui_luma_look_shadcn::{self as shadcn, LumaTypographyExt, ShadcnLook, ShadcnTextSize};
-use xgpui_luma_look_shadcn::prelude::*;
+use gpui_luma::{hstack, vstack};
+use gpui_luma::infra::presenter::HasPresenter;
+use gpui_luma_look_shadcn::{self as shadcn, LumaTypographyExt, ShadcnLook, ShadcnTextSize};
+use gpui_luma_look_shadcn::prelude::*;
 use super::{
     markup::listbox,
     presentation::{ExamplePresentation, SelectionMark},
@@ -333,8 +333,8 @@ impl Render for VariableHeightExample {
 
 #[cfg(all(test, feature = "test-support"))]
 mod tests {
-    use xgpui_luma::controls::checkbox::CheckboxEvent;
-    use xgpui_luma::controls::button::ButtonEvent;
+    use gpui_luma::controls::checkbox::CheckboxEvent;
+    use gpui_luma::controls::button::ButtonEvent;
     use gpui::{TestAppContext, VisualTestContext};
     use super::*;
 

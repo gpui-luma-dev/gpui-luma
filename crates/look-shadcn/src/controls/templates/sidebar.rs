@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use xgpui_luma::controls::sidebar::{SidebarPanelTemplate, SidebarTheme, StyledSidebar, ThemedSidebarPanelTemplate};
+use gpui_luma::controls::sidebar::{SidebarPanelTemplate, SidebarTheme, StyledSidebar, ThemedSidebarPanelTemplate};
 
 use super::floating_menu::floating_menu_theme;
 use crate::look::ShadcnLook;
@@ -16,9 +16,9 @@ impl ShadcnSidebarTheme {
     fn new(theme: ShadcnLook) -> Self {
         let size = theme.size();
         let style = theme.clone();
-        let binding = xgpui_luma::style::StyleBinding::new(
+        let binding = gpui_luma::style::StyleBinding::new(
             "sidebar",
-            xgpui_luma::style::ThemeSource::Live(Arc::new(move || style.style_theme())),
+            gpui_luma::style::ThemeSource::Live(Arc::new(move || style.style_theme())),
         );
         let binding = if size != crate::ShadcnSize::Md {
             binding.attr("size", size.key())
@@ -30,25 +30,25 @@ impl ShadcnSidebarTheme {
 }
 
 impl SidebarTheme for ShadcnSidebarTheme {
-    fn typography(&self) -> xgpui_luma::theme::LumaTypography {
+    fn typography(&self) -> gpui_luma::theme::LumaTypography {
         self.theme.mode_tokens().typography.clone()
     }
     fn section_font_features(&self) -> gpui::FontFeatures {
         self.theme.stylesheet().common.font_features.resolve("sidebar_section")
     }
 
-    fn geometry(&self) -> xgpui_luma::theme::stylesheet::SidebarGeometry {
-        xgpui_luma::theme::stylesheet::SidebarGeometry::from_binding(&self.theme.style_binding("sidebar"))
+    fn geometry(&self) -> gpui_luma::theme::stylesheet::SidebarGeometry {
+        gpui_luma::theme::stylesheet::SidebarGeometry::from_binding(&self.theme.style_binding("sidebar"))
     }
-    fn drag_style(&self) -> Arc<xgpui_luma::style::lss::Resolved> {
+    fn drag_style(&self) -> Arc<gpui_luma::style::lss::Resolved> {
         super::drag::drag_style(&self.theme)
     }
 
-    fn style(&self) -> xgpui_luma::style::StyleBinding {
+    fn style(&self) -> gpui_luma::style::StyleBinding {
         self.styled.binding()
     }
 
-    fn metrics(&self) -> xgpui_luma::theme::MetricTokens {
+    fn metrics(&self) -> gpui_luma::theme::MetricTokens {
         self.theme.mode_tokens().metrics_for(self.theme.size())
     }
 }

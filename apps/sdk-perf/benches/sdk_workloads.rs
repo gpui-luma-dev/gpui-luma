@@ -169,7 +169,7 @@ fn run(kind: SceneKind, look: LookKind, count: usize, cycles: usize, out: &mut d
 
 fn infrastructure(out: &mut dyn Write) -> anyhow::Result<()> {
     use std::hint::black_box;
-    use xgpui_luma::{
+    use gpui_luma::{
         theme::{MetricTokens, StandardBoxScale, ThemeTokens},
         motion::{MotionState, Transition},
     };

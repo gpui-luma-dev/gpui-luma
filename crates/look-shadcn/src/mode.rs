@@ -1,7 +1,7 @@
 use anyhow::Result;
 use std::{sync::Arc, collections::HashMap};
 
-use xgpui_luma::theme::{InteractionLayer, LumaTypography, MetricTokens, ThemeMode};
+use gpui_luma::theme::{InteractionLayer, LumaTypography, MetricTokens, ThemeMode};
 
 use crate::catalog::{CssTokenMap, metrics_from_theme, radii_from_catalog, typography_from_catalog};
 use crate::palette::ShadcnPalette;
@@ -31,7 +31,7 @@ pub struct ShadcnModeTokens {
 
 /// A lazily bound `.lss` theme. A clone starts empty, so a changed copy of the tokens binds afresh.
 #[derive(Default)]
-struct StyleThemeSlot(std::sync::OnceLock<xgpui_luma::style::lss::Theme>);
+struct StyleThemeSlot(std::sync::OnceLock<gpui_luma::style::lss::Theme>);
 
 impl Clone for StyleThemeSlot {
     fn clone(&self) -> Self {
@@ -68,10 +68,10 @@ impl ShadcnModeTokens {
                 shadow_previews.insert(token.to_string(), previews);
             }
         }
-        let data_positive = xgpui_luma::color::gpui_bridge::to_hsla(
+        let data_positive = gpui_luma::color::gpui_bridge::to_hsla(
             match theme_mode {
-                ThemeMode::Light => xgpui_luma::theme::LumaThemeMode::light(),
-                ThemeMode::Dark => xgpui_luma::theme::LumaThemeMode::dark(),
+                ThemeMode::Light => gpui_luma::theme::LumaThemeMode::light(),
+                ThemeMode::Dark => gpui_luma::theme::LumaThemeMode::dark(),
             }
             .palette
             .data
@@ -108,7 +108,7 @@ impl ShadcnModeTokens {
 
     /// This mode's catalog bound to the look's `.lss` stylesheet, for values read without the look
     /// (menus built from mode tokens).
-    pub fn style_theme(&self) -> xgpui_luma::style::lss::Theme {
+    pub fn style_theme(&self) -> gpui_luma::style::lss::Theme {
         self.style_theme.0.get_or_init(|| crate::style::theme_for_mode(self)).clone()
     }
 
@@ -121,7 +121,7 @@ impl ShadcnModeTokens {
 
     /// The common stylesheet SDK controls read (motion, icons and the other `[common]` families).
     /// It has no size-keyed values, so every Shadcn size shares it.
-    pub fn common(&self) -> &xgpui_luma::theme::stylesheet::CommonStylesheet {
+    pub fn common(&self) -> &gpui_luma::theme::stylesheet::CommonStylesheet {
         &self.stylesheet.common
     }
 
@@ -140,7 +140,7 @@ impl ShadcnModeTokens {
         &self,
         token: ShadcnToken,
         layer: InteractionLayer,
-    ) -> xgpui_luma::color::ColorValue {
+    ) -> gpui_luma::color::ColorValue {
         self.state_colors.source(token, layer)
     }
 
@@ -152,7 +152,7 @@ impl ShadcnModeTokens {
 
 #[cfg(test)]
 mod metric_tests {
-    use xgpui_luma::theme::{MetricTokens, ThemeMode};
+    use gpui_luma::theme::{MetricTokens, ThemeMode};
 
     use crate::{ShadcnLook, ShadcnSize};
 

@@ -28,7 +28,7 @@
 <section id="names"><h2>Names and descriptions</h2>
 <p>An SDK checkbox with a visible title uses it as the accessible name. A supporting line becomes its description. To show only the box, omit <code>.label()</code> and supply <code>.aria_label()</code>. The control ID stays internal.</p>
 <div class="codebox"><div class="codebar"><span>Two checkbox variants</span><button class="copy" aria-label="Copy Two checkbox variants">Copy</button></div><pre><code class="language-rust">use gpui::Context;
-use xgpui_luma::{controls::checkbox, prelude::Label};
+use gpui_luma::{controls::checkbox, prelude::Label};
 
 fn compact&lt;T: 'static&gt;(cx: &amp;mut Context&lt;T&gt;) -&gt; checkbox::Checkbox {
     checkbox::new("notify-compact")
@@ -48,7 +48,7 @@ fn expanded&lt;T: 'static&gt;(cx: &amp;mut Context&lt;T&gt;) -&gt; checkbox::Che
 
 <section id="options"><h2>Names, hints and values</h2>
 <p>The name answers “What am I changing?” The placeholder prompts a choice. The selected value answers “What did I choose?” All three can use different messages.</p>
-<div class="codebox"><div class="codebar"><span>Selector with a described option</span><button class="copy" aria-label="Copy Selector with a described option">Copy</button></div><pre><code class="language-rust">use xgpui_luma::controls::selector::{Selector, SelectorItem};
+<div class="codebox"><div class="codebar"><span>Selector with a described option</span><button class="copy" aria-label="Copy Selector with a described option">Copy</button></div><pre><code class="language-rust">use gpui_luma::controls::selector::{Selector, SelectorItem};
 
 fn quality&lt;T: 'static&gt;(cx: &amp;mut Context&lt;T&gt;) -&gt; gpui::Entity&lt;Selector&gt; {
     Selector::new("quality")

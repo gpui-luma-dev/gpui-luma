@@ -1,6 +1,6 @@
 use gpui::{BoxShadow, Hsla};
-use xgpui_luma::style::lss::{AttrValue, ControlId, PartId, StyleKey, Value, box_shadows};
-use xgpui_luma::theme::ThemeMode;
+use gpui_luma::style::lss::{AttrValue, ControlId, PartId, StyleKey, Value, box_shadows};
+use gpui_luma::theme::ThemeMode;
 
 use super::*;
 use crate::palette::{Accent, Gray};
@@ -64,7 +64,7 @@ fn resolve(
     look: &Look,
     attrs: &[(&str, &str)],
     states: &[&str],
-) -> std::sync::Arc<xgpui_luma::style::lss::Resolved> {
+) -> std::sync::Arc<gpui_luma::style::lss::Resolved> {
     let config = config();
     let key = attrs.iter().fold(StyleKey::new(ControlId::new(control)), |key, (attr, value)| {
         key.attr(config.attribute(attr).expect("attribute"), AttrValue::named(value))
@@ -73,15 +73,15 @@ fn resolve(
     look.style_theme().resolve(&key)
 }
 
-fn checkbox(look: &Look, attrs: &[(&str, &str)], states: &[&str]) -> std::sync::Arc<xgpui_luma::style::lss::Resolved> {
+fn checkbox(look: &Look, attrs: &[(&str, &str)], states: &[&str]) -> std::sync::Arc<gpui_luma::style::lss::Resolved> {
     resolve("checkbox", look, attrs, states)
 }
 
-fn radio(look: &Look, attrs: &[(&str, &str)], states: &[&str]) -> std::sync::Arc<xgpui_luma::style::lss::Resolved> {
+fn radio(look: &Look, attrs: &[(&str, &str)], states: &[&str]) -> std::sync::Arc<gpui_luma::style::lss::Resolved> {
     resolve("radio", look, attrs, states)
 }
 
-fn color(resolved: &xgpui_luma::style::lss::Resolved, part: &'static str, what: &str) -> Hsla {
+fn color(resolved: &gpui_luma::style::lss::Resolved, part: &'static str, what: &str) -> Hsla {
     let part = resolved.part(PartId::new(part));
     let color = match what {
         "background" => part.background(),
@@ -91,7 +91,7 @@ fn color(resolved: &xgpui_luma::style::lss::Resolved, part: &'static str, what: 
     color.map(Hsla::from).unwrap_or_else(|| panic!("{what} is unset"))
 }
 
-fn shadow(resolved: &xgpui_luma::style::lss::Resolved) -> Vec<BoxShadow> {
+fn shadow(resolved: &gpui_luma::style::lss::Resolved) -> Vec<BoxShadow> {
     resolved.part(PartId::new("indicator")).shadow().map(|s| box_shadows(&s)).unwrap_or_default()
 }
 
@@ -340,11 +340,11 @@ fn switch_sizes_and_radius() {
     assert!(number(&[("radius", "none")], "track_radius") <= 1.0, "nearly square");
 }
 
-fn switch(look: &Look, attrs: &[(&str, &str)], states: &[&str]) -> std::sync::Arc<xgpui_luma::style::lss::Resolved> {
+fn switch(look: &Look, attrs: &[(&str, &str)], states: &[&str]) -> std::sync::Arc<gpui_luma::style::lss::Resolved> {
     resolve("switch", look, attrs, states)
 }
 
-fn track_shadow(resolved: &xgpui_luma::style::lss::Resolved) -> Vec<BoxShadow> {
+fn track_shadow(resolved: &gpui_luma::style::lss::Resolved) -> Vec<BoxShadow> {
     resolved.part(PartId::new("track")).shadow().map(|s| box_shadows(&s)).unwrap_or_default()
 }
 
@@ -377,9 +377,9 @@ fn look_defines_the_visual_variants() {
 /// gray disabled colors); the stacked and item gaps are the SDK's (#287).
 #[test]
 fn radio_group_layout_comes_from_the_look_lss() {
-    use xgpui_luma::controls::radio_group::RadioGroupGeometry;
+    use gpui_luma::controls::radio_group::RadioGroupGeometry;
     let look = Look::built_in().fork();
-    let geometry = RadioGroupGeometry::from_binding(&xgpui_luma::style::StyleBinding::new(
+    let geometry = RadioGroupGeometry::from_binding(&gpui_luma::style::StyleBinding::new(
         "radio_group",
         crate::textfield::live_source(&look),
     ));
@@ -391,7 +391,7 @@ fn radio_group_layout_comes_from_the_look_lss() {
 /// Radix draws gray `:disabled` colors and does not fade, so they are never see-through (#413).
 #[test]
 fn disabled_controls_draw_colors_without_fading() {
-    use xgpui_luma::style::lss::props::OPACITY;
+    use gpui_luma::style::lss::props::OPACITY;
     let theme = Look::built_in().style_theme();
     for control in [
         "button",
@@ -436,6 +436,6 @@ fn disabled_controls_draw_colors_without_fading() {
 /// No Radix control, in any state, both fades and changes its fill when disabled (#413).
 #[test]
 fn no_disabled_part_fades_a_changed_fill() {
-    let problems = xgpui_luma::style::disabled_fade_problems(&Look::built_in().style_theme());
+    let problems = gpui_luma::style::disabled_fade_problems(&Look::built_in().style_theme());
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }

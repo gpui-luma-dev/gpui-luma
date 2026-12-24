@@ -5,18 +5,18 @@
 use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, Context, SharedString, Subscription, Window, div, prelude::*, px};
-use xgpui_luma::controls::control_group::ControlGroupItemState;
-use xgpui_luma::controls::radio_button::{StyledRadioButtonTemplate, default_radio_button_template};
-use xgpui_luma::controls::radio_group::{
+use gpui_luma::controls::control_group::ControlGroupItemState;
+use gpui_luma::controls::radio_button::{StyledRadioButtonTemplate, default_radio_button_template};
+use gpui_luma::controls::radio_group::{
     self, RadioGroup, RadioGroupEvent, RadioGroupLayout, RadioGroupItem, RadioGroupTemplate,
     radio_group_buttons_template_with,
 };
-use xgpui_luma::prelude::Label;
+use gpui_luma::prelude::Label;
 use super::choice_labels::{messages::*};
 use super::group_surface::StillGroup;
 use crate::lab_controls::{Choice, labels};
-use xgpui_luma::style::lss::Theme;
-use xgpui_luma::style::{StyleBinding, ThemeSource};
+use gpui_luma::style::lss::Theme;
+use gpui_luma::style::{StyleBinding, ThemeSource};
 
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;

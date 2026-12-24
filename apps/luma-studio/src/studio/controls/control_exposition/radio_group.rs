@@ -1,16 +1,16 @@
 //! Radio group control exposition — gallery-aligned vertical, horizontal, indented, and card layouts.
 
-use xgpui_luma::controls::radio_group::RadioGroupEventExt;
+use gpui_luma::controls::radio_group::RadioGroupEventExt;
 use std::sync::Arc;
 
 use gpui::{AnyElement, Context, Div, Entity, Render, Window, div, prelude::*, px};
-use xgpui_luma::controls::control_group::ControlGroupItemElementTemplate;
-use xgpui_luma::controls::radio_group::{
+use gpui_luma::controls::control_group::ControlGroupItemElementTemplate;
+use gpui_luma::controls::radio_group::{
     self as sdk_radio_group, RadioGroup, RadioGroupEvent, RadioGroupItem, RadioGroupItemLike, SelectionMode,
 };
-use xgpui_luma_look_shadcn::prelude::*;
-use xgpui_luma_look_shadcn as shadcn;
-use xgpui_luma_look_shadcn::{ShadcnButtonStyle, ShadcnLook};
+use gpui_luma_look_shadcn::prelude::*;
+use gpui_luma_look_shadcn as shadcn;
+use gpui_luma_look_shadcn::{ShadcnButtonStyle, ShadcnLook};
 
 use crate::studio::controls::catalog::{ControlDocEntry, catalog_entry};
 use super::event_stream::ControlEventStream;
@@ -437,7 +437,7 @@ fn delivery_window_items() -> [DeliveryWindowItem; DELIVERY_OPTION_COUNT] {
 fn delivery_window_card(
     item: &DeliveryWindowItem,
     selected: bool,
-    state: xgpui_luma::infra::state::CompositeItemState,
+    state: gpui_luma::infra::state::CompositeItemState,
     theme: &DeliveryWindowTheme,
 ) -> Div {
     let day = &item.day;
@@ -485,7 +485,7 @@ fn delivery_window_card(
         );
 
     let card = card.child(
-        xgpui_luma::infra::focus_adorner::FocusAdorner::new(xgpui_luma::theme::FocusMetricTokens {
+        gpui_luma::infra::focus_adorner::FocusAdorner::new(gpui_luma::theme::FocusMetricTokens {
             gap: 0.0,
             width: DELIVERY_FOCUS_BORDER_WIDTH,
             offset: 0.0,
@@ -584,11 +584,11 @@ fn format_radio_group_event(source: &str, event: &RadioGroupEvent) -> Option<Str
 fn delivery_window_focus_keeps_intrinsic_card_bounds() {
     let item = DeliveryWindowItem::new("long", "A long delivery window label", "May 15");
     let theme = DeliveryWindowTheme::resolve(&ShadcnLook::built_in());
-    xgpui_luma::infra::focus_adorner::testing::assert_stable_layout(move |state, selected, _, _| {
+    gpui_luma::infra::focus_adorner::testing::assert_stable_layout(move |state, selected, _, _| {
         delivery_window_card(
             &item,
             selected,
-            xgpui_luma::infra::state::CompositeItemState {
+            gpui_luma::infra::state::CompositeItemState {
                 active: state.focused,
                 disabled: state.disabled,
                 selected,

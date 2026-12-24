@@ -24,16 +24,16 @@ use gpui::{
     Window, div, prelude::*,
 };
 use lucide_svg_static::Icon as LucideIcon;
-use xgpui_luma::color::ColorValue;
-use xgpui_luma::controls::button::{Button, ButtonEvent};
-use xgpui_luma::controls::listbox::{
+use gpui_luma::color::ColorValue;
+use gpui_luma::controls::button::{Button, ButtonEvent};
+use gpui_luma::controls::listbox::{
     ListBoxBuilder, ListBoxControl, ListBoxDragDrop, ListBoxDragLook, ListBoxDropProposal, ListBoxEvent, ListBoxFlow,
     ListBoxInput, ListBoxItemState, ListBoxMotion, ListBoxRenderModel, ListBoxRowRenderModel, ListBoxSnapshot,
     ListBoxState, ListBoxTemplate, SelectionMode, SelectionPolicy,
 };
-use xgpui_luma::controls::tooltip::Tooltip;
-use xgpui_luma::infra::attachments::TooltipEntityExt;
-use xgpui_luma_l10n::{L10nExt, Message};
+use gpui_luma::controls::tooltip::Tooltip;
+use gpui_luma::infra::attachments::TooltipEntityExt;
+use gpui_luma_l10n::{L10nExt, Message};
 
 use crate::color_stop::{
     ColorStop, ColorStopBuilder, ColorStopEvent, ColorStopTemplate, DEFAULT_LINE_HEIGHT, default_color_stop_template,
@@ -230,7 +230,7 @@ impl ColorStopList {
         )
         // The viewport always fits every row (`viewport_height`), so the list never scrolls
         // itself; wheel input goes to whatever scrolls around it, such as a settings panel.
-        .wheel_scroll_policy(xgpui_luma::interaction::WheelScrollPolicy::PassThrough);
+        .wheel_scroll_policy(gpui_luma::interaction::WheelScrollPolicy::PassThrough);
         // Every row is built (the SDK default, eager): stop lists are short and
         // the viewport always fits them. Measured virtualization re-anchors its
         // scroll offset when an open editor collapses, which could leave every
@@ -688,7 +688,7 @@ mod tests {
         builder: ColorStopListBuilder,
     ) -> (Entity<ColorStopList>, Rc<RefCell<Vec<ColorStopListEvent>>>) {
         app.update(|cx| {
-            xgpui_luma::init(cx).expect("initialize SDK");
+            gpui_luma::init(cx).expect("initialize SDK");
             let list = builder.spawn(cx);
             let events = Rc::new(RefCell::new(Vec::new()));
             let sink = events.clone();
@@ -824,8 +824,8 @@ mod tests {
     fn expanded_row_reports_its_height_to_size_the_viewport() {
         let mut app = TestAppContext::single();
         app.update(|cx| {
-            xgpui_luma::init(cx).expect("initialize SDK");
-            xgpui_luma::key_handling::bind_default_control_keys(cx);
+            gpui_luma::init(cx).expect("initialize SDK");
+            gpui_luma::key_handling::bind_default_control_keys(cx);
         });
         let (list, cx) = app.add_window_view(|_, cx| {
             ColorStopList::new(
@@ -851,7 +851,7 @@ mod tests {
     #[test]
     fn rows_stay_visible_after_a_held_editor_closes() {
         let mut app = TestAppContext::single();
-        app.update(|cx| xgpui_luma::init(cx).expect("initialize SDK"));
+        app.update(|cx| gpui_luma::init(cx).expect("initialize SDK"));
         let (list, cx) = app.add_window_view(|_, cx| {
             ColorStopList::new(
                 ColorStopListBuilder::new("test-collapse").positioned_stops([

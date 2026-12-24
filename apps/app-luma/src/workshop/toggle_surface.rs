@@ -5,14 +5,14 @@
 use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, Context, SharedString, Subscription, Window, prelude::*};
-use xgpui_luma::controls::button::{ButtonRenderModel, ButtonTemplate, StyledButtonTemplate};
-use xgpui_luma::controls::button_family::ButtonFamilyRole;
-use xgpui_luma::controls::toggle::{self, ToggleData, ToggleEvent, default_toggle_template};
-use xgpui_luma::prelude::Label;
+use gpui_luma::controls::button::{ButtonRenderModel, ButtonTemplate, StyledButtonTemplate};
+use gpui_luma::controls::button_family::ButtonFamilyRole;
+use gpui_luma::controls::toggle::{self, ToggleData, ToggleEvent, default_toggle_template};
+use gpui_luma::prelude::Label;
 use std::{cell::Cell, rc::Rc};
 use super::choice_labels::{messages::*};
 use crate::lab_controls::{Choice, labels};
-use xgpui_luma::style::lss::Theme;
+use gpui_luma::style::lss::Theme;
 
 use super::pinned_template::{Pin, PinnedTemplate};
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
@@ -163,8 +163,8 @@ mod tests {
 
     fn open(app: &mut TestAppContext) -> (Entity<SurfacePage>, &mut VisualTestContext) {
         app.update(|cx| {
-            xgpui_luma::init(cx).unwrap();
-            xgpui_luma::key_handling::bind_default_control_keys(cx);
+            gpui_luma::init(cx).unwrap();
+            gpui_luma::key_handling::bind_default_control_keys(cx);
         });
         let (workshop, cx) = app.add_window_view(|window, cx| {
             window.activate_window();

@@ -7,8 +7,8 @@ use gpui::{
     prelude::*, Context, Entity, FocusHandle, Focusable, ScrollHandle, Render, Window, div, px, point, TestAppContext,
     VisualTestContext, Keystroke, KeyDownEvent, KeyUpEvent, Subscription, MouseMoveEvent, ScrollEvent, ScrollDelta,
 };
-use xgpui_luma::focus::LumaFocusScopeExt;
-use xgpui_luma::interaction::PointerFocusPolicy;
+use gpui_luma::focus::LumaFocusScopeExt;
+use gpui_luma::interaction::PointerFocusPolicy;
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 struct Page {
@@ -19,7 +19,7 @@ struct Page {
     scroll: ScrollHandle,
     ancestor_keys: usize,
     block_bubble_pointer: bool,
-    hue: Option<Entity<xgpui_luma::controls::slider::SliderControl>>,
+    hue: Option<Entity<gpui_luma::controls::slider::SliderControl>>,
     bubbled_moves: usize,
 }
 impl Render for Page {
@@ -65,7 +65,7 @@ fn setup(
 ) -> (Entity<Page>, &mut VisualTestContext, Entity<ColorFieldState>) {
     let (page, cx) = app.add_window_view(|window, cx| {
         window.activate_window();
-        xgpui_luma::focus::bind_default_focus_keys(cx);
+        gpui_luma::focus::bind_default_focus_keys(cx);
         let before = cx.focus_handle().tab_stop(true);
         before.focus(window, cx);
         Page {
@@ -435,9 +435,9 @@ fn field_drag_over_hue_slider_owns_moves_and_release() {
 /// with), the rectangle's radius by its `shape`, pinned states in place of live ones, and focus as events.
 #[test]
 fn field_style_follows_its_binding_shape_pinned_states_and_focus() {
-    use xgpui_luma::style::lss::{Overrides, PartId, Prop};
-    use xgpui_luma::style::{PartRead, StyleBinding};
-    use xgpui_luma::theme::InteractionState;
+    use gpui_luma::style::lss::{Overrides, PartId, Prop};
+    use gpui_luma::style::{PartRead, StyleBinding};
+    use gpui_luma::theme::InteractionState;
 
     let mut app = TestAppContext::single();
     let (_, cx, field) = setup(&mut app, ColorFieldState::saturation_value_rect("field", initial(), 22.0).vector());
@@ -462,7 +462,7 @@ fn field_style_follows_its_binding_shape_pinned_states_and_focus() {
             Some(0.0),
             "a rectangle has square corners by default"
         );
-        let width = |style: &xgpui_luma::style::lss::Resolved| style.part(PartId::new("thumb")).number("border_width");
+        let width = |style: &gpui_luma::style::lss::Resolved| style.part(PartId::new("thumb")).number("border_width");
         let hovered = field.resolve_style(InteractionState { hovered: true, ..Default::default() });
         assert!(width(&hovered) > width(&rest), "hover thickens the thumb's ring");
     });

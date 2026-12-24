@@ -3,10 +3,10 @@
 use std::cell::Cell;
 
 use gpui::{AnyElement, App, Context, Entity, EventEmitter, SharedString, Subscription, Window, div, prelude::*};
-use xgpui_luma::controls::button::{ButtonRenderModel, ButtonTemplate};
-use xgpui_luma::controls::button_family::ButtonFamilyRole;
-use xgpui_luma::prelude::Label;
-use xgpui_luma_l10n::{self as l10n, L10nExt, Localizer};
+use gpui_luma::controls::button::{ButtonRenderModel, ButtonTemplate};
+use gpui_luma::controls::button_family::ButtonFamilyRole;
+use gpui_luma::prelude::Label;
+use gpui_luma_l10n::{self as l10n, L10nExt, Localizer};
 
 use super::surface_control::{OnSurfaceEvent, SurfaceEvent};
 use super::surface_page::ControlSide;
@@ -26,7 +26,7 @@ const DEFAULT_CONTENT: usize = 2;
 
 pub(super) fn position_picker(
     id: impl Into<gpui::SharedString>,
-    label: impl Into<xgpui_luma::prelude::UiText>,
+    label: impl Into<gpui_luma::prelude::UiText>,
     look: &Look,
     cx: &mut Context<ControlSide>,
     apply: impl Fn(&mut ControlSide, &str, &mut Context<ControlSide>) + 'static,

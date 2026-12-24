@@ -7,12 +7,12 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use gpui::{AnyElement, App, Context, div, prelude::*, px};
-use xgpui_luma::controls::slider::Slider;
-use xgpui_luma::style::lss::{Overrides, PartId, Prop};
+use gpui_luma::controls::slider::Slider;
+use gpui_luma::style::lss::{Overrides, PartId, Prop};
 
 use super::pane_type::MONO;
 use crate::language::{self, messages::msg_wsc_length_px};
-use xgpui_luma_l10n::{L10nExt, Message};
+use gpui_luma_l10n::{L10nExt, Message};
 use super::surface_page::ControlSide;
 use crate::theme::Look;
 
@@ -157,7 +157,7 @@ impl LengthOverrides {
                 let (values, changed, all) = (values.clone(), changed.clone(), all.clone());
                 // The SDK builder, so the slider can carry a name.
                 let look = look.clone();
-                xgpui_luma::controls::slider::new(format!("{id_prefix}-{}", option.id))
+                gpui_luma::controls::slider::new(format!("{id_prefix}-{}", option.id))
                     .template(look.slider_template())
                     .motion_defaults(look.motion_defaults().slider)
                     .aria_label(language::text(option.label))

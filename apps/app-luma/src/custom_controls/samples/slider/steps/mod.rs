@@ -8,7 +8,7 @@ use crate::theme::Look;
 use crate::theme::ScaleFamily;
 
 use crate::language::{self, messages::*};
-use xgpui_luma_l10n::L10nExt;
+use gpui_luma_l10n::L10nExt;
 use crate::custom_controls::kit::type_scale::*;
 use crate::custom_controls::kit::{Body, CardSize, Gallery, Rung, Sample};
 use crate::theme::ColorVizLookExt;
@@ -21,7 +21,7 @@ const SIZES: [&str; 5] = ["XS", "S", "M", "L", "XL"];
 fn body(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Body {
     let chrome = look.chrome();
     let accent = look.resolve_step(ScaleFamily::Color, 9).hsla();
-    let slider = xgpui_luma::controls::slider::new("custom-controls-steps")
+    let slider = gpui_luma::controls::slider::new("custom-controls-steps")
         .template(look.slider_template())
         .template(template::StepsTemplate::new(template::StepsTemplate {
             track: chrome.border,

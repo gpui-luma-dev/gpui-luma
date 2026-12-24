@@ -2,7 +2,7 @@
 mod button;
 use std::sync::Arc;
 use gpui::{Context, Entity, Hsla, Render, Window, div, prelude::*, px};
-use xgpui_luma::controls::{
+use gpui_luma::controls::{
     button::{Button, HasPresenter},
     slider::{self, SliderEvent},
     textfield::{self, TextFieldEvent},
@@ -14,7 +14,7 @@ use super::{
     sample_layout::{card, page},
 };
 use crate::language::{self, Named, messages::*};
-use xgpui_luma_l10n::{L10nExt, Message};
+use gpui_luma_l10n::{L10nExt, Message};
 use button::{
     ShadowButtonControls, prototype_shadow_button_template, resolved_shadow_color, default_shadow_color_placeholder,
     format_css_box_shadow, format_rgb_triplet,
@@ -238,7 +238,7 @@ impl Render for ShadowButtonSample {
                         .child(
                             div()
                                 .debug_selector(|| "workshop-shadow-stage".into())
-                                .bg(xgpui_luma::theme::ThemeTokens::default().palette.surface.panel.background)
+                                .bg(gpui_luma::theme::ThemeTokens::default().palette.surface.panel.background)
                                 .border_1()
                                 .border_color(if self.show_bounds {
                                     chrome.border
@@ -320,8 +320,8 @@ mod tests {
     fn copied_prototype_uses_native_input_retains_tuning_and_resets() {
         let mut app = TestAppContext::single();
         app.update(|cx| {
-            xgpui_luma::init(cx).unwrap();
-            xgpui_luma::key_handling::bind_default_control_keys(cx);
+            gpui_luma::init(cx).unwrap();
+            gpui_luma::key_handling::bind_default_control_keys(cx);
         });
         let (workshop, cx) = app.add_window_view(|window, cx| {
             window.activate_window();
@@ -370,7 +370,7 @@ mod tests {
         });
         workshop.update(cx, |v, cx| {
             v.select("button", cx);
-            v.sync_theme(xgpui_luma::theme::ThemeMode::Light, cx);
+            v.sync_theme(gpui_luma::theme::ThemeMode::Light, cx);
             v.select("shadow-button", cx);
         });
         cx.run_until_parked();

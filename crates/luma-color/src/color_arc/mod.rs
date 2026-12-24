@@ -20,4 +20,4 @@ pub use template::{
 };
 pub use track_context::{ColorArcTrackContext, arc_angle_range, turn_to_angle};
 pub use types::ColorArcDelegate;
-pub use xgpui_luma::controls::slider::{SliderControl, SliderEvent};
+pub use gpui_luma::controls::slider::{SliderControl, SliderEvent};

@@ -9,7 +9,7 @@ use gpui::Hsla;
 
 pub use parse::{CssMode, CssTokenCatalog, parse_css_catalog};
 
-use xgpui_luma::color::{ColorValue, gpui_bridge};
+use gpui_luma::color::{ColorValue, gpui_bridge};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CssTokenMap {
@@ -75,8 +75,8 @@ impl CssTokenCatalog {
     /// as the CSS cascade gives an element with that class.
     pub fn mode_map(&self, mode: &CssMode) -> CssTokenMap {
         let base = match mode.base {
-            xgpui_luma::theme::ThemeMode::Light => &self.light,
-            xgpui_luma::theme::ThemeMode::Dark => &self.dark,
+            gpui_luma::theme::ThemeMode::Light => &self.light,
+            gpui_luma::theme::ThemeMode::Dark => &self.dark,
         };
         let mut tokens = base.clone();
         tokens.extend(mode.tokens.clone());

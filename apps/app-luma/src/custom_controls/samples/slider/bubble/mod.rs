@@ -3,11 +3,11 @@
 use std::sync::Arc;
 
 use gpui::{prelude::*, *};
-use xgpui_luma::prelude::UiText;
+use gpui_luma::prelude::UiText;
 use crate::theme::Look;
 
 use crate::language::{self, messages::*};
-use xgpui_luma_l10n::L10nExt;
+use gpui_luma_l10n::L10nExt;
 use crate::custom_controls::kit::type_scale::*;
 use crate::custom_controls::kit::{Body, CardSize, Gallery, Rung, Sample};
 use crate::theme::ColorVizLookExt;
@@ -17,7 +17,7 @@ use crate::theme::ColorVizLookExt;
 fn body(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Body {
     let bubble_look = look.clone();
     // The SDK builder, with the look-following template, so the slider can carry an accessible name.
-    let slider = xgpui_luma::controls::slider::new("custom-controls-bubble")
+    let slider = gpui_luma::controls::slider::new("custom-controls-bubble")
         .template(look.slider_template())
         .motion_defaults(look.motion_defaults().slider)
         .aria_label(language::text(msg_cc_brightness))

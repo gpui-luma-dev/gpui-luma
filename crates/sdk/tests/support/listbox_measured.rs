@@ -1,9 +1,9 @@
 // Content determines row height; the scroll adapter only measures its result.
 use std::{cell::RefCell, rc::Rc};
 use gpui::{Bounds, Pixels, ScrollDelta, ScrollEvent, TestAppContext, TouchPhase, VisualTestContext, point};
-use xgpui_luma::controls::listbox::{ListBoxSnapshot, SelectionMode};
+use gpui_luma::controls::listbox::{ListBoxSnapshot, SelectionMode};
 use gpui::{App, Context, Div, Render, Stateful, Window, div, prelude::*, px};
-use xgpui_luma::controls::listbox::{
+use gpui_luma::controls::listbox::{
     ListBoxControl, ListBoxFlow, ListBoxInput, ListBoxItemRenderModel, ListBoxState, ListBoxVirtualization,
 };
 

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use xgpui_luma::controls::tabs::{StyledTabs, TabsTemplate, TabsTheme, ThemedTabsTemplate};
+use gpui_luma::controls::tabs::{StyledTabs, TabsTemplate, TabsTheme, ThemedTabsTemplate};
 
 use crate::look::ShadcnLook;
 
@@ -11,11 +11,11 @@ struct ShadcnTabsTheme {
 }
 
 impl TabsTheme for ShadcnTabsTheme {
-    fn drag_style(&self) -> Arc<xgpui_luma::style::lss::Resolved> {
+    fn drag_style(&self) -> Arc<gpui_luma::style::lss::Resolved> {
         super::drag::drag_style(&self.theme)
     }
 
-    fn style(&self) -> xgpui_luma::style::StyleBinding {
+    fn style(&self) -> gpui_luma::style::StyleBinding {
         self.styled.binding()
     }
 
@@ -31,9 +31,9 @@ pub fn tabs_template(theme: ShadcnLook) -> Arc<dyn TabsTemplate> {
 pub fn tabs_theme(theme: ShadcnLook) -> Arc<dyn TabsTheme> {
     let size = theme.size();
     let style = theme.clone();
-    let binding = xgpui_luma::style::StyleBinding::new(
+    let binding = gpui_luma::style::StyleBinding::new(
         "tabs",
-        xgpui_luma::style::ThemeSource::Live(Arc::new(move || style.style_theme())),
+        gpui_luma::style::ThemeSource::Live(Arc::new(move || style.style_theme())),
     );
     let binding = if size != crate::ShadcnSize::Md {
         binding.attr("size", size.key())
@@ -46,8 +46,8 @@ pub fn tabs_theme(theme: ShadcnLook) -> Arc<dyn TabsTheme> {
 #[cfg(test)]
 mod drag_tests {
     use super::*;
-    use xgpui_luma::style::PartRead;
-    use xgpui_luma::theme::ThemeMode;
+    use gpui_luma::style::PartRead;
+    use gpui_luma::theme::ThemeMode;
     #[test]
     fn navigation_drag_surfaces_follow_table_tokens_in_both_modes() {
         let look = crate::test_support::fallback_look();

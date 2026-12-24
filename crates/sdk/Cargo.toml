@@ -1,13 +1,13 @@
 [package]
-name = "xgpui-luma"
+name = "gpui-luma"
 version.workspace = true
 edition = "2024"
 license = "Apache-2.0"
 publish = ["crates-io"]
-description = "XGPUI-Luma foundation: controls, layouts, themes, and shared look contracts"
+description = "GPUI-Luma foundation: controls, layouts, themes, and shared look contracts"
 repository.workspace = true
 homepage.workspace = true
-keywords = ["xgpui", "gpui", "ui", "widgets", "desktop"]
+keywords = ["gpui", "ui", "widgets", "desktop"]
 categories = ["gui"]
 
 [features]

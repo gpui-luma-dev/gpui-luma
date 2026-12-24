@@ -97,13 +97,13 @@ mod tests {
     fn custom_and_look_pages_render_in_every_language() {
         let mut app = TestAppContext::single();
         app.update(|cx| {
-            xgpui_luma::init(cx).unwrap();
+            gpui_luma::init(cx).unwrap();
             crate::language::install_messages(cx).unwrap();
         });
         let (pages, cx) = app.add_window_view(|_, cx| page(crate::theme::default_look(), cx));
         for tag in ["en", "ar"] {
             cx.update(|_, cx| {
-                xgpui_luma_l10n::set_locale(tag.parse().unwrap(), cx);
+                gpui_luma_l10n::set_locale(tag.parse().unwrap(), cx);
             });
             for index in 0..(PAGES.len() + LOOK_PAGES.len()) {
                 pages.update(cx, |pages, cx| pages.select(index, cx));
@@ -123,7 +123,7 @@ mod tests {
         ];
         let mut app = TestAppContext::single();
         app.update(|cx| {
-            xgpui_luma::init(cx).unwrap();
+            gpui_luma::init(cx).unwrap();
             crate::language::install_messages(cx).unwrap();
         });
         let (pages, cx) = app.add_window_view(|_, cx| page(crate::theme::default_look(), cx));
@@ -131,7 +131,7 @@ mod tests {
         cx.simulate_resize(gpui::size(px(1400.), px(1200.)));
         for tag in ["en", "ar"] {
             cx.update(|window, cx| {
-                xgpui_luma_l10n::set_locale(tag.parse().unwrap(), cx);
+                gpui_luma_l10n::set_locale(tag.parse().unwrap(), cx);
                 window.refresh();
             });
             cx.run_until_parked();

@@ -25,12 +25,12 @@
     atomic::{AtomicUsize, Ordering},
 };
 use gpui::Context;
-use xgpui_luma::controls::tooltip::{Tooltip};
-use xgpui_luma::infra::{attachments::TooltipEntityExt, presenter::HasPresenter};
-use xgpui_luma_look_radix as radix;
+use gpui_luma::controls::tooltip::{Tooltip};
+use gpui_luma::infra::{attachments::TooltipEntityExt, presenter::HasPresenter};
+use gpui_luma_look_radix as radix;
 
 struct Example {
-    button: gpui::Entity&lt;xgpui_luma::controls::button::Button&gt;,
+    button: gpui::Entity&lt;gpui_luma::controls::button::Button&gt;,
     help_shown: Arc&lt;AtomicUsize&gt;,
 }
 
@@ -50,7 +50,7 @@ impl Example {
 <p><code>open</code> is <code>true</code> when the tooltip appears and <code>false</code> when that presentation ends. Register <code>.on_open_changed()</code> for the flag or <code>.on_event()</code> for the full <code>TooltipEvent</code>. Registrations append.</p>
 <p>Tooltip callbacks require <code>Send + Sync</code> and receive no GPUI context. Dispatch UI work through the application’s update mechanism. Button activation remains a separate <code>ButtonEvent</code> subscription.</p>
 <div class="event-table"><table><thead><tr><th scope="col">Event / payload</th><th scope="col">Callback</th></tr></thead><tbody><tr><td><code>OpenChanged { open: bool }</code></td><td><code>.on_open_changed(|open| { … })</code></td></tr></tbody></table></div>
-<p class="small"><code>TooltipEvent</code> · <a class="source-link" href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/sdk/src/controls/overlay/tooltip/model.rs">Event definitions</a>. Match the events you need; allow for other variants.</p></section>
+<p class="small"><code>TooltipEvent</code> · <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/sdk/src/controls/overlay/tooltip/model.rs">Event definitions</a>. Match the events you need; allow for other variants.</p></section>
 <section id="language"><h2>Help in the current language</h2>
 <p>An attached tooltip contributes help to the <a href="accessibility.html#names">target’s description</a>. Buttons keep their label description alongside distinct help. Use <code>tooltip.shortcut_position</code> for a fixed side or a direction map. In app-luma, hover or focus Copy style in Test mode to exercise the attached tooltip.</p>
 </section>
@@ -59,10 +59,10 @@ impl Example {
 <div class="event-table"><table>
 <thead><tr><th>Style</th><th>Parts</th><th>Files</th></tr></thead>
 <tbody>
-<tr><td><code>tooltip</code></td><td><code>root</code></td><td><a href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/sdk/src/controls/overlay/tooltip/tooltip.lss">SDK</a> · <a href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/look-shadcn/src/style/tooltip.lss">Shadcn</a> · <a href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/look-radix/src/style/tooltip.lss">Radix</a></td></tr>
+<tr><td><code>tooltip</code></td><td><code>root</code></td><td><a href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/sdk/src/controls/overlay/tooltip/tooltip.lss">SDK</a> · <a href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/look-shadcn/src/style/tooltip.lss">Shadcn</a> · <a href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/look-radix/src/style/tooltip.lss">Radix</a></td></tr>
 </tbody></table></div>
 </section>
-<section id="source"><h2>Source</h2><p><a class="source-link" href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/sdk/src/controls/overlay/tooltip/mod.rs">SDK module</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/look-radix/src/tooltip.rs">Radix adapter</a></p></section><footer data-site-footer></footer></main>
+<section id="source"><h2>Source</h2><p><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/sdk/src/controls/overlay/tooltip/mod.rs">SDK module</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/look-radix/src/tooltip.rs">Radix adapter</a></p></section><footer data-site-footer></footer></main>
 <nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#events">Events</a><a href="#preview">Try it</a><a href="#use">Basic use</a><a href="#sdk">SDK behavior</a><a href="#language">Help in the current language</a><a href="#style-files">Style files</a><a href="#source">Source</a></nav>
 </div>
 </body>

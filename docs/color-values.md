@@ -1,6 +1,6 @@
 # SDK color values and GPUI previews
 
-`xgpui_luma::color::ColorValue` retains a tagged source color: encoded sRGB,
+`gpui_luma::color::ColorValue` retains a tagged source color: encoded sRGB,
 linear sRGB, encoded Display P3, or Oklch. Each variant holds plain `[f32; 4]`
 components with alpha last. All color math comes from `xgpui-color`; public
 conversions take and return its types (`RgbSpace`, `GamutMapping`, `EncodedRgb`,
@@ -36,7 +36,7 @@ independently of UI tokens.
 
 ```rust
 use xgpui_color::GamutMapping;
-use xgpui_luma::color::{ColorValue, gpui_bridge};
+use gpui_luma::color::{ColorValue, gpui_bridge};
 
 let source = ColorValue::display_p3(1.0, 0.0, 0.0, 0.5);
 let preview = gpui_bridge::to_rgba(source, GamutMapping::CssLocalMinde)?;
@@ -150,8 +150,8 @@ the bridge cache to avoid repeated mapping of identical colors. Built-in light
 and dark palette snapshots are shared and need no per-frame gamut mapping.
 
 ```rust
-use xgpui_luma::color::{ColorValue, GamutMapping};
-use xgpui_luma::theme::{LumaThemeMode, ThemeTokens};
+use gpui_luma::color::{ColorValue, GamutMapping};
+use gpui_luma::theme::{LumaThemeMode, ThemeTokens};
 
 let mut source = LumaThemeMode::light();
 source.palette.state.selected.background = ColorValue::display_p3(1.0, 0.0, 0.0, 1.0);

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use xgpui_luma::controls::accordion::{AccordionTemplate, AccordionTheme, StyledAccordion, ThemedAccordionTemplate};
-use xgpui_luma::theme::{InteractionState};
+use gpui_luma::controls::accordion::{AccordionTemplate, AccordionTheme, StyledAccordion, ThemedAccordionTemplate};
+use gpui_luma::theme::{InteractionState};
 
 use crate::look::ShadcnLook;
 
@@ -13,35 +13,35 @@ struct ShadcnAccordionTheme {
 }
 
 impl AccordionTheme for ShadcnAccordionTheme {
-    fn drag_handle_icon(&self) -> xgpui_luma::infra::icon::IconSource {
+    fn drag_handle_icon(&self) -> gpui_luma::infra::icon::IconSource {
         self.theme
             .mode_tokens()
             .stylesheet()
             .common
             .icons
-            .resolve(xgpui_luma::theme::stylesheet::IconRole::DragHandle)
+            .resolve(gpui_luma::theme::stylesheet::IconRole::DragHandle)
     }
-    fn drag_tooltip_theme(&self) -> Arc<dyn xgpui_luma::controls::tooltip::TooltipTheme> {
+    fn drag_tooltip_theme(&self) -> Arc<dyn gpui_luma::controls::tooltip::TooltipTheme> {
         crate::tooltip_theme(&self.theme)
     }
 
-    fn drag_style(&self) -> Arc<xgpui_luma::style::lss::Resolved> {
+    fn drag_style(&self) -> Arc<gpui_luma::style::lss::Resolved> {
         super::drag::drag_style(&self.theme)
     }
 
-    fn resolve_trigger(&self, state: InteractionState) -> xgpui_luma::controls::accordion::AccordionPalette {
+    fn resolve_trigger(&self, state: InteractionState) -> gpui_luma::controls::accordion::AccordionPalette {
         self.styled.trigger(state)
     }
 
-    fn resolve_content(&self, _expanded: bool) -> xgpui_luma::controls::accordion::AccordionContentPalette {
+    fn resolve_content(&self, _expanded: bool) -> gpui_luma::controls::accordion::AccordionContentPalette {
         self.styled.content()
     }
 
-    fn resolve_scale(&self, scale_factor: f32) -> xgpui_luma::controls::accordion::AccordionScale {
+    fn resolve_scale(&self, scale_factor: f32) -> gpui_luma::controls::accordion::AccordionScale {
         self.styled.scale(scale_factor)
     }
 
-    fn metrics(&self) -> xgpui_luma::theme::MetricTokens {
+    fn metrics(&self) -> gpui_luma::theme::MetricTokens {
         self.theme.mode_tokens().metrics_for(self.theme.size())
     }
 }
@@ -53,9 +53,9 @@ pub fn accordion_template(theme: ShadcnLook) -> Arc<dyn AccordionTemplate> {
 pub fn accordion_theme(theme: ShadcnLook) -> Arc<dyn AccordionTheme> {
     let size = theme.size();
     let style = theme.clone();
-    let binding = xgpui_luma::style::StyleBinding::new(
+    let binding = gpui_luma::style::StyleBinding::new(
         "accordion",
-        xgpui_luma::style::ThemeSource::Live(Arc::new(move || style.style_theme())),
+        gpui_luma::style::ThemeSource::Live(Arc::new(move || style.style_theme())),
     );
     let binding = if size != crate::ShadcnSize::Md {
         binding.attr("size", size.key())
@@ -68,10 +68,10 @@ pub fn accordion_theme(theme: ShadcnLook) -> Arc<dyn AccordionTheme> {
 #[cfg(test)]
 mod drag_tests {
     use super::*;
-    use xgpui_luma::style::PartRead;
+    use gpui_luma::style::PartRead;
     #[test]
     fn drag_palette_follows_live_look_in_both_modes() {
-        use xgpui_luma::theme::ThemeMode;
+        use gpui_luma::theme::ThemeMode;
         let look = ShadcnLook::built_in();
         let theme = accordion_theme(look.clone());
         for mode in [ThemeMode::Light, ThemeMode::Dark] {

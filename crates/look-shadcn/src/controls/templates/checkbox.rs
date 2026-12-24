@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use xgpui_luma::controls::button::ButtonTemplate;
-use xgpui_luma::controls::checkbox::{CheckboxData, StyledCheckboxTemplate};
+use gpui_luma::controls::button::ButtonTemplate;
+use gpui_luma::controls::checkbox::{CheckboxData, StyledCheckboxTemplate};
 
 use crate::controls::button::ShadcnButtonStyle;
 use crate::look::ShadcnLook;

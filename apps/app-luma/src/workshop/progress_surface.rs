@@ -7,18 +7,18 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, Context, Div, SharedString, Stateful, Subscription, Window, div, prelude::*, px};
-use xgpui_luma::controls::control_group::{ControlGroup, ControlGroupEvent, ControlGroupItem};
-use xgpui_luma::controls::progress::{
+use gpui_luma::controls::control_group::{ControlGroup, ControlGroupEvent, ControlGroupItem};
+use gpui_luma::controls::progress::{
     self, CircularProgressTemplate, LinearProgressTemplate, Progress, ProgressDirection, ProgressOrientation,
     ProgressRenderModel, ProgressTemplate, StyledProgressTheme,
 };
-use xgpui_luma::controls::slider::{self, Slider};
-use xgpui_luma::infra::value::ControlRange;
-use xgpui_luma::style::lss::{InlinePosition, Theme};
-use xgpui_luma_l10n::L10nExt;
+use gpui_luma::controls::slider::{self, Slider};
+use gpui_luma::infra::value::ControlRange;
+use gpui_luma::style::lss::{InlinePosition, Theme};
+use gpui_luma_l10n::L10nExt;
 use super::choice_labels::{messages::*, POSITIONS};
 use crate::lab_controls::{Choice, labels};
-use xgpui_luma::style::{StyleBinding, ThemeSource};
+use gpui_luma::style::{StyleBinding, ThemeSource};
 
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl};
 use super::surface_page::ControlSide;

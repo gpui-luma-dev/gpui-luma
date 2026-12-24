@@ -4,10 +4,10 @@
 mod tests {
     use gpui::Hsla;
     use std::sync::Arc;
-    use xgpui_luma::controls::selector::{SelectorTriggerStyle, SelectorVisualState, resolve_selector_trigger};
-    use xgpui_luma::style::PartRead;
-    use xgpui_luma::style::lss::Resolved;
-    use xgpui_luma::theme::{InteractionState, ThemeMode};
+    use gpui_luma::controls::selector::{SelectorTriggerStyle, SelectorVisualState, resolve_selector_trigger};
+    use gpui_luma::style::PartRead;
+    use gpui_luma::style::lss::Resolved;
+    use gpui_luma::theme::{InteractionState, ThemeMode};
 
     use crate::ShadcnLook;
 

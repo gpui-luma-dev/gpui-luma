@@ -6,15 +6,15 @@
 use std::{cell::Cell, rc::Rc, sync::Arc};
 use super::choice_labels::{messages::*, POSITIONS};
 use crate::lab_controls::{Choice, labels};
-use xgpui_luma::controls::trigger_button::{self, TriggerButton, TriggerData};
-use xgpui_luma::style::lss::ControlId;
+use gpui_luma::controls::trigger_button::{self, TriggerButton, TriggerData};
+use gpui_luma::style::lss::ControlId;
 
 use gpui::{AnyElement, AnyView, App, Context, Entity, SharedString, Subscription, Window, div, prelude::*};
 use lucide_svg_static::Icon as LucideIcon;
-use xgpui_luma::controls::button::{Button, ButtonEvent, ButtonRenderModel, ButtonTemplate, StyledButtonTemplate};
-use xgpui_luma::controls::button_family::ButtonFamilyRole;
-use xgpui_luma::prelude::Label;
-use xgpui_luma::style::lss::Theme;
+use gpui_luma::controls::button::{Button, ButtonEvent, ButtonRenderModel, ButtonTemplate, StyledButtonTemplate};
+use gpui_luma::controls::button_family::ButtonFamilyRole;
+use gpui_luma::prelude::Label;
+use gpui_luma::style::lss::Theme;
 
 use super::pinned_template::{Pin, PinnedTemplate};
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
@@ -277,8 +277,8 @@ mod tests {
 
     fn open<'a>(app: &'a mut TestAppContext, id: &'static str) -> (Entity<SurfacePage>, &'a mut VisualTestContext) {
         app.update(|cx| {
-            xgpui_luma::init(cx).unwrap();
-            xgpui_luma::key_handling::bind_default_control_keys(cx);
+            gpui_luma::init(cx).unwrap();
+            gpui_luma::key_handling::bind_default_control_keys(cx);
         });
         let (workshop, cx) = app.add_window_view(|window, cx| {
             window.activate_window();

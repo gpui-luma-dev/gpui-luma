@@ -1,12 +1,12 @@
-use xgpui_luma::controls::button::ButtonTemplate as _;
+use gpui_luma::controls::button::ButtonTemplate as _;
 use std::sync::Arc;
 
 use gpui::{AnyElement, App, Entity, IntoElement, SharedString, Window, div, prelude::*, px};
-use xgpui_luma::controls::button_family::ButtonFamilyRole;
-use xgpui_luma::controls::button::ButtonRenderModel;
-use xgpui_luma::controls::tabs::Tabs;
-use xgpui_luma::theme::InteractionState;
-use xgpui_luma_look_shadcn::{ShadcnButtonStyle, ShadcnLook, ShadcnShadow};
+use gpui_luma::controls::button_family::ButtonFamilyRole;
+use gpui_luma::controls::button::ButtonRenderModel;
+use gpui_luma::controls::tabs::Tabs;
+use gpui_luma::theme::InteractionState;
+use gpui_luma_look_shadcn::{ShadcnButtonStyle, ShadcnLook, ShadcnShadow};
 
 use crate::studio::style::shared::button_matrix::{
     BUTTON_STYLE_VARIANTS, BUTTON_TABLE_STATE_COLUMN_WIDTH, SIZE_PREVIEW_STYLE, render_button_size_radius_matrix,

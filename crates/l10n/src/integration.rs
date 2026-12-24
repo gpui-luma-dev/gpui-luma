@@ -8,13 +8,13 @@ pub fn install(localizer: Localizer, cx: &mut App) -> Result<(), Error> {
     cx.set_global(localizer);
     #[cfg(feature = "sdk")]
     {
-        use xgpui_luma::infra::{label::ReadingDirection, popup_placement::LayoutDirection as SdkDirection};
+        use gpui_luma::infra::{label::ReadingDirection, popup_placement::LayoutDirection as SdkDirection};
         cx.set_global(ReadingDirection(|cx| match cx.layout_direction() {
             LayoutDirection::Ltr => SdkDirection::LeftToRight,
             LayoutDirection::Rtl => SdkDirection::RightToLeft,
         }));
         #[cfg(feature = "format-numbers")]
-        cx.set_global(xgpui_luma::infra::label::IntegerFormatter(|value, cx| {
+        cx.set_global(gpui_luma::infra::label::IntegerFormatter(|value, cx| {
             cx.locale()?.fmt_number(&value.into()).ok().map(Into::into)
         }));
     }
@@ -75,7 +75,7 @@ impl L10nExt for App {
 }
 
 #[cfg(feature = "sdk")]
-impl From<Message<'_>> for xgpui_luma::prelude::UiText {
+impl From<Message<'_>> for gpui_luma::prelude::UiText {
     fn from(message: Message<'_>) -> Self {
         // Fluent arguments may borrow the caller's strings. A control outlives that call.
         let mut args = FluentArgs::new();

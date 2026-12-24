@@ -1,19 +1,19 @@
-use xgpui_luma::style::PartRead;
+use gpui_luma::style::PartRead;
 use std::sync::Arc;
 
 use gpui::{AnyElement, App, Entity, FontWeight, IntoElement, SharedString, Window, div, prelude::*, px};
-use xgpui_luma::controls::button_family::ButtonFamilyRole;
-use xgpui_luma_look_shadcn::ShadcnSize;
-use xgpui_luma::controls::floating_menu::{FloatingMenuClickHandler, FloatingMenuHoverHandler, render_floating_menu};
-use xgpui_luma::infra::menu_item::MenuItem;
-use xgpui_luma::controls::popup_menu::{
+use gpui_luma::controls::button_family::ButtonFamilyRole;
+use gpui_luma_look_shadcn::ShadcnSize;
+use gpui_luma::controls::floating_menu::{FloatingMenuClickHandler, FloatingMenuHoverHandler, render_floating_menu};
+use gpui_luma::infra::menu_item::MenuItem;
+use gpui_luma::controls::popup_menu::{
     ControlFocusState as PopupMenuControlFocusState, PopupMenuPlacement, PopupMenuRenderModel, PopupMenuTemplate,
     PopupMenuTemplateHandlers, PopupMenuTriggerStyle,
 };
-use xgpui_luma::infra::state::MenuPath;
-use xgpui_luma::controls::tabs::Tabs;
-use xgpui_luma::theme::InteractionState;
-use xgpui_luma_look_shadcn::{ButtonRadiusPreset, ShadcnButtonStyle, ShadcnLook};
+use gpui_luma::infra::state::MenuPath;
+use gpui_luma::controls::tabs::Tabs;
+use gpui_luma::theme::InteractionState;
+use gpui_luma_look_shadcn::{ButtonRadiusPreset, ShadcnButtonStyle, ShadcnLook};
 use lucide_svg_static::Icon as LucideIcon;
 
 use crate::studio::style::shared::button_matrix::{render_button_radius_header_cell};
@@ -248,7 +248,7 @@ fn render_floating_menu_size_cell(
         .into_any_element()
 }
 
-fn floating_menu_style_for_size(look: &Arc<ShadcnLook>, size: ShadcnSize) -> xgpui_luma::style::StyleBinding {
+fn floating_menu_style_for_size(look: &Arc<ShadcnLook>, size: ShadcnSize) -> gpui_luma::style::StyleBinding {
     look.with_size(size).floating_menu_theme().style()
 }
 
@@ -276,7 +276,7 @@ fn render_menu_trigger_state_cell(
         items: &items,
         open: false,
         disclosure_progress: 0.0,
-        presence: xgpui_luma::OverlayPresence::new(false, false),
+        presence: gpui_luma::OverlayPresence::new(false, false),
         submenu_transition: None,
         highlight: None,
         trigger_bounds: None,
@@ -285,10 +285,7 @@ fn render_menu_trigger_state_cell(
         icon_only: false,
         icon: None,
         end_icon: None,
-        disclosure_icons: &xgpui_luma::infra::icon::DisclosureIcons::new(
-            LucideIcon::ChevronUp,
-            LucideIcon::ChevronDown,
-        ),
+        disclosure_icons: &gpui_luma::infra::icon::DisclosureIcons::new(LucideIcon::ChevronUp, LucideIcon::ChevronDown),
         full_width: false,
         without_elevation: false,
         split: false,
@@ -337,7 +334,7 @@ fn render_menu_trigger_size_radius_cell(
         items: &items,
         open: false,
         disclosure_progress: 0.0,
-        presence: xgpui_luma::OverlayPresence::new(false, false),
+        presence: gpui_luma::OverlayPresence::new(false, false),
         submenu_transition: None,
         highlight: None,
         trigger_bounds: None,
@@ -346,10 +343,7 @@ fn render_menu_trigger_size_radius_cell(
         icon_only: false,
         icon: None,
         end_icon: None,
-        disclosure_icons: &xgpui_luma::infra::icon::DisclosureIcons::new(
-            LucideIcon::ChevronUp,
-            LucideIcon::ChevronDown,
-        ),
+        disclosure_icons: &gpui_luma::infra::icon::DisclosureIcons::new(LucideIcon::ChevronUp, LucideIcon::ChevronDown),
         full_width: false,
         without_elevation: false,
         split: false,
@@ -601,7 +595,7 @@ fn render_floating_menu_template_preview(
 #[allow(clippy::too_many_arguments)]
 fn render_floating_menu_state_sample(
     label: &'static str,
-    look: &xgpui_luma::style::StyleBinding,
+    look: &gpui_luma::style::StyleBinding,
     label_color: gpui::Hsla,
     items: &[MenuItem],
     active_path: Option<MenuPath>,

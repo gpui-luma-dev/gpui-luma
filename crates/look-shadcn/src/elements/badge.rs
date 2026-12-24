@@ -1,7 +1,7 @@
 use gpui::{Div, IntoElement};
-use xgpui_luma::controls::badge::Badge as SdkBadge;
-pub use xgpui_luma::controls::badge::BadgeIconPlacement;
-use xgpui_luma::infra::{icon::IconSource, label::UiText};
+use gpui_luma::controls::badge::Badge as SdkBadge;
+pub use gpui_luma::controls::badge::BadgeIconPlacement;
+use gpui_luma::infra::{icon::IconSource, label::UiText};
 
 use crate::look::ShadcnLook;
 use crate::size::ShadcnSize;
@@ -83,11 +83,11 @@ pub fn badge_style(
     theme: &ShadcnLook,
     variant: BadgeVariant,
     size: ShadcnSize,
-) -> xgpui_luma::controls::badge::StyledBadge {
+) -> gpui_luma::controls::badge::StyledBadge {
     let look = theme.clone();
-    let binding = xgpui_luma::style::StyleBinding::new(
+    let binding = gpui_luma::style::StyleBinding::new(
         "badge",
-        xgpui_luma::style::ThemeSource::Live(std::sync::Arc::new(move || look.style_theme())),
+        gpui_luma::style::ThemeSource::Live(std::sync::Arc::new(move || look.style_theme())),
     );
     let binding = if size != ShadcnSize::Md {
         binding.attr("size", size.key())
@@ -99,7 +99,7 @@ pub fn badge_style(
     } else {
         binding
     };
-    xgpui_luma::controls::badge::StyledBadge::new(binding)
+    gpui_luma::controls::badge::StyledBadge::new(binding)
 }
 
 impl IntoElement for Badge {
@@ -124,7 +124,7 @@ impl ShadcnLook {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xgpui_luma::style::PartRead;
+    use gpui_luma::style::PartRead;
     use crate::tokens::ShadcnToken;
 
     fn sample_look() -> ShadcnLook {
@@ -135,7 +135,7 @@ mod tests {
     #[test]
     fn start_and_end_icons_follow_the_language_of_a_retained_label() {
         use gpui::{App, Context, ParentElement, Render, TestAppContext, Window};
-        use xgpui_luma::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
+        use gpui_luma::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
 
         struct Host(Badge);
         impl Render for Host {
@@ -188,7 +188,7 @@ mod tests {
     #[test]
     fn outline_badge_uses_border_in_dark_mode() {
         let shadcn = sample_look();
-        shadcn.set_mode(xgpui_luma::theme::ThemeMode::Dark);
+        shadcn.set_mode(gpui_luma::theme::ThemeMode::Dark);
         let resolved = badge_style(&shadcn, BadgeVariant::Outline, ShadcnSize::Md).resolve();
         let look = resolved.root();
 
@@ -219,7 +219,7 @@ mod tests {
         let large = badge_style(&shadcn, BadgeVariant::Secondary, ShadcnSize::Lg).resolve();
         let large = large.root();
 
-        let size = |badge: xgpui_luma::style::lss::PartView<'_>| badge.typography(12.0, 16.0).size;
+        let size = |badge: gpui_luma::style::lss::PartView<'_>| badge.typography(12.0, 16.0).size;
         assert!(size(small) < size(medium));
         assert!(size(medium) < size(large));
         assert_eq!(small.number("icon_size"), size(small));

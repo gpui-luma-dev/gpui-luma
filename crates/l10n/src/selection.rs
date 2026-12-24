@@ -38,8 +38,8 @@ pub struct SelectedLocale {
 /// supply those values, then resolve against the platform's preferred locales.
 ///
 /// ```
-/// use xgpui_luma_l10n::{LocaleRequest, LocaleSource, Localizer};
-/// # fn main() -> Result<(), xgpui_luma_l10n::Error> {
+/// use gpui_luma_l10n::{LocaleRequest, LocaleSource, Localizer};
+/// # fn main() -> Result<(), gpui_luma_l10n::Error> {
 /// let request = LocaleRequest { command_line: Some("ar-EG"), setting: Some("de") };
 /// let selected = request.resolve()?;
 /// assert_eq!(selected.source, LocaleSource::CommandLine);

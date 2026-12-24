@@ -4,9 +4,9 @@
 use std::sync::Arc;
 
 use gpui::SharedString;
-use xgpui_luma::controls::{autocomplete, combobox, search_selector, selection_panel};
-use xgpui_luma::controls::autocomplete::{AutocompleteTheme, SelectionItem};
-use xgpui_luma::controls::selection_panel::SelectionPanelItemLike;
+use gpui_luma::controls::{autocomplete, combobox, search_selector, selection_panel};
+use gpui_luma::controls::autocomplete::{AutocompleteTheme, SelectionItem};
+use gpui_luma::controls::selection_panel::SelectionPanelItemLike;
 use crate::{Look, PopupMenuVariant, TextFieldVariant, Tone};
 
 /// Live Radix status, clear-affordance, and menu styling shared by search controls.
@@ -14,7 +14,7 @@ use crate::{Look, PopupMenuVariant, TextFieldVariant, Tone};
 pub fn autocomplete_theme(look: &Look) -> Arc<dyn AutocompleteTheme> {
     let size = look.size();
     let menu_look = look.clone();
-    let binding = xgpui_luma::style::StyleBinding::new("autocomplete", crate::textfield::live_source(look));
+    let binding = gpui_luma::style::StyleBinding::new("autocomplete", crate::textfield::live_source(look));
     let binding = if size != crate::RadixSize::Two {
         binding.attr("size", size.key())
     } else {
@@ -32,8 +32,8 @@ pub fn autocomplete_theme(look: &Look) -> Arc<dyn AutocompleteTheme> {
 ///
 /// ```no_run
 /// use gpui::Context;
-/// use xgpui_luma::controls::autocomplete::SelectionItem;
-/// use xgpui_luma_look_radix::{Look, autocomplete_builder};
+/// use gpui_luma::controls::autocomplete::SelectionItem;
+/// use gpui_luma_look_radix::{Look, autocomplete_builder};
 /// fn example<M: 'static>(look: &Look, cx: &mut Context<M>) {
 ///     let control = autocomplete_builder(look, "fruit", [SelectionItem::new("apple", "Apple")])
 ///         .placeholder("Find fruit").spawn(cx);
@@ -99,8 +99,8 @@ pub fn search_selector_builder(
 /// independent `selection_panel` overrides using Radix size keys `1`–`3`.
 /// The selection panel's style at Radix size `1`–`3` (#433): the `selection_panel` binding (the solid accent
 /// floating menu unless a look restyles it) the SDK's template resolves and draws from. Follows the look's edits.
-pub fn selection_panel_style(look: &Look, size: crate::RadixSize) -> xgpui_luma::style::StyleBinding {
-    let binding = xgpui_luma::style::StyleBinding::new("selection_panel", crate::textfield::live_source(look));
+pub fn selection_panel_style(look: &Look, size: crate::RadixSize) -> gpui_luma::style::StyleBinding {
+    let binding = gpui_luma::style::StyleBinding::new("selection_panel", crate::textfield::live_source(look));
     if size != crate::RadixSize::Two {
         binding.attr("size", size.key())
     } else {
@@ -127,7 +127,7 @@ pub fn selection_panel_builder<T: SelectionPanelItemLike + 'static>(
 mod tests {
     use super::*;
     use crate::SemanticRole;
-    use xgpui_luma::theme::ThemeMode;
+    use gpui_luma::theme::ThemeMode;
     use crate::{Accent, Gray};
 
     #[test]
@@ -136,7 +136,7 @@ mod tests {
         let fork = look.fork();
         let theme = autocomplete_theme(&fork);
         let status = |theme: &std::sync::Arc<dyn AutocompleteTheme>, name: &str| {
-            use xgpui_luma::style::PartRead;
+            use gpui_luma::style::PartRead;
             theme.style().resolve(&[], 1.0).root().color(name)
         };
         let initial = status(&theme, "status");
@@ -157,9 +157,7 @@ mod tests {
                     fork.resolve_role(SemanticRole::Foreground).hsla(),
                 );
                 crate::control_group::assert_close(
-                    xgpui_luma::controls::floating_menu::MenuStyle::resolve(&theme.menu())
-                        .row_colors()
-                        .hover_background,
+                    gpui_luma::controls::floating_menu::MenuStyle::resolve(&theme.menu()).row_colors().hover_background,
                     status(&theme, "status"),
                 );
             }
@@ -173,8 +171,8 @@ mod tests {
 #[test]
 fn panel_factory_keeps_sdk_scroll_policies() {
     use gpui::TestAppContext;
-    use xgpui_luma::interaction::{ScrollBoundaryPolicy, WheelFocusScope, WheelScrollPolicy};
-    use xgpui_luma::controls::selection_panel::SelectionPanelItem;
+    use gpui_luma::interaction::{ScrollBoundaryPolicy, WheelFocusScope, WheelScrollPolicy};
+    use gpui_luma::controls::selection_panel::SelectionPanelItem;
     let mut app = TestAppContext::single();
     let look = Look::built_in();
     let control = selection_panel_builder(&look, "policy", [SelectionPanelItem::new("a").label("A")])

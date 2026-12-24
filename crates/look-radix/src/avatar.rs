@@ -5,10 +5,10 @@ use std::sync::Arc;
 #[cfg(test)]
 use gpui::{FontWeight, Hsla};
 use gpui::{ElementId, ImageSource, IntoElement, RenderOnce};
-pub use xgpui_luma::controls::avatar::AvatarStyle;
-use xgpui_luma::controls::avatar::{Avatar as SdkAvatar, StyledAvatar};
-use xgpui_luma::infra::label::UiText;
-use xgpui_luma::controls::button::ControlIcon;
+pub use gpui_luma::controls::avatar::AvatarStyle;
+use gpui_luma::controls::avatar::{Avatar as SdkAvatar, StyledAvatar};
+use gpui_luma::infra::label::UiText;
+use gpui_luma::controls::button::ControlIcon;
 use crate::{Look, Radius, Tone};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -144,7 +144,7 @@ impl Avatar {
     /// Adjust resolved appearance locally, preserving palette updates for untouched colors.
     /// Later calls replace the previous override.
     /// ```
-    /// use xgpui_luma_look_radix::{Avatar, Look};
+    /// use gpui_luma_look_radix::{Avatar, Look};
     /// let avatar = Avatar::new(&Look::built_in(), "BG").style_override(|style| {
     ///     style.icon_size = 20.0;
     ///     style.font_size = 15.0;
@@ -158,7 +158,7 @@ impl Avatar {
 
     /// The `.lss` avatar (`style/avatar.lss`) for this variant, tone, contrast, size and radius.
     fn styled(&self) -> StyledAvatar {
-        let binding = xgpui_luma::style::StyleBinding::new("avatar", crate::textfield::live_source(&self.look));
+        let binding = gpui_luma::style::StyleBinding::new("avatar", crate::textfield::live_source(&self.look));
         let binding = match self.variant {
             AvatarVariant::Soft => binding,
             AvatarVariant::Solid => binding.variant("solid"),
@@ -229,7 +229,7 @@ mod tests {
         });
         let normal = Avatar::new(&look, "BG");
         let before = custom.resolve_style().background;
-        look.set_mode(xgpui_luma::theme::ThemeMode::Dark);
+        look.set_mode(gpui_luma::theme::ThemeMode::Dark);
         let style = custom.resolve_style();
         assert_ne!(style.background, before);
         crate::control_group::assert_close(style.background, normal.resolve_style().background);
@@ -258,7 +258,7 @@ mod tests {
     #[test]
     fn colors_follow_mode_tone_and_contrast() {
         let look = Look::built_in();
-        for mode in [xgpui_luma::theme::ThemeMode::Light, xgpui_luma::theme::ThemeMode::Dark] {
+        for mode in [gpui_luma::theme::ThemeMode::Light, gpui_luma::theme::ThemeMode::Dark] {
             look.set_mode(mode);
             for tone in [Tone::Accent, Tone::Gray] {
                 for variant in AvatarVariant::ALL {

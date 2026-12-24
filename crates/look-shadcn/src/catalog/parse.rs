@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use anyhow::{Context as _, Result, anyhow, bail};
-use xgpui_luma::theme::ThemeMode;
+use gpui_luma::theme::ThemeMode;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CssTokenCatalog {

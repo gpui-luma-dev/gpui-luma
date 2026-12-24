@@ -4,7 +4,7 @@ use crate::theme::Look;
 
 use super::CardSize;
 use crate::language::messages::*;
-use xgpui_luma_l10n::Message;
+use gpui_luma_l10n::Message;
 
 /// How far a sample goes beyond the SDK's default control. The lowest rung that works.
 #[derive(Clone, Copy, PartialEq, Eq)]

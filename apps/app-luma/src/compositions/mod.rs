@@ -17,7 +17,7 @@ mod template;
 use std::sync::Arc;
 
 use gpui::{AnyView, Context, Render, Window, div, prelude::*};
-use xgpui_luma_l10n::Message;
+use gpui_luma_l10n::Message;
 use crate::theme::Look;
 
 use crate::language::messages::*;
@@ -91,7 +91,7 @@ mod screen_tests {
     //! Headless layout regressions; no native application is launched.
     use super::*;
     use gpui::{TestAppContext, px, size};
-    use xgpui_luma::theme::ThemeMode;
+    use gpui_luma::theme::ThemeMode;
 
     /// A page id, its `LabScreen` slots that must fit, and its caption selector.
     /// `debug_bounds` takes `'static` selectors, so they are spelled out with `concat!`.
@@ -126,7 +126,7 @@ mod screen_tests {
     fn composition_screens_fit_both_themes_and_widths() {
         for mode in [ThemeMode::Dark, ThemeMode::Light] {
             let mut app = TestAppContext::single();
-            app.update(|cx| xgpui_luma::init(cx).unwrap());
+            app.update(|cx| gpui_luma::init(cx).unwrap());
             let look = crate::theme::default_look();
             look.set_mode(mode);
             let (gallery, cx) = app.add_window_view(|_, cx| ColorCompositions::new(look, cx));
@@ -149,7 +149,7 @@ mod screen_tests {
     #[test]
     fn color_stop_lists_sit_two_to_a_row_at_full_width() {
         let mut app = TestAppContext::single();
-        app.update(|cx| xgpui_luma::init(cx).unwrap());
+        app.update(|cx| gpui_luma::init(cx).unwrap());
         let (gallery, cx) = app.add_window_view(|_, cx| ColorCompositions::new(crate::theme::default_look(), cx));
         gallery.update(cx, |gallery, cx| gallery.activate_page("color-stops", cx));
         cx.simulate_resize(size(px(1280.), px(1800.)));

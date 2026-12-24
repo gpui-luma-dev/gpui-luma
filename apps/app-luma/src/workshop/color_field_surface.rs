@@ -15,21 +15,21 @@ use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, AppContext as _, Context, Entity, SharedString, Subscription, Window, div};
 use gpui::{prelude::*, px};
-use xgpui_luma::controls::control_group::{ControlGroup, ControlGroupEvent, ControlGroupItem};
-use xgpui_luma::controls::slider::{self, Slider};
-use xgpui_luma::infra::label::UiText;
-use xgpui_luma_l10n::{L10nExt, Message};
+use gpui_luma::controls::control_group::{ControlGroup, ControlGroupEvent, ControlGroupItem};
+use gpui_luma::controls::slider::{self, Slider};
+use gpui_luma::infra::label::UiText;
+use gpui_luma_l10n::{L10nExt, Message};
 use super::choice_labels::{messages::*};
 use crate::language;
-use xgpui_luma::style::lss::{PartId, Theme};
-use xgpui_luma::style::{PartRead, StyleBinding, ThemeSource};
-use xgpui_luma_color::color_field::{
+use gpui_luma::style::lss::{PartId, Theme};
+use gpui_luma::style::{PartRead, StyleBinding, ThemeSource};
+use gpui_luma_color::color_field::{
     COLOR_FIELD_STYLE, CircleDomain, ColorFieldEvent, ColorFieldModel2D, ColorFieldRenderer, ColorFieldState,
     FieldDomain2D, FieldThumbPosition, GammaCorrectedHsvWheelModel, HsAtValueModel, HslWheelModel,
     HueSaturationLightnessModel, HueSaturationWheelModel, HvAtSaturationModel, OklchWheelModel, RectDomain,
     SvAtHueModel, TriangleDomain, WhiteMixHueWheelModel,
 };
-use xgpui_luma_color::color_slider::color_spec::Hsv;
+use gpui_luma_color::color_slider::color_spec::Hsv;
 
 use super::color_exposition_common::{color_readout, picked_id};
 use super::length_overrides::{LengthOption, LengthOverrides, LengthValues};
@@ -404,7 +404,7 @@ impl<K: FieldShape> ColorFieldSurface<K> {
 
     /// The length sliders, for tests.
     #[cfg(all(test, feature = "test-support"))]
-    pub(super) fn length_sliders(&self) -> Vec<xgpui_luma::controls::slider::Slider> {
+    pub(super) fn length_sliders(&self) -> Vec<gpui_luma::controls::slider::Slider> {
         self.lengths.sliders()
     }
 }
@@ -559,7 +559,7 @@ impl<K: FieldShape> SurfaceControl for ColorFieldSurface<K> {
 }
 
 impl<K: FieldShape> ColorFieldSurface<K> {
-    fn lengths_overrides(&self) -> xgpui_luma::style::lss::Overrides {
+    fn lengths_overrides(&self) -> gpui_luma::style::lss::Overrides {
         self.design.lengths.overrides()
     }
 }
@@ -567,8 +567,8 @@ impl<K: FieldShape> ColorFieldSurface<K> {
 #[cfg(all(test, feature = "test-support"))]
 mod tests {
     use gpui::{Focusable, TestAppContext, point};
-    use xgpui_luma::controls::slider::{SliderEvent, ThumbId};
-    use xgpui_luma::theme::InteractionState;
+    use gpui_luma::controls::slider::{SliderEvent, ThumbId};
+    use gpui_luma::theme::InteractionState;
 
     use super::*;
     use crate::workshop::surface_page::WorkMode;
@@ -693,7 +693,7 @@ mod tests {
         // Design's overrides redraw the live field, scaled by the zoom like the `.lss` values.
         side.update(cx, |side, cx| side.choose_work_mode(WorkMode::Design, cx));
         cx.run_until_parked();
-        let set = |slider: &xgpui_luma::controls::slider::Slider, value: f32, cx: &mut gpui::VisualTestContext| {
+        let set = |slider: &gpui_luma::controls::slider::Slider, value: f32, cx: &mut gpui::VisualTestContext| {
             slider.update(cx, |_, cx| cx.emit(SliderEvent::ValueChanged { thumb_id: ThumbId::next(), value }));
             cx.run_until_parked();
         };

@@ -1,8 +1,8 @@
-//! Look-owned context-menu builder. Spawn synthesizes the SDK [`xgpui_luma::controls::context_menu::ContextMenu`].
+//! Look-owned context-menu builder. Spawn synthesizes the SDK [`gpui_luma::controls::context_menu::ContextMenu`].
 
 use gpui::{App, Context, Div, Entity, IntoElement, SharedString, Stateful};
-use xgpui_luma::controls::context_menu::{ContextMenuBuilder, ContextMenuRenderModel};
-use xgpui_luma::infra::menu_item::MenuItem;
+use gpui_luma::controls::context_menu::{ContextMenuBuilder, ContextMenuRenderModel};
+use gpui_luma::infra::menu_item::MenuItem;
 
 use crate::look::{ShadcnLook, resolve_look_from};
 
@@ -11,16 +11,16 @@ type ContextMenuModifier = Box<dyn Fn(Stateful<Div>, &ContextMenuRenderModel<'_>
 /// Builder in the guise of a context menu: Shadcn axes plus SDK options, until `.spawn(cx)`.
 pub struct ContextMenu {
     motion_enabled: bool,
-    motion: xgpui_luma::motion::MotionOverrides<xgpui_luma::controls::context_menu::ContextMenuMotion>,
-    callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::context_menu::ContextMenuEvent>,
+    motion: gpui_luma::motion::MotionOverrides<gpui_luma::controls::context_menu::ContextMenuMotion>,
+    callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::context_menu::ContextMenuEvent>,
 
     id: SharedString,
     look: Option<ShadcnLook>,
-    label: Option<xgpui_luma::prelude::UiText>,
-    aria_label: Option<xgpui_luma::prelude::UiText>,
+    label: Option<gpui_luma::prelude::UiText>,
+    aria_label: Option<gpui_luma::prelude::UiText>,
     items: Vec<MenuItem>,
     enabled: bool,
-    target: Option<xgpui_luma::controls::context_menu::ContextMenuTargetContent>,
+    target: Option<gpui_luma::controls::context_menu::ContextMenuTargetContent>,
     modifiers: Vec<ContextMenuModifier>,
 }
 
@@ -30,7 +30,7 @@ impl ContextMenu {
     pub fn on_event<M: 'static>(
         mut self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &xgpui_luma::controls::context_menu::ContextMenuEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui_luma::controls::context_menu::ContextMenuEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.callbacks = self.callbacks.on_event(cx, callback);
         self
@@ -43,7 +43,7 @@ impl ContextMenu {
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::context_menu::ContextMenuEvent::Select { item_id, label } = event {
+            if let gpui_luma::controls::context_menu::ContextMenuEvent::Select { item_id, label } = event {
                 callback(owner, item_id, label, cx);
             }
         })
@@ -56,7 +56,7 @@ impl ContextMenu {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::context_menu::ContextMenuEvent::OpenChanged { open } = event {
+            if let gpui_luma::controls::context_menu::ContextMenuEvent::OpenChanged { open } = event {
                 callback(owner, *open, cx);
             }
         })
@@ -69,7 +69,7 @@ impl ContextMenu {
         callback: impl Fn(&mut M, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::context_menu::ContextMenuEvent::Dismiss = event {
+            if let gpui_luma::controls::context_menu::ContextMenuEvent::Dismiss = event {
                 callback(owner, cx);
             }
         })
@@ -82,7 +82,7 @@ impl ContextMenu {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::context_menu::ContextMenuEvent::FocusChanged { focused } = event {
+            if let gpui_luma::controls::context_menu::ContextMenuEvent::FocusChanged { focused } = event {
                 callback(owner, *focused, cx);
             }
         })
@@ -95,7 +95,7 @@ impl ContextMenu {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::context_menu::ContextMenuEvent::HoverChanged { hovered } = event {
+            if let gpui_luma::controls::context_menu::ContextMenuEvent::HoverChanged { hovered } = event {
                 callback(owner, *hovered, cx);
             }
         })
@@ -118,7 +118,7 @@ impl ContextMenu {
         }
     }
 
-    xgpui_luma::forward_motion!(xgpui_luma::controls::context_menu::ContextMenuMotion, edits motion);
+    gpui_luma::forward_motion!(gpui_luma::controls::context_menu::ContextMenuMotion, edits motion);
     pub fn motion_enabled(mut self, enabled: bool) -> Self {
         self.motion_enabled = enabled;
         self
@@ -130,13 +130,13 @@ impl ContextMenu {
         self
     }
 
-    pub fn label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+    pub fn label(mut self, label: impl Into<gpui_luma::prelude::UiText>) -> Self {
         self.label = Some(label.into());
         self
     }
 
     /// Accessible name for the target and its context menu.
-    pub fn aria_label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+    pub fn aria_label(mut self, label: impl Into<gpui_luma::prelude::UiText>) -> Self {
         self.aria_label = Some(label.into());
         self
     }
@@ -173,7 +173,7 @@ impl ContextMenu {
         self
     }
 
-    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> Entity<xgpui_luma::controls::context_menu::ContextMenu> {
+    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> Entity<gpui_luma::controls::context_menu::ContextMenu> {
         let callbacks = std::mem::take(&mut self.callbacks);
         let control = {
             let look = self.resolve_look(cx);
@@ -188,7 +188,7 @@ impl ContextMenu {
     }
 
     fn into_sdk_builder(self, look: ShadcnLook) -> ContextMenuBuilder {
-        let mut builder = xgpui_luma::controls::context_menu::ContextMenu::new(self.id)
+        let mut builder = gpui_luma::controls::context_menu::ContextMenu::new(self.id)
             .motion_defaults(look.motion_defaults().context_menu)
             .with_motion_overrides(self.motion)
             .motion_enabled(self.motion_enabled)

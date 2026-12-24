@@ -9,13 +9,13 @@ use std::sync::Arc;
 
 use gpui::{AnyElement, App, Bounds, ClickEvent, IntoElement, MouseDownEvent, MouseUpEvent, Pixels};
 use gpui::{Hsla, SharedString, Window, div, prelude::*, px};
-use xgpui_luma::controls::popup_menu::{
+use gpui_luma::controls::popup_menu::{
     ControlFocusState, PopupMenuPlacement, PopupMenuRenderModel, PopupMenuTemplate, PopupMenuTemplateHandlers,
     PopupMenuTriggerStyle,
 };
-use xgpui_luma::infra::icon::DisclosureIcons;
-use xgpui_luma::infra::menu_item::MenuItem;
-use xgpui_luma_look_radix::{Look, LookControlExt, PopupMenuVariant, Tone, ScaleFamily};
+use gpui_luma::infra::icon::DisclosureIcons;
+use gpui_luma::infra::menu_item::MenuItem;
+use gpui_luma_look_radix::{Look, LookControlExt, PopupMenuVariant, Tone, ScaleFamily};
 use lucide_svg_static::Icon as LucideIcon;
 
 use super::states::{self, StateSample};
@@ -136,7 +136,7 @@ fn state_cell(
         items: &items,
         open: false,
         disclosure_progress: 0.0,
-        presence: xgpui_luma::OverlayPresence::new(false, false),
+        presence: gpui_luma::OverlayPresence::new(false, false),
         submenu_transition: None,
         highlight: None,
         trigger_bounds: None,
@@ -210,9 +210,9 @@ fn noop_mouse_up(_: &MouseUpEvent, _: &mut Window, _: &mut App) {}
 
 /// Always-visible popup panes use the same controlled highlight path as live popups.
 pub fn pane_preview(look: &Look, fg: Hsla) -> AnyElement {
-    use xgpui_luma::controls::floating_menu::{FloatingMenuHighlight, render_floating_menu_with_submenu_hovers_and_icons};
-    use xgpui_luma::infra::state::MenuPath;
-    use xgpui_luma_look_radix::{RadixSize, floating_menu_binding_for};
+    use gpui_luma::controls::floating_menu::{FloatingMenuHighlight, render_floating_menu_with_submenu_hovers_and_icons};
+    use gpui_luma::infra::state::MenuPath;
+    use gpui_luma_look_radix::{RadixSize, floating_menu_binding_for};
 
     let items = [
         MenuItem::new("copy-url").label("Copy palette URL").icon(LucideIcon::Share2),

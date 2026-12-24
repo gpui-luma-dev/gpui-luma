@@ -3,16 +3,16 @@ mod template;
 
 use std::{cell::Cell, rc::Rc, sync::Arc};
 
-use xgpui_luma::prelude::UiText;
-use xgpui_luma_l10n::Message;
+use gpui_luma::prelude::UiText;
+use gpui_luma_l10n::Message;
 
 use gpui::{prelude::*, *};
 use lucide_svg_static::Icon;
-use xgpui_luma::controls::slider::SliderControl;
+use gpui_luma::controls::slider::SliderControl;
 use crate::theme::{Look, ScaleFamily};
 
 use crate::language::{self, messages::*};
-use xgpui_luma_l10n::L10nExt;
+use gpui_luma_l10n::L10nExt;
 use crate::custom_controls::kit::type_scale::*;
 use crate::custom_controls::kit::{Body, CardSize, Gallery, Rung, Sample};
 use crate::screen::TextRole;
@@ -70,7 +70,7 @@ fn body(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Body {
     .map(|(name, spoken, icon, start)| {
         let value = Rc::new(Cell::new(start));
         let tracked = value.clone();
-        let slider = xgpui_luma::controls::slider::new(format!("custom-controls-vertical-{name}"))
+        let slider = gpui_luma::controls::slider::new(format!("custom-controls-vertical-{name}"))
             .vertical()
             .aria_label(language::text(spoken))
             .value_text(|value| UiText::localized(move |cx| cx.tr_message(msg_slider_percent(format!("{value:.0}")))))

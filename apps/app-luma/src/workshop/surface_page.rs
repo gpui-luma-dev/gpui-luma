@@ -12,19 +12,19 @@ use gpui::{
     AnyElement, Bounds, Context, Entity, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PinchEvent,
     Pixels, Point, Render, ScrollEvent, WeakEntity, Window, div, point, prelude::*, px, size, svg,
 };
-use xgpui_luma::{GridLayout, GridTrack};
-use xgpui_luma::controls::button::Button;
-use xgpui_luma::controls::control_group::{ControlGroup, ControlGroupEvent, ControlGroupItem, ControlGroupItemLike};
-use xgpui_luma::controls::resizable_panels::{ResizablePanelSpec, ResizablePanels, ResizablePanelsOrientation};
-use xgpui_luma::controls::slider::Slider;
-use xgpui_luma::controls::button::ButtonContentContext;
+use gpui_luma::{GridLayout, GridTrack};
+use gpui_luma::controls::button::Button;
+use gpui_luma::controls::control_group::{ControlGroup, ControlGroupEvent, ControlGroupItem, ControlGroupItemLike};
+use gpui_luma::controls::resizable_panels::{ResizablePanelSpec, ResizablePanels, ResizablePanelsOrientation};
+use gpui_luma::controls::slider::Slider;
+use gpui_luma::controls::button::ButtonContentContext;
 use gpui::SharedString;
-use xgpui_luma::controls::switch::{Switch, SwitchData};
-use xgpui_luma_l10n::Message;
-use xgpui_luma::infra::popup_placement::LayoutDirection;
-use xgpui_luma::prelude::HasPresenter;
-use xgpui_luma_l10n::{L10nExt, Localizer};
-use xgpui_luma::style::lss::{ControlId, Source, StateId, StyleKey, Stylesheet, Theme};
+use gpui_luma::controls::switch::{Switch, SwitchData};
+use gpui_luma_l10n::Message;
+use gpui_luma::infra::popup_placement::LayoutDirection;
+use gpui_luma::prelude::HasPresenter;
+use gpui_luma_l10n::{L10nExt, Localizer};
+use gpui_luma::style::lss::{ControlId, Source, StateId, StyleKey, Stylesheet, Theme};
 
 use super::catalog;
 use super::event_stream::ControlEventStream;
@@ -277,7 +277,7 @@ fn lss_file_name(theme: &Theme, control: ControlId) -> Option<String> {
 struct InspectorColumn {
     inspectors: Vec<Entity<LssInspector>>,
     active: usize,
-    tabs: Option<Entity<xgpui_luma::controls::tabs::Tabs>>,
+    tabs: Option<Entity<gpui_luma::controls::tabs::Tabs>>,
 }
 
 impl InspectorColumn {
@@ -291,12 +291,12 @@ impl InspectorColumn {
             std::iter::once(primary.0.clone()).chain(composed.iter().map(|(file, _)| file.clone())).collect();
         let tabs = (!composed.is_empty()).then(|| {
             let ids = files.clone();
-            xgpui_luma::controls::tabs::TabsBuilder::new("workshop-surface-stylesheets")
+            gpui_luma::controls::tabs::TabsBuilder::new("workshop-surface-stylesheets")
                 .template(look.tabs_template())
                 .items(files.iter().map(|file| {
                     // Keep the source path as the ID. Three full paths obscure SearchSelector's inspector.
                     let name = file.rsplit('/').next().unwrap_or(file).trim_end_matches(".lss");
-                    xgpui_luma::controls::tabs::TabsItem::new(file.clone()).label(name.to_owned())
+                    gpui_luma::controls::tabs::TabsItem::new(file.clone()).label(name.to_owned())
                 }))
                 .aria_label(language::text(msg_wsc_stylesheets))
                 .active(files[0].clone())
@@ -360,10 +360,10 @@ impl SurfacePage {
         let primary: gpui::SharedString = lss_file_name(&theme, control).unwrap_or_default().into();
         let column = cx.new(|cx| InspectorColumn::new(&look, (primary, inspector.clone()), composed, cx));
         let side_view = side.clone();
-        let split = xgpui_luma::controls::resizable_panels::ResizablePanelsBuilder::new("workshop-surface-split")
+        let split = gpui_luma::controls::resizable_panels::ResizablePanelsBuilder::new("workshop-surface-split")
             .theme(look.resizable_panels_theme())
             // Keep the inspector on the right when the specimen switches languages.
-            .layout_direction(xgpui_luma::infra::popup_placement::LayoutDirection::LeftToRight)
+            .layout_direction(gpui_luma::infra::popup_placement::LayoutDirection::LeftToRight)
             .show_border(false)
             .panel(
                 ResizablePanelSpec::new_render(move || side_view.clone())
@@ -412,7 +412,7 @@ impl SurfacePage {
 
     /// The pane look's light/dark, for tests.
     #[cfg(all(test, feature = "test-support"))]
-    pub(super) fn look_mode(&self) -> xgpui_luma::theme::ThemeMode {
+    pub(super) fn look_mode(&self) -> gpui_luma::theme::ThemeMode {
         self.look.mode()
     }
 
@@ -503,7 +503,7 @@ pub(super) struct ControlSide {
     pinned: Option<StateSet>,
     stage: Stage,
     /// Tabs: Control · State matrix.
-    stage_tabs: Entity<xgpui_luma::controls::tabs::Tabs>,
+    stage_tabs: Entity<gpui_luma::controls::tabs::Tabs>,
     /// The key's states, in config order: those the file's rules use, then any the template sets
     /// that no rule uses.
     states: Vec<KeyState>,
@@ -557,11 +557,11 @@ impl ControlSide {
             })
             .detach();
 
-        let stage_tabs = xgpui_luma::controls::tabs::TabsBuilder::new("workshop-surface-stage")
+        let stage_tabs = gpui_luma::controls::tabs::TabsBuilder::new("workshop-surface-stage")
             .template(look.tabs_template())
             .items([
-                xgpui_luma::controls::tabs::TabsItem::new("control").label(language::text(msg_wsc_tab_control)),
-                xgpui_luma::controls::tabs::TabsItem::new("matrix").label(language::text(msg_wsc_tab_matrix)),
+                gpui_luma::controls::tabs::TabsItem::new("control").label(language::text(msg_wsc_tab_control)),
+                gpui_luma::controls::tabs::TabsItem::new("matrix").label(language::text(msg_wsc_tab_matrix)),
             ])
             .aria_label(language::text(msg_wsc_view_tabs))
             .active("control")
@@ -588,7 +588,7 @@ impl ControlSide {
                 // A state the live control can never reach is shown but never settable.
                 let reachable = !unreachable.contains(&name.as_str());
                 let label = surface.state_label(&name).unwrap_or(&name);
-                let switch = xgpui_luma::controls::switch::new(format!("workshop-surface-state-{name}"))
+                let switch = gpui_luma::controls::switch::new(format!("workshop-surface-state-{name}"))
                     .template(look.switch_template())
                     .label(format!(":{label}"))
                     .with_data(false)
@@ -606,7 +606,7 @@ impl ControlSide {
             .collect();
         // The SDK builder, so the slider can carry a name.
         let zoom_look = look.clone();
-        let zoom_slider = xgpui_luma::controls::slider::new("workshop-surface-zoom")
+        let zoom_slider = gpui_luma::controls::slider::new("workshop-surface-zoom")
             .template(look.slider_template())
             .motion_defaults(zoom_look.motion_defaults().slider)
             .aria_label(language::text(msg_wsc_zoom_name))
@@ -615,7 +615,7 @@ impl ControlSide {
             .value(ZOOM_RANGE.start)
             .on_value_changed(cx, |this: &mut Self, _, zoom, cx| this.set_zoom(zoom, cx))
             .spawn(cx);
-        let guides_switch = xgpui_luma::controls::switch::new("workshop-surface-guides")
+        let guides_switch = gpui_luma::controls::switch::new("workshop-surface-guides")
             .template(look.switch_template())
             .content(|_, _| div().child(language::label(msg_wsc_guides)))
             .aria_label(language::text(msg_wsc_guides))
@@ -669,7 +669,7 @@ impl ControlSide {
                     }));
             // Each item: its state's icon (the default icon for none), then its label (`:` and the state as
             // the control names it), on the toggle face.
-            let group = xgpui_luma::controls::icon_group::new("workshop-surface-interaction")
+            let group = gpui_luma::controls::icon_group::new("workshop-surface-interaction")
                 .template(look.control_group_template())
                 .item_template(crate::lab_controls::labeled_group_item_template(
                     look.as_ref(),
@@ -714,7 +714,7 @@ impl ControlSide {
         let side = cx.weak_entity();
         let stage_slot = cx.new(|_| SideSlot { side: side.clone(), slot: Slot::Stage });
         let lower_slot = cx.new(|_| SideSlot { side, slot: Slot::Lower });
-        let split = xgpui_luma::controls::resizable_panels::ResizablePanelsBuilder::new("workshop-surface-side-split")
+        let split = gpui_luma::controls::resizable_panels::ResizablePanelsBuilder::new("workshop-surface-side-split")
             .theme(look.resizable_panels_theme())
             .orientation(ResizablePanelsOrientation::Vertical)
             .show_border(false)
@@ -733,7 +733,7 @@ impl ControlSide {
         let mode_names: Vec<String> = theme.stylesheet().modes();
         let has_mode = |name: &str| mode_names.iter().any(|m| m == name);
         let mode_switch = (has_mode(LIGHT) && has_mode(DARK)).then(|| {
-            let switch = xgpui_luma::controls::switch::new("workshop-surface-mode")
+            let switch = gpui_luma::controls::switch::new("workshop-surface-mode")
                 .template(look.switch_template())
                 .vertical()
                 .aria_label(language::text(msg_wsc_dark_mode))
@@ -806,7 +806,7 @@ impl ControlSide {
         expression: &str,
         cx: &mut Context<Self>,
     ) {
-        use xgpui_luma::style::lss::{Edit, PartId};
+        use gpui_luma::style::lss::{Edit, PartId};
         let Some(rule) = self.theme.explain(&StyleKey::new(control), PartId::ROOT, property).winner else {
             return;
         };
@@ -1027,7 +1027,7 @@ impl ControlSide {
 
     /// The inspector follows the same reading direction as the live template, even with pinned states.
     pub(super) fn refresh_inspector_key(&mut self, cx: &mut Context<Self>) {
-        self.key = self.key.reading_direction(xgpui_luma::infra::label::ReadingDirection::of(cx));
+        self.key = self.key.reading_direction(gpui_luma::infra::label::ReadingDirection::of(cx));
         self.inspector.update(cx, |inspector, cx| inspector.set_key(self.key, cx));
     }
 
@@ -1657,7 +1657,7 @@ impl ControlSide {
 
     /// The SDK checkbox, for tests (the page shows the checkbox).
     #[cfg(all(test, feature = "test-support"))]
-    pub(super) fn checkbox(&self) -> xgpui_luma::controls::checkbox::Checkbox {
+    pub(super) fn checkbox(&self) -> gpui_luma::controls::checkbox::Checkbox {
         self.control_as::<super::checkbox_surface::CheckboxSurface>().expect("the checkbox page").checkbox()
     }
 
@@ -2037,8 +2037,8 @@ mod tests {
 
     fn open(app: &mut TestAppContext) -> (Entity<Workshop>, Entity<SurfacePage>, &mut VisualTestContext) {
         app.update(|cx| {
-            xgpui_luma::init(cx).unwrap();
-            xgpui_luma::key_handling::bind_default_control_keys(cx);
+            gpui_luma::init(cx).unwrap();
+            gpui_luma::key_handling::bind_default_control_keys(cx);
         });
         let (workshop, cx) = app.add_window_view(|window, cx| {
             window.activate_window();
@@ -2069,8 +2069,8 @@ mod tests {
             switch_surface::SwitchSurface,
         };
         use crate::lab_controls::Choice;
-        use xgpui_luma::style::lss::PartId;
-        use xgpui_luma_l10n::L10nExt;
+        use gpui_luma::style::lss::PartId;
+        use gpui_luma_l10n::L10nExt;
 
         fn options<C: Focusable + 'static>(
             examples: &ChoiceExamples<C>,
@@ -2266,7 +2266,7 @@ mod tests {
     fn long_labels_stay_inside_their_pane() {
         let mut app = TestAppContext::single();
         app.update(|cx| {
-            xgpui_luma::init(cx).unwrap();
+            gpui_luma::init(cx).unwrap();
             crate::language::set_language(5, cx);
         });
         let look = crate::theme::default_look();
@@ -2495,23 +2495,23 @@ mod tests {
 
         // :checked indicator background is the dark palette's, as the SDK's dark theme resolves it.
         let expected = {
-            let dark = xgpui_luma::style::dark_theme();
+            let dark = gpui_luma::style::dark_theme();
             let key = dark.key_named("checkbox", &[], &["checked"]).expect("key");
-            dark.resolve(&key).part(xgpui_luma::style::lss::PartId::new("indicator")).background()
+            dark.resolve(&key).part(gpui_luma::style::lss::PartId::new("indicator")).background()
         };
         let inspected = cx.update(|_, cx| {
             let inspection = inspector.read(cx).inspection();
             let part = inspection.parts.iter().find(|p| p.part.name() == "indicator").expect("part");
             let row = part.rows.iter().find(|r| r.property == "background").expect("row");
             match &row.explanation.value {
-                Some(xgpui_luma::style::lss::Value::Color(c)) => Some(*c),
+                Some(gpui_luma::style::lss::Value::Color(c)) => Some(*c),
                 _ => None,
             }
         });
         assert_eq!(inspected, expected);
         let (_, used) = cx.update(|_, cx| inspector.read(cx).palette_lines_used());
         let palette =
-            xgpui_luma::style::sources().into_iter().find(|s| s.name.ends_with("palette.lss")).expect("palette");
+            gpui_luma::style::sources().into_iter().find(|s| s.name.ends_with("palette.lss")).expect("palette");
         let (shared, dark_block) = palette.text.split_once("mode dark {").expect("a mode dark block");
         let in_block = |text: &str, line: &String| text.lines().any(|l| l.trim() == line);
         assert!(
@@ -2552,12 +2552,12 @@ mod tests {
             cx.update(|_, cx| inspector.read(cx).row_summary(part, property)).expect("row rendered")
         };
         // Expected text from the SDK theme, so changing a shipped value doesn't break this.
-        let shown = |property: &str, kind: xgpui_luma::style::lss::Kind| {
-            let theme = xgpui_luma::style::default_theme();
+        let shown = |property: &str, kind: gpui_luma::style::lss::Kind| {
+            let theme = gpui_luma::style::default_theme();
             let resolved = theme.resolve(&theme.key_named("checkbox", &[], &[]).expect("key"));
-            xgpui_luma::style::lss::display_value(resolved.root().value(property), kind)
+            gpui_luma::style::lss::display_value(resolved.root().value(property), kind)
         };
-        use xgpui_luma::style::lss::Kind;
+        use gpui_luma::style::lss::Kind;
         assert_eq!(
             summary("root", "indicator_scale", cx),
             (shown("indicator_scale", Kind::Number), String::new(), None)
@@ -2577,7 +2577,7 @@ mod tests {
     fn the_pane_chrome_follows_the_app_light_and_dark() {
         let mut app = TestAppContext::single();
         let (workshop, pane, cx) = open(&mut app);
-        for mode in [xgpui_luma::theme::ThemeMode::Dark, xgpui_luma::theme::ThemeMode::Light] {
+        for mode in [gpui_luma::theme::ThemeMode::Dark, gpui_luma::theme::ThemeMode::Light] {
             workshop.update(cx, |v, cx| v.sync_theme(mode, cx));
             cx.run_until_parked();
             assert_eq!(cx.update(|_, cx| pane.read(cx).look_mode()), mode);

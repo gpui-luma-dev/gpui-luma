@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use xgpui_luma::controls::popup_menu::MenuSource;
+use gpui_luma::controls::popup_menu::MenuSource;
 
 use crate::controls::selection_panel::selection_panel_style;
 use crate::look::ShadcnLook;

@@ -11,9 +11,9 @@ use gpui::{prelude::*, *};
 use crate::checkerboard_paint::{DEFAULT_CHECKERBOARD_SQUARE_SIZE, paint_masked_checkerboard};
 use crate::chrome_tokens::swatch_checkerboard_colors;
 use crate::style::ActiveTheme;
-use xgpui_luma::controls::button::{ButtonRenderModel, ButtonTemplate};
-use xgpui_luma::color::{ColorValue, gpui_bridge};
-use xgpui_luma::infra::label::UiText;
+use gpui_luma::controls::button::{ButtonRenderModel, ButtonTemplate};
+use gpui_luma::color::{ColorValue, gpui_bridge};
+use gpui_luma::infra::label::UiText;
 use crate::size::ColorControlSize;
 
 /// Typed payload for a button-backed color swatch.
@@ -299,12 +299,12 @@ impl RenderOnce for ColorSwatch {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xgpui_luma::color::gpui_bridge::SrgbRenderCache;
+    use gpui_luma::color::gpui_bridge::SrgbRenderCache;
 
     #[cfg(feature = "test-support")]
     #[::core::prelude::v1::test]
     fn named_swatches_follow_language_and_decorative_swatches_stay_silent() {
-        use xgpui_luma::infra::popup_placement::{LayoutDirection, layout_direction, set_layout_direction};
+        use gpui_luma::infra::popup_placement::{LayoutDirection, layout_direction, set_layout_direction};
         let app = TestAppContext::single();
         let color = ColorValue::srgb(1., 0., 0., 0.5);
         let swatch =

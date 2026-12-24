@@ -6,7 +6,7 @@
 //! (`Profile::lss`), so every SDK control follows without per-control edits.
 
 use gpui::FontWeight;
-use xgpui_luma::theme::{ControlMetricTokens, LumaTextStyle, LumaTypography, MetricTokens};
+use gpui_luma::theme::{ControlMetricTokens, LumaTextStyle, LumaTypography, MetricTokens};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Profile {

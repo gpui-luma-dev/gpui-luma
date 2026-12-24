@@ -4,7 +4,7 @@
 //! sidebar tokens. GPUI's `Styled` methods override either preset, including
 //! border widths per edge, asymmetric padding, min/max bounds, and flex layout.
 use gpui::{App, Context, Entity, IntoElement, SharedString, Stateful, Div, StyleRefinement, Styled};
-use xgpui_luma::controls::frame::{FrameBuilder, FrameControl};
+use gpui_luma::controls::frame::{FrameBuilder, FrameControl};
 use crate::look::{ShadcnLook, resolve_look_from};
 
 /// Look-owned builder; rendering and retained state live in the SDK.
@@ -55,7 +55,7 @@ impl Styled for Frame {
 }
 
 /// The frame's style: `frame.lss` (the sidebar variant for a sidebar), live with the look (#433).
-fn frame_style(look: &ShadcnLook, sidebar: bool) -> xgpui_luma::style::StyleBinding {
+fn frame_style(look: &ShadcnLook, sidebar: bool) -> gpui_luma::style::StyleBinding {
     let binding = look.style_binding("frame");
     if sidebar { binding.variant("sidebar") } else { binding }
 }
@@ -67,7 +67,7 @@ mod tests {
     use crate::ShadcnRadius;
     use gpui::px;
     use gpui::TestAppContext;
-    use xgpui_luma::theme::ThemeMode;
+    use gpui_luma::theme::ThemeMode;
 
     #[test]
     fn generic_and_sidebar_presets_resolve_independently_after_theme_changes() {

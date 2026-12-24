@@ -1,6 +1,6 @@
 //! Generate checked message constructors from every catalog file in `locales/<tag>/`.
 use std::{collections::HashMap, env, fs, path::PathBuf};
-use xgpui_luma_l10n::build_support::Catalog;
+use gpui_luma_l10n::build_support::Catalog;
 
 const LANGUAGES: [&str; 6] = ["en", "ar", "he", "fr", "zh-Hans", "de"];
 

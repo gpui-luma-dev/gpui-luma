@@ -8,7 +8,7 @@ use gpui::{
     prelude::*,
     relative,
 };
-use xgpui_luma::infra::label::UiText;
+use gpui_luma::infra::label::UiText;
 
 #[derive(Default)]
 pub(super) struct Accessibility {
@@ -196,7 +196,7 @@ mod tests {
     use super::*;
     use gpui::{Element, TestAppContext, accesskit::Node};
     use std::{cell::RefCell, rc::Rc};
-    use xgpui_luma::infra::popup_placement::{LayoutDirection, set_layout_direction, layout_direction};
+    use gpui_luma::infra::popup_placement::{LayoutDirection, set_layout_direction, layout_direction};
 
     fn info(element: Stateful<Div>) -> Node {
         let mut node = Node::new(element.a11y_role().unwrap());

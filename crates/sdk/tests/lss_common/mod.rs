@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use xgpui_luma::style::lss::{
+use gpui_luma::style::lss::{
     Color, Config, FunctionSig, Kind, NoNativeTokens, ShadowLayer, SnapPolicy, Source, StyleKey, Stylesheet, Theme,
     TokenCx, TokenSource, Value,
 };
@@ -25,7 +25,7 @@ pub fn radix_config() -> Arc<Config> {
     )
 }
 
-/// What `xgpui_luma::style::config()` returns: SDK states, generic attributes and the SDK's modes.
+/// What `gpui_luma::style::config()` returns: SDK states, generic attributes and the SDK's modes.
 pub fn luma_config() -> Arc<Config> {
     Arc::new(
         Config::builder()
@@ -51,7 +51,7 @@ macro_rules! fixture {
     };
 }
 
-/// What `xgpui_luma::style::sources()` would return.
+/// What `gpui_luma::style::sources()` would return.
 pub fn sdk_sources() -> Vec<Source> {
     vec![
         fixture!("sdk/tokens.lss"),

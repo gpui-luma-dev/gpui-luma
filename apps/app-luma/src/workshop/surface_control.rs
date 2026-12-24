@@ -7,10 +7,10 @@ use std::any::Any;
 use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, Context, SharedString, Subscription, Window};
-use xgpui_luma::infra::label::UiText;
-use xgpui_luma::infra::state::{CompositeItemState, ItemStateOverride};
-use xgpui_luma::style::lss::Theme;
-use xgpui_luma::theme::InteractionState;
+use gpui_luma::infra::label::UiText;
+use gpui_luma::infra::state::{CompositeItemState, ItemStateOverride};
+use gpui_luma::style::lss::Theme;
+use gpui_luma::theme::InteractionState;
 
 use super::surface_page::ControlSide;
 use crate::theme::Look;

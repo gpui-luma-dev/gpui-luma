@@ -1,15 +1,15 @@
 //! Forced SDK split-face templates at intrinsic control widths.
-use xgpui_luma_look_radix::RadixSize;
+use gpui_luma_look_radix::RadixSize;
 use std::sync::Arc;
 use gpui::{AnyElement, App, Entity, SharedString, Window, div, prelude::*, px};
-use xgpui_luma::controls::{
+use gpui_luma::controls::{
     popup_menu::{PopupMenuPlacement, PopupMenuTriggerStyle},
     split_button::*,
     tabs::Tabs,
 };
-use xgpui_luma::infra::{icon::DisclosureIcons, menu_item::MenuItem, state::ControlFocusState};
-use xgpui_luma::theme::InteractionState;
-use xgpui_luma_look_radix::{self as radix, Accent, Gray, Look, PopupMenuVariant, SemanticRole, Tone};
+use gpui_luma::infra::{icon::DisclosureIcons, menu_item::MenuItem, state::ControlFocusState};
+use gpui_luma::theme::InteractionState;
+use gpui_luma_look_radix::{self as radix, Accent, Gray, Look, PopupMenuVariant, SemanticRole, Tone};
 use super::{matrix_grid::*, states};
 
 #[derive(Clone, Copy)]
@@ -163,7 +163,7 @@ fn sample(look: &Look, cell: Cell, window: &mut Window, cx: &mut App) -> AnyElem
     let content = if cell.face == Face::Icon {
         // GPUI SVGs need an explicit foreground; the SDK icon presenter supplies none.
         let theme = radix::split_button_theme(look, cell.style.menu, Tone::Accent);
-        let trigger = xgpui_luma::controls::popup_menu::resolve_popup_menu_trigger(
+        let trigger = gpui_luma::controls::popup_menu::resolve_popup_menu_trigger(
             &theme.style(),
             cell.style.trigger,
             primary,
@@ -171,7 +171,7 @@ fn sample(look: &Look, cell: Cell, window: &mut Window, cx: &mut App) -> AnyElem
             window.scale_factor(),
         );
         let (icon_size, foreground) = {
-            use xgpui_luma::style::PartRead as _;
+            use gpui_luma::style::PartRead as _;
             (trigger.root().number("icon_size"), trigger.root().color("foreground"))
         };
         let selector = format!("{id}-icon");
@@ -183,7 +183,7 @@ fn sample(look: &Look, cell: Cell, window: &mut Window, cx: &mut App) -> AnyElem
                     let selector = selector.clone();
                     move || selector.clone()
                 })
-                .child(xgpui_luma::infra::icon::lucide_icon(lucide_svg_static::Icon::Save, foreground, icon_size))
+                .child(gpui_luma::infra::icon::lucide_icon(lucide_svg_static::Icon::Save, foreground, icon_size))
                 .into_any_element()
         }) as _
     } else {
@@ -197,7 +197,7 @@ fn sample(look: &Look, cell: Cell, window: &mut Window, cx: &mut App) -> AnyElem
         items: &items,
         open: false,
         disclosure_progress: 0.0,
-        presence: xgpui_luma::OverlayPresence::new(false, false),
+        presence: gpui_luma::OverlayPresence::new(false, false),
         submenu_transition: None,
         trigger_bounds: None,
         placement: PopupMenuPlacement::BelowStart,
@@ -233,7 +233,7 @@ fn sample(look: &Look, cell: Cell, window: &mut Window, cx: &mut App) -> AnyElem
 mod tests {
     use super::*;
     use gpui::{Render, TestAppContext, px};
-    use xgpui_luma::theme::ThemeMode;
+    use gpui_luma::theme::ThemeMode;
     struct Harness {
         look: Arc<Look>,
         tabs: Entity<Tabs>,

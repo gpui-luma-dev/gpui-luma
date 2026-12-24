@@ -4,18 +4,18 @@
 //! - **Template Preview** — variants × interaction states (incl. invalid)
 //! - **Colors** — accents × variants
 //! - **All Sizes** — Sm / Md / Lg per variant
-use xgpui_luma_look_radix::RadixSize;
+use gpui_luma_look_radix::RadixSize;
 
 use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Entity, FontWeight, Hsla, IntoElement, SharedString, TextRun, Window, div, font, prelude::*, px,
 };
-use xgpui_luma::controls::tabs::Tabs;
-use xgpui_luma::controls::textarea::{
+use gpui_luma::controls::tabs::Tabs;
+use gpui_luma::controls::textarea::{
     TextAreaLineMetric, TextAreaRenderModel, TextAreaState, TextAreaTemplate, TextAreaTheme,
 };
-use xgpui_luma_look_radix::{Accent, Gray, Look, LookControlExt, TextFieldVariant, ScaleFamily, textarea_theme_with};
+use gpui_luma_look_radix::{Accent, Gray, Look, LookControlExt, TextFieldVariant, ScaleFamily, textarea_theme_with};
 
 use super::matrix_grid::{
     COL_GAP, centered, column_header, empty_corner, equal_data_columns, fixed_grid, preview_tabbed, row_label,
@@ -330,10 +330,10 @@ fn shape_metric(
     end: usize,
     text: String,
     line_ix: usize,
-    look: &xgpui_luma::style::lss::Resolved,
+    look: &gpui_luma::style::lss::Resolved,
     window: &mut Window,
 ) -> TextAreaLineMetric {
-    use xgpui_luma::style::PartRead;
+    use gpui_luma::style::PartRead;
     let root = look.root();
     let typography = root.typography(14.0, 20.0);
     let run = TextRun {
@@ -373,7 +373,7 @@ fn area_look(
     state: TextAreaState,
     enabled: bool,
     window: &Window,
-) -> std::sync::Arc<xgpui_luma::style::lss::Resolved> {
+) -> std::sync::Arc<gpui_luma::style::lss::Resolved> {
     let _ = window;
     theme.resolve_style(state, enabled)
 }

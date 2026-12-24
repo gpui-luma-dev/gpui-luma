@@ -1,9 +1,9 @@
-//! Look-owned switch builder. Spawn synthesizes the SDK [`xgpui_luma::controls::switch::Switch`].
+//! Look-owned switch builder. Spawn synthesizes the SDK [`gpui_luma::controls::switch::Switch`].
 
-use xgpui_luma::controls::switch::{SwitchCallbacks, SwitchEvent};
+use gpui_luma::controls::switch::{SwitchCallbacks, SwitchEvent};
 use gpui::{App, Context, IntoElement, Pixels, SharedString};
-use xgpui_luma::controls::button::{ButtonContentContext, ControlPresenter, HasPresenter};
-use xgpui_luma::controls::switch::{SwitchBuilder, SwitchData, SwitchOrientation};
+use gpui_luma::controls::button::{ButtonContentContext, ControlPresenter, HasPresenter};
+use gpui_luma::controls::switch::{SwitchBuilder, SwitchData, SwitchOrientation};
 use super::button::ShadcnButtonStyle;
 use crate::look::{ShadcnLook, resolve_look_from};
 use crate::size::ShadcnSize;
@@ -16,13 +16,13 @@ pub struct Switch {
     style: ShadcnButtonStyle,
     size: ShadcnSize,
     checked: bool,
-    aria_label: Option<xgpui_luma::prelude::UiText>,
+    aria_label: Option<gpui_luma::prelude::UiText>,
     enabled: bool,
     tab_stop: bool,
     compact: bool,
     without_elevation: bool,
     motion_enabled: bool,
-    transition: Option<xgpui_luma::motion::Transition>,
+    transition: Option<gpui_luma::motion::Transition>,
     orientation: Option<SwitchOrientation>,
     track_length: Option<Pixels>,
     track_thickness: Option<Pixels>,
@@ -158,7 +158,7 @@ impl Switch {
     }
 
     /// Name the choice independently of its visible content.
-    pub fn aria_label(mut self, name: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+    pub fn aria_label(mut self, name: impl Into<gpui_luma::prelude::UiText>) -> Self {
         self.aria_label = Some(name.into());
         self
     }
@@ -184,7 +184,7 @@ impl Switch {
     }
 
     /// Animate changes with `transition` instead of the look's `.lss` `transition`.
-    pub fn transition(mut self, transition: xgpui_luma::motion::Transition) -> Self {
+    pub fn transition(mut self, transition: gpui_luma::motion::Transition) -> Self {
         self.transition = Some(transition);
         self
     }
@@ -242,9 +242,9 @@ impl Switch {
         self
     }
 
-    pub fn spawn<M: 'static>(self, cx: &mut Context<M>) -> xgpui_luma::controls::switch::Switch {
+    pub fn spawn<M: 'static>(self, cx: &mut Context<M>) -> gpui_luma::controls::switch::Switch {
         let look = self.resolve_look(cx);
-        use xgpui_luma::infra::attachments::TooltipEntityExt;
+        use gpui_luma::infra::attachments::TooltipEntityExt;
         let theme = crate::tooltip_theme(&look);
         self.into_sdk_builder(look).spawn(cx).with_tooltip_theme(theme, cx)
     }
@@ -256,7 +256,7 @@ impl Switch {
     fn into_sdk_builder(self, look: ShadcnLook) -> SwitchBuilder {
         let look = look.with_size(self.size);
         let template = look.switch_template(self.style);
-        let mut builder = xgpui_luma::controls::switch::new(self.id)
+        let mut builder = gpui_luma::controls::switch::new(self.id)
             .template(template)
             .with_data(self.checked)
             .enabled(self.enabled)
@@ -308,11 +308,11 @@ impl HasPresenter<ButtonContentContext<SwitchData>> for Switch {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xgpui_luma::controls::button::HasPresenter;
+    use gpui_luma::controls::button::HasPresenter;
 
     #[test]
     fn independent_look_copy_keeps_its_motion_defaults() {
-        use xgpui_luma::motion::{Easing, MotionState, Transition};
+        use gpui_luma::motion::{Easing, MotionState, Transition};
         use std::time::Duration;
         let look = ShadcnLook::from_css_str(crate::FALLBACK_CSS).unwrap();
         look.motion(|m| m.stepper.selection = Transition::timed(Duration::from_millis(400), Easing::Linear));
@@ -364,7 +364,7 @@ mod callback_tests {
     use super::*;
     use gpui::{AppContext, TestAppContext};
     struct Owner {
-        control: xgpui_luma::controls::switch::Switch,
+        control: gpui_luma::controls::switch::Switch,
         log: Vec<bool>,
     }
     #[test]

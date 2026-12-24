@@ -1,7 +1,7 @@
 //! The app's theme: the SDK's look ([`SdkLook`]) plus the light and dark tokens the charts paint with.
 use std::sync::Arc;
 
-use xgpui_luma::controls::{
+use gpui_luma::controls::{
     button::{ButtonData, ButtonTemplate},
     radio_button::RadioButtonData,
     scrollbar::ScrollbarTheme,
@@ -9,9 +9,9 @@ use xgpui_luma::controls::{
     tabs::TabsTheme,
     tooltip::TooltipTheme,
 };
-use xgpui_luma::look::SdkLook;
-use xgpui_luma::style::StyleBinding;
-use xgpui_luma::theme::{ThemeMode, ThemeTokens};
+use gpui_luma::look::SdkLook;
+use gpui_luma::style::StyleBinding;
+use gpui_luma::theme::{ThemeMode, ThemeTokens};
 
 /// Clones share the mode, including clones retained by tooltip closures.
 #[derive(Clone)]
@@ -71,7 +71,7 @@ impl AppTheme {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xgpui_luma::style::PartRead;
+    use gpui_luma::style::PartRead;
 
     #[test]
     fn retained_control_themes_follow_the_mode() {

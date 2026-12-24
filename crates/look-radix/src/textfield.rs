@@ -4,8 +4,8 @@
 
 use std::sync::Arc;
 
-use xgpui_luma::controls::text::StyledTextFieldTheme;
-use xgpui_luma::controls::textfield::{TextFieldTemplate, TextFieldTheme, ThemedTextFieldTemplate};
+use gpui_luma::controls::text::StyledTextFieldTheme;
+use gpui_luma::controls::textfield::{TextFieldTemplate, TextFieldTheme, ThemedTextFieldTemplate};
 
 use crate::look::Look;
 
@@ -79,7 +79,7 @@ impl TextFieldSize {
 pub(crate) fn text_input_binding(
     look: &Look,
     variant: TextFieldVariant,
-) -> impl FnOnce(xgpui_luma::style::StyleBinding) -> xgpui_luma::style::StyleBinding {
+) -> impl FnOnce(gpui_luma::style::StyleBinding) -> gpui_luma::style::StyleBinding {
     let size = look.size();
     move |binding| {
         let binding = match variant {
@@ -96,14 +96,14 @@ pub(crate) fn text_input_binding(
 }
 
 /// The live `.lss` theme source for a look.
-pub(crate) fn live_source(look: &Look) -> xgpui_luma::style::ThemeSource {
+pub(crate) fn live_source(look: &Look) -> gpui_luma::style::ThemeSource {
     let look = look.clone();
-    xgpui_luma::style::ThemeSource::Live(Arc::new(move || look.style_theme()))
+    gpui_luma::style::ThemeSource::Live(Arc::new(move || look.style_theme()))
 }
 
 /// A live binding of `control` to the look's `.lss` at the look's size.
-pub(crate) fn sized_binding(look: &Look, control: &'static str) -> xgpui_luma::style::StyleBinding {
-    let binding = xgpui_luma::style::StyleBinding::new(control, live_source(look));
+pub(crate) fn sized_binding(look: &Look, control: &'static str) -> gpui_luma::style::StyleBinding {
+    let binding = gpui_luma::style::StyleBinding::new(control, live_source(look));
     let size = look.size();
     if size != crate::RadixSize::Two {
         binding.attr("size", size.key())
@@ -130,7 +130,7 @@ mod tests {
     use super::*;
     use crate::scale::ScaleFamily;
     use crate::semantic::SemanticRole;
-    use xgpui_luma::controls::textfield::TextFieldState;
+    use gpui_luma::controls::textfield::TextFieldState;
 
     #[test]
     fn focus_adorner_uses_focus_role_without_replacing_face_border() {

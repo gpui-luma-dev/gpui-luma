@@ -9,19 +9,19 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, Context, SharedString, Subscription, Window, div, prelude::*, px};
-use xgpui_luma::controls::control_group::{ControlGroup, ControlGroupEvent, ControlGroupItem};
-use xgpui_luma::controls::slider::{
+use gpui_luma::controls::control_group::{ControlGroup, ControlGroupEvent, ControlGroupItem};
+use gpui_luma::controls::slider::{
     self, Slider, SliderEvent, SliderInputStrategy, SliderRenderModel, SliderTemplate, SliderTemplateHandlers,
     SliderThumbPolicy, SliderThumbRole, SliderThumbValue, StyledSliderTheme, ThemedAngularDialTemplate,
     ThemedCircularRingTemplate, ThemedSliderTemplate, ThumbId, TrackPresentation, build_track_segments,
 };
-use xgpui_luma::style::lss::{InlinePosition, Theme};
-use xgpui_luma_l10n::L10nExt;
+use gpui_luma::style::lss::{InlinePosition, Theme};
+use gpui_luma_l10n::L10nExt;
 
 use crate::lab_controls::{Choice, labels};
 use super::choice_labels::{messages::*, POSITIONS};
-use xgpui_luma::style::{StyleBinding, ThemeSource};
-use xgpui_luma::theme::InteractionState;
+use gpui_luma::style::{StyleBinding, ThemeSource};
+use gpui_luma::theme::InteractionState;
 
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
@@ -63,7 +63,7 @@ impl Shape {
         }
     }
 
-    fn label(self) -> fn() -> xgpui_luma_l10n::Message<'static> {
+    fn label(self) -> fn() -> gpui_luma_l10n::Message<'static> {
         match self {
             Shape::Linear => crate::language::messages::msg_wss_linear,
             Shape::Vertical => crate::language::messages::msg_wss_vertical,
@@ -210,7 +210,7 @@ impl SliderTemplate for PinnedSliderTemplate {
         self.base.minimum_position(self.pinned.as_ref().map(pinned_state).unwrap_or(state), cx)
     }
 
-    fn resolve_style(&self, state: InteractionState) -> Arc<xgpui_luma::style::lss::Resolved> {
+    fn resolve_style(&self, state: InteractionState) -> Arc<gpui_luma::style::lss::Resolved> {
         match &self.pinned {
             Some(states) => self.base.resolve_style(pinned_state(states)),
             None => self.base.resolve_style(state),
@@ -460,13 +460,13 @@ mod tests {
         assert_eq!(control.size.width, px(STAGE_WIDTH), "linear takes the stage's width again");
 
         // The track the templates outline has a border in the SDK theme.
-        let look = xgpui_luma::controls::slider::resolve_slider(
-            &xgpui_luma::style::StyleBinding::sdk("slider"),
+        let look = gpui_luma::controls::slider::resolve_slider(
+            &gpui_luma::style::StyleBinding::sdk("slider"),
             InteractionState::default(),
         );
-        use xgpui_luma::style::PartRead;
+        use gpui_luma::style::PartRead;
         assert!(
-            look.part(xgpui_luma::style::lss::PartId::new("track")).number("border_width") > 0.0,
+            look.part(gpui_luma::style::lss::PartId::new("track")).number("border_width") > 0.0,
             "the SDK slider track has an outline"
         );
     }
@@ -549,7 +549,7 @@ mod tests {
             let slider = multi.read(cx);
             (slider.thumbs()[0].id, slider.thumbs()[1].id)
         });
-        cx.dispatch_action(xgpui_luma::focus::NextFocus);
+        cx.dispatch_action(gpui_luma::focus::NextFocus);
         cx.simulate_keystrokes("right");
         cx.run_until_parked();
         cx.update(|_, cx| {
@@ -559,7 +559,7 @@ mod tests {
             crate::language::set_language(0, cx);
         });
         cx.run_until_parked();
-        cx.dispatch_action(xgpui_luma::focus::PreviousFocus);
+        cx.dispatch_action(gpui_luma::focus::PreviousFocus);
         cx.simulate_keystrokes("right");
         cx.run_until_parked();
         cx.update(|_, cx| {

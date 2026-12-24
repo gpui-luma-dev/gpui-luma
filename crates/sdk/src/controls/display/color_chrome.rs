@@ -1,5 +1,5 @@
 //! Color-control chrome read from `.lss` (issue #285): `color_chrome.lss`, and the per-control files the color
-//! controls (`xgpui-luma-color`) read themselves: `color_ring.lss` (#545).
+//! controls (`gpui-luma-color`) read themselves: `color_ring.lss` (#545).
 
 use crate::style::StyleBinding;
 

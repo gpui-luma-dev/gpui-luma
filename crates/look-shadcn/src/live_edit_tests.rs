@@ -4,10 +4,10 @@
 
 use std::collections::HashMap;
 
-use xgpui_luma::color::ColorValue;
-use xgpui_luma::style::StyleBinding;
-use xgpui_luma::style::lss::{Color, PartId};
-use xgpui_luma::theme::ThemeMode;
+use gpui_luma::color::ColorValue;
+use gpui_luma::style::StyleBinding;
+use gpui_luma::style::lss::{Color, PartId};
+use gpui_luma::theme::ThemeMode;
 
 use crate::ShadcnLook;
 

@@ -6,7 +6,7 @@ pub(crate) mod collections;
 pub(crate) mod fields;
 
 use gpui::{AnyElement, App, IntoElement, ParentElement, Styled, div};
-use xgpui_luma_l10n::{L10nExt, Message};
+use gpui_luma_l10n::{L10nExt, Message};
 
 use crate::custom_controls::kit::type_scale::sample_header;
 use crate::custom_controls::kit::{Body, CardSize, Rung, Sample};

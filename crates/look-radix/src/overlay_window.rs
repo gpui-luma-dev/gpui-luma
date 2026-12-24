@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use xgpui_luma::controls::overlay_window::{OverlayWindowTheme, StyledOverlayWindowTheme};
+use gpui_luma::controls::overlay_window::{OverlayWindowTheme, StyledOverlayWindowTheme};
 
 use crate::look::Look;
 
@@ -10,7 +10,7 @@ use crate::look::Look;
 /// look's later edits.
 pub fn overlay_window_theme(look: &Look) -> Arc<dyn OverlayWindowTheme> {
     let size = look.size();
-    let binding = xgpui_luma::style::StyleBinding::new("overlay_window", crate::textfield::live_source(look));
+    let binding = gpui_luma::style::StyleBinding::new("overlay_window", crate::textfield::live_source(look));
     let binding = if size != crate::RadixSize::Two {
         binding.attr("size", size.key())
     } else {
@@ -22,8 +22,8 @@ pub fn overlay_window_theme(look: &Look) -> Arc<dyn OverlayWindowTheme> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xgpui_luma::controls::overlay_window::{OverlayWindowMode, resolve_overlay_window};
-    use xgpui_luma::style::PartRead;
+    use gpui_luma::controls::overlay_window::{OverlayWindowMode, resolve_overlay_window};
+    use gpui_luma::style::PartRead;
 
     #[test]
     fn sizes_and_modes_match_the_radix_window() {

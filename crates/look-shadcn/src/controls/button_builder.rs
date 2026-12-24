@@ -1,11 +1,11 @@
-//! Look-owned button builder. Spawn synthesizes the SDK [`xgpui_luma::controls::button::Button`].
+//! Look-owned button builder. Spawn synthesizes the SDK [`gpui_luma::controls::button::Button`].
 
 use gpui::{App, Context, Div, Entity, SharedString, Stateful};
-use xgpui_luma::controls::button::{
+use gpui_luma::controls::button::{
     ButtonCallbacks, ButtonEvent, ButtonBuilder, ButtonContentContext, ButtonRenderModel, ButtonTemplateModifier,
     ControlIcon, ControlPresenter, HasPresenter,
 };
-use xgpui_luma::controls::button_family::ButtonFamilyRole;
+use gpui_luma::controls::button_family::ButtonFamilyRole;
 use super::button::{ButtonRadiusPreset, ShadcnButtonStyle};
 use crate::look::{ShadcnLook, resolve_look_from};
 use crate::size::ShadcnSize;
@@ -262,12 +262,12 @@ impl<D: Clone + 'static> Button<D> {
         self
     }
 
-    pub fn spawn<M: 'static>(self, cx: &mut Context<M>) -> Entity<xgpui_luma::controls::button::Button<D>> {
+    pub fn spawn<M: 'static>(self, cx: &mut Context<M>) -> Entity<gpui_luma::controls::button::Button<D>> {
         let look = self.resolve_look(cx);
         let theme = crate::tooltip_theme(&look);
         let entity = self.into_sdk_builder(look).spawn(cx);
         entity.update(cx, |control, _| {
-            xgpui_luma::infra::attachments::AttachmentTarget::attachments_mut(control).set_tooltip_theme(theme);
+            gpui_luma::infra::attachments::AttachmentTarget::attachments_mut(control).set_tooltip_theme(theme);
         });
         entity
     }
@@ -282,11 +282,11 @@ impl<D: Clone + 'static> Button<D> {
         let radius = self.radius;
         let mut template = template_for::<D>(&look, style, radius);
         if let Some(height) = self.face_height {
-            use xgpui_luma::style::lss::{Overrides, PartId, Prop};
+            use gpui_luma::style::lss::{Overrides, PartId, Prop};
             template = template.with_overrides(&Overrides::new().set(PartId::ROOT, Prop::<f32>::new("height"), height));
         }
         let template = std::sync::Arc::new(template);
-        let mut builder = xgpui_luma::controls::button::Button::new(self.id)
+        let mut builder = gpui_luma::controls::button::Button::new(self.id)
             .typed(self.data)
             .with_callbacks(self.callbacks)
             .template(template)
@@ -321,11 +321,11 @@ impl<D: 'static> HasPresenter<ButtonContentContext<D>> for Button<D> {
 
 /// The button's `.lss` template; a radius preset is the `radius` attribute (`radius none|small|…` in
 /// `button.lss`), as `ShadcnLook::button_face` draws it.
-pub(crate) fn template_for<D: xgpui_luma::controls::button::ButtonData>(
+pub(crate) fn template_for<D: gpui_luma::controls::button::ButtonData>(
     look: &ShadcnLook,
     style: ShadcnButtonStyle,
     radius: Option<ButtonRadiusPreset>,
-) -> xgpui_luma::controls::button::StyledButtonTemplate<D> {
+) -> gpui_luma::controls::button::StyledButtonTemplate<D> {
     let template = super::templates::styled_button_template::<D>(look.clone(), style);
     match radius {
         Some(preset) => template.attr("radius", preset.key()),
@@ -335,15 +335,15 @@ pub(crate) fn template_for<D: xgpui_luma::controls::button::ButtonData>(
 
 #[cfg(test)]
 mod tests {
-    use xgpui_luma::style::PartRead;
+    use gpui_luma::style::PartRead;
     use super::*;
 
     /// A radius preset reaches the button as the `.lss` attribute: the spawned button's template draws
     /// what `button_face` draws, corner included.
     #[test]
     fn radius_presets_draw_from_lss() {
-        use xgpui_luma::controls::button_family::ButtonFamilyRole;
-        use xgpui_luma::theme::InteractionState;
+        use gpui_luma::controls::button_family::ButtonFamilyRole;
+        use gpui_luma::theme::InteractionState;
         // Its own look: `built_in()` is shared, and other tests change its mode while this one runs.
         let look = ShadcnLook::from_css_str(crate::FALLBACK_CSS).expect("bundled CSS");
         for preset in [
@@ -374,7 +374,7 @@ mod tests {
                 > none.resolve_face(ButtonFamilyRole::Text, state, 1.0).root().number("radius")
         );
     }
-    use xgpui_luma::controls::button::HasPresenter;
+    use gpui_luma::controls::button::HasPresenter;
 
     #[test]
     fn default_style_is_secondary() {
@@ -423,13 +423,13 @@ mod callback_tests {
     use super::*;
     use gpui::{AppContext, TestAppContext};
     struct Owner {
-        button: Entity<xgpui_luma::controls::button::Button<u32>>,
+        button: Entity<gpui_luma::controls::button::Button<u32>>,
         log: Vec<String>,
     }
 
     #[test]
     fn face_height_resizes_the_root_with_the_face() {
-        struct Row(Entity<xgpui_luma::controls::button::Button>);
+        struct Row(Entity<gpui_luma::controls::button::Button>);
         impl gpui::Render for Row {
             fn render(&mut self, _: &mut gpui::Window, _: &mut Context<Self>) -> impl gpui::IntoElement {
                 use gpui::{ParentElement, Styled};

@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use gpui::SharedString;
-use xgpui_luma::style::PartRead;
-use xgpui_luma::controls::textarea::TextAreaState;
-use xgpui_luma::theme::{StandardBoxScale};
-use xgpui_luma_look_shadcn::{ShadcnLook, ShadcnTextSize};
+use gpui_luma::style::PartRead;
+use gpui_luma::controls::textarea::TextAreaState;
+use gpui_luma::theme::{StandardBoxScale};
+use gpui_luma_look_shadcn::{ShadcnLook, ShadcnTextSize};
 
 use super::model::EventLogViewBuilder;
 use super::theme::{EventLogTheme, compose_event_log_look};
@@ -14,7 +14,7 @@ struct ShadcnEventLogTheme {
 }
 
 impl EventLogTheme for ShadcnEventLogTheme {
-    fn metrics(&self) -> xgpui_luma::theme::MetricTokens {
+    fn metrics(&self) -> gpui_luma::theme::MetricTokens {
         self.look.mode_tokens().metrics
     }
 

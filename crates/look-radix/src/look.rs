@@ -7,9 +7,9 @@ use std::sync::{
 };
 
 use gpui::{Background, Global, Hsla, linear_color_stop, linear_gradient};
-use xgpui_luma::theme::{FontTokens, LumaTypography, MetricTokens, ThemeMode};
-use xgpui_luma::theme::provenance::{ResolvedColor, ResolvedSourceColor};
-use xgpui_luma::color::{ColorValue};
+use gpui_luma::theme::{FontTokens, LumaTypography, MetricTokens, ThemeMode};
+use gpui_luma::theme::provenance::{ResolvedColor, ResolvedSourceColor};
+use gpui_luma::color::{ColorValue};
 
 use crate::button::ClassicButtonParams;
 use crate::palette::{PaletteSlot, Accent, Gray, ThemePalettes, scale_pair};
@@ -59,9 +59,9 @@ impl PageBackground {
 ///
 /// ```no_run
 /// use gpui::{Context, Entity};
-/// use xgpui_luma::controls::button::Button;
-/// use xgpui_luma::theme::ThemeMode;
-/// use xgpui_luma_look_radix::Look;
+/// use gpui_luma::controls::button::Button;
+/// use gpui_luma::theme::ThemeMode;
+/// use gpui_luma_look_radix::Look;
 ///
 /// fn change_mode<M: 'static>(look: &Look, button: &Entity<Button>, cx: &mut Context<M>) {
 ///     look.set_mode(ThemeMode::Dark);
@@ -89,24 +89,22 @@ pub(crate) fn resolve_look(explicit: Option<&Look>, ambient: Option<&Look>) -> L
     Look::built_in()
 }
 
-pub(crate) fn embedded_common_stylesheet() -> &'static xgpui_luma::theme::stylesheet::CommonStylesheet {
-    static STYLESHEET: std::sync::OnceLock<xgpui_luma::theme::stylesheet::CommonStylesheet> =
-        std::sync::OnceLock::new();
+pub(crate) fn embedded_common_stylesheet() -> &'static gpui_luma::theme::stylesheet::CommonStylesheet {
+    static STYLESHEET: std::sync::OnceLock<gpui_luma::theme::stylesheet::CommonStylesheet> = std::sync::OnceLock::new();
     STYLESHEET.get_or_init(native_radix_stylesheet)
 }
 
 /// Construct the remaining Radix common overrides without bundled TOML parsing.
-pub fn native_radix_stylesheet() -> xgpui_luma::theme::stylesheet::CommonStylesheet {
-    use xgpui_luma::theme::stylesheet::*;
+pub fn native_radix_stylesheet() -> gpui_luma::theme::stylesheet::CommonStylesheet {
+    use gpui_luma::theme::stylesheet::*;
     let mut motion = CommonStylesheet::sdk_default().motion.clone();
-    motion.tabs.content =
-        Some(TransitionSpec::Timed { duration_ms: 300, easing: xgpui_luma::motion::Easing::OutCubic });
+    motion.tabs.content = Some(TransitionSpec::Timed { duration_ms: 300, easing: gpui_luma::motion::Easing::OutCubic });
     let common = CommonStylesheet { motion, ..Default::default() };
     common.with_sdk_defaults()
 }
 
 struct LookState {
-    motion: RwLock<xgpui_luma::motion::MotionOverrides<xgpui_luma::theme::MotionDefaults>>,
+    motion: RwLock<gpui_luma::motion::MotionOverrides<gpui_luma::theme::MotionDefaults>>,
     scales: RwLock<ScalePair>,
     palettes: RwLock<[ThemePalettes; 2]>,
     custom_contrast: RwLock<[Option<(ColorValue, Hsla)>; 2]>,
@@ -122,7 +120,7 @@ struct LookState {
     style_mode: RwLock<Option<String>>,
     classic_shadow: RwLock<Option<ClassicButtonParams>>,
     tabs_style: RwLock<Option<crate::tabs::TabsStyle>>,
-    common_stylesheet: RwLock<Arc<xgpui_luma::theme::stylesheet::CommonStylesheet>>,
+    common_stylesheet: RwLock<Arc<gpui_luma::theme::stylesheet::CommonStylesheet>>,
     /// Bumped by look setters; polling does not schedule GPUI redraws.
     revision: RwLock<u64>,
     /// The `.lss` theme last bound, keyed by revision and mode (see [`Look::style_theme`]).
@@ -198,29 +196,29 @@ impl Look {
 
     /// Edit SDK-defined motion defaults for future controls. Clones share edits;
     /// forks copy independently. Existing controls keep their spawn-time snapshot.
-    pub fn motion(&self, configure: impl Fn(&mut xgpui_luma::theme::MotionDefaults) + Send + Sync + 'static) {
+    pub fn motion(&self, configure: impl Fn(&mut gpui_luma::theme::MotionDefaults) + Send + Sync + 'static) {
         self.state.motion.write().unwrap_or_else(|p| p.into_inner()).push(configure);
         self.bump_revision();
     }
 
-    pub fn motion_defaults(&self) -> xgpui_luma::theme::MotionDefaults {
+    pub fn motion_defaults(&self) -> gpui_luma::theme::MotionDefaults {
         let mut defaults = self.stylesheet_snapshot().motion_defaults();
         let edits = self.state.motion.read().unwrap_or_else(|p| p.into_inner()).clone();
         edits.apply(&mut defaults);
         defaults
     }
 
-    pub fn tabs_overlay_state(&self) -> xgpui_luma::controls::tabs::TabsOverlayState {
-        xgpui_luma::controls::tabs::TabsOverlayState::new().motion_defaults(self.motion_defaults().tabs_overlay)
+    pub fn tabs_overlay_state(&self) -> gpui_luma::controls::tabs::TabsOverlayState {
+        gpui_luma::controls::tabs::TabsOverlayState::new().motion_defaults(self.motion_defaults().tabs_overlay)
     }
 
     /// Drawer state with this look's geometry, sized resize handle and motion; same as
     /// [`crate::slide_panel_state`].
     pub fn slide_panel_state(
         &self,
-        anchor: xgpui_luma::controls::slide_panel::SlidePanelTopAnchor,
-        size: xgpui_luma::controls::slide_panel::SlidePanelSizeConfig,
-    ) -> xgpui_luma::controls::slide_panel::SlidePanelState {
+        anchor: gpui_luma::controls::slide_panel::SlidePanelTopAnchor,
+        size: gpui_luma::controls::slide_panel::SlidePanelSizeConfig,
+    ) -> gpui_luma::controls::slide_panel::SlidePanelState {
         crate::panels::slide_panel_state(self, anchor, size)
     }
 
@@ -237,24 +235,24 @@ impl Look {
     }
 
     /// Common SDK configuration. Clones share edits; forks copy independently.
-    pub fn common_stylesheet(&self) -> xgpui_luma::theme::stylesheet::CommonStylesheet {
+    pub fn common_stylesheet(&self) -> gpui_luma::theme::stylesheet::CommonStylesheet {
         self.stylesheet_snapshot().as_ref().clone()
     }
 
     // Immutable snapshots keep render-time reads cheap without holding a lock while
     // resolving controls. Setters replace the Arc; existing readers stay valid.
-    pub(crate) fn stylesheet_snapshot(&self) -> Arc<xgpui_luma::theme::stylesheet::CommonStylesheet> {
+    pub(crate) fn stylesheet_snapshot(&self) -> Arc<gpui_luma::theme::stylesheet::CommonStylesheet> {
         self.state.common_stylesheet.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
     }
 
     /// Update shared geometry for subsequent renders and motion for future controls.
     /// Existing motion retains its snapshot. Notify affected views after geometry edits.
-    pub fn set_common_stylesheet(&self, stylesheet: xgpui_luma::theme::stylesheet::CommonStylesheet) {
+    pub fn set_common_stylesheet(&self, stylesheet: gpui_luma::theme::stylesheet::CommonStylesheet) {
         self.store_stylesheet(Arc::new(stylesheet));
         self.bump_revision();
     }
 
-    fn store_stylesheet(&self, stylesheet: Arc<xgpui_luma::theme::stylesheet::CommonStylesheet>) {
+    fn store_stylesheet(&self, stylesheet: Arc<gpui_luma::theme::stylesheet::CommonStylesheet>) {
         *self.state.common_stylesheet.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = stylesheet;
     }
 
@@ -378,7 +376,7 @@ impl Look {
     /// scheme's own (`"light"` or `"dark"`).
     pub fn style_mode(&self) -> String {
         let named = self.state.style_mode.read().ok().and_then(|m| m.clone());
-        named.unwrap_or_else(|| xgpui_luma::style::scheme_name(self.mode()).to_string())
+        named.unwrap_or_else(|| gpui_luma::style::scheme_name(self.mode()).to_string())
     }
 
     /// Choose a declared style mode by name (e.g. a `hi_contrast` mode based on `light`). The scheme
@@ -387,12 +385,12 @@ impl Look {
     /// views afterward; see [`Look`].
     pub fn set_style_mode(&self, mode: &str) -> Result<(), String> {
         let config = crate::style::config();
-        let scheme = xgpui_luma::style::mode_scheme(&config, mode).ok_or_else(|| {
+        let scheme = gpui_luma::style::mode_scheme(&config, mode).ok_or_else(|| {
             let modes: Vec<&str> = config.modes().collect();
             format!("unknown style mode \"{mode}\" (modes: {})", modes.join(", "))
         })?;
         self.set_mode(scheme);
-        if mode != xgpui_luma::style::scheme_name(scheme)
+        if mode != gpui_luma::style::scheme_name(scheme)
             && let Ok(mut style_mode) = self.state.style_mode.write()
         {
             *style_mode = Some(mode.to_string());
@@ -479,7 +477,7 @@ impl Look {
 
     /// The look's scales bound to the Radix `.lss` files in the current mode. Cached: rebinds only after
     /// a setter bumped the revision or the mode changed.
-    pub fn style_theme(&self) -> xgpui_luma::style::lss::Theme {
+    pub fn style_theme(&self) -> gpui_luma::style::lss::Theme {
         self.state.style_theme.get(self)
     }
 
@@ -512,7 +510,7 @@ impl Look {
             {
                 return ResolvedSourceColor {
                     value: source,
-                    source: xgpui_luma::theme::provenance::ColorSource::Authored {
+                    source: gpui_luma::theme::provenance::ColorSource::Authored {
                         key: "custom-accent-contrast".into(),
                     },
                 };
@@ -610,7 +608,7 @@ fn mode_from_u8(value: u8) -> ThemeMode {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xgpui_luma::color::gpui_bridge;
+    use gpui_luma::color::gpui_bridge;
 
     #[test]
     fn style_mode_is_the_scheme_unless_set_by_name_and_follows_set_mode() {
@@ -638,7 +636,7 @@ mod tests {
         edited
             .row_limits
             .0
-            .insert("pager".into(), xgpui_luma::theme::stylesheet::RowLimits { min: None, max: Some(123) });
+            .insert("pager".into(), gpui_luma::theme::stylesheet::RowLimits { min: None, max: Some(123) });
         // Editing the public owned copy must not mutate live readers.
         assert_eq!(look.stylesheet_snapshot().row_limits.resolve("pager").1, original);
         look.set_common_stylesheet(edited);
@@ -691,20 +689,20 @@ mod tests {
 
     #[test]
     fn common_stylesheet_snapshot_and_fork_are_isolated() {
-        use xgpui_luma::theme::stylesheet::CommonStylesheet;
+        use gpui_luma::theme::stylesheet::CommonStylesheet;
         let look = Look::built_in();
         let snapshot = look.common_stylesheet();
         let fork = look.fork();
         fork.set_common_stylesheet(CommonStylesheet::default());
         assert_eq!(look.common_stylesheet(), snapshot);
         assert_ne!(fork.common_stylesheet(), snapshot);
-        let sdk = xgpui_luma::controls::tabs::Tabs::new("snapshot").motion_defaults(snapshot.motion_defaults().tabs);
+        let sdk = gpui_luma::controls::tabs::Tabs::new("snapshot").motion_defaults(snapshot.motion_defaults().tabs);
         look.set_common_stylesheet(CommonStylesheet::default());
         assert_eq!(
             sdk.motion_profile().content.description(),
-            xgpui_luma::motion::Transition::timed(
+            gpui_luma::motion::Transition::timed(
                 std::time::Duration::from_millis(300),
-                xgpui_luma::motion::Easing::OutCubic
+                gpui_luma::motion::Easing::OutCubic
             )
             .description()
         );
@@ -799,7 +797,7 @@ mod tests {
 
     #[test]
     fn independent_control_assembly_matches_bundled_styles() {
-        use xgpui_luma::theme::stylesheet::{CommonStylesheet, define_sdk_slider};
+        use gpui_luma::theme::stylesheet::{CommonStylesheet, define_sdk_slider};
         let original = native_radix_stylesheet();
         // Assemble the controls independently from an empty sheet.
         let mut native = CommonStylesheet::default();
@@ -819,7 +817,7 @@ mod tests {
                     let old_theme = crate::slider::slider_theme_with(&old_look.with_size(size), variant);
                     let new_theme = crate::slider::slider_theme_with(&new_look.with_size(size), variant);
                     for bits in 0..32 {
-                        let state = xgpui_luma::theme::InteractionState {
+                        let state = gpui_luma::theme::InteractionState {
                             hovered: bits & 1 != 0,
                             pressed: bits & 2 != 0,
                             focused: bits & 4 != 0,
@@ -827,8 +825,8 @@ mod tests {
                             invalid: bits & 16 != 0,
                         };
                         assert_eq!(
-                            format!("{:?}", xgpui_luma::controls::slider::resolve_slider(&new_theme.style(), state)),
-                            format!("{:?}", xgpui_luma::controls::slider::resolve_slider(&old_theme.style(), state)),
+                            format!("{:?}", gpui_luma::controls::slider::resolve_slider(&new_theme.style(), state)),
+                            format!("{:?}", gpui_luma::controls::slider::resolve_slider(&old_theme.style(), state)),
                             "{mode:?} {variant:?} {size:?} {state:?}",
                         );
                     }

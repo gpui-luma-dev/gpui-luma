@@ -1,12 +1,12 @@
 //! Rendered geometry regressions for look variants, not just palette values.
 use gpui::{IntoElement, ParentElement};
-use xgpui_luma::controls::button::ButtonRenderModel;
-use xgpui_luma::controls::button_family::ButtonFamilyRole;
-use xgpui_luma::controls::checkbox::CheckboxData;
-use xgpui_luma::controls::radio_button::RadioButtonData;
-use xgpui_luma::controls::switch::SwitchData;
-use xgpui_luma::infra::focus_adorner::testing::assert_stable_layout;
-use xgpui_luma::theme::{ThemeMode};
+use gpui_luma::controls::button::ButtonRenderModel;
+use gpui_luma::controls::button_family::ButtonFamilyRole;
+use gpui_luma::controls::checkbox::CheckboxData;
+use gpui_luma::controls::radio_button::RadioButtonData;
+use gpui_luma::controls::switch::SwitchData;
+use gpui_luma::infra::focus_adorner::testing::assert_stable_layout;
+use gpui_luma::theme::{ThemeMode};
 use crate::*;
 
 #[test]
@@ -90,7 +90,7 @@ fn choice_indicators_reserve_focus_space_in_every_state() {
 
 #[test]
 fn text_and_popup_triggers_keep_their_focus_space() {
-    use xgpui_luma::infra::focus_adorner::testing::*;
+    use gpui_luma::infra::focus_adorner::testing::*;
     for mode in [ThemeMode::Light, ThemeMode::Dark] {
         let look = Look::built_in();
         look.set_mode(mode);
@@ -106,12 +106,12 @@ fn text_and_popup_triggers_keep_their_focus_space() {
 
 fn composite_item(
     look: &Look,
-    state: xgpui_luma::theme::InteractionState,
+    state: gpui_luma::theme::InteractionState,
     selected: bool,
     window: &mut gpui::Window,
     cx: &mut gpui::App,
 ) -> gpui::AnyElement {
-    use xgpui_luma::controls::control_group::*;
+    use gpui_luma::controls::control_group::*;
     let id = "group".into();
     let item = ControlGroupItem::new("item").label("Item");
     let stylesheet = look.common_stylesheet();
@@ -146,7 +146,7 @@ fn composite_item(
 #[test]
 fn composites_draw_the_focus_ring_only_when_focused_and_enabled() {
     use gpui::{Context, Render, Window};
-    use xgpui_luma::theme::InteractionState;
+    use gpui_luma::theme::InteractionState;
     struct Composite {
         look: Look,
         state: InteractionState,

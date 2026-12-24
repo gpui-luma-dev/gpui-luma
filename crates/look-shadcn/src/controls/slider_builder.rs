@@ -1,14 +1,14 @@
-//! Look-owned slider builder. Spawn synthesizes the SDK [`xgpui_luma::controls::slider::Slider`].
+//! Look-owned slider builder. Spawn synthesizes the SDK [`gpui_luma::controls::slider::Slider`].
 
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use gpui::{App, Context, Div, Hsla, SharedString, Stateful, px};
-use xgpui_luma::controls::slider::{
+use gpui_luma::controls::slider::{
     SliderBuilder, SliderOrientation, SliderRenderModel, SliderTemplate, SliderTemplateModifier, SliderThumbPolicy,
     TrackPresentation,
 };
-use xgpui_luma::infra::value::ControlRange;
+use gpui_luma::infra::value::ControlRange;
 
 use super::button::{ButtonRadiusPreset, ShadcnButtonStyle};
 use crate::look::{ShadcnLook, resolve_look_from};
@@ -16,8 +16,8 @@ use crate::size::ShadcnSize;
 
 /// Builder in the guise of a slider: Shadcn axes plus SDK options, until `.spawn(cx)`.
 pub struct Slider {
-    motion: xgpui_luma::motion::MotionOverrides<xgpui_luma::controls::slider::SliderMotion>,
-    callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::slider::SliderEvent>,
+    motion: gpui_luma::motion::MotionOverrides<gpui_luma::controls::slider::SliderMotion>,
+    callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::slider::SliderEvent>,
 
     id: SharedString,
     look: Option<ShadcnLook>,
@@ -47,7 +47,7 @@ impl Slider {
     pub fn on_event<M: 'static>(
         mut self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &xgpui_luma::controls::slider::SliderEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui_luma::controls::slider::SliderEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.callbacks = self.callbacks.on_event(cx, callback);
         self
@@ -57,10 +57,10 @@ impl Slider {
     pub fn on_value_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &xgpui_luma::controls::slider::ThumbId, f32, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui_luma::controls::slider::ThumbId, f32, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::slider::SliderEvent::ValueChanged { thumb_id, value } = event {
+            if let gpui_luma::controls::slider::SliderEvent::ValueChanged { thumb_id, value } = event {
                 callback(owner, thumb_id, *value, cx);
             }
         })
@@ -70,10 +70,10 @@ impl Slider {
     pub fn on_commit<M: 'static>(
         self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &xgpui_luma::controls::slider::ThumbId, f32, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui_luma::controls::slider::ThumbId, f32, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::slider::SliderEvent::Commit { thumb_id, value } = event {
+            if let gpui_luma::controls::slider::SliderEvent::Commit { thumb_id, value } = event {
                 callback(owner, thumb_id, *value, cx);
             }
         })
@@ -83,10 +83,10 @@ impl Slider {
     pub fn on_drag_started<M: 'static>(
         self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &xgpui_luma::controls::slider::ThumbId, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui_luma::controls::slider::ThumbId, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::slider::SliderEvent::DragStarted { thumb_id } = event {
+            if let gpui_luma::controls::slider::SliderEvent::DragStarted { thumb_id } = event {
                 callback(owner, thumb_id, cx);
             }
         })
@@ -96,10 +96,10 @@ impl Slider {
     pub fn on_drag_ended<M: 'static>(
         self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &xgpui_luma::controls::slider::ThumbId, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui_luma::controls::slider::ThumbId, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::slider::SliderEvent::DragEnded { thumb_id } = event {
+            if let gpui_luma::controls::slider::SliderEvent::DragEnded { thumb_id } = event {
                 callback(owner, thumb_id, cx);
             }
         })
@@ -109,10 +109,10 @@ impl Slider {
     pub fn on_thumb_added<M: 'static>(
         self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &xgpui_luma::controls::slider::ThumbId, f32, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui_luma::controls::slider::ThumbId, f32, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::slider::SliderEvent::ThumbAdded { thumb_id, value } = event {
+            if let gpui_luma::controls::slider::SliderEvent::ThumbAdded { thumb_id, value } = event {
                 callback(owner, thumb_id, *value, cx);
             }
         })
@@ -122,10 +122,10 @@ impl Slider {
     pub fn on_thumb_removed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &xgpui_luma::controls::slider::ThumbId, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui_luma::controls::slider::ThumbId, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::slider::SliderEvent::ThumbRemoved { thumb_id } = event {
+            if let gpui_luma::controls::slider::SliderEvent::ThumbRemoved { thumb_id } = event {
                 callback(owner, thumb_id, cx);
             }
         })
@@ -135,10 +135,10 @@ impl Slider {
     pub fn on_thumb_selected<M: 'static>(
         self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &xgpui_luma::controls::slider::ThumbId, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui_luma::controls::slider::ThumbId, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::slider::SliderEvent::ThumbSelected { thumb_id } = event {
+            if let gpui_luma::controls::slider::SliderEvent::ThumbSelected { thumb_id } = event {
                 callback(owner, thumb_id, cx);
             }
         })
@@ -150,14 +150,14 @@ impl Slider {
         cx: &gpui::Context<M>,
         callback: impl Fn(
             &mut M,
-            Option<xgpui_luma::controls::slider::ThumbId>,
+            Option<gpui_luma::controls::slider::ThumbId>,
             f32,
             gpui::Point<gpui::Pixels>,
             &mut gpui::Context<M>,
         ) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::slider::SliderEvent::ContextRequested { thumb_id, value, position } = event {
+            if let gpui_luma::controls::slider::SliderEvent::ContextRequested { thumb_id, value, position } = event {
                 callback(owner, *thumb_id, *value, *position, cx);
             }
         })
@@ -170,7 +170,7 @@ impl Slider {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::slider::SliderEvent::FocusChanged { focused } = event {
+            if let gpui_luma::controls::slider::SliderEvent::FocusChanged { focused } = event {
                 callback(owner, *focused, cx);
             }
         })
@@ -183,7 +183,7 @@ impl Slider {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::slider::SliderEvent::HoverChanged { hovered } = event {
+            if let gpui_luma::controls::slider::SliderEvent::HoverChanged { hovered } = event {
                 callback(owner, *hovered, cx);
             }
         })
@@ -217,7 +217,7 @@ impl Slider {
         }
     }
 
-    xgpui_luma::forward_motion!(xgpui_luma::controls::slider::SliderMotion, edits motion);
+    gpui_luma::forward_motion!(gpui_luma::controls::slider::SliderMotion, edits motion);
 
     /// Bind a look. Draft / fork paths must call this; ambient Global is not enough.
     pub fn look(mut self, look: &ShadcnLook) -> Self {
@@ -343,14 +343,14 @@ impl Slider {
         self
     }
 
-    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> xgpui_luma::controls::slider::Slider {
+    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> gpui_luma::controls::slider::Slider {
         let callbacks = std::mem::take(&mut self.callbacks);
         let control = {
             let look = self.resolve_look(cx);
             let theme = crate::tooltip_theme(&look);
             let entity = self.into_sdk_builder(look).spawn(cx);
             entity.update(cx, |control, _| {
-                xgpui_luma::infra::attachments::AttachmentTarget::attachments_mut(control).set_tooltip_theme(theme);
+                gpui_luma::infra::attachments::AttachmentTarget::attachments_mut(control).set_tooltip_theme(theme);
             });
             entity
         };
@@ -365,7 +365,7 @@ impl Slider {
     fn into_sdk_builder(self, look: ShadcnLook) -> SliderBuilder {
         let look = look.with_size(self.size);
         let template = self.template.unwrap_or_else(|| look.slider_template_with_style(self.style));
-        let mut builder = xgpui_luma::controls::slider::new(self.id)
+        let mut builder = gpui_luma::controls::slider::new(self.id)
             .motion_defaults(look.motion_defaults().slider)
             .with_motion_overrides(self.motion)
             .template(template)

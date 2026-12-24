@@ -5,7 +5,7 @@
 //! which selects the look's control metrics and the `"1"`/`"2"`/`"3"` stylesheet
 //! entries. The SDK has no size axis and only receives the resolved pixel values.
 
-use xgpui_luma::theme::ControlMetricTokens;
+use gpui_luma::theme::ControlMetricTokens;
 
 /// Shared Radix control size used for metrics and stylesheet keys. Default is [`Self::Two`].
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]

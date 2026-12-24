@@ -1,4 +1,4 @@
-// SDK color slider. Layer: sdk. Read by the color slider template (`xgpui-luma-color`,
+// SDK color slider. Layer: sdk. Read by the color slider template (`gpui-luma-color`,
 // `color_slider/template.rs`): its track thickness and thumb size, the track's edge, the blocked-range
 // overlay, the track's end radius, a disabled wash over the track, and the thumb's rings. A builder's own track
 // thickness, thumb size or corner radius wins over `track_thickness`, `thumb_size` or the track's `radius`.

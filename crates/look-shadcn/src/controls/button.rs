@@ -48,11 +48,11 @@ pub enum ShadcnButtonStyle {
 mod tests {
     use super::*;
 
-    use xgpui_luma::theme::ThemeMode;
+    use gpui_luma::theme::ThemeMode;
 
     #[test]
     fn text_and_popup_focus_geometry_is_stable() {
-        use xgpui_luma::infra::focus_adorner::testing::*;
+        use gpui_luma::infra::focus_adorner::testing::*;
         for mode in [ThemeMode::Light, ThemeMode::Dark] {
             let look = crate::ShadcnLook::from_css_str(crate::FALLBACK_CSS).unwrap();
             look.set_mode(mode);
@@ -80,8 +80,8 @@ mod tests {
 
     #[test]
     fn choice_focus_geometry_is_stable_across_styles() {
-        use xgpui_luma::controls::button::ButtonRenderModel;
-        use xgpui_luma::infra::focus_adorner::testing::assert_stable_layout;
+        use gpui_luma::controls::button::ButtonRenderModel;
+        use gpui_luma::infra::focus_adorner::testing::assert_stable_layout;
         use gpui::IntoElement;
         for mode in [ThemeMode::Light, ThemeMode::Dark] {
             let look = crate::ShadcnLook::from_css_str(crate::FALLBACK_CSS).unwrap();
@@ -98,7 +98,7 @@ mod tests {
                     template
                         .render(
                             &ButtonRenderModel {
-                                data: xgpui_luma::controls::checkbox::CheckboxData::new(selected),
+                                data: gpui_luma::controls::checkbox::CheckboxData::new(selected),
                                 state,
                                 ..Default::default()
                             },
@@ -112,7 +112,7 @@ mod tests {
                     template
                         .render(
                             &ButtonRenderModel {
-                                data: xgpui_luma::controls::radio_button::RadioButtonData::new(selected),
+                                data: gpui_luma::controls::radio_button::RadioButtonData::new(selected),
                                 state,
                                 ..Default::default()
                             },
@@ -126,7 +126,7 @@ mod tests {
                     template
                         .render(
                             &ButtonRenderModel {
-                                data: xgpui_luma::controls::switch::SwitchData::new(selected),
+                                data: gpui_luma::controls::switch::SwitchData::new(selected),
                                 state,
                                 ..Default::default()
                             },

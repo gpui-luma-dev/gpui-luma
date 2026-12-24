@@ -1,6 +1,6 @@
 use crate::{Dataset, Series, Sample, RadarChartBuilder, RadarPresentation, RadarSpoke};
 use gpui::{Context, IntoElement, Render, TestAppContext, Window, div, prelude::*, px, point};
-use xgpui_luma::controls::tooltip::{Tooltip, TooltipEvent};
+use gpui_luma::controls::tooltip::{Tooltip, TooltipEvent};
 use std::{
     cell::RefCell,
     rc::Rc,

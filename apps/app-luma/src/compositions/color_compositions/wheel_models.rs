@@ -4,17 +4,17 @@
 use std::sync::Arc;
 
 use gpui::{Context, Entity, Hsla, Render, Subscription, Window, div, prelude::*, px};
-use xgpui_luma_color::color_field::model::ColorFieldModel2D;
-use xgpui_luma_color::color_field::{
+use gpui_luma_color::color_field::model::ColorFieldModel2D;
+use gpui_luma_color::color_field::{
     CircleDomain, ColorFieldEvent, ColorFieldState, GammaCorrectedHsvWheelModel, HslWheelModel, OklchWheelModel,
     WhiteMixHueWheelModel,
 };
-use xgpui_luma_color::color_slider::color_spec::Hsv;
-use xgpui_luma_color::color_slider::{ChannelDelegate, ColorSliderBuilder, ColorSliderDomainRenderer, primary_slider_value};
-use xgpui_luma_color::composition::ColorCompositionSync;
-use xgpui_luma::controls::selector::{Selector, SelectorEvent, SelectorItem};
-use xgpui_luma::controls::slider::SliderControl;
-use xgpui_luma::prelude::UiText;
+use gpui_luma_color::color_slider::color_spec::Hsv;
+use gpui_luma_color::color_slider::{ChannelDelegate, ColorSliderBuilder, ColorSliderDomainRenderer, primary_slider_value};
+use gpui_luma_color::composition::ColorCompositionSync;
+use gpui_luma::controls::selector::{Selector, SelectorEvent, SelectorItem};
+use gpui_luma::controls::slider::SliderControl;
+use gpui_luma::prelude::UiText;
 use crate::theme::{Look, TextSize};
 
 use crate::language::messages::*;
@@ -105,7 +105,7 @@ impl WheelModelsDemo {
                 .aria_label(text(msg_color_wheel))
                 .axis_labels(text(msg_color_hue), text(msg_color_saturation))
         });
-        let model_menu = xgpui_luma::controls::selector::SelectorBuilder::new("controls-doc-wheel-models-model")
+        let model_menu = gpui_luma::controls::selector::SelectorBuilder::new("controls-doc-wheel-models-model")
             .template(look.selector_template())
             .placeholder(msg_comp_wheel_model())
             .aria_label(msg_comp_wheel_model())

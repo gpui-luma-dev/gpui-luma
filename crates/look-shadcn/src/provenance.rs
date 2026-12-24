@@ -3,10 +3,10 @@
 use xgpui_color::GamutMapping;
 use gpui::{Hsla, hsla};
 
-use xgpui_luma::theme::{InteractionLayer, ThemeMode};
+use gpui_luma::theme::{InteractionLayer, ThemeMode};
 
 use crate::catalog::CssTokenMap;
-use xgpui_luma::color::{ColorValue, gpui_bridge};
+use gpui_luma::color::{ColorValue, gpui_bridge};
 use crate::state_color::{algorithmic_state_source, catalog_state_color, catalog_state_source};
 
 #[derive(Clone, Debug)]
@@ -272,7 +272,7 @@ fn is_filled_token(base: &str) -> bool {
 mod tests {
     use std::collections::BTreeMap;
 
-    use xgpui_luma::theme::ThemeMode;
+    use gpui_luma::theme::ThemeMode;
 
     use super::*;
     use crate::catalog::CssTokenMap;

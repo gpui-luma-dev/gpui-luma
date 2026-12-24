@@ -3,7 +3,7 @@
 mod lss_common;
 
 use lss_common::*;
-use xgpui_luma::style::lss::{Category, Kind, PartId, ReferenceKind, Value, ValueSource};
+use gpui_luma::style::lss::{Category, Kind, PartId, ReferenceKind, Value, ValueSource};
 
 const INDICATOR: PartId = PartId::new("indicator");
 

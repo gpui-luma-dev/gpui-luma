@@ -3,12 +3,12 @@
 use std::sync::Arc;
 
 use gpui::{prelude::*, *};
-use xgpui_luma::prelude::UiText;
-use xgpui_luma::controls::slider::ThemedAngularDialTemplate;
+use gpui_luma::prelude::UiText;
+use gpui_luma::controls::slider::ThemedAngularDialTemplate;
 use crate::theme::Look;
 
 use crate::language::{self, messages::*};
-use xgpui_luma_l10n::L10nExt;
+use gpui_luma_l10n::L10nExt;
 use crate::custom_controls::kit::type_scale::*;
 use crate::custom_controls::kit::{Body, CardSize, Gallery, Rung, Sample};
 use crate::theme::ColorVizLookExt;
@@ -20,7 +20,7 @@ const ROOM_TEMPERATURE: f32 = 21.;
 /// the SDK's, themed by the look.
 fn body(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Body {
     let theme = look.slider_theme();
-    let slider = xgpui_luma::controls::slider::new("custom-controls-knob")
+    let slider = gpui_luma::controls::slider::new("custom-controls-knob")
         .angular(-1.25 * std::f32::consts::PI, 0.25 * std::f32::consts::PI)
         .template(Arc::new(ThemedAngularDialTemplate::new(theme)))
         .aria_label(language::text(msg_cc_knob_subtitle))

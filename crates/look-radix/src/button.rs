@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use xgpui_luma::controls::button::{ButtonData, ButtonTemplate, StyledButtonTemplate};
+use gpui_luma::controls::button::{ButtonData, ButtonTemplate, StyledButtonTemplate};
 
 use crate::button_layout::{ButtonSize, Radius};
 use crate::look::Look;
@@ -77,9 +77,9 @@ pub fn button_cell_template<D: ButtonData>(
     }
     let template = with_radius(styled_button_template::<D>(look, variant, paint, size), radius);
     if matches!(variant, ButtonVariant::Classic | ButtonVariant::Page) {
-        use xgpui_luma::controls::button_family::ButtonFamilyRole;
-        use xgpui_luma::style::PartRead;
-        use xgpui_luma::style::lss::{Overrides, PartId, Prop};
+        use gpui_luma::controls::button_family::ButtonFamilyRole;
+        use gpui_luma::style::PartRead;
+        use gpui_luma::style::lss::{Overrides, PartId, Prop};
         let solid = with_radius(styled_button_template::<()>(look, ButtonVariant::Solid, paint, size), radius);
         let corner = |role| {
             solid.resolve_face(role, Default::default(), 1.0).root().number(if role == ButtonFamilyRole::Icon {
@@ -267,8 +267,8 @@ pub(crate) fn styled_button_template<D: ButtonData>(
 mod tests {
     use super::*;
     use gpui::{BoxShadow, Hsla, px};
-    use xgpui_luma::controls::button_family::ButtonFamilyRole;
-    use xgpui_luma::theme::InteractionState;
+    use gpui_luma::controls::button_family::ButtonFamilyRole;
+    use gpui_luma::theme::InteractionState;
 
     /// Equal up to float rounding (colors and channels).
     fn assert_close_any<T: std::fmt::Debug + PartialEq>(a: T, b: T) {
@@ -301,7 +301,7 @@ mod tests {
     impl Native {
         /// The cell's `.lss` face (what [`button_cell_template`] paints).
         fn resolve(&self, role: ButtonFamilyRole, state: InteractionState) -> Face {
-            use xgpui_luma::style::PartRead;
+            use gpui_luma::style::PartRead;
             let face =
                 button_cell_template::<()>(&self.look, self.variant, self.paint, ButtonSize::Two, Radius::Medium)
                     .resolve_face(role, state, 1.0);
@@ -407,7 +407,7 @@ mod tests {
             crate::palette::Accent::Lime,
             crate::palette::Gray::Auto,
             Default::default(),
-            xgpui_luma::theme::ThemeMode::Light,
+            gpui_luma::theme::ThemeMode::Light,
         );
         let theme = native_with(&look, ButtonVariant::Classic, Paint::accent());
         let palette = theme.resolve(ButtonFamilyRole::Text, InteractionState::default());
@@ -468,7 +468,7 @@ mod tests {
 
     #[test]
     fn classic_face_lightens_toward_the_bottom() {
-        use xgpui_luma::style::lss::{AttrValue, ControlId, StyleKey, Value};
+        use gpui_luma::style::lss::{AttrValue, ControlId, StyleKey, Value};
         let look = Look::built_in();
         let config = crate::style::config();
         let theme = look.style_theme();
@@ -527,7 +527,7 @@ mod tests {
     #[test]
     fn ghost_quiet_has_no_background_or_border_in_any_state() {
         let look = Look::built_in();
-        for mode in [xgpui_luma::theme::ThemeMode::Light, xgpui_luma::theme::ThemeMode::Dark] {
+        for mode in [gpui_luma::theme::ThemeMode::Light, gpui_luma::theme::ThemeMode::Dark] {
             look.set_mode(mode);
             for paint in [Paint::accent(), Paint::gray(), Paint { tone: Tone::Accent, high_contrast: true }] {
                 let quiet = native_with(&look, ButtonVariant::GhostQuiet, paint);

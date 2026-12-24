@@ -23,8 +23,8 @@
 <main id="main"><div class="breadcrumb"><span>SDK</span><span aria-hidden="true">/</span><a href="colors.html">Color controls</a></div><h1>Color Ring</h1><p class="intro">Edit a color channel on a full circular track.</p>
 <section id="preview"><h2>Try it</h2><p>Drag around the hue ring, or use arrow keys, to update the preview and committed hue. This preview runs the exact code sample below.</p><div class="live-example live-example--tall"><iframe data-luma-example src="examples/embed.html?id=color-ring-basic" title="Live Color Ring code sample" loading="lazy"></iframe></div><p class="small"><a href="examples/embed.html?id=color-ring-basic" target="_blank" rel="noopener">Open example separately ↗</a></p></section>
 <section id="use"><h2>Basic use</h2><div class="codebox"><div class="codebar"><span>Hue ring with preview and commit</span><button class="copy" aria-label="Copy Hue ring with preview and commit">Copy</button></div><pre><code class="language-rust" data-live-example="color-ring-basic">use gpui::{Context, Entity, Render, Window, div, prelude::*, px};
-use xgpui_luma::controls::slider::{SliderControl, SliderEventExt};
-use xgpui_luma_color::color_ring::ColorRingBuilder;
+use gpui_luma::controls::slider::{SliderControl, SliderEventExt};
+use gpui_luma_color::color_ring::ColorRingBuilder;
 
 struct Example {
     control: Entity&lt;SliderControl&gt;,
@@ -77,10 +77,10 @@ impl Render for Example {
 <div class="event-table"><table>
 <thead><tr><th>Style</th><th>Parts</th><th>Files</th></tr></thead>
 <tbody>
-<tr><td><code>color_ring</code></td><td><code>root</code>, <code>outer_edge</code>, <code>inner_edge</code>, <code>track</code>, <code>center</code>, <code>thumb</code>, <code>thumb_inner</code></td><td><a href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/sdk/src/controls/display/color_ring.lss">SDK</a> · <a href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/look-shadcn/src/style/color_ring.lss">Shadcn</a></td></tr>
+<tr><td><code>color_ring</code></td><td><code>root</code>, <code>outer_edge</code>, <code>inner_edge</code>, <code>track</code>, <code>center</code>, <code>thumb</code>, <code>thumb_inner</code></td><td><a href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/sdk/src/controls/display/color_ring.lss">SDK</a> · <a href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/look-shadcn/src/style/color_ring.lss">Shadcn</a></td></tr>
 </tbody></table></div>
 </section>
-<section id="source"><h2>Source</h2><p><a class="source-link" href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/luma-color/src/color_ring/mod.rs">Implementation</a> · <a href="colors.html">Color controls</a></p></section>
+<section id="source"><h2>Source</h2><p><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/luma-color/src/color_ring/mod.rs">Implementation</a> · <a href="colors.html">Color controls</a></p></section>
 <footer data-site-footer></footer></main>
 <nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#preview">Try it</a><a href="#use">Basic use</a><a href="#options">Channels and appearance</a><a href="#events">Events</a><a href="#keyboard">Keyboard and synchronization</a><a href="#style-files">Style files</a><a href="#source">Source</a></nav>
 </div>

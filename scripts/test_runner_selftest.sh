@@ -12,7 +12,7 @@ cargo() {
     [[ " $* " == *' --no-fail-fast '* ]] || return 98
     case " $* " in
         *' --doc '*) return "${FAKE_DOC_STATUS:-0}" ;;
-        *' -p xgpui-luma '*) return "${FAKE_SDK_STATUS:-0}" ;;
+        *' -p gpui-luma '*) return "${FAKE_SDK_STATUS:-0}" ;;
         *) return 0 ;;
     esac
 }

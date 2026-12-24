@@ -4,7 +4,7 @@
 //! Positioned lists (gradient stops) are kept sorted by position; unpositioned
 //! lists (mesh points, palette colors) keep insertion order.
 
-use xgpui_luma::color::ColorValue;
+use gpui_luma::color::ColorValue;
 
 /// Stable identity for one stop. Keys are allocated by the model and never reused.
 pub(crate) type StopKey = u64;

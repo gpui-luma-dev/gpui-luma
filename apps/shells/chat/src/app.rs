@@ -7,14 +7,14 @@ use luma_shell_common::{
     chrome::theme_toggle_icon,
     theme::{sync_color_control_theme, toggle_shell_theme},
 };
-use xgpui_luma::controls::{
+use gpui_luma::controls::{
     button::HasPresenter, button_family::ButtonFamilyRole, icon_button::IconButton,
     resizable_panels::ResizablePanelSpec,
 };
-use xgpui_luma::focus::LumaFocusScopeExt;
-use xgpui_luma::shell::{TITLE_BAR_LEFT_PADDING, TitleBar};
-use xgpui_luma::theme::ThemeMode;
-use xgpui_luma_look_shadcn::{self as shadcn, ShadcnLook, ShadcnSize};
+use gpui_luma::focus::LumaFocusScopeExt;
+use gpui_luma::shell::{TITLE_BAR_LEFT_PADDING, TitleBar};
+use gpui_luma::theme::ThemeMode;
+use gpui_luma_look_shadcn::{self as shadcn, ShadcnLook, ShadcnSize};
 
 mod panel;
 mod sidebar;
@@ -159,7 +159,7 @@ fn title_button(
             div()
                 .flex_none()
                 .debug_selector(|| format!("{}-icon", face.id))
-                .child(xgpui_luma::infra::icon::lucide_icon(icon(), face.foreground(), TITLE_ICON_SIZE))
+                .child(gpui_luma::infra::icon::lucide_icon(icon(), face.foreground(), TITLE_ICON_SIZE))
         })
         .face_height(TITLE_BUTTON_SIZE.as_f32())
         .with_template_modifier(move |root, _| root.debug_selector(move || id.into()))

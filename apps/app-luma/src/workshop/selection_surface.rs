@@ -17,25 +17,25 @@ use std::sync::{Arc, Mutex};
 
 use gpui::{AnyElement, AnyView, App, Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
 use super::menu_surface::{MenuOptions, menu_items};
-use xgpui_luma::controls::popup_menu::{PopupMenuTheme, StyledPopupMenuTheme};
-use xgpui_luma::controls::selector::{
+use gpui_luma::controls::popup_menu::{PopupMenuTheme, StyledPopupMenuTheme};
+use gpui_luma::controls::selector::{
     Selector, SelectorBuilder, SelectorEvent, SelectorItem, SelectorTheme, StyledSelectorTheme, ThemedSelectorTemplate,
 };
-use xgpui_luma::controls::split_button::{SplitButton, SplitButtonBuilder, SplitButtonEvent, ThemedSplitButtonTemplate};
-use xgpui_luma::controls::floating_menu::floating_menu_source;
-use xgpui_luma::controls::{autocomplete, combobox, search_selector, selection_panel, selector_list};
-use xgpui_luma::style::{StyleBinding, ThemeSource};
-use xgpui_luma::style::lss::{ControlId, Theme};
-use xgpui_luma::theme::MetricTokens;
+use gpui_luma::controls::split_button::{SplitButton, SplitButtonBuilder, SplitButtonEvent, ThemedSplitButtonTemplate};
+use gpui_luma::controls::floating_menu::floating_menu_source;
+use gpui_luma::controls::{autocomplete, combobox, search_selector, selection_panel, selector_list};
+use gpui_luma::style::{StyleBinding, ThemeSource};
+use gpui_luma::style::lss::{ControlId, Theme};
+use gpui_luma::theme::MetricTokens;
 
 use super::choice_labels::{messages, POSITIONS};
 use crate::lab_controls::{Choice, labels};
-use xgpui_luma::prelude::Label;
+use gpui_luma::prelude::Label;
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
 use super::textfield_surface::{PinnedTextFieldTemplate, STATES as TEXTFIELD_STATES, template as textfield_template};
 use crate::theme::Look;
-use xgpui_luma::controls::textfield::TextFieldTemplate;
+use gpui_luma::controls::textfield::TextFieldTemplate;
 
 /// Matrix cells, made with the theme last bound and cleared when the page binds again.
 #[derive(Default)]
@@ -71,7 +71,7 @@ impl SelectorTheme for PinnedSelectorTheme {
             .fold(base, |binding, name| binding.state(name, pinned.has(name)))
     }
 
-    fn menu(&self) -> xgpui_luma::style::StyleBinding {
+    fn menu(&self) -> gpui_luma::style::StyleBinding {
         self.base.menu()
     }
 
@@ -161,7 +161,7 @@ impl SelectorOptions {
     fn new(
         id: &str,
         icon_control: &'static str,
-        icon_label: fn() -> xgpui_luma_l10n::Message<'static>,
+        icon_label: fn() -> gpui_luma_l10n::Message<'static>,
         icon_property: &'static str,
         look: &Look,
         cx: &mut Context<ControlSide>,
@@ -490,7 +490,7 @@ fn autocomplete_field(theme: Theme, pinned: Option<StateSet>) -> Arc<dyn TextFie
 
 /// The `autocomplete` control in `theme`, its popup the theme's floating menu.
 fn autocomplete_theme(theme: Theme) -> Arc<dyn autocomplete::AutocompleteTheme> {
-    let binding = xgpui_luma::style::StyleBinding::new("autocomplete", ThemeSource::Fixed(theme.clone()));
+    let binding = gpui_luma::style::StyleBinding::new("autocomplete", ThemeSource::Fixed(theme.clone()));
     Arc::new(autocomplete::StyledAutocompleteTheme::new(binding, floating_menu_source(ThemeSource::Fixed(theme))))
 }
 
@@ -884,8 +884,8 @@ impl SurfaceControl for SearchSelectorSurface {
 // --- SelectionPanel ----------------------------------------------------------------------------------------
 
 /// The panel's style: the `selection_panel` control in `theme` (the floating menu's surface and rows).
-fn selection_panel_menu(theme: Theme) -> xgpui_luma::controls::popup_menu::MenuSource {
-    let binding = xgpui_luma::style::StyleBinding::new("selection_panel", ThemeSource::Fixed(theme));
+fn selection_panel_menu(theme: Theme) -> gpui_luma::controls::popup_menu::MenuSource {
+    let binding = gpui_luma::style::StyleBinding::new("selection_panel", ThemeSource::Fixed(theme));
     Arc::new(move || binding.clone())
 }
 
@@ -1082,22 +1082,22 @@ mod tests {
     use gpui::{Focusable, TestAppContext};
 
     use super::*;
-    use xgpui_luma::style::PartRead;
-    use xgpui_luma::controls::selector::SelectorTriggerStyle;
-    use xgpui_luma::theme::InteractionState;
+    use gpui_luma::style::PartRead;
+    use gpui_luma::controls::selector::SelectorTriggerStyle;
+    use gpui_luma::theme::InteractionState;
     use crate::workshop::surface_page::WorkMode;
     use crate::workshop::tests_support::open_surface;
 
     /// The pages open the bound theme's floating menu, not the SDK's (#397).
     #[test]
     fn popups_open_the_bound_themes_menu() {
-        let dark = xgpui_luma::style::dark_theme();
-        let menu_fill = |binding: &xgpui_luma::style::StyleBinding| {
-            use xgpui_luma::style::PartRead;
-            xgpui_luma::controls::floating_menu::MenuStyle::resolve(binding).panel().color("background")
+        let dark = gpui_luma::style::dark_theme();
+        let menu_fill = |binding: &gpui_luma::style::StyleBinding| {
+            use gpui_luma::style::PartRead;
+            gpui_luma::controls::floating_menu::MenuStyle::resolve(binding).panel().color("background")
         };
-        let want = menu_fill(&xgpui_luma::style::StyleBinding::new("floating_menu", ThemeSource::Fixed(dark.clone())));
-        let sdk = menu_fill(&xgpui_luma::controls::floating_menu::default_floating_menu_theme().style());
+        let want = menu_fill(&gpui_luma::style::StyleBinding::new("floating_menu", ThemeSource::Fixed(dark.clone())));
+        let sdk = menu_fill(&gpui_luma::controls::floating_menu::default_floating_menu_theme().style());
         assert_ne!(want, sdk, "the dark menu differs from the SDK's");
 
         let popup = popup_menu_theme(dark.clone(), None);
@@ -1151,7 +1151,7 @@ mod tests {
             assert!(description.top() > row.top() && description.bottom() <= row.bottom());
             assert!(row.size.height > height);
             cx.update(|window, cx| {
-                use xgpui_luma_l10n::L10nExt;
+                use gpui_luma_l10n::L10nExt;
                 assert_eq!(cx.tr_message(messages::msg_image_quality()).as_ref(), name);
                 assert!(selector.read(cx).focus_handle(cx).is_focused(window));
                 assert_eq!(selector.read(cx).selected_id().unwrap().as_ref(), "high");
@@ -1343,7 +1343,7 @@ mod tests {
         cx.simulate_input("a");
         cx.run_until_parked();
         // In the app shell Escape is bound to EscapeFocus before raw key handlers run.
-        cx.dispatch_action(xgpui_luma::focus::EscapeFocus);
+        cx.dispatch_action(gpui_luma::focus::EscapeFocus);
         cx.run_until_parked();
         cx.update(|window, cx| assert!(control.read(cx).focus_handle(cx).is_focused(window)));
         cx.simulate_keystrokes("home end pageup pagedown");
@@ -1464,12 +1464,12 @@ mod tests {
             side.update(cx, |side, cx| side.choose_mode("dark", cx));
             cx.run_until_parked();
             let theme = cx.update(|_, cx| side.read(cx).bound_theme());
-            let menu = |binding: &xgpui_luma::style::StyleBinding| {
-                use xgpui_luma::style::PartRead;
-                xgpui_luma::controls::floating_menu::MenuStyle::resolve(binding).panel().color("background")
+            let menu = |binding: &gpui_luma::style::StyleBinding| {
+                use gpui_luma::style::PartRead;
+                gpui_luma::controls::floating_menu::MenuStyle::resolve(binding).panel().color("background")
             };
             let want = menu(&selector_list::selector_items_panel_source(ThemeSource::Fixed(theme))());
-            let sdk = menu(&xgpui_luma::style::StyleBinding::sdk("floating_menu"));
+            let sdk = menu(&gpui_luma::style::StyleBinding::sdk("floating_menu"));
             assert_ne!(want, sdk, "{id}: the dark menu differs from the SDK's");
 
             let at = cx.debug_bounds("workshop-surface-control").expect("the control").center();
@@ -1636,12 +1636,12 @@ mod tests {
         assert!(cx.update(|_, cx| side.read(cx).control_as::<ComboBoxSurface>().is_some()));
         let pinned = pin(&side, "invalid", false, cx);
         assert!(pinned.has("invalid"), "{pinned:?}");
-        let theme = xgpui_luma::style::default_theme();
+        let theme = gpui_luma::style::default_theme();
         // Resolved the way the field draws (`resolve_style`).
         let (pinned_border, plain_border) = cx.update(|_, _| {
             let border = |pinned: Option<StateSet>| {
                 autocomplete_field(theme.clone(), pinned)
-                    .resolve_style(Default::default(), true, &xgpui_luma::style::lss::Overrides::new())
+                    .resolve_style(Default::default(), true, &gpui_luma::style::lss::Overrides::new())
                     .root()
                     .color("border")
             };
@@ -1758,10 +1758,10 @@ mod tests {
         assert!(columns.iter().any(|column| column == ":hover"), "the trigger's states are offered: {columns:?}");
         let pinned = pin(&side, "hover", true, cx);
         assert!(pinned.has("hover"), "{pinned:?}");
-        let theme = xgpui_luma::style::default_theme();
+        let theme = gpui_luma::style::default_theme();
         let background = |pinned: Option<StateSet>| {
-            use xgpui_luma::style::PartRead;
-            xgpui_luma::controls::selector::resolve_selector_trigger(
+            use gpui_luma::style::PartRead;
+            gpui_luma::controls::selector::resolve_selector_trigger(
                 &search_selector_trigger(theme.clone(), pinned).style(),
                 SelectorTriggerStyle::default(),
                 Default::default(),
@@ -1783,11 +1783,11 @@ mod tests {
         let (page, cx) = open_surface(&mut app, "search-selector");
         let side = cx.update(|_, cx| page.read(cx).side());
         let ring = {
-            use xgpui_luma::style::PartRead;
-            xgpui_luma::controls::selector::resolve_selector_trigger(
-                &search_selector_trigger(xgpui_luma::style::default_theme(), None).style(),
+            use gpui_luma::style::PartRead;
+            gpui_luma::controls::selector::resolve_selector_trigger(
+                &search_selector_trigger(gpui_luma::style::default_theme(), None).style(),
                 SelectorTriggerStyle::default(),
-                xgpui_luma::controls::selector::SelectorVisualState {
+                gpui_luma::controls::selector::SelectorVisualState {
                     interaction: InteractionState { focused: true, ..Default::default() },
                     ..Default::default()
                 },
@@ -1879,8 +1879,8 @@ mod tests {
         let pinned = pin(&side, "disabled", true, cx);
         assert!(pinned.has("disabled"), "{pinned:?}");
         // The style the page binds is the theme's floating-menu rows, not left at a default.
-        let menu = (selection_panel_menu(xgpui_luma::style::default_theme()))();
-        let rows = xgpui_luma::controls::floating_menu::MenuStyle::resolve(&menu).row_colors();
+        let menu = (selection_panel_menu(gpui_luma::style::default_theme()))();
+        let rows = gpui_luma::controls::floating_menu::MenuStyle::resolve(&menu).row_colors();
         assert!(rows.hover_background.a > 0.0, "the theme's row hover is bound");
         side.update(cx, |side, cx| side.show_matrix(cx));
         cx.run_until_parked();

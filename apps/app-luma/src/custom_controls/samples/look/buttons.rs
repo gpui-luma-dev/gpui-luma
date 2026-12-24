@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use gpui::{Context, IntoElement, ParentElement};
 use lucide_svg_static::Icon;
-use xgpui_luma::controls::button::Button;
+use gpui_luma::controls::button::Button;
 
 use super::{row, sample};
 use crate::custom_controls::kit::{CardSize, Gallery, Sample};

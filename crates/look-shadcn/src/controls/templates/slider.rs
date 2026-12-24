@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use xgpui_luma::controls::slider::{
+use gpui_luma::controls::slider::{
     SliderTemplate, SliderTheme, StyledSliderTheme, ThemedAngularDialTemplate, ThemedCircularRingTemplate,
     ThemedSliderTemplate,
 };
@@ -16,9 +16,9 @@ pub fn slider_theme(theme: ShadcnLook) -> Arc<dyn SliderTheme> {
 /// secondary foreground, every other style the primary.
 pub fn slider_theme_with_style(theme: ShadcnLook, style: ShadcnButtonStyle) -> Arc<dyn SliderTheme> {
     let size = theme.size();
-    let binding = xgpui_luma::style::StyleBinding::new(
+    let binding = gpui_luma::style::StyleBinding::new(
         "slider",
-        xgpui_luma::style::ThemeSource::Live(Arc::new(move || theme.style_theme())),
+        gpui_luma::style::ThemeSource::Live(Arc::new(move || theme.style_theme())),
     );
     let binding = if style == ShadcnButtonStyle::Secondary {
         binding.variant("secondary")
@@ -33,14 +33,14 @@ pub fn slider_theme_with_style(theme: ShadcnLook, style: ShadcnButtonStyle) -> A
     Arc::new(StyledSliderTheme::new(binding))
 }
 
-pub fn slider_template(theme: ShadcnLook) -> Arc<dyn xgpui_luma::controls::slider::SliderTemplate> {
+pub fn slider_template(theme: ShadcnLook) -> Arc<dyn gpui_luma::controls::slider::SliderTemplate> {
     slider_template_with_style(theme, ShadcnButtonStyle::Primary)
 }
 
 pub fn slider_template_with_style(
     theme: ShadcnLook,
     style: ShadcnButtonStyle,
-) -> Arc<dyn xgpui_luma::controls::slider::SliderTemplate> {
+) -> Arc<dyn gpui_luma::controls::slider::SliderTemplate> {
     Arc::new(ThemedSliderTemplate::new(slider_theme_with_style(theme, style)))
 }
 

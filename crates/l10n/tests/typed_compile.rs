@@ -24,9 +24,9 @@ version = "0.0.0"
 edition = "2024"
 [workspace]
 [dependencies]
-xgpui-luma-l10n = {{ path = {dependency:?}, default-features = false }}
+gpui-luma-l10n = {{ path = {dependency:?}, default-features = false }}
 [build-dependencies]
-xgpui-luma-l10n = {{ path = {dependency:?}, default-features = false, features = ["build-support"] }}
+gpui-luma-l10n = {{ path = {dependency:?}, default-features = false, features = ["build-support"] }}
 "#
         ),
     )
@@ -39,7 +39,7 @@ xgpui-luma-l10n = {{ path = {dependency:?}, default-features = false, features =
         r#"
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let source = std::fs::read_to_string("en.ftl")?;
-    let catalog = xgpui_luma_l10n::build_support::Catalog::from_sources([("en.ftl", source.as_str())])?;
+    let catalog = gpui_luma_l10n::build_support::Catalog::from_sources([("en.ftl", source.as_str())])?;
     let output = std::path::PathBuf::from(std::env::var("OUT_DIR")?).join("messages.rs");
     std::fs::write(output, catalog.generate_rust()?)?;
     println!("cargo:rerun-if-changed=en.ftl");
@@ -56,7 +56,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             r#"
 #[test]
 fn typed_messages_render() {
-    let mut l10n = xgpui_luma_l10n::Localizer::new("de".parse().unwrap());
+    let mut l10n = gpui_luma_l10n::Localizer::new("de".parse().unwrap());
     l10n.add_resource(&"en".parse().unwrap(), include_str!("../en.ftl")).unwrap();
     l10n.add_resource(&"de".parse().unwrap(), "welcome = Hallo { $name }\nsearch = Suche").unwrap();
     let name = String::from("Ada");

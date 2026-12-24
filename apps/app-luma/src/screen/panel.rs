@@ -4,13 +4,13 @@
 use gpui::{
     AnyElement, App, Div, Hsla, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div, relative,
 };
-use xgpui_luma::{hstack, vstack};
+use gpui_luma::{hstack, vstack};
 use crate::theme::Look;
 
 use super::{LabMetrics, TextRole, panel_surface, readout, text};
 use crate::theme::ColorVizLookExt;
 use crate::language::messages::*;
-use xgpui_luma_l10n::L10nExt;
+use gpui_luma_l10n::L10nExt;
 use gpui::{prelude::FluentBuilder, px};
 
 pub(crate) enum Panel {

@@ -2,12 +2,12 @@
 
 use std::sync::Arc;
 
-use xgpui_luma_l10n::Message;
+use gpui_luma_l10n::Message;
 use gpui::{prelude::*, *};
 use crate::theme::Look;
 
 use crate::language::{self, messages::*};
-use xgpui_luma_l10n::L10nExt;
+use gpui_luma_l10n::L10nExt;
 use crate::custom_controls::kit::type_scale::*;
 use crate::custom_controls::kit::{Body, CardSize, Gallery, Rung, Sample};
 
@@ -19,7 +19,7 @@ pub(crate) fn sample(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) 
         [("OFF", msg_cc_off, msg_cc_on, msg_cc_power), ("DAY", msg_cc_day, msg_cc_night, msg_cc_day_night)];
     let rows = rows.map(|(key, off, on, spoken)| {
         [false, true].map(|checked| {
-            let switch = xgpui_luma::controls::switch::new(format!("custom-controls-labels-{key}-{checked}"))
+            let switch = gpui_luma::controls::switch::new(format!("custom-controls-labels-{key}-{checked}"))
                 .template(look.switch_template())
                 .with_data(checked)
                 .aria_label(language::text(spoken))

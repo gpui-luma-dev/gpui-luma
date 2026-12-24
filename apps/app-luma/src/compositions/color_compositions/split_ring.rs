@@ -3,16 +3,16 @@
 use std::sync::Arc;
 
 use gpui::{Context, Entity, Hsla, Render, Role, Subscription, Window, div, hsla, prelude::*, px};
-use xgpui_luma::color::gpui_bridge::from_hsla;
-use xgpui_luma_color::color_arc::{
+use gpui_luma::color::gpui_bridge::from_hsla;
+use gpui_luma_color::color_arc::{
     ColorArcBuilder, ColorArcDomainRenderer, ColorArcRenderer, ColorArcTrackContext, RasterArcDelegate,
 };
-use xgpui_luma_color::color_ring::{
+use gpui_luma_color::color_ring::{
     ColorRingBuilder, ColorRingDomainRenderer, ColorRingTrackContext, HueRingDelegate, primary_slider_value,
 };
-use xgpui_luma_color::color_slider::color_spec::Hsv;
-use xgpui_luma_color::composition::ColorCompositionSync;
-use xgpui_luma::controls::slider::SliderControl;
+use gpui_luma_color::color_slider::color_spec::Hsv;
+use gpui_luma_color::composition::ColorCompositionSync;
+use gpui_luma::controls::slider::SliderControl;
 use crate::theme::{Look, ColorVizLookExt};
 
 use crate::language::messages::*;

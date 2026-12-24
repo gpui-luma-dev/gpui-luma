@@ -20,7 +20,7 @@ mod workshop;
 use assets::Assets;
 use gpui::{App, KeyBinding, Menu, MenuItem, actions};
 use language::messages::{msg_app_title, msg_menu_quit};
-use xgpui_luma_l10n::{L10nExt, Localizer};
+use gpui_luma_l10n::{L10nExt, Localizer};
 
 actions!(app_luma, [Quit]);
 
@@ -54,11 +54,11 @@ fn main() {
         }
         cx.on_action(quit);
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
-        if let Err(error) = xgpui_luma::init(cx).and_then(|_| {
+        if let Err(error) = gpui_luma::init(cx).and_then(|_| {
             theme::register_fonts(cx)?;
             language::install_messages(cx)?;
-            xgpui_luma::focus::bind_default_focus_keys(cx);
-            xgpui_luma::key_handling::bind_default_control_keys(cx);
+            gpui_luma::focus::bind_default_focus_keys(cx);
+            gpui_luma::key_handling::bind_default_control_keys(cx);
             set_menus(cx);
             cx.observe_global::<Localizer>(set_menus).detach();
             app::open_shell(cx)

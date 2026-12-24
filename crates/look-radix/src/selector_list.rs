@@ -1,6 +1,6 @@
 //! Shared selector row and panel styling for SDK selection controls.
 
-use xgpui_luma::style::StyleBinding;
+use gpui_luma::style::StyleBinding;
 
 use crate::{Look, PopupMenuVariant, Tone, floating_menu_binding_for};
 
@@ -8,7 +8,7 @@ use crate::{Look, PopupMenuVariant, Tone, floating_menu_binding_for};
 /// SDK's panel templates resolve and draw from, placed by the look's `popover.lss`. Follows the look's later edits.
 ///
 /// ```
-/// use xgpui_luma_look_radix::{Look, PopupMenuVariant, Tone, selector_items_panel_style};
+/// use gpui_luma_look_radix::{Look, PopupMenuVariant, Tone, selector_items_panel_style};
 /// let look = Look::built_in();
 /// let panel = selector_items_panel_style(&look, PopupMenuVariant::Soft, Tone::Accent);
 /// # let _ = panel;
@@ -30,12 +30,12 @@ pub fn selector_items_panel_style_for(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xgpui_luma::style::PartRead;
-    use xgpui_luma::style::ThemeSource;
-    use xgpui_luma::theme::stylesheet::PopoverGeometry;
+    use gpui_luma::style::PartRead;
+    use gpui_luma::style::ThemeSource;
+    use gpui_luma::theme::stylesheet::PopoverGeometry;
     use crate::{Accent, Gray};
-    use xgpui_luma::controls::floating_menu::MenuStyle;
-    use xgpui_luma::theme::ThemeMode;
+    use gpui_luma::controls::floating_menu::MenuStyle;
+    use gpui_luma::theme::ThemeMode;
 
     /// Radix selector popups are placed by the look's `popover.lss`, not the SDK's alone (#397).
     #[test]
@@ -89,7 +89,7 @@ mod tests {
 #[cfg(test)]
 mod parity_tests {
     use super::*;
-    use xgpui_luma::style::PartRead;
+    use gpui_luma::style::PartRead;
 
     #[test]
     fn the_style_keeps_each_sizes_border_width() {

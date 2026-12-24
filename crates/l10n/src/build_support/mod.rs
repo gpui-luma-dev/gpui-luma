@@ -8,7 +8,7 @@
 //! `mod messages { include!(concat!(env!("OUT_DIR"), "/messages.rs")); }`.
 //!
 //! ```no_run
-//! use xgpui_luma_l10n::build_support::Catalog;
+//! use gpui_luma_l10n::build_support::Catalog;
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! let source = std::fs::read_to_string("locales/en/lab.ftl")?;
 //! let catalog = Catalog::from_sources([("locales/en/lab.ftl", source.as_str())])?;
@@ -23,7 +23,7 @@
 //! become constructors such as `msg_search_placeholder()`. Argument order is
 //! alphabetical and documented on each constructor. Types accept Fluent values
 //! (including strings and numbers); argument *names and presence* are checked,
-//! not semantic types. The runtime dependency must be named `xgpui_luma_l10n`.
+//! not semantic types. The runtime dependency must be named `gpui_luma_l10n`.
 //!
 //! Compare every locale against English with `Catalog::compare`. Missing entries
 //! are reported even though runtime fallback permits partial translations. An
@@ -31,7 +31,7 @@
 //! `Catalog::unused`; generated IDs are available as `MESSAGE_IDS`. No heuristic
 //! Rust source scanning is used. The `luma-l10n-check` binary exposes these checks.
 //!
-//! Run it with `cargo run -p xgpui-luma-l10n --no-default-features --features
+//! Run it with `cargo run -p gpui-luma-l10n --no-default-features --features
 //! build-support --bin luma-l10n-check -- --reference locales/en/lab.ftl
 //! --locale de=locales/de/lab.ftl --used used-ids.txt`.
 

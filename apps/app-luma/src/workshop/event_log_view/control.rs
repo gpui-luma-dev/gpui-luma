@@ -1,11 +1,11 @@
-use xgpui_luma::controls::scrollbar::ScrollbarEventExt;
+use gpui_luma::controls::scrollbar::ScrollbarEventExt;
 use std::sync::Arc;
 
 use gpui::{App, Context, FocusHandle, Focusable, KeyDownEvent, Render, ScrollEvent, Subscription, Window, px};
 
-use xgpui_luma::controls::scroll_container::ScrollContainer;
-use xgpui_luma::controls::scrollbar::ScrollbarEvent;
-use xgpui_luma::theme::{StandardBoxScale, observe_theme_revision};
+use gpui_luma::controls::scroll_container::ScrollContainer;
+use gpui_luma::controls::scrollbar::ScrollbarEvent;
+use gpui_luma::theme::{StandardBoxScale, observe_theme_revision};
 use crate::language::{self, messages::msg_wsc_event_log_scroll};
 
 use super::model::{EventLogViewBuilder, EventLogViewModel, EventLogViewRenderModel};

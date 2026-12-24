@@ -7,11 +7,11 @@ import subprocess
 import sys
 
 CRATES = (
-    "xgpui-luma",
-    "xgpui-luma-color",
-    "xgpui-luma-look-radix",
-    "xgpui-luma-look-shadcn",
-    "xgpui-luma-plot",
+    "gpui-luma",
+    "gpui-luma-color",
+    "gpui-luma-look-radix",
+    "gpui-luma-look-shadcn",
+    "gpui-luma-plot",
 )
 OK = ("published-verified", "already-published")
 TAG = re.compile(r"^release-\d{4}-\d{2}-\d{2}-[0-9a-f]{12}$")

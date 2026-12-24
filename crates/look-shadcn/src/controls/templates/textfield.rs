@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use xgpui_luma::controls::text::StyledTextFieldTheme;
-use xgpui_luma::controls::textfield::{TextFieldTemplate, TextFieldTheme, ThemedTextFieldTemplate};
-use xgpui_luma::style::ThemeSource;
+use gpui_luma::controls::text::StyledTextFieldTheme;
+use gpui_luma::controls::textfield::{TextFieldTemplate, TextFieldTheme, ThemedTextFieldTemplate};
+use gpui_luma::style::ThemeSource;
 
 use crate::look::ShadcnLook;
 
@@ -64,9 +64,9 @@ pub fn primary_textfield_template(theme: ShadcnLook) -> Arc<dyn TextFieldTemplat
 #[cfg(test)]
 mod tests {
     use gpui::Hsla;
-    use xgpui_luma::controls::textarea::TextAreaState;
-    use xgpui_luma::controls::textfield::TextFieldState;
-    use xgpui_luma::theme::{ThemeMode};
+    use gpui_luma::controls::textarea::TextAreaState;
+    use gpui_luma::controls::textfield::TextFieldState;
+    use gpui_luma::theme::{ThemeMode};
 
     use super::*;
 
@@ -94,11 +94,11 @@ mod tests {
         focus_border: Hsla,
         shadow: Option<Vec<gpui::BoxShadow>>,
         opacity: f32,
-        typography: xgpui_luma::theme::LumaTextStyle,
+        typography: gpui_luma::theme::LumaTextStyle,
     }
 
     fn resolve(theme: Arc<dyn TextFieldTheme>, state: TextFieldState, enabled: bool) -> Probe {
-        use xgpui_luma::style::PartRead;
+        use gpui_luma::style::PartRead;
         let style = theme.resolve_style(state, enabled);
         let root = style.root();
         Probe {
@@ -177,7 +177,7 @@ mod tests {
         let theme = light.primary_textarea_theme();
         let style = theme.resolve_style(TextAreaState::default(), true);
         let area = style.root();
-        use xgpui_luma::style::PartRead;
+        use gpui_luma::style::PartRead;
         let field = resolve(light.primary_textfield_theme(), TextFieldState::default(), true);
         assert_eq!(
             (area.color("background"), area.color("border"), area.box_shadow_opt().is_some()),

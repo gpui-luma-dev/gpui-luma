@@ -1,7 +1,7 @@
 //! Lab sample layout: color-gallery card spacing with the look's colors, radii, and typography.
 use gpui::{AnyElement, FontWeight, div, prelude::*, px};
 use crate::theme::{ColorVizLookExt, Look, TextSize, TypographyExt};
-use xgpui_luma::infra::label::UiText;
+use gpui_luma::infra::label::UiText;
 
 /// Text resolved when it renders, so it follows the locale.
 #[derive(IntoElement)]

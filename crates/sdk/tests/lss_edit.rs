@@ -5,7 +5,7 @@ mod lss_common;
 use std::sync::Arc;
 
 use lss_common::*;
-use xgpui_luma::style::lss::{
+use gpui_luma::style::lss::{
     Color, Edit, Motion, NoNativeTokens, PartId, RuleSpec, Source, Stylesheet, Theme, Value, export_tokens,
 };
 
@@ -30,8 +30,8 @@ fn replacing_a_rule_value_keeps_the_rest_of_the_file() {
 
 #[test]
 fn directional_properties_keep_expressions_and_only_evaluate_the_selected_branch() {
-    use xgpui_luma::infra::popup_placement::LayoutDirection::RightToLeft;
-    use xgpui_luma::style::lss::Code;
+    use gpui_luma::infra::popup_placement::LayoutDirection::RightToLeft;
+    use gpui_luma::style::lss::Code;
     let theme = sdk_theme();
     let k = key(&theme, "checkbox", &[], &[]);
     let rule = theme.explain(&k, PartId::ROOT, "gap").winner.unwrap();
@@ -159,7 +159,7 @@ fn edits_made_against_another_file_version_are_rejected() {
     let (edited, _) = theme.stylesheet().apply(&[Edit::replace(&fill, "tone[10]  ")]).expect("applies");
     // `mark` was explained against the old text; its range no longer fits the edited file.
     let err = edited.apply(&[Edit::replace(&mark, "gray[9]")]).err().expect("rejected");
-    assert!(err.has_code(xgpui_luma::style::lss::Code::StaleEdit), "{err}");
+    assert!(err.has_code(gpui_luma::style::lss::Code::StaleEdit), "{err}");
     // Explaining again against the edited stylesheet gives a fresh range that applies.
     let fresh = theme
         .with_stylesheet(&edited)

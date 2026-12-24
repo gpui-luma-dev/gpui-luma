@@ -3,7 +3,7 @@
 //! chosen colors reach controls, not just the app's own chrome.
 
 use gpui::{Hsla, Rgba};
-use xgpui_luma::theme::ThemeTokens;
+use gpui_luma::theme::ThemeTokens;
 
 /// The colors the user chose for one mode; `None` keeps the SDK's own.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

@@ -1,13 +1,13 @@
-use xgpui_luma::controls::switch::SwitchEventExt;
+use gpui_luma::controls::switch::SwitchEventExt;
 use std::sync::Arc;
 
 use gpui::{AnyElement, App, Context, Entity, FontWeight, IntoElement, Render, Window, div, prelude::*, px};
-use xgpui_luma::controls::button::ButtonContentContext;
-use xgpui_luma::infra::presenter::HasPresenter;
-use xgpui_luma::controls::switch::{Switch, SwitchData, SwitchOrientation};
-use xgpui_luma::theme::InteractionState;
-use xgpui_luma_look_shadcn as shadcn;
-use xgpui_luma_look_shadcn::{ShadcnButtonStyle, ShadcnLook};
+use gpui_luma::controls::button::ButtonContentContext;
+use gpui_luma::infra::presenter::HasPresenter;
+use gpui_luma::controls::switch::{Switch, SwitchData, SwitchOrientation};
+use gpui_luma::theme::InteractionState;
+use gpui_luma_look_shadcn as shadcn;
+use gpui_luma_look_shadcn::{ShadcnButtonStyle, ShadcnLook};
 use lucide_svg_static::Icon as LucideIcon;
 
 use crate::studio::style::shared::icons::render_lucide_icon;
@@ -106,7 +106,7 @@ fn labeled_track_content(
             InteractionState::default(),
             Some(("checked", true)),
         )
-        .part(xgpui_luma::style::lss::PartId::new("thumb"))
+        .part(gpui_luma::style::lss::PartId::new("thumb"))
         .background()
         .map(gpui::Hsla::from)
         .unwrap_or(model.foreground());

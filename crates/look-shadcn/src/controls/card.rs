@@ -19,12 +19,12 @@ use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
 use crate::size::ShadcnSize;
-use xgpui_luma::controls::card;
-use xgpui_luma::infra::label::{ReadingDirection, UiText};
-use xgpui_luma::infra::popup_placement::LayoutDirection;
-use xgpui_luma::style::lss::Resolved;
-use xgpui_luma::theme::LumaTextStyle;
-use xgpui_luma::theme::observe_theme_revision;
+use gpui_luma::controls::card;
+use gpui_luma::infra::label::{ReadingDirection, UiText};
+use gpui_luma::infra::popup_placement::LayoutDirection;
+use gpui_luma::style::lss::Resolved;
+use gpui_luma::theme::LumaTextStyle;
+use gpui_luma::theme::observe_theme_revision;
 
 use crate::look::ShadcnLook;
 
@@ -45,16 +45,16 @@ struct CardLook {
 /// The card from `.lss` (`style/card.lss`) at `size`.
 fn card_look(theme: &ShadcnLook, size: ShadcnSize, direction: LayoutDirection) -> CardLook {
     let look = theme.clone();
-    let binding = xgpui_luma::style::StyleBinding::new(
+    let binding = gpui_luma::style::StyleBinding::new(
         "card",
-        xgpui_luma::style::ThemeSource::Live(Arc::new(move || look.style_theme())),
+        gpui_luma::style::ThemeSource::Live(Arc::new(move || look.style_theme())),
     );
     let binding = if size != ShadcnSize::Md {
         binding.attr("size", size.key())
     } else {
         binding
     };
-    use xgpui_luma::style::PartRead;
+    use gpui_luma::style::PartRead;
     let resolved = card::StyledCard::new(binding.reading_direction(direction)).resolve();
     let card = resolved.root();
     CardLook {
@@ -288,7 +288,7 @@ mod tests {
     use crate::tokens::ShadcnToken;
 
     use super::{LayoutDirection, card_look};
-    use xgpui_luma::style::{PartRead, lss::PartId};
+    use gpui_luma::style::{PartRead, lss::PartId};
 
     fn sample_look() -> ShadcnLook {
         ShadcnLook::from_css_str(

@@ -4,9 +4,9 @@
 //! for the same locale. Disable the default `gpui` feature to use the engine headlessly.
 //!
 //! ```
-//! use xgpui_luma_l10n::{FluentArgs, Locale, Localizer};
+//! use gpui_luma_l10n::{FluentArgs, Locale, Localizer};
 //!
-//! # fn main() -> Result<(), xgpui_luma_l10n::Error> {
+//! # fn main() -> Result<(), gpui_luma_l10n::Error> {
 //! let english: Locale = "en".parse()?;
 //! let mut localizer = Localizer::new("de-DE".parse()?);
 //! localizer.add_resource(&english, "welcome = Welcome, { $name }!")?;

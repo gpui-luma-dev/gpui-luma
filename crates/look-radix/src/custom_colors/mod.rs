@@ -15,8 +15,8 @@ mod color;
 use xgpui_color::GamutMapping;
 use std::sync::LazyLock;
 use gpui::Hsla;
-use xgpui_luma::color::{ColorValue, gpui_bridge};
-use xgpui_luma::theme::ThemeMode;
+use gpui_luma::color::{ColorValue, gpui_bridge};
+use gpui_luma::theme::ThemeMode;
 use crate::ColorScale;
 use color::Color;
 

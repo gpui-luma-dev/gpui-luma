@@ -1,8 +1,8 @@
 //! Radix accordion trigger, content, and drag styling over the SDK template.
 use std::sync::Arc;
 use gpui::SharedString;
-use xgpui_luma::controls::accordion::*;
-use xgpui_luma::theme::{InteractionState, MetricTokens};
+use gpui_luma::controls::accordion::*;
+use gpui_luma::theme::{InteractionState, MetricTokens};
 use crate::Look;
 /// The Radix accordion: trigger, content and layout from `.lss` (`style/accordion.lss`); the drag preview,
 /// handle icon and tooltip from the look.
@@ -23,13 +23,13 @@ impl AccordionTheme for AccordionThemeAdapter {
     fn resolve_scale(&self, scale_factor: f32) -> AccordionScale {
         self.styled.scale(scale_factor)
     }
-    fn drag_handle_icon(&self) -> xgpui_luma::infra::icon::IconSource {
-        self.look.common_stylesheet().icons.resolve(xgpui_luma::theme::stylesheet::IconRole::DragHandle)
+    fn drag_handle_icon(&self) -> gpui_luma::infra::icon::IconSource {
+        self.look.common_stylesheet().icons.resolve(gpui_luma::theme::stylesheet::IconRole::DragHandle)
     }
-    fn drag_tooltip_theme(&self) -> Arc<dyn xgpui_luma::controls::tooltip::TooltipTheme> {
+    fn drag_tooltip_theme(&self) -> Arc<dyn gpui_luma::controls::tooltip::TooltipTheme> {
         crate::tooltip_theme(&self.look)
     }
-    fn drag_style(&self) -> Arc<xgpui_luma::style::lss::Resolved> {
+    fn drag_style(&self) -> Arc<gpui_luma::style::lss::Resolved> {
         let size = self.look.size();
         crate::navigation::drag_style(&self.look, size)
     }
@@ -37,7 +37,7 @@ impl AccordionTheme for AccordionThemeAdapter {
 /// Retains the supplied Look and resolves palette, geometry, and drag chrome on render.
 pub fn accordion_theme(look: &Look) -> Arc<dyn AccordionTheme> {
     let size = look.size();
-    let binding = xgpui_luma::style::StyleBinding::new("accordion", crate::textfield::live_source(look));
+    let binding = gpui_luma::style::StyleBinding::new("accordion", crate::textfield::live_source(look));
     let binding = if size != crate::RadixSize::Two {
         binding.attr("size", size.key())
     } else {

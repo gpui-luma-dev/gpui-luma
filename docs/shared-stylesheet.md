@@ -35,7 +35,7 @@ the copy with `.with(|sheet| …)`:
 
 ```rust
 use xgpui_color::GamutMapping;
-use xgpui_luma::theme::{ThemeMode, stylesheet::{CommonStylesheet, RowLimits}};
+use gpui_luma::theme::{ThemeMode, stylesheet::{CommonStylesheet, RowLimits}};
 let sheet = CommonStylesheet::sdk_default().clone().with(|sheet| {
     sheet.row_limits.0.insert("pager".into(), RowLimits { min: Some(3), max: Some(9) });
 });
@@ -85,7 +85,7 @@ cannot cascade. Missing mappings inherit the SDK recipe.
 SDK's own rendering, only the title bar reads recipes (the `shell` family):
 
 ```rust
-use xgpui_luma::theme::stylesheet::{CommonStylesheet, PaletteRole};
+use gpui_luma::theme::stylesheet::{CommonStylesheet, PaletteRole};
 let sheet = CommonStylesheet::sdk_default().clone().with(|sheet| {
     sheet.recipes.0.entry("shell".into()).or_default().insert(
         PaletteRole::ShellHoverBackground,

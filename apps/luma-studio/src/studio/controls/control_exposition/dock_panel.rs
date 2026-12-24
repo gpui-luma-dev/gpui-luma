@@ -1,15 +1,13 @@
 //! Dock panel exposition — gallery-aligned dock_panel macro with resizable splitters.
 
-use xgpui_luma::controls::dock_splitter::DockSplitterEventExt;
+use gpui_luma::controls::dock_splitter::DockSplitterEventExt;
 use std::sync::Arc;
 
 use gpui::{Context, Entity, IntoElement, Render, Window, div, prelude::*, px};
-use xgpui_luma::controls::dock_splitter::{
-    DockSplitter, DockSplitterEvent, SplitterOrientation, ThemedDockSplitterTemplate,
-};
-use xgpui_luma::dock_panel;
-use xgpui_luma_look_shadcn::prelude::*;
-use xgpui_luma_look_shadcn::{LumaTypographyExt, ShadcnLook};
+use gpui_luma::controls::dock_splitter::{DockSplitter, DockSplitterEvent, SplitterOrientation, ThemedDockSplitterTemplate};
+use gpui_luma::dock_panel;
+use gpui_luma_look_shadcn::prelude::*;
+use gpui_luma_look_shadcn::{LumaTypographyExt, ShadcnLook};
 
 use crate::studio::controls::catalog::{ControlDocEntry, catalog_entry};
 use super::event_stream::ControlEventStream;
@@ -315,15 +313,15 @@ fn format_dock_splitter_event(name: &str, event: &DockSplitterEvent) -> Option<S
 }
 
 fn render_nested_dock_examples(
-    chrome: xgpui_luma::theme::LumaChrome,
+    chrome: gpui_luma::theme::LumaChrome,
     foreground: gpui::Hsla,
     muted: gpui::Hsla,
     band_background: gpui::Hsla,
     fill_background: gpui::Hsla,
     fill_foreground: gpui::Hsla,
 ) -> gpui::Div {
-    let title_style = xgpui_luma::theme::LumaTypography::default().text.role.h4;
-    let body_style = xgpui_luma_look_shadcn::ShadcnTextSize::Sm.native_style();
+    let title_style = gpui_luma::theme::LumaTypography::default().text.role.h4;
+    let body_style = gpui_luma_look_shadcn::ShadcnTextSize::Sm.native_style();
 
     div()
         .size_full()
@@ -379,14 +377,14 @@ fn render_nested_dock_examples(
 }
 
 fn render_nested_example_card(
-    chrome: xgpui_luma::theme::LumaChrome,
+    chrome: gpui_luma::theme::LumaChrome,
     foreground: gpui::Hsla,
     muted: gpui::Hsla,
     title: &'static str,
     content: gpui::AnyElement,
 ) -> gpui::Div {
-    let title_style = xgpui_luma_look_shadcn::ShadcnTextSize::Sm.native_style();
-    let caption_style = xgpui_luma_look_shadcn::ShadcnTextSize::Xs.native_style();
+    let title_style = gpui_luma_look_shadcn::ShadcnTextSize::Sm.native_style();
+    let caption_style = gpui_luma_look_shadcn::ShadcnTextSize::Xs.native_style();
     div()
         .w(px(220.0))
         .flex()

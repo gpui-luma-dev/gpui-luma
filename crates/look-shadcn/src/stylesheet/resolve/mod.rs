@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use xgpui_luma::theme::InteractionLayer;
+use gpui_luma::theme::InteractionLayer;
 
 use crate::controls::ShadcnButtonStyle;
 use crate::provenance::{LookResolver, ResolvedColor};
@@ -102,7 +102,7 @@ pub fn resolve_stylesheet_metric(raw: &str, controls: &crate::ShadcnControlMetri
         "metrics.control.md" => Some(controls.control_height(ShadcnSize::Md)),
         "metrics.control.lg" => Some(controls.control_height(ShadcnSize::Lg)),
         "radius" => Some(controls.radius(size)),
-        "radius.full" => Some(xgpui_luma::theme::FULL_RADIUS_PX),
+        "radius.full" => Some(gpui_luma::theme::FULL_RADIUS_PX),
         value => resolve_f32_literal(value).ok(),
     }
 }
@@ -122,7 +122,7 @@ fn resolve_f32_literal(raw: &str) -> anyhow::Result<f32> {
 mod tests {
     use std::collections::BTreeMap;
 
-    use xgpui_luma::theme::ThemeMode;
+    use gpui_luma::theme::ThemeMode;
 
     use crate::catalog::CssTokenMap;
     use crate::provenance::LookResolver;

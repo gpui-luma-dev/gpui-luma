@@ -1,6 +1,6 @@
 //! Radix context menus use the same panel and item treatments as popup menus.
 use std::sync::Arc;
-use xgpui_luma::controls::context_menu::{
+use gpui_luma::controls::context_menu::{
     ContextMenuTemplate, ContextMenuTheme, StyledContextMenuTheme, ThemedContextMenuTemplate,
 };
 use crate::{Look, Tone};
@@ -35,9 +35,9 @@ mod tests {
     use super::*;
     use crate::SemanticRole;
     use crate::control_group::assert_close;
-    use xgpui_luma::style::StyleStates;
-    use xgpui_luma::theme::InteractionState;
-    use xgpui_luma::theme::ThemeMode;
+    use gpui_luma::style::StyleStates;
+    use gpui_luma::theme::InteractionState;
+    use gpui_luma::theme::ThemeMode;
     #[test]
     fn menu_matches_popup_styling_in_both_modes_and_tones() {
         let look = Look::built_in();
@@ -45,8 +45,8 @@ mod tests {
             look.set_mode(mode);
             for variant in [ContextMenuVariant::Solid, ContextMenuVariant::Soft] {
                 for tone in [Tone::Accent, Tone::Gray] {
-                    use xgpui_luma::controls::floating_menu::MenuStyle;
-                    use xgpui_luma::style::PartRead;
+                    use gpui_luma::controls::floating_menu::MenuStyle;
+                    use gpui_luma::style::PartRead;
                     let actual = MenuStyle::resolve(&context_menu_theme(&look, variant, tone).menu());
                     let expected = MenuStyle::resolve(&crate::popup_menu::floating_menu_binding_for(
                         &look,
@@ -67,13 +67,13 @@ mod tests {
         let look = Look::built_in();
         let theme = context_menu_theme(&look, ContextMenuVariant::Solid, Tone::Accent);
         let target = |state: InteractionState| {
-            xgpui_luma::style::PartRead::color(
+            gpui_luma::style::PartRead::color(
                 &theme.style().resolve_states(StyleStates::new(state), 1.0).root(),
                 "border",
             )
         };
         let foreground = |state: InteractionState| {
-            xgpui_luma::style::PartRead::color(
+            gpui_luma::style::PartRead::color(
                 &theme.style().resolve_states(StyleStates::new(state), 1.0).root(),
                 "foreground",
             )

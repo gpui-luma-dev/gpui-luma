@@ -243,7 +243,7 @@ fn conversions_carry_alpha_and_keep_p3_exact() {
 }
 
 #[test]
-fn xgpui_adapter_decodes_negative_channels_like_css() {
+fn color_adapter_decodes_negative_channels_like_css() {
     // CSS Color 4 extended transfer is sign-preserving.
     let [_, green, _] = adapter_linear_srgb(ColorValue::srgb(1.2, -0.1, 0.4, 1.0));
     let css = -((0.1_f64 + 0.055) / 1.055).powf(2.4);
@@ -251,7 +251,7 @@ fn xgpui_adapter_decodes_negative_channels_like_css() {
 }
 
 #[test]
-fn xgpui_adapter_round_trips_and_picks_source_space() {
+fn color_adapter_round_trips_and_picks_source_space() {
     let cases = [
         (RgbSpace::Srgb, SourceSpace::LinearSrgb),
         (RgbSpace::DisplayP3, SourceSpace::DisplayP3),
@@ -274,13 +274,13 @@ fn xgpui_adapter_round_trips_and_picks_source_space() {
         assert_eq!(restored.components().0, SourceSpace::Oklch);
         assert_close(adapter_linear_srgb(restored), expected, 1e-5, &format!("{source:?} via Oklch"));
     }
-    // xgpui normalizes hue; the authored 725° comes back as 5°.
+    // xgpui-color normalizes hue; the authored 725° comes back as 5°.
     let (oklch, alpha) = ColorValue::oklch(0.72, 0.2, 725.0, 0.6).to_oklch().unwrap();
     assert_eq!(ColorValue::from_oklch(oklch, alpha).unwrap().components().1[2], 5.0);
 }
 
 #[test]
-fn xgpui_adapter_rejects_unrepresentable_values() {
+fn color_adapter_rejects_unrepresentable_values() {
     use xgpui_color::{LinearRgb, LinearRgba, Oklch};
     let huge = LinearRgba::new(LinearRgb::new(RgbSpace::Srgb, [1e300, 0.0, 0.0]).unwrap(), 1.0).unwrap();
     assert!(ColorValue::from_linear_rgba(huge).is_err());

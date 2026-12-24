@@ -1,6 +1,6 @@
 use std::time::Duration;
 use gpui::{AnyElement, App, Bounds, Context, Pixels, Window, div, point, px, size, prelude::*};
-use xgpui_luma::{
+use gpui_luma::{
     infra::attachments::{AttachmentHost, AttachmentTarget, TooltipEntityExt},
     theme::InteractionState,
 };

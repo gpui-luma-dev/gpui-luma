@@ -4,7 +4,7 @@ mod lss_common;
 
 use lss_common::*;
 use gpui::{AbsoluteLength, Hsla, Styled, div, px};
-use xgpui_luma::style::lss::{ApplyStyle, Color, PartId};
+use gpui_luma::style::lss::{ApplyStyle, Color, PartId};
 
 #[test]
 fn colors_convert_to_gpui_hsla() {

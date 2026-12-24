@@ -1,4 +1,4 @@
-use xgpui_luma::controls::slider::display_position;
+use gpui_luma::controls::slider::display_position;
 use super::common::{mirrored_lightness, mirrored_saturation};
 use super::track_context::ColorRingTrackContext;
 use super::types::ColorRingTrackDelegate;

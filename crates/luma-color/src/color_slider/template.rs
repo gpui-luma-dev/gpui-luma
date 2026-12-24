@@ -3,11 +3,11 @@ use std::sync::{Arc, OnceLock, RwLock};
 use gpui::{App, Corners, CornersRefinement, Div, Pixels, Stateful, Window, div, px, relative, prelude::*};
 
 use crate::style::{StyledExt, color_control_style};
-use xgpui_luma::infra::label::ReadingDirection;
-use xgpui_luma::style::lss::{InlinePosition, PartId, Prop, Resolved};
-use xgpui_luma::style::{PartRead, StyleBinding, StyleStates};
-use xgpui_luma::theme::InteractionState;
-use xgpui_luma::controls::slider::{
+use gpui_luma::infra::label::ReadingDirection;
+use gpui_luma::style::lss::{InlinePosition, PartId, Prop, Resolved};
+use gpui_luma::style::{PartRead, StyleBinding, StyleStates};
+use gpui_luma::theme::InteractionState;
+use gpui_luma::controls::slider::{
     SliderInteractionHandlers, SliderOrientation, SliderRenderModel, SliderTemplate, SliderTemplateHandlers,
     SliderThumbValue, ThumbId, TrackSegment, TrackSegmentKind, attach_linear_interaction, attach_thumb_drag,
     track_bounds_canvas, display_position, render_domain_track_layer, segment_corner_radii, segment_display_span,

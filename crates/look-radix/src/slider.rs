@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use xgpui_luma::controls::slider::{SliderTemplate, SliderTheme, StyledSliderTheme, ThemedSliderTemplate};
+use gpui_luma::controls::slider::{SliderTemplate, SliderTheme, StyledSliderTheme, ThemedSliderTemplate};
 
 use crate::look::Look;
 
@@ -96,7 +96,7 @@ pub fn slider_theme_with(look: &Look, variant: SliderVariant) -> Arc<dyn SliderT
 /// Bind Radix's semantic size before adapting to the SDK theme contract.
 /// The Radix slider drawn from `.lss` (`style/slider.lss`); follows the look's later edits.
 pub fn slider_theme_for(look: &Look, variant: SliderVariant, size: SliderSize) -> Arc<dyn SliderTheme> {
-    let binding = xgpui_luma::style::StyleBinding::new("slider", crate::textfield::live_source(look));
+    let binding = gpui_luma::style::StyleBinding::new("slider", crate::textfield::live_source(look));
     let binding = match variant {
         SliderVariant::Surface => binding,
         SliderVariant::Classic => binding.variant("classic"),
@@ -123,15 +123,15 @@ mod tests {
     use super::*;
     use crate::scale::ScaleFamily;
     use crate::semantic::SemanticRole;
-    use xgpui_luma::theme::InteractionState;
-    use xgpui_luma::controls::slider::resolve_slider;
-    use xgpui_luma::style::PartRead;
-    use xgpui_luma::style::lss::PartId;
+    use gpui_luma::theme::InteractionState;
+    use gpui_luma::controls::slider::resolve_slider;
+    use gpui_luma::style::PartRead;
+    use gpui_luma::style::lss::PartId;
 
     #[test]
     fn shared_slider_geometry_preserves_modes_states_and_sizes() {
         let look = Look::built_in();
-        for mode in [xgpui_luma::theme::ThemeMode::Light, xgpui_luma::theme::ThemeMode::Dark] {
+        for mode in [gpui_luma::theme::ThemeMode::Light, gpui_luma::theme::ThemeMode::Dark] {
             look.set_mode(mode);
             for variant in SliderVariant::ALL {
                 for (size, height, track, thumb) in [
@@ -185,11 +185,11 @@ mod tests {
                 InteractionState { focused: true, ..Default::default() },
                 InteractionState { disabled: true, ..Default::default() },
             ] {
-                look.set_mode(xgpui_luma::theme::ThemeMode::Light);
+                look.set_mode(gpui_luma::theme::ThemeMode::Light);
                 let thumb =
                     |state| resolve_slider(&theme.style(), state).part(PartId::new("thumb")).color("background");
                 let light = thumb(state);
-                look.set_mode(xgpui_luma::theme::ThemeMode::Dark);
+                look.set_mode(gpui_luma::theme::ThemeMode::Dark);
                 let dark = thumb(state);
                 assert_eq!(light, dark);
             }
@@ -239,22 +239,22 @@ mod tests {
 
 #[cfg(test)]
 mod track_border_tests {
-    use xgpui_luma::style::PartRead;
+    use gpui_luma::style::PartRead;
     /// Radix tracks keep no outline although the SDK's have one (#397).
     #[test]
     fn radix_tracks_draw_no_outline() {
         let look = crate::Look::built_in();
         for variant in [super::SliderVariant::Classic, super::SliderVariant::Surface, super::SliderVariant::Soft] {
             let theme = super::slider_theme_for(&look, variant, super::SliderSize::Two);
-            let slider = xgpui_luma::controls::slider::resolve_slider(&theme.style(), Default::default());
+            let slider = gpui_luma::controls::slider::resolve_slider(&theme.style(), Default::default());
             assert_eq!(
-                slider.part(xgpui_luma::style::lss::PartId::new("track")).number("border_width"),
+                slider.part(gpui_luma::style::lss::PartId::new("track")).number("border_width"),
                 0.0,
                 "{variant:?}"
             );
         }
         let progress =
-            xgpui_luma::controls::progress::resolve_progress(&crate::progress::progress_theme(&look).style(), true);
-        assert_eq!(progress.part(xgpui_luma::style::lss::PartId::new("track")).number("border_width"), 0.0);
+            gpui_luma::controls::progress::resolve_progress(&crate::progress::progress_theme(&look).style(), true);
+        assert_eq!(progress.part(gpui_luma::style::lss::PartId::new("track")).number("border_width"), 0.0);
     }
 }

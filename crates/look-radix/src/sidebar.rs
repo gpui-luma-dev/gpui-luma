@@ -1,8 +1,8 @@
 //! Radix sidebar row, section, rail-menu, and scrollbar adapters.
 use std::sync::Arc;
 use gpui::SharedString;
-use xgpui_luma::controls::sidebar::*;
-use xgpui_luma::theme::MetricTokens;
+use gpui_luma::controls::sidebar::*;
+use gpui_luma::theme::MetricTokens;
 use crate::{Look, PopupMenuVariant, Tone};
 /// The Radix sidebar: rows and section labels from `.lss` (`style/sidebar.lss`); the shell layout,
 /// typography roles, section font features and drag preview from the look.
@@ -11,27 +11,27 @@ struct SidebarThemeAdapter {
     styled: StyledSidebar,
 }
 impl SidebarTheme for SidebarThemeAdapter {
-    fn typography(&self) -> xgpui_luma::theme::LumaTypography {
-        let mut typography = xgpui_luma::theme::LumaTypography::default();
+    fn typography(&self) -> gpui_luma::theme::LumaTypography {
+        let mut typography = gpui_luma::theme::LumaTypography::default();
         typography.font.sans.family = crate::typography::font_family(&self.look).to_string();
         typography
     }
     fn section_font_features(&self) -> gpui::FontFeatures {
         self.look.common_stylesheet().font_features.resolve("sidebar_section")
     }
-    fn geometry(&self) -> xgpui_luma::theme::stylesheet::SidebarGeometry {
-        xgpui_luma::theme::stylesheet::SidebarGeometry::from_binding(&xgpui_luma::style::StyleBinding::new(
+    fn geometry(&self) -> gpui_luma::theme::stylesheet::SidebarGeometry {
+        gpui_luma::theme::stylesheet::SidebarGeometry::from_binding(&gpui_luma::style::StyleBinding::new(
             "sidebar",
             crate::textfield::live_source(&self.look),
         ))
     }
-    fn style(&self) -> xgpui_luma::style::StyleBinding {
+    fn style(&self) -> gpui_luma::style::StyleBinding {
         self.styled.binding()
     }
     fn metrics(&self) -> MetricTokens {
         self.look.metrics_for(self.look.size())
     }
-    fn drag_style(&self) -> Arc<xgpui_luma::style::lss::Resolved> {
+    fn drag_style(&self) -> Arc<gpui_luma::style::lss::Resolved> {
         let size = self.look.size();
         crate::navigation::drag_style(&self.look, size)
     }
@@ -39,15 +39,15 @@ impl SidebarTheme for SidebarThemeAdapter {
 struct RailMenuTheme {
     look: Look,
 }
-impl xgpui_luma::controls::floating_menu::FloatingMenuTheme for RailMenuTheme {
-    fn style(&self) -> xgpui_luma::style::StyleBinding {
+impl gpui_luma::controls::floating_menu::FloatingMenuTheme for RailMenuTheme {
+    fn style(&self) -> gpui_luma::style::StyleBinding {
         crate::floating_menu_binding_for(&self.look, PopupMenuVariant::Solid, Tone::Accent, crate::RadixSize::Two)
     }
 }
 /// Live Radix navigation rows, section labels, focus and drag feedback.
 pub fn sidebar_theme(look: &Look) -> Arc<dyn SidebarTheme> {
     let size = look.size();
-    let binding = xgpui_luma::style::StyleBinding::new("sidebar", crate::textfield::live_source(look));
+    let binding = gpui_luma::style::StyleBinding::new("sidebar", crate::textfield::live_source(look));
     let binding = if size != crate::RadixSize::Two {
         binding.attr("size", size.key())
     } else {

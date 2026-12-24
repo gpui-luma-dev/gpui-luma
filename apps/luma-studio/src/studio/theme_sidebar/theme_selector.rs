@@ -1,20 +1,20 @@
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
-use xgpui_luma::style::PartRead;
+use gpui_luma::style::PartRead;
 use gpui::{
     AnyElement, App, Hsla, MouseButton, Pixels, SharedString, Stateful, Window, div, prelude::*, px, transparent_black,
 };
-use xgpui_luma::infra::icon::{DisclosureIcons, render_disclosure_icon};
-use xgpui_luma::infra::popup_placement::anchored_popup;
-use xgpui_luma::controls::search_selector::{
+use gpui_luma::infra::icon::{DisclosureIcons, render_disclosure_icon};
+use gpui_luma::infra::popup_placement::anchored_popup;
+use gpui_luma::controls::search_selector::{
     SearchSelectorItemRenderModel, SearchSelectorPanelRenderModel, SearchSelectorPanelTemplate,
     SearchSelectorRenderModel, SearchSelectorTemplate, SearchSelectorTemplateHandlers, SelectionItem,
     default_search_selector_panel_template,
 };
-use xgpui_luma::controls::selector::SelectorTheme;
-use xgpui_luma::theme::InteractionState;
-use xgpui_luma_look_shadcn::ShadcnLook;
+use gpui_luma::controls::selector::SelectorTheme;
+use gpui_luma::theme::InteractionState;
+use gpui_luma_look_shadcn::ShadcnLook;
 use luma_app_common::{BuiltInTheme, built_in_look, fallback_look};
 use lucide_svg_static::Icon as LucideIcon;
 
@@ -124,10 +124,10 @@ impl SearchSelectorTemplate for ThemeSearchSelectorTemplate {
         } = handlers;
 
         let interaction = selector_interaction(&model);
-        let resolved = xgpui_luma::controls::selector::resolve_selector_trigger(
+        let resolved = gpui_luma::controls::selector::resolve_selector_trigger(
             &self.selector_theme.style(),
-            xgpui_luma::controls::selector::SelectorTriggerStyle::Outline,
-            xgpui_luma::controls::selector::SelectorVisualState { interaction, ..Default::default() },
+            gpui_luma::controls::selector::SelectorTriggerStyle::Outline,
+            gpui_luma::controls::selector::SelectorVisualState { interaction, ..Default::default() },
             1.0,
         );
         let trigger_style = resolved.root();
@@ -302,10 +302,10 @@ impl SearchSelectorPanelTemplate for ThemeSearchSelectorPanelTemplate {
             return self.inner.render(model, cx);
         };
 
-        let style = xgpui_luma::controls::floating_menu::MenuStyle::resolve(&model.popup_menu);
+        let style = gpui_luma::controls::floating_menu::MenuStyle::resolve(&model.popup_menu);
         let surface = style.panel();
         let window_margin =
-            xgpui_luma::controls::selector_list::selector_panel_placement(&model.popup_menu).window_margin;
+            gpui_luma::controls::selector_list::selector_panel_placement(&model.popup_menu).window_margin;
         let popup_width = bounds.size.width.max(px(POPUP_MIN_WIDTH));
 
         let panel_content = div()

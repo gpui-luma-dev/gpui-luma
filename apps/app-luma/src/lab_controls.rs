@@ -1,9 +1,9 @@
 //! Labeled, directly selectable lab settings. Numeric IDs stay independent of display labels.
 use std::{cell::RefCell, rc::Rc};
 use gpui::{prelude::*, App, Context, Entity, SharedString, Window, div};
-use xgpui_luma::controls::control_group::{ControlGroupBuilder, ControlGroupItemLike};
-use xgpui_luma::controls::selector::{Selector, SelectorItem};
-use xgpui_luma::prelude::UiText;
+use gpui_luma::controls::control_group::{ControlGroupBuilder, ControlGroupItemLike};
+use gpui_luma::controls::selector::{Selector, SelectorItem};
+use gpui_luma::prelude::UiText;
 use crate::theme::Look;
 
 #[derive(Clone)]
@@ -16,8 +16,8 @@ pub(crate) struct Choice {
 /// A joined toggle face per item; `content` receives the item and its label resolved for this render.
 pub(crate) fn labeled_group_item_template<T>(
     look: &Look,
-    content: impl Fn(&T, &xgpui_luma::infra::label::ResolvedLabel) -> gpui::AnyElement + Send + Sync + 'static,
-) -> xgpui_luma::controls::control_group::ControlGroupItemTemplate<T>
+    content: impl Fn(&T, &gpui_luma::infra::label::ResolvedLabel) -> gpui::AnyElement + Send + Sync + 'static,
+) -> gpui_luma::controls::control_group::ControlGroupItemTemplate<T>
 where
     T: ControlGroupItemLike + Clone + 'static,
 {
@@ -29,7 +29,7 @@ pub(crate) fn toggle_group<T>(look: &Look, id: impl Into<SharedString>) -> Contr
 where
     T: ControlGroupItemLike + Clone + 'static,
 {
-    xgpui_luma::controls::icon_group::new(id).template(look.control_group_template()).item_template(
+    gpui_luma::controls::icon_group::new(id).template(look.control_group_template()).item_template(
         labeled_group_item_template(look, |_, label| div().child(label.title.clone()).into_any_element()),
     )
 }
@@ -73,7 +73,7 @@ impl Choice {
         let label = label.into();
         let labels = Rc::new(RefCell::new(options));
         let callback_labels = labels.clone();
-        let selector = xgpui_luma::controls::selector::SelectorBuilder::new(id)
+        let selector = gpui_luma::controls::selector::SelectorBuilder::new(id)
             .template(look.selector_template())
             .aria_label(label.clone())
             .enabled(!labels.borrow().is_empty())
@@ -115,7 +115,7 @@ impl Choice {
         let label = self.labels.borrow()[index].clone();
         self.selector.update(cx, |selector, cx| {
             selector.set_selected_id(index.to_string(), cx);
-            cx.emit(xgpui_luma::controls::selector::SelectorEvent::SelectionChanged {
+            cx.emit(gpui_luma::controls::selector::SelectorEvent::SelectionChanged {
                 item_id: index.to_string().into(),
                 label: label.into(),
             });

@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock};
 
 use gpui::{AnyElement, App, IntoElement, SharedString, Window, div, prelude::*};
 
-use xgpui_luma_l10n::L10nExt;
+use gpui_luma_l10n::L10nExt;
 
 use crate::language::messages::msg_comp_stops_count;
 use crate::theme::{ColorVizLookExt, Look, TextSize, TypographyExt};

@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use xgpui_luma::controls::selector::{SelectorItemLike, SelectorTheme, StyledSelectorTheme, ThemedSelectorTemplate};
-use xgpui_luma::style::ThemeSource;
-use xgpui_luma::controls::selector_list::default_selector_items_template;
+use gpui_luma::controls::selector::{SelectorItemLike, SelectorTheme, StyledSelectorTheme, ThemedSelectorTemplate};
+use gpui_luma::style::ThemeSource;
+use gpui_luma::controls::selector_list::default_selector_items_template;
 
 use crate::look::ShadcnLook;
 
@@ -31,7 +31,7 @@ fn styled_selector_theme(theme: ShadcnLook) -> StyledSelectorTheme {
     })
 }
 
-pub fn selector_template<T>(theme: ShadcnLook) -> Arc<dyn xgpui_luma::controls::selector::SelectorTemplate<T>>
+pub fn selector_template<T>(theme: ShadcnLook) -> Arc<dyn gpui_luma::controls::selector::SelectorTemplate<T>>
 where
     T: SelectorItemLike + 'static,
 {

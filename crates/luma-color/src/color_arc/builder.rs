@@ -2,10 +2,10 @@ use std::sync::{Arc, RwLock};
 
 use gpui::{AppContext, Entity, Hsla, SharedString};
 
-use xgpui_luma::controls::slider::{SliderBuilder, SliderControl, SliderInputStrategy, new as new_slider};
-use xgpui_luma::infra::label::UiText;
-use xgpui_luma::infra::value::{ControlRange, value_from_input};
-use xgpui_luma::style::StyleBinding;
+use gpui_luma::controls::slider::{SliderBuilder, SliderControl, SliderInputStrategy, new as new_slider};
+use gpui_luma::infra::label::UiText;
+use gpui_luma::infra::value::{ControlRange, value_from_input};
+use gpui_luma::style::StyleBinding;
 
 use super::delegates::{HueArcDelegate, LightnessArcDelegate, SaturationArcDelegate};
 use super::domain_renderer::ColorArcDomainRenderer;

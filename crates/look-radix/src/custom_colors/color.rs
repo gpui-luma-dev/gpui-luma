@@ -6,7 +6,7 @@
 //! contrast choice in [`Color::text_color`]. See LICENSES.txt for attribution.
 use anyhow::Context;
 use xgpui_color::{EncodedRgb, Lab, LinearRgb, Oklab, RgbSpace, WhitePoint};
-use xgpui_luma::color::ColorValue;
+use gpui_luma::color::ColorValue;
 
 type Triple = [f64; 3];
 

@@ -6,10 +6,10 @@ use std::sync::{
 };
 
 use gpui::{App, BoxShadow, Global, Hsla, SharedString};
-use xgpui_luma::infra::lock;
-use xgpui_luma::color::ColorValue;
-use xgpui_luma::theme::pack::LumaChrome;
-use xgpui_luma::theme::{InteractionLayer, LumaTextStyle, ThemeMode};
+use gpui_luma::infra::lock;
+use gpui_luma::color::ColorValue;
+use gpui_luma::theme::pack::LumaChrome;
+use gpui_luma::theme::{InteractionLayer, LumaTextStyle, ThemeMode};
 
 use crate::catalog::{CssTokenCatalog, CssTokenMap, parse_css_catalog};
 use crate::controls::ShadcnButtonStyle;
@@ -61,7 +61,7 @@ pub(crate) fn resolve_look_from(explicit: Option<&ShadcnLook>, cx: &App) -> Shad
 }
 
 struct ShadcnLookState {
-    motion: RwLock<xgpui_luma::motion::MotionOverrides<xgpui_luma::theme::MotionDefaults>>,
+    motion: RwLock<gpui_luma::motion::MotionOverrides<gpui_luma::theme::MotionDefaults>>,
     snapshot: RwLock<Arc<ShadcnLookSnapshot>>,
     mode: AtomicU8,
     /// A style mode other than the scheme's own (e.g. `hi_contrast`), set by
@@ -255,44 +255,44 @@ impl ShadcnLook {
     }
 
     /// Common SDK configuration; tabs builders snapshot it when spawning.
-    pub fn common_stylesheet(&self) -> xgpui_luma::theme::stylesheet::CommonStylesheet {
+    pub fn common_stylesheet(&self) -> gpui_luma::theme::stylesheet::CommonStylesheet {
         self.stylesheet().common.clone()
     }
 
     /// Edit SDK-defined motion defaults for future controls. Clones share edits;
     /// independent copies retain their own edits. Existing controls keep snapshots.
-    pub fn motion(&self, configure: impl Fn(&mut xgpui_luma::theme::MotionDefaults) + Send + Sync + 'static) {
+    pub fn motion(&self, configure: impl Fn(&mut gpui_luma::theme::MotionDefaults) + Send + Sync + 'static) {
         lock::write(&self.state.motion).push(configure);
     }
 
     /// Resolve stylesheet defaults followed by programmatic look edits.
-    pub fn motion_defaults(&self) -> xgpui_luma::theme::MotionDefaults {
+    pub fn motion_defaults(&self) -> gpui_luma::theme::MotionDefaults {
         let mut defaults = self.common_stylesheet().motion_defaults();
         let edits = lock::read(&self.state.motion).clone();
         edits.apply(&mut defaults);
         defaults
     }
 
-    pub fn tabs_overlay_state(&self) -> xgpui_luma::controls::tabs::TabsOverlayState {
-        xgpui_luma::controls::tabs::TabsOverlayState::new().motion_defaults(self.motion_defaults().tabs_overlay)
+    pub fn tabs_overlay_state(&self) -> gpui_luma::controls::tabs::TabsOverlayState {
+        gpui_luma::controls::tabs::TabsOverlayState::new().motion_defaults(self.motion_defaults().tabs_overlay)
     }
 
     pub fn scroll_container(
         &self,
         id: impl Into<SharedString>,
         cx: &mut impl gpui::AppContext,
-    ) -> xgpui_luma::controls::scroll_container::ScrollContainer {
-        xgpui_luma::controls::scroll_container::ScrollContainer::new(id, self.scrollbar_template(), cx)
+    ) -> gpui_luma::controls::scroll_container::ScrollContainer {
+        gpui_luma::controls::scroll_container::ScrollContainer::new(id, self.scrollbar_template(), cx)
             .motion_defaults(self.motion_defaults().scroll_container)
     }
 
     pub fn slide_panel_state(
         &self,
-        anchor: xgpui_luma::controls::slide_panel::SlidePanelTopAnchor,
-        size: xgpui_luma::controls::slide_panel::SlidePanelSizeConfig,
-    ) -> xgpui_luma::controls::slide_panel::SlidePanelState {
-        xgpui_luma::controls::slide_panel::SlidePanelState::new(anchor, size)
-            .with_geometry(xgpui_luma::controls::slide_panel::SlidePanelGeometry::from_binding(
+        anchor: gpui_luma::controls::slide_panel::SlidePanelTopAnchor,
+        size: gpui_luma::controls::slide_panel::SlidePanelSizeConfig,
+    ) -> gpui_luma::controls::slide_panel::SlidePanelState {
+        gpui_luma::controls::slide_panel::SlidePanelState::new(anchor, size)
+            .with_geometry(gpui_luma::controls::slide_panel::SlidePanelGeometry::from_binding(
                 &self.style_binding("slide_panel"),
             ))
             .handle_metrics(self.resizable_panels_theme().resize_handle_metrics())
@@ -318,7 +318,7 @@ impl ShadcnLook {
         let named = self.state.style_mode.read().ok().and_then(|m| m.clone());
         named
             .filter(|m| self.style_stylesheet().config().modes().any(|declared| declared == m))
-            .unwrap_or_else(|| xgpui_luma::style::scheme_name(self.mode()).to_string())
+            .unwrap_or_else(|| gpui_luma::style::scheme_name(self.mode()).to_string())
     }
 
     /// The modes this look's CSS adds with class blocks, with their bases (see [`crate::CssMode`]).
@@ -327,7 +327,7 @@ impl ShadcnLook {
     }
 
     /// The Shadcn stylesheet with this look's CSS modes declared (the shared one when it adds none).
-    pub fn style_stylesheet(&self) -> xgpui_luma::style::lss::Stylesheet {
+    pub fn style_stylesheet(&self) -> gpui_luma::style::lss::Stylesheet {
         crate::style::stylesheet_with_modes(&self.css_modes())
     }
 
@@ -338,12 +338,12 @@ impl ShadcnLook {
     pub fn set_style_mode(&self, mode: &str) -> Result<(), String> {
         let sheet = self.style_stylesheet();
         let config = sheet.config();
-        let scheme = xgpui_luma::style::mode_scheme(&config, mode).ok_or_else(|| {
+        let scheme = gpui_luma::style::mode_scheme(&config, mode).ok_or_else(|| {
             let modes: Vec<&str> = config.modes().collect();
             format!("unknown style mode \"{mode}\" (modes: {})", modes.join(", "))
         })?;
         self.set_mode(scheme);
-        if mode != xgpui_luma::style::scheme_name(scheme)
+        if mode != gpui_luma::style::scheme_name(scheme)
             && let Ok(mut style_mode) = self.state.style_mode.write()
         {
             *style_mode = Some(mode.to_string());
@@ -380,16 +380,16 @@ impl ShadcnLook {
 
     /// The look's catalog bound to the Shadcn `.lss` files in the current mode. Cached: rebinds only
     /// after the mode or the catalog changed.
-    pub fn style_theme(&self) -> xgpui_luma::style::lss::Theme {
+    pub fn style_theme(&self) -> gpui_luma::style::lss::Theme {
         self.state.style_theme.get(self)
     }
 
     /// A live binding of `control` to the look's `.lss` at the look's size.
-    pub(crate) fn style_binding(&self, control: &'static str) -> xgpui_luma::style::StyleBinding {
+    pub(crate) fn style_binding(&self, control: &'static str) -> gpui_luma::style::StyleBinding {
         let look = self.clone();
-        let binding = xgpui_luma::style::StyleBinding::new(
+        let binding = gpui_luma::style::StyleBinding::new(
             control,
-            xgpui_luma::style::ThemeSource::Live(Arc::new(move || look.style_theme())),
+            gpui_luma::style::ThemeSource::Live(Arc::new(move || look.style_theme())),
         );
         let size = self.size();
         if size != crate::ShadcnSize::Md {
@@ -510,7 +510,7 @@ impl ShadcnLook {
 
     fn text_token(&self, path: &str) -> Option<LumaTextStyle> {
         match self.style_theme().token_with(path, &[]).ok()? {
-            xgpui_luma::style::lss::Value::Text(text) => Some(LumaTextStyle {
+            gpui_luma::style::lss::Value::Text(text) => Some(LumaTextStyle {
                 size: text.size,
                 line_height: text.line_height,
                 weight: gpui::FontWeight(text.weight),
@@ -605,11 +605,11 @@ impl ShadcnLook {
     pub fn button_face_style(
         &self,
         style: ShadcnButtonStyle,
-        role: xgpui_luma::controls::button_family::ButtonFamilyRole,
+        role: gpui_luma::controls::button_family::ButtonFamilyRole,
         size: ShadcnSize,
         radius: Option<crate::ButtonRadiusPreset>,
-        state: xgpui_luma::theme::InteractionState,
-    ) -> Arc<xgpui_luma::style::lss::Resolved> {
+        state: gpui_luma::theme::InteractionState,
+    ) -> Arc<gpui_luma::style::lss::Resolved> {
         crate::controls::button_builder::template_for::<()>(&self.with_size(size), style, radius)
             .resolve_face(role, state, 1.0)
     }
@@ -617,22 +617,21 @@ impl ShadcnLook {
     pub fn switch_template(
         &self,
         style: ShadcnButtonStyle,
-    ) -> Arc<dyn xgpui_luma::controls::button::ButtonTemplate<xgpui_luma::controls::switch::SwitchData>> {
+    ) -> Arc<dyn gpui_luma::controls::button::ButtonTemplate<gpui_luma::controls::switch::SwitchData>> {
         templates::switch_template(self.clone(), style)
     }
 
     pub fn checkbox_template(
         &self,
         style: ShadcnButtonStyle,
-    ) -> Arc<dyn xgpui_luma::controls::button::ButtonTemplate<xgpui_luma::controls::checkbox::CheckboxData>> {
+    ) -> Arc<dyn gpui_luma::controls::button::ButtonTemplate<gpui_luma::controls::checkbox::CheckboxData>> {
         templates::checkbox_template(self.clone(), style)
     }
 
     pub fn radio_button_template(
         &self,
         style: ShadcnButtonStyle,
-    ) -> Arc<dyn xgpui_luma::controls::button::ButtonTemplate<xgpui_luma::controls::radio_button::RadioButtonData>>
-    {
+    ) -> Arc<dyn gpui_luma::controls::button::ButtonTemplate<gpui_luma::controls::radio_button::RadioButtonData>> {
         templates::radio_button_template(self.clone(), style)
     }
 
@@ -640,162 +639,162 @@ impl ShadcnLook {
     pub fn styled_radio_button_template(
         &self,
         style: ShadcnButtonStyle,
-    ) -> xgpui_luma::controls::radio_button::StyledRadioButtonTemplate {
+    ) -> gpui_luma::controls::radio_button::StyledRadioButtonTemplate {
         templates::styled_radio_button_template(self.clone(), style)
     }
 
     pub fn button_template(
         &self,
         style: ShadcnButtonStyle,
-    ) -> Arc<dyn xgpui_luma::controls::button::ButtonTemplate<()>> {
+    ) -> Arc<dyn gpui_luma::controls::button::ButtonTemplate<()>> {
         templates::button_template(self.clone(), style)
     }
 
-    pub fn slider_template(&self) -> Arc<dyn xgpui_luma::controls::slider::SliderTemplate> {
+    pub fn slider_template(&self) -> Arc<dyn gpui_luma::controls::slider::SliderTemplate> {
         templates::slider_template(self.clone())
     }
 
     pub fn slider_template_with_style(
         &self,
         style: ShadcnButtonStyle,
-    ) -> Arc<dyn xgpui_luma::controls::slider::SliderTemplate> {
+    ) -> Arc<dyn gpui_luma::controls::slider::SliderTemplate> {
         templates::slider_template_with_style(self.clone(), style)
     }
 
-    pub fn slider_angular_template(&self) -> Arc<dyn xgpui_luma::controls::slider::SliderTemplate> {
+    pub fn slider_angular_template(&self) -> Arc<dyn gpui_luma::controls::slider::SliderTemplate> {
         templates::slider_angular_template(self.clone())
     }
 
-    pub fn slider_circular_ring_template(&self) -> Arc<dyn xgpui_luma::controls::slider::SliderTemplate> {
+    pub fn slider_circular_ring_template(&self) -> Arc<dyn gpui_luma::controls::slider::SliderTemplate> {
         templates::slider_circular_ring_template(self.clone())
     }
 
-    pub fn scrollbar_template(&self) -> Arc<dyn xgpui_luma::controls::scrollbar::ScrollbarTemplate> {
+    pub fn scrollbar_template(&self) -> Arc<dyn gpui_luma::controls::scrollbar::ScrollbarTemplate> {
         templates::scrollbar_template(self.clone())
     }
 
-    pub fn floating_menu_theme(&self) -> Arc<dyn xgpui_luma::controls::floating_menu::FloatingMenuTheme> {
+    pub fn floating_menu_theme(&self) -> Arc<dyn gpui_luma::controls::floating_menu::FloatingMenuTheme> {
         templates::floating_menu_theme(self.clone())
     }
 
-    pub fn popup_menu_template(&self) -> Arc<dyn xgpui_luma::controls::popup_menu::PopupMenuTemplate> {
+    pub fn popup_menu_template(&self) -> Arc<dyn gpui_luma::controls::popup_menu::PopupMenuTemplate> {
         templates::popup_menu_template(self.clone())
     }
 
-    pub fn split_button_theme(&self) -> Arc<dyn xgpui_luma::controls::split_button::SplitButtonTheme> {
+    pub fn split_button_theme(&self) -> Arc<dyn gpui_luma::controls::split_button::SplitButtonTheme> {
         templates::popup_menu_theme(self.clone())
     }
 
-    pub fn split_button_template(&self) -> Arc<dyn xgpui_luma::controls::split_button::SplitButtonTemplate> {
+    pub fn split_button_template(&self) -> Arc<dyn gpui_luma::controls::split_button::SplitButtonTemplate> {
         templates::split_button_template(self.clone())
     }
 
-    pub fn context_menu_theme(&self) -> Arc<dyn xgpui_luma::controls::context_menu::ContextMenuTheme> {
+    pub fn context_menu_theme(&self) -> Arc<dyn gpui_luma::controls::context_menu::ContextMenuTheme> {
         templates::context_menu_theme(self.clone())
     }
 
-    pub fn context_menu_template(&self) -> Arc<dyn xgpui_luma::controls::context_menu::ContextMenuTemplate> {
+    pub fn context_menu_template(&self) -> Arc<dyn gpui_luma::controls::context_menu::ContextMenuTemplate> {
         templates::context_menu_template(self.clone())
     }
 
-    pub fn selector_template<T>(&self) -> Arc<dyn xgpui_luma::controls::selector::SelectorTemplate<T>>
+    pub fn selector_template<T>(&self) -> Arc<dyn gpui_luma::controls::selector::SelectorTemplate<T>>
     where
-        T: xgpui_luma::controls::selector::SelectorItemLike + 'static,
+        T: gpui_luma::controls::selector::SelectorItemLike + 'static,
     {
         templates::selector_template(self.clone())
     }
 
-    pub fn textfield_template(&self) -> Arc<dyn xgpui_luma::controls::textfield::TextFieldTemplate> {
+    pub fn textfield_template(&self) -> Arc<dyn gpui_luma::controls::textfield::TextFieldTemplate> {
         templates::textfield_template(self.clone())
     }
 
-    pub fn textfield_theme(&self) -> Arc<dyn xgpui_luma::controls::textfield::TextFieldTheme> {
+    pub fn textfield_theme(&self) -> Arc<dyn gpui_luma::controls::textfield::TextFieldTheme> {
         templates::textfield_theme(self.clone())
     }
 
-    pub fn input_textfield_theme(&self) -> Arc<dyn xgpui_luma::controls::textfield::TextFieldTheme> {
+    pub fn input_textfield_theme(&self) -> Arc<dyn gpui_luma::controls::textfield::TextFieldTheme> {
         templates::input_textfield_theme(self.clone())
     }
 
-    pub fn input_textfield_template(&self) -> Arc<dyn xgpui_luma::controls::textfield::TextFieldTemplate> {
+    pub fn input_textfield_template(&self) -> Arc<dyn gpui_luma::controls::textfield::TextFieldTemplate> {
         templates::input_textfield_template(self.clone())
     }
 
-    pub fn surface_textfield_theme(&self) -> Arc<dyn xgpui_luma::controls::textfield::TextFieldTheme> {
+    pub fn surface_textfield_theme(&self) -> Arc<dyn gpui_luma::controls::textfield::TextFieldTheme> {
         templates::surface_textfield_theme(self.clone())
     }
 
-    pub fn primary_textfield_theme(&self) -> Arc<dyn xgpui_luma::controls::textfield::TextFieldTheme> {
+    pub fn primary_textfield_theme(&self) -> Arc<dyn gpui_luma::controls::textfield::TextFieldTheme> {
         templates::primary_textfield_theme(self.clone())
     }
 
-    pub fn primary_textfield_template(&self) -> Arc<dyn xgpui_luma::controls::textfield::TextFieldTemplate> {
+    pub fn primary_textfield_template(&self) -> Arc<dyn gpui_luma::controls::textfield::TextFieldTemplate> {
         templates::primary_textfield_template(self.clone())
     }
 
-    pub fn textarea_template(&self) -> Arc<dyn xgpui_luma::controls::textarea::TextAreaTemplate> {
+    pub fn textarea_template(&self) -> Arc<dyn gpui_luma::controls::textarea::TextAreaTemplate> {
         templates::textarea_template(self.clone())
     }
 
-    pub fn textarea_theme(&self) -> Arc<dyn xgpui_luma::controls::textarea::TextAreaTheme> {
+    pub fn textarea_theme(&self) -> Arc<dyn gpui_luma::controls::textarea::TextAreaTheme> {
         templates::textarea_theme(self.clone())
     }
 
-    pub fn surface_textarea_theme(&self) -> Arc<dyn xgpui_luma::controls::textarea::TextAreaTheme> {
+    pub fn surface_textarea_theme(&self) -> Arc<dyn gpui_luma::controls::textarea::TextAreaTheme> {
         templates::surface_textarea_theme(self.clone())
     }
 
-    pub fn primary_textarea_theme(&self) -> Arc<dyn xgpui_luma::controls::textarea::TextAreaTheme> {
+    pub fn primary_textarea_theme(&self) -> Arc<dyn gpui_luma::controls::textarea::TextAreaTheme> {
         templates::primary_textarea_theme(self.clone())
     }
 
-    pub fn input_textarea_theme(&self) -> Arc<dyn xgpui_luma::controls::textarea::TextAreaTheme> {
+    pub fn input_textarea_theme(&self) -> Arc<dyn gpui_luma::controls::textarea::TextAreaTheme> {
         templates::input_textarea_theme(self.clone())
     }
 
-    pub(crate) fn input_textarea_template(&self) -> Arc<dyn xgpui_luma::controls::textarea::TextAreaTemplate> {
+    pub(crate) fn input_textarea_template(&self) -> Arc<dyn gpui_luma::controls::textarea::TextAreaTemplate> {
         templates::input_textarea_template(self.clone())
     }
 
-    pub fn primary_textarea_template(&self) -> Arc<dyn xgpui_luma::controls::textarea::TextAreaTemplate> {
+    pub fn primary_textarea_template(&self) -> Arc<dyn gpui_luma::controls::textarea::TextAreaTemplate> {
         templates::primary_textarea_template(self.clone())
     }
 
-    pub fn autocomplete_theme(&self) -> Arc<dyn xgpui_luma::controls::autocomplete::AutocompleteTheme> {
+    pub fn autocomplete_theme(&self) -> Arc<dyn gpui_luma::controls::autocomplete::AutocompleteTheme> {
         templates::autocomplete_theme(self.clone())
     }
 
     /// The selector and combobox dropdown panel's style at `size` (#433).
-    pub fn selector_items_panel_style(&self, size: ShadcnSize) -> xgpui_luma::style::StyleBinding {
+    pub fn selector_items_panel_style(&self, size: ShadcnSize) -> gpui_luma::style::StyleBinding {
         crate::controls::selector_items_panel::selector_items_panel_style(self.mode_tokens().as_ref(), size)
     }
 
     /// The selection panel's style at `size` (#433).
-    pub fn selection_panel_style(&self, size: ShadcnSize) -> xgpui_luma::style::StyleBinding {
+    pub fn selection_panel_style(&self, size: ShadcnSize) -> gpui_luma::style::StyleBinding {
         crate::controls::selection_panel::selection_panel_style(self.mode_tokens().as_ref(), size)
     }
 
-    pub(crate) fn selection_panel_menu(&self) -> xgpui_luma::controls::popup_menu::MenuSource {
+    pub(crate) fn selection_panel_menu(&self) -> gpui_luma::controls::popup_menu::MenuSource {
         templates::selection_panel_menu(self.clone())
     }
 
-    pub fn tabs_template(&self) -> Arc<dyn xgpui_luma::controls::tabs::TabsTemplate> {
+    pub fn tabs_template(&self) -> Arc<dyn gpui_luma::controls::tabs::TabsTemplate> {
         templates::tabs_template(self.clone())
     }
 
-    pub fn tabs_theme(&self) -> Arc<dyn xgpui_luma::controls::tabs::TabsTheme> {
+    pub fn tabs_theme(&self) -> Arc<dyn gpui_luma::controls::tabs::TabsTheme> {
         templates::tabs_theme(self.clone())
     }
 
-    pub fn accordion_template(&self) -> Arc<dyn xgpui_luma::controls::accordion::AccordionTemplate> {
+    pub fn accordion_template(&self) -> Arc<dyn gpui_luma::controls::accordion::AccordionTemplate> {
         templates::accordion_template(self.clone())
     }
 
-    pub fn accordion_theme(&self) -> Arc<dyn xgpui_luma::controls::accordion::AccordionTheme> {
+    pub fn accordion_theme(&self) -> Arc<dyn gpui_luma::controls::accordion::AccordionTheme> {
         templates::accordion_theme(self.clone())
     }
 
-    pub fn tree_view_template<T>(&self) -> Arc<dyn xgpui_luma::controls::tree_view::TreeViewTemplate<T>>
+    pub fn tree_view_template<T>(&self) -> Arc<dyn gpui_luma::controls::tree_view::TreeViewTemplate<T>>
     where
         T: Send + Sync + 'static,
     {
@@ -803,154 +802,154 @@ impl ShadcnLook {
     }
 
     /// Content-free chrome for the SDK's borrowed listbox renderer.
-    pub fn listbox_template(&self) -> Arc<dyn xgpui_luma::controls::listbox::ListBoxTemplate> {
+    pub fn listbox_template(&self) -> Arc<dyn gpui_luma::controls::listbox::ListBoxTemplate> {
         templates::listbox_template(self.clone())
     }
 
-    pub fn tree_view_theme(&self) -> Arc<dyn xgpui_luma::controls::tree_view::TreeViewTheme> {
+    pub fn tree_view_theme(&self) -> Arc<dyn gpui_luma::controls::tree_view::TreeViewTheme> {
         templates::tree_view_theme(self.clone())
     }
 
-    pub fn dock_splitter_theme(&self) -> Arc<dyn xgpui_luma::controls::dock_splitter::DockSplitterTheme> {
+    pub fn dock_splitter_theme(&self) -> Arc<dyn gpui_luma::controls::dock_splitter::DockSplitterTheme> {
         templates::dock_splitter_theme(self.clone())
     }
 
-    pub fn resizable_panels_theme(&self) -> Arc<dyn xgpui_luma::controls::resizable_panels::ResizablePanelsTheme> {
+    pub fn resizable_panels_theme(&self) -> Arc<dyn gpui_luma::controls::resizable_panels::ResizablePanelsTheme> {
         templates::resizable_panels_theme(self.clone())
     }
 
     pub fn resizable_panels(
         &self,
         id: impl Into<SharedString>,
-    ) -> xgpui_luma::controls::resizable_panels::ResizablePanelsBuilder {
-        xgpui_luma::controls::resizable_panels::ResizablePanels::new(id)
+    ) -> gpui_luma::controls::resizable_panels::ResizablePanelsBuilder {
+        gpui_luma::controls::resizable_panels::ResizablePanels::new(id)
             .theme(self.resizable_panels_theme())
             .motion_defaults(self.motion_defaults().resizable_panels)
     }
 
-    pub fn split_view_theme(&self) -> Arc<dyn xgpui_luma::controls::split_view::SplitViewTheme> {
+    pub fn split_view_theme(&self) -> Arc<dyn gpui_luma::controls::split_view::SplitViewTheme> {
         templates::split_view_theme(self.clone())
     }
 
-    pub fn split_view(&self, id: impl Into<SharedString>) -> xgpui_luma::controls::split_view::SplitViewBuilder {
-        xgpui_luma::controls::split_view::SplitView::new(id)
+    pub fn split_view(&self, id: impl Into<SharedString>) -> gpui_luma::controls::split_view::SplitViewBuilder {
+        gpui_luma::controls::split_view::SplitView::new(id)
             .theme(self.split_view_theme())
             .motion_defaults(self.motion_defaults().split_view)
     }
 
-    pub fn sidebar_panel_template(&self) -> Arc<dyn xgpui_luma::controls::sidebar::SidebarPanelTemplate> {
+    pub fn sidebar_panel_template(&self) -> Arc<dyn gpui_luma::controls::sidebar::SidebarPanelTemplate> {
         templates::sidebar_panel_template(self.clone())
     }
 
-    pub fn sidebar_theme(&self) -> Arc<dyn xgpui_luma::controls::sidebar::SidebarTheme> {
+    pub fn sidebar_theme(&self) -> Arc<dyn gpui_luma::controls::sidebar::SidebarTheme> {
         templates::sidebar_theme(self.clone())
     }
 
-    pub fn sidebar_metric_scale(&self) -> xgpui_luma::controls::sidebar::SidebarMetricScale {
-        xgpui_luma::controls::sidebar::SidebarMetricScale::from_geometry(
-            &xgpui_luma::theme::stylesheet::SidebarGeometry::from_binding(&self.style_binding("sidebar")),
+    pub fn sidebar_metric_scale(&self) -> gpui_luma::controls::sidebar::SidebarMetricScale {
+        gpui_luma::controls::sidebar::SidebarMetricScale::from_geometry(
+            &gpui_luma::theme::stylesheet::SidebarGeometry::from_binding(&self.style_binding("sidebar")),
         )
     }
 
-    pub fn control_group_template<T>(&self) -> xgpui_luma::controls::control_group::ControlGroupTemplate<T>
+    pub fn control_group_template<T>(&self) -> gpui_luma::controls::control_group::ControlGroupTemplate<T>
     where
-        T: xgpui_luma::controls::control_group::ControlGroupItemLike + Clone + 'static,
+        T: gpui_luma::controls::control_group::ControlGroupItemLike + Clone + 'static,
     {
         templates::control_group_template(self.clone())
     }
 
-    pub fn control_group_theme(&self) -> Arc<dyn xgpui_luma::controls::control_group::ControlGroupTheme> {
+    pub fn control_group_theme(&self) -> Arc<dyn gpui_luma::controls::control_group::ControlGroupTheme> {
         templates::control_group_theme(self.clone())
     }
 
-    pub fn toolbar_template(&self) -> Arc<dyn xgpui_luma::controls::toolbar::ToolbarTemplate> {
+    pub fn toolbar_template(&self) -> Arc<dyn gpui_luma::controls::toolbar::ToolbarTemplate> {
         templates::toolbar_template(self.clone())
     }
 
-    pub fn toolbar_theme(&self) -> Arc<dyn xgpui_luma::controls::toolbar::ToolbarTheme> {
+    pub fn toolbar_theme(&self) -> Arc<dyn gpui_luma::controls::toolbar::ToolbarTheme> {
         templates::toolbar_theme(self.clone())
     }
 
-    pub fn table_template(&self) -> Arc<dyn xgpui_luma::controls::table::TableTemplate> {
+    pub fn table_template(&self) -> Arc<dyn gpui_luma::controls::table::TableTemplate> {
         templates::table_template(self.clone())
     }
 
-    pub fn table_theme(&self) -> Arc<dyn xgpui_luma::controls::table::TableTheme> {
+    pub fn table_theme(&self) -> Arc<dyn gpui_luma::controls::table::TableTheme> {
         templates::table_theme(self.clone())
     }
 
-    pub fn pager_template(&self) -> Arc<dyn xgpui_luma::controls::pager::PagerTemplate> {
+    pub fn pager_template(&self) -> Arc<dyn gpui_luma::controls::pager::PagerTemplate> {
         templates::pager_template(self.clone())
     }
 
-    pub fn pager_theme(&self) -> Arc<dyn xgpui_luma::controls::pager::PagerTheme> {
+    pub fn pager_theme(&self) -> Arc<dyn gpui_luma::controls::pager::PagerTheme> {
         templates::pager_theme(self.clone())
     }
 
     pub fn radio_group_template<T>(
         &self,
         style: ShadcnButtonStyle,
-    ) -> xgpui_luma::controls::control_group::ControlGroupTemplate<T>
+    ) -> gpui_luma::controls::control_group::ControlGroupTemplate<T>
     where
-        T: xgpui_luma::controls::control_group::ControlGroupItemLike + 'static,
+        T: gpui_luma::controls::control_group::ControlGroupItemLike + 'static,
     {
         templates::radio_group_template(self.clone(), style)
     }
 
-    pub fn progress_template(&self) -> Arc<dyn xgpui_luma::controls::progress::ProgressTemplate> {
+    pub fn progress_template(&self) -> Arc<dyn gpui_luma::controls::progress::ProgressTemplate> {
         templates::progress_template(self.clone())
     }
 
-    pub fn linear_progress_template(&self) -> Arc<dyn xgpui_luma::controls::progress::ProgressTemplate> {
+    pub fn linear_progress_template(&self) -> Arc<dyn gpui_luma::controls::progress::ProgressTemplate> {
         templates::linear_progress_template(self.clone())
     }
 
-    pub fn progress_theme(&self) -> Arc<dyn xgpui_luma::controls::progress::ProgressTheme> {
+    pub fn progress_theme(&self) -> Arc<dyn gpui_luma::controls::progress::ProgressTheme> {
         templates::progress_theme(self.clone())
     }
 
-    pub fn stepper_template(&self) -> Arc<dyn xgpui_luma::controls::stepper::StepperTemplate> {
+    pub fn stepper_template(&self) -> Arc<dyn gpui_luma::controls::stepper::StepperTemplate> {
         templates::stepper_template(self.clone())
     }
 
-    pub fn stepper_theme(&self) -> Arc<dyn xgpui_luma::controls::stepper::StepperTheme> {
+    pub fn stepper_theme(&self) -> Arc<dyn gpui_luma::controls::stepper::StepperTheme> {
         templates::stepper_theme(self.clone())
     }
 
-    pub fn overlay_window_template(&self) -> Arc<dyn xgpui_luma::controls::overlay_window::OverlayWindowTemplate> {
+    pub fn overlay_window_template(&self) -> Arc<dyn gpui_luma::controls::overlay_window::OverlayWindowTemplate> {
         templates::overlay_window_template(self.clone())
     }
 
-    pub fn overlay_window_theme(&self) -> Arc<dyn xgpui_luma::controls::overlay_window::OverlayWindowTheme> {
+    pub fn overlay_window_theme(&self) -> Arc<dyn gpui_luma::controls::overlay_window::OverlayWindowTheme> {
         templates::overlay_window_theme(self.clone())
     }
 
     pub fn overlay_window(
         &self,
         id: impl Into<SharedString>,
-    ) -> xgpui_luma::controls::overlay_window::OverlayWindowBuilder {
-        xgpui_luma::controls::overlay_window::overlay_window(id).template(self.overlay_window_template())
+    ) -> gpui_luma::controls::overlay_window::OverlayWindowBuilder {
+        gpui_luma::controls::overlay_window::overlay_window(id).template(self.overlay_window_template())
     }
 
     /// The `.lss` button-family template for `style` at this look's size, for any button data
     /// (buttons, toggles), with an optional radius preset (`radius none|small|…` in `button.lss`).
     /// Draws what [`Self::button_face`] resolves.
-    pub fn button_family_template<D: xgpui_luma::controls::button::ButtonData>(
+    pub fn button_family_template<D: gpui_luma::controls::button::ButtonData>(
         &self,
         style: ShadcnButtonStyle,
         radius: Option<crate::ButtonRadiusPreset>,
-    ) -> Arc<dyn xgpui_luma::controls::button::ButtonTemplate<D>> {
+    ) -> Arc<dyn gpui_luma::controls::button::ButtonTemplate<D>> {
         Arc::new(crate::controls::button_builder::template_for::<D>(self, style, radius))
     }
 
     /// The `.lss` button-family template for `style` with its shadow replaced by `shadows` (#433): for a design
     /// surface that previews a shadow token on a button's face.
-    pub fn button_family_template_with_shadow<D: xgpui_luma::controls::button::ButtonData>(
+    pub fn button_family_template_with_shadow<D: gpui_luma::controls::button::ButtonData>(
         &self,
         style: ShadcnButtonStyle,
         shadows: &[gpui::BoxShadow],
-    ) -> xgpui_luma::controls::button::StyledButtonTemplate<D> {
-        use xgpui_luma::style::lss::{Overrides, PartId, Prop, ShadowLayer};
+    ) -> gpui_luma::controls::button::StyledButtonTemplate<D> {
+        use gpui_luma::style::lss::{Overrides, PartId, Prop, ShadowLayer};
         let layers: Arc<[ShadowLayer]> = shadows
             .iter()
             .map(|shadow| ShadowLayer {
@@ -958,7 +957,7 @@ impl ShadcnLook {
                 y: f32::from(shadow.offset.y),
                 blur: f32::from(shadow.blur_radius),
                 spread: f32::from(shadow.spread_radius),
-                color: xgpui_luma::style::lss_color(shadow.color),
+                color: gpui_luma::style::lss_color(shadow.color),
                 inset: shadow.inset,
             })
             .collect();
@@ -971,15 +970,15 @@ impl ShadcnLook {
 
     /// An icon-only toggle's template (#433): the toggle's colors, shadow and corner on the icon button's square box
     /// at `size`, with an optional corner preset.
-    pub fn icon_toggle_template<D: xgpui_luma::controls::button::ButtonData>(
+    pub fn icon_toggle_template<D: gpui_luma::controls::button::ButtonData>(
         &self,
         style: ShadcnButtonStyle,
         size: ShadcnSize,
         radius: Option<crate::ButtonRadiusPreset>,
-    ) -> xgpui_luma::controls::button::StyledButtonTemplate<D> {
-        use xgpui_luma::controls::button_family::ButtonFamilyRole;
-        use xgpui_luma::style::PartRead;
-        use xgpui_luma::style::lss::{Overrides, PartId, Prop};
+    ) -> gpui_luma::controls::button::StyledButtonTemplate<D> {
+        use gpui_luma::controls::button_family::ButtonFamilyRole;
+        use gpui_luma::style::PartRead;
+        use gpui_luma::style::lss::{Overrides, PartId, Prop};
         let icon = self.button_face_style(style, ButtonFamilyRole::Icon, size, radius, Default::default());
         let icon = icon.root();
         let root = PartId::ROOT;
@@ -1000,46 +999,46 @@ impl ShadcnLook {
     pub fn toggle_template(
         &self,
         style: ShadcnButtonStyle,
-    ) -> Arc<dyn xgpui_luma::controls::button::ButtonTemplate<xgpui_luma::controls::toggle::ToggleData>> {
+    ) -> Arc<dyn gpui_luma::controls::button::ButtonTemplate<gpui_luma::controls::toggle::ToggleData>> {
         templates::toggle_template(self.clone(), style)
     }
 
     /// Toggle-looking chrome for control-group / toolbar items that use a `bool` selected payload.
-    /// Prefer [`Self::toggle_template`] for the animated [`xgpui_luma::controls::toggle::Toggle`] control.
+    /// Prefer [`Self::toggle_template`] for the animated [`gpui_luma::controls::toggle::Toggle`] control.
     pub fn toggle_item_template(
         &self,
         style: ShadcnButtonStyle,
-    ) -> Arc<dyn xgpui_luma::controls::button::ButtonTemplate<bool>> {
+    ) -> Arc<dyn gpui_luma::controls::button::ButtonTemplate<bool>> {
         templates::toggle_item_template(self.clone(), style)
     }
 
     pub fn animated_toggle_item_template(
         &self,
         style: ShadcnButtonStyle,
-    ) -> Arc<dyn xgpui_luma::controls::button::ButtonTemplate<xgpui_luma::controls::toggle::ToggleData>> {
+    ) -> Arc<dyn gpui_luma::controls::button::ButtonTemplate<gpui_luma::controls::toggle::ToggleData>> {
         templates::animated_toggle_item_template(self.clone(), style)
     }
 
-    pub fn slider_theme(&self) -> Arc<dyn xgpui_luma::controls::slider::SliderTheme> {
+    pub fn slider_theme(&self) -> Arc<dyn gpui_luma::controls::slider::SliderTheme> {
         templates::slider_theme(self.clone())
     }
 
     pub fn slider_theme_with_style(
         &self,
         style: ShadcnButtonStyle,
-    ) -> Arc<dyn xgpui_luma::controls::slider::SliderTheme> {
+    ) -> Arc<dyn gpui_luma::controls::slider::SliderTheme> {
         templates::slider_theme_with_style(self.clone(), style)
     }
 
-    pub fn scrollbar_theme(&self) -> Arc<dyn xgpui_luma::controls::scrollbar::ScrollbarTheme> {
+    pub fn scrollbar_theme(&self) -> Arc<dyn gpui_luma::controls::scrollbar::ScrollbarTheme> {
         templates::scrollbar_theme(self.clone())
     }
 
-    pub fn selector_theme(&self) -> Arc<dyn xgpui_luma::controls::selector::SelectorTheme> {
+    pub fn selector_theme(&self) -> Arc<dyn gpui_luma::controls::selector::SelectorTheme> {
         templates::selector_theme(self.clone())
     }
 
-    pub fn popup_menu_theme(&self) -> Arc<dyn xgpui_luma::controls::popup_menu::PopupMenuTheme> {
+    pub fn popup_menu_theme(&self) -> Arc<dyn gpui_luma::controls::popup_menu::PopupMenuTheme> {
         templates::popup_menu_theme(self.clone())
     }
 }
@@ -1147,9 +1146,9 @@ mod tests {
         let tokens = look.mode_tokens();
         assert_eq!(tokens.catalog.get("primary"), Some("oklch(0.45 0.2 260)"));
         assert_eq!(tokens.catalog.get("background"), look.mode_tokens_for(ThemeMode::Light).catalog.get("background"));
-        let checked = |theme: &xgpui_luma::style::lss::Theme| {
+        let checked = |theme: &gpui_luma::style::lss::Theme| {
             let key = theme.key_named("checkbox", &[], &["checked"]).expect("key");
-            theme.resolve(&key).part(xgpui_luma::style::lss::PartId::new("indicator")).background()
+            theme.resolve(&key).part(gpui_luma::style::lss::PartId::new("indicator")).background()
         };
         assert_ne!(checked(&light), checked(&high), "the checked indicator reads the mode's --primary");
 
@@ -1230,8 +1229,8 @@ mod tests {
 
     #[test]
     fn drawer_handle_and_scrollbar_minimum_follow_the_look_size() {
-        use xgpui_luma::controls::scrollbar::{ScrollbarOrientation, ScrollbarStyle};
-        use xgpui_luma::controls::slide_panel::{SlidePanelSizeConfig, SlidePanelTopAnchor};
+        use gpui_luma::controls::scrollbar::{ScrollbarOrientation, ScrollbarStyle};
+        use gpui_luma::controls::slide_panel::{SlidePanelSizeConfig, SlidePanelTopAnchor};
         let look = crate::test_support::fallback_look();
         for size in crate::ShadcnSize::ALL {
             let sized = look.with_size(size);

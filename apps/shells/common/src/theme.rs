@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use xgpui_luma_color::style::{ColorControlTheme, set_active_color_control_theme, set_active_color_style_source};
-use xgpui_luma::theme::{LumaThemeSyncExt, ThemeMode};
-use xgpui_luma_look_shadcn::ShadcnLook;
+use gpui_luma_color::style::{ColorControlTheme, set_active_color_control_theme, set_active_color_style_source};
+use gpui_luma::theme::{LumaThemeSyncExt, ThemeMode};
+use gpui_luma_look_shadcn::ShadcnLook;
 use luma_app_common::{built_in_look, built_in_theme, built_in_themes, fallback_look};
 
 fn available_theme_names() -> Vec<String> {
@@ -73,7 +73,7 @@ pub fn sync_color_control_theme(look: &ShadcnLook) {
         matches!(look.mode(), ThemeMode::Dark),
     ));
     let source = look.clone();
-    set_active_color_style_source(Some(xgpui_luma::style::ThemeSource::Live(std::sync::Arc::new(move || {
+    set_active_color_style_source(Some(gpui_luma::style::ThemeSource::Live(std::sync::Arc::new(move || {
         source.style_theme()
     }))));
 }

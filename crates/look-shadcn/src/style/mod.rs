@@ -9,10 +9,10 @@ use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 use gpui::Hsla;
-use xgpui_luma::style::lss::{
+use gpui_luma::style::lss::{
     Color, Diagnostics, FunctionSig, Kind, ShadowLayer, Source, Stylesheet, Theme, TokenCx, TokenSource, Value,
 };
-use xgpui_luma::theme::{InteractionLayer, ThemeMode};
+use gpui_luma::theme::{InteractionLayer, ThemeMode};
 
 use crate::catalog::{first_font_family, parse_length_px};
 use crate::controls::ShadcnButtonStyle;
@@ -76,12 +76,12 @@ shadcn_sources![
 
 /// The SDK configuration plus Shadcn's `radius` attribute (the corner presets
 /// `none|small|medium|large|full`; without it a control keeps its size's corner).
-pub fn config() -> Arc<xgpui_luma::style::lss::Config> {
-    static CONFIG: OnceLock<Arc<xgpui_luma::style::lss::Config>> = OnceLock::new();
+pub fn config() -> Arc<gpui_luma::style::lss::Config> {
+    static CONFIG: OnceLock<Arc<gpui_luma::style::lss::Config>> = OnceLock::new();
     CONFIG
         .get_or_init(|| {
             Arc::new(
-                xgpui_luma::style::config()
+                gpui_luma::style::config()
                     .extend()
                     .attributes(&["radius"])
                     .build()
@@ -97,7 +97,7 @@ pub fn stylesheet() -> Stylesheet {
     SHEET
         .get_or_init(|| {
             Stylesheet::builder(config())
-                .layer("sdk", xgpui_luma::style::sources())
+                .layer("sdk", gpui_luma::style::sources())
                 .layer("look", sources())
                 .compile()
                 .unwrap_or_else(|d| panic!("the Shadcn style files compile:\n{d}"))
@@ -116,8 +116,7 @@ pub fn stylesheet_with_modes(modes: &[(String, ThemeMode)]) -> Stylesheet {
         return stylesheet();
     }
     static SHEETS: OnceLock<std::sync::Mutex<HashMap<ModesKey, Stylesheet>>> = OnceLock::new();
-    let key: ModesKey =
-        modes.iter().map(|(name, base)| (name.clone(), xgpui_luma::style::scheme_name(*base))).collect();
+    let key: ModesKey = modes.iter().map(|(name, base)| (name.clone(), gpui_luma::style::scheme_name(*base))).collect();
     let mut sheets = SHEETS.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(sheet) = sheets.get(&key) {
         return sheet.clone();
@@ -128,7 +127,7 @@ pub fn stylesheet_with_modes(modes: &[(String, ThemeMode)]) -> Stylesheet {
         .ok()
         .and_then(|config| {
             Stylesheet::builder(Arc::new(config))
-                .layer("sdk", xgpui_luma::style::sources())
+                .layer("sdk", gpui_luma::style::sources())
                 .layer("look", sources())
                 .compile()
                 .ok()
@@ -148,9 +147,9 @@ pub fn theme(look: &ShadcnLook) -> Result<Theme, Diagnostics> {
 pub(crate) fn theme_for_mode(tokens: &ShadcnModeTokens) -> Theme {
     let tokens = Arc::new(tokens.clone());
     let mode = tokens.theme_mode;
-    let mode = xgpui_luma::style::scheme_name(mode);
+    let mode = gpui_luma::style::scheme_name(mode);
     let source = ShadcnTokens { light: Arc::clone(&tokens), dark: tokens, modes: HashMap::new() };
-    Theme::bind(&stylesheet(), Arc::new(source), mode).unwrap_or_else(|_| xgpui_luma::style::default_theme())
+    Theme::bind(&stylesheet(), Arc::new(source), mode).unwrap_or_else(|_| gpui_luma::style::default_theme())
 }
 
 /// The last bound theme of a look. Keyed by the identity of the mode tokens it was bound to (the cached
@@ -172,7 +171,7 @@ impl ThemeCache {
         }
         // The look's files are compiled in and bind for every catalog the tests cover; should a catalog
         // still fail to bind, the SDK alone keeps the control drawable.
-        let theme = self::theme(look).unwrap_or_else(|_| xgpui_luma::style::default_theme());
+        let theme = self::theme(look).unwrap_or_else(|_| gpui_luma::style::default_theme());
         *cached = Some((id, mode, theme.clone()));
         theme
     }

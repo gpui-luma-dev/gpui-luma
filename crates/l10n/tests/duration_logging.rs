@@ -6,7 +6,7 @@ use std::{
     time::Duration,
     sync::atomic::{AtomicUsize, Ordering},
 };
-use xgpui_luma_l10n::{Locale, formatting::DurationStyle};
+use gpui_luma_l10n::{Locale, formatting::DurationStyle};
 
 struct Diagnostics(AtomicUsize);
 impl log::Log for Diagnostics {

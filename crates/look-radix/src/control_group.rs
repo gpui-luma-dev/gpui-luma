@@ -1,12 +1,12 @@
 //! Radix group shells and toggle items over the SDK selection/focus engine.
-use xgpui_luma::style::PartRead;
+use gpui_luma::style::PartRead;
 use std::sync::Arc;
 use gpui::{AnyElement, App, SharedString, Window, div, prelude::*, px};
-use xgpui_luma::controls::button::{ButtonRenderModel, ButtonTemplate};
-use xgpui_luma::controls::toggle::ToggleData;
-use xgpui_luma::controls::control_group::*;
-use xgpui_luma::infra::label::{ReadingDirection, ResolvedLabel};
-use xgpui_luma::infra::popup_placement::LayoutDirection;
+use gpui_luma::controls::button::{ButtonRenderModel, ButtonTemplate};
+use gpui_luma::controls::toggle::ToggleData;
+use gpui_luma::controls::control_group::*;
+use gpui_luma::infra::label::{ReadingDirection, ResolvedLabel};
+use gpui_luma::infra::popup_placement::LayoutDirection;
 use crate::{ButtonVariant, Look, ScaleFamily, SemanticRole};
 
 /// The Radix control-group frame drawn from `.lss` (`style/control_group.lss`); rows are the ghost toggle at
@@ -19,7 +19,7 @@ pub fn control_group_theme(look: &Look) -> Arc<dyn ControlGroupTheme> {
     };
     let metrics = look.clone();
     Arc::new(StyledControlGroupTheme::new(
-        xgpui_luma::style::StyleBinding::new("control_group", crate::textfield::live_source(look)),
+        gpui_luma::style::StyleBinding::new("control_group", crate::textfield::live_source(look)),
         crate::button::styled_button_template::<()>(look, ButtonVariant::Ghost, crate::Paint::accent(), size),
         Arc::new(move || metrics.metrics_for(metrics.size())),
     ))
@@ -31,8 +31,7 @@ pub fn control_group_template<T: ControlGroupItemLike + 'static>(look: &Look) ->
 /// The joined icon group's shell: the look's `control_group.lss` `icon_group` variant.
 fn icon_group_shell(look: &Look) -> StyledControlGroupTheme {
     StyledControlGroupTheme::new(
-        xgpui_luma::style::StyleBinding::new("control_group", crate::textfield::live_source(look))
-            .variant("icon_group"),
+        gpui_luma::style::StyleBinding::new("control_group", crate::textfield::live_source(look)).variant("icon_group"),
         crate::button::styled_button_template::<()>(
             look,
             ButtonVariant::Ghost,
@@ -194,7 +193,7 @@ impl ButtonTemplate<ToggleData> for IconGroupToggleTemplate {
         let separator = !last;
         let vertical = self.layout == ControlGroupLayout::Vertical;
         let border = self.look.resolve_step(ScaleFamily::Gray, 6).hsla();
-        let focus = xgpui_luma::infra::focus_adorner::FocusAdorner::new(self.look.metrics().focus);
+        let focus = gpui_luma::infra::focus_adorner::FocusAdorner::new(self.look.metrics().focus);
         let outset = px(focus.width);
         let focus_radius = radius + outset;
         let outline = focus
@@ -234,7 +233,7 @@ pub fn icon_group_builder<T: ControlGroupItemLike + 'static>(
     look: &Look,
     id: impl Into<SharedString>,
 ) -> ControlGroupBuilder<T> {
-    xgpui_luma::controls::icon_group::new(id)
+    gpui_luma::controls::icon_group::new(id)
         .horizontal()
         .template(icon_group_template(look))
         .stylesheet(&look.stylesheet_snapshot())
@@ -253,12 +252,12 @@ pub(crate) fn assert_close(a: gpui::Hsla, b: gpui::Hsla) {
 mod tests {
     use super::*;
     use gpui::{Render, TestAppContext, Window, point};
-    use xgpui_luma::controls::button_family::ButtonFamilyRole;
-    use xgpui_luma::theme::InteractionState;
+    use gpui_luma::controls::button_family::ButtonFamilyRole;
+    use gpui_luma::theme::InteractionState;
 
     fn set_rtl(rtl: bool, cx: &mut App) {
         if rtl {
-            xgpui_luma::infra::popup_placement::set_layout_direction(LayoutDirection::RightToLeft, cx);
+            gpui_luma::infra::popup_placement::set_layout_direction(LayoutDirection::RightToLeft, cx);
         }
     }
 
@@ -267,7 +266,7 @@ mod tests {
     #[test]
     fn icon_group_shell_is_a_bordered_surface() {
         let look = Look::built_in();
-        for mode in [xgpui_luma::theme::ThemeMode::Light, xgpui_luma::theme::ThemeMode::Dark] {
+        for mode in [gpui_luma::theme::ThemeMode::Light, gpui_luma::theme::ThemeMode::Dark] {
             look.set_mode(mode);
             let style = icon_group_shell(&look).resolve_list_style(true);
             let frame = style.root();
@@ -294,8 +293,8 @@ mod tests {
                 let mut app = TestAppContext::single();
                 let (view, cx) = app.add_window_view(|window, cx| {
                     window.activate_window();
-                    xgpui_luma::focus::bind_default_focus_keys(cx);
-                    xgpui_luma::key_handling::bind_default_control_keys(cx);
+                    gpui_luma::focus::bind_default_focus_keys(cx);
+                    gpui_luma::key_handling::bind_default_control_keys(cx);
                     let look = Look::built_in();
                     let template = icon_group_item_template(&look, size, |item: &ControlGroupItem| {
                         let selector = format!("glyph-{}", item.id());
@@ -371,12 +370,12 @@ mod tests {
     #[test]
     fn localized_joined_items_keep_focus_and_follow_the_displayed_row() {
         use gpui::Focusable;
-        use xgpui_luma::prelude::UiText;
+        use gpui_luma::prelude::UiText;
 
         let mut app = TestAppContext::single();
         let (view, cx) = app.add_window_view(|window, cx| {
             window.activate_window();
-            xgpui_luma::key_handling::bind_default_control_keys(cx);
+            gpui_luma::key_handling::bind_default_control_keys(cx);
             let look = Look::built_in();
             let title = UiText::localized(|cx| match ReadingDirection::of(cx) {
                 LayoutDirection::LeftToRight => "Left".into(),
@@ -420,7 +419,7 @@ mod tests {
 
     #[test]
     fn joined_toggle_faces_support_text_and_icons_without_gaps() {
-        for mode in [xgpui_luma::theme::ThemeMode::Light, xgpui_luma::theme::ThemeMode::Dark] {
+        for mode in [gpui_luma::theme::ThemeMode::Light, gpui_luma::theme::ThemeMode::Dark] {
             for (vertical, rtl) in [(false, false), (false, true), (true, false), (true, true)] {
                 for content_kind in 0..3 {
                     let look = Look::built_in();
@@ -646,7 +645,7 @@ mod tests {
 
     #[test]
     fn selected_toggle_colors_match_soft_text_fields() {
-        for mode in [xgpui_luma::theme::ThemeMode::Light, xgpui_luma::theme::ThemeMode::Dark] {
+        for mode in [gpui_luma::theme::ThemeMode::Light, gpui_luma::theme::ThemeMode::Dark] {
             let look = Look::built_in();
             look.set_mode(mode);
             for hovered in [false, true] {
@@ -662,9 +661,9 @@ mod tests {
                     InteractionState { hovered, ..Default::default() },
                     1.0,
                 );
-                use xgpui_luma::style::PartRead;
+                use gpui_luma::style::PartRead;
                 let field = crate::textfield::textfield_theme_with(&look, crate::TextFieldVariant::Soft)
-                    .resolve(xgpui_luma::controls::textfield::TextFieldState { hovered, ..Default::default() }, true);
+                    .resolve(gpui_luma::controls::textfield::TextFieldState { hovered, ..Default::default() }, true);
                 crate::control_group::assert_close(toggle.root().color("background"), field.background);
                 // The group draws the ring in the focus role, as the soft field does.
                 crate::control_group::assert_close(look.resolve_role(SemanticRole::Focus).hsla(), field.focus_border);

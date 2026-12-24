@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use gpui::Context;
-use xgpui_luma_l10n::Message;
+use gpui_luma_l10n::Message;
 
 use crate::custom_controls::kit::{Gallery, PageSpec, Sample};
 use crate::custom_controls::samples::look::{buttons, choices, collections, fields};

@@ -12,19 +12,19 @@ use std::rc::Rc;
 use std::sync::{Arc, RwLock};
 
 use gpui::{Entity, AnyElement, AnyView, App, Context, Hsla, SharedString, Subscription, Window, div, prelude::*, px};
-use xgpui_luma::color::gpui_bridge::from_hsla;
-use xgpui_luma::controls::control_group::{ControlGroup, ControlGroupEvent, ControlGroupItem};
-use xgpui_luma::controls::selector::{Selector, SelectorEvent, SelectorItem};
-use xgpui_luma::controls::slider::{
+use gpui_luma::color::gpui_bridge::from_hsla;
+use gpui_luma::controls::control_group::{ControlGroup, ControlGroupEvent, ControlGroupItem};
+use gpui_luma::controls::selector::{Selector, SelectorEvent, SelectorItem};
+use gpui_luma::controls::slider::{
     DomainTrackRenderer, Slider, SliderEvent, SliderInputStrategy, SliderRenderModel, SliderTemplate,
     SliderThumbPolicy, SliderThumbRole, SliderThumbValue, ThumbId, TrackPresentation, build_track_segments,
 };
-use xgpui_luma::style::lss::{InlinePosition, Theme};
-use xgpui_luma_l10n::L10nExt;
-use xgpui_luma::style::{PartRead, StyleBinding, ThemeSource};
-use xgpui_luma_color::color_slider::color_spec::{Hsl, Hsv, Lab, RgbaSpec};
-use xgpui_luma_color::color_slider::types::{ThumbConfig, ThumbPosition};
-use xgpui_luma_color::color_slider::{
+use gpui_luma::style::lss::{InlinePosition, Theme};
+use gpui_luma_l10n::L10nExt;
+use gpui_luma::style::{PartRead, StyleBinding, ThemeSource};
+use gpui_luma_color::color_slider::color_spec::{Hsl, Hsv, Lab, RgbaSpec};
+use gpui_luma_color::color_slider::types::{ThumbConfig, ThumbPosition};
+use gpui_luma_color::color_slider::{
     COLOR_SLIDER_STYLE, ColorInterpolation, ColorSliderBuilder, ColorSliderDomainRenderer, ColorSliderTemplateConfig,
     ColorSpecification, Oklch, ThumbShape, color_slider_template,
 };
@@ -32,7 +32,7 @@ use xgpui_luma_color::color_slider::{
 use crate::lab_controls::{Choice, labels};
 use super::choice_labels::{POSITIONS as MINIMUM_POSITIONS, localized_choice, messages::*};
 use crate::language;
-use xgpui_luma::infra::label::UiText;
+use gpui_luma::infra::label::UiText;
 use super::color_exposition_common::{channel_label, channel_value, color_readout, picked_id, refresh_color_slider};
 use super::length_overrides::{Bound, LengthOption, LengthOverrides, LengthValues};
 use super::slider_surface::{PinnedSliderTemplate, inert_handlers, pinned_state};
@@ -208,7 +208,7 @@ struct Design {
 fn length_options() -> Vec<LengthOption> {
     let sdk = StyleBinding::sdk(COLOR_SLIDER_STYLE).resolve(&[], 1.0);
     let root = |property| sdk.root().number(property);
-    let radius = sdk.part(xgpui_luma::style::lss::PartId::new("track")).number("radius");
+    let radius = sdk.part(gpui_luma::style::lss::PartId::new("track")).number("radius");
     let option =
         |label, id, part, property, range, start| LengthOption { label, id, part, property, range, start, bound: None };
     vec![
@@ -335,7 +335,7 @@ impl ColorSliderSurface {
                 .collect::<Vec<_>>()
         };
         let background =
-            xgpui_luma::controls::selector::SelectorBuilder::new("workshop-surface-color-slider-background")
+            gpui_luma::controls::selector::SelectorBuilder::new("workshop-surface-color-slider-background")
                 .template(look.selector_template())
                 .aria_label(language::text(msg_wsc_background))
                 .placeholder(language::text(msg_wsc_background))
@@ -361,7 +361,7 @@ impl ColorSliderSurface {
             // A gradient blends its stops the picked way; a channel slider samples through its own space.
             if let Some(blend) = blend {
                 for source in shared_sources.iter() {
-                    source.renderer.set_context(xgpui_luma_color::color_slider::ColorSliderTrackContext {
+                    source.renderer.set_context(gpui_luma_color::color_slider::ColorSliderTrackContext {
                         interpolation: blend,
                         ..source.renderer.context()
                     });
@@ -822,7 +822,7 @@ mod tests {
             let thumbs = slider.read(cx).thumbs();
             (thumbs[0].id, thumbs[1].id)
         });
-        cx.dispatch_action(xgpui_luma::focus::NextFocus);
+        cx.dispatch_action(gpui_luma::focus::NextFocus);
         cx.update(|_, cx| crate::language::set_language(1, cx));
         cx.run_until_parked();
         cx.simulate_keystrokes("right");

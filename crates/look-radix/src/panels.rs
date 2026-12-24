@@ -1,7 +1,7 @@
 //! Radix panel and drawer chrome over the SDK layout and overlay engines.
 use std::sync::Arc;
 use gpui::{AnyElement, Pixels, SharedString, Size};
-use xgpui_luma::controls::{resizable_panels::*, slide_panel::*};
+use gpui_luma::controls::{resizable_panels::*, slide_panel::*};
 use crate::{Look, SemanticRole};
 
 /// Live Radix frame, divider, grip, disabled styling and handle sizes from `.lss`
@@ -19,8 +19,8 @@ pub fn resizable_panels_template() -> Arc<dyn ResizablePanelsTemplate> {
 ///
 /// ```no_run
 /// use gpui::{Context, div, px};
-/// use xgpui_luma::controls::resizable_panels::ResizablePanelSpec;
-/// use xgpui_luma_look_radix::{Look, RadixSize, resizable_panels_builder};
+/// use gpui_luma::controls::resizable_panels::ResizablePanelSpec;
+/// use gpui_luma_look_radix::{Look, RadixSize, resizable_panels_builder};
 /// fn panels<M: 'static>(look: &Look, cx: &mut Context<M>) {
 ///     // The Look's Radix size selects the resize handle size.
 ///     resizable_panels_builder(&look.with_size(RadixSize::Two), "panels")
@@ -44,8 +44,8 @@ pub fn slide_panel_state(look: &Look, anchor: SlidePanelTopAnchor, size: SlidePa
         .motion_defaults(look.motion_defaults().slide_panel)
 }
 /// Live Radix drawer resize chrome shared with Resizable Panels: its resolved style (#433).
-pub fn slide_panel_style(look: &Look) -> std::sync::Arc<xgpui_luma::style::lss::Resolved> {
-    xgpui_luma::controls::resizable_panels::resolve_resizable_panels(
+pub fn slide_panel_style(look: &Look) -> std::sync::Arc<gpui_luma::style::lss::Resolved> {
+    gpui_luma::controls::resizable_panels::resolve_resizable_panels(
         &resizable_panels_theme(look).style(),
         Default::default(),
     )
@@ -61,7 +61,7 @@ pub fn render_slide_panel_overlay(
     resize: SlidePanelResizeHandlers,
     cx: &gpui::App,
 ) -> AnyElement {
-    xgpui_luma::controls::slide_panel::render_slide_panel_overlay(
+    gpui_luma::controls::slide_panel::render_slide_panel_overlay(
         look.resolve_role(SemanticRole::Surface).hsla(),
         &slide_panel_style(look),
         state,
@@ -82,7 +82,7 @@ pub fn render_slide_panel_surface(
     resize: SlidePanelResizeHandlers,
     cx: &gpui::App,
 ) -> AnyElement {
-    xgpui_luma::controls::slide_panel::render_slide_panel_surface(
+    gpui_luma::controls::slide_panel::render_slide_panel_surface(
         look.resolve_role(SemanticRole::Surface).hsla(),
         &slide_panel_style(look),
         state,
@@ -103,7 +103,7 @@ pub fn render_slide_panel_inset(
     resize: SlidePanelResizeHandlers,
     cx: &gpui::App,
 ) -> AnyElement {
-    xgpui_luma::controls::slide_panel::render_slide_panel_inset(
+    gpui_luma::controls::slide_panel::render_slide_panel_inset(
         &slide_panel_style(look),
         state,
         viewport,
@@ -118,11 +118,11 @@ pub fn render_slide_panel_inset(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xgpui_luma::theme::InteractionState;
-    use xgpui_luma::controls::resizable_panels::resolve_resizable_panels;
-    use xgpui_luma::style::PartRead;
+    use gpui_luma::theme::InteractionState;
+    use gpui_luma::controls::resizable_panels::resolve_resizable_panels;
+    use gpui_luma::style::PartRead;
     use crate::{Accent, Gray};
-    use xgpui_luma::theme::ThemeMode;
+    use gpui_luma::theme::ThemeMode;
     #[test]
     fn panel_colors_and_metrics_follow_live_look() {
         let look = Look::built_in();
@@ -152,7 +152,7 @@ mod tests {
                 assert_eq!((disabled.opacity(), normal.opacity()), (1.0, 1.0), "colors, no fade");
                 assert_eq!(
                     {
-                        use xgpui_luma::style::PartRead;
+                        use gpui_luma::style::PartRead;
                         slide_panel_style(&look).root().color("divider")
                     },
                     normal.color("divider")

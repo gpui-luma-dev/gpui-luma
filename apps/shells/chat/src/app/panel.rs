@@ -2,15 +2,15 @@ use std::time::Duration;
 
 use gpui::{Context, Entity, Pixels, Window, div, prelude::*, px};
 use lucide_svg_static::Icon;
-use xgpui_luma::controls::{
+use gpui_luma::controls::{
     icon_button::IconButton,
     resizable_panels::{
         PanelHideMode, ResizablePanelSpec, ResizablePanels, ResizablePanelsEvent, ResizeCollapseBehavior,
         ResizeCollapseDirection, ResizeCollapseMode, ResizeHandleVisibility,
     },
 };
-use xgpui_luma::motion::{Easing, Transition};
-use xgpui_luma_look_shadcn::{ShadcnLook, ShadcnSize};
+use gpui_luma::motion::{Easing, Transition};
+use gpui_luma_look_shadcn::{ShadcnLook, ShadcnSize};
 use super::{ChatShell, SHELL_TITLEBAR_HEIGHT, sidebar, title_button};
 
 const SIDEBAR_WIDTH: Pixels = px(340.);

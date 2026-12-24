@@ -1,14 +1,14 @@
 //! Forced-state SDK template previews, with palette and size tabs like other controls.
-use xgpui_luma_look_radix::RadixSize;
+use gpui_luma_look_radix::RadixSize;
 use std::sync::Arc;
 use gpui::{AnyElement, App, Entity, Hsla, SharedString, Window, div, prelude::*, px};
-use xgpui_luma::controls::{autocomplete, combobox, search_selector, selection_panel, scrollbar, selector};
-use xgpui_luma::controls::tabs::Tabs;
-use xgpui_luma::controls::textfield::TextFieldState;
-use xgpui_luma::infra::{icon::SelectionStatusIcons, state::ControlFocusState, value::ControlRange};
-use xgpui_luma::motion::overlay_presence::OverlayPresence;
-use xgpui_luma::theme::InteractionState;
-use xgpui_luma_look_radix::{self as radix, Accent, Gray, Look, PopupMenuVariant, Tone};
+use gpui_luma::controls::{autocomplete, combobox, search_selector, selection_panel, scrollbar, selector};
+use gpui_luma::controls::tabs::Tabs;
+use gpui_luma::controls::textfield::TextFieldState;
+use gpui_luma::infra::{icon::SelectionStatusIcons, state::ControlFocusState, value::ControlRange};
+use gpui_luma::motion::overlay_presence::OverlayPresence;
+use gpui_luma::theme::InteractionState;
+use gpui_luma_look_radix::{self as radix, Accent, Gray, Look, PopupMenuVariant, Tone};
 use super::{preview_handlers, states};
 use super::matrix_grid::{centered, column_header, empty_corner, equal_data_columns, fixed_grid, preview_tabbed, row_label};
 
@@ -244,7 +244,7 @@ fn sample(look: &Look, preview: Preview, window: &mut Window, cx: &mut App) -> A
     let chrome = radix::autocomplete_theme(look).style().resolve(&[], 1.0);
     let chrome = chrome.root();
     let (status_color, muted_text_color) = {
-        use xgpui_luma::style::PartRead;
+        use gpui_luma::style::PartRead;
         (chrome.color("status"), chrome.color("muted_text"))
     };
     let field_state = TextFieldState {
@@ -261,7 +261,7 @@ fn sample(look: &Look, preview: Preview, window: &mut Window, cx: &mut App) -> A
             .render(
                 autocomplete::AutocompleteRenderModel {
                     icons: sheet.icons.clone(),
-                    geometry: xgpui_luma::theme::stylesheet::AutocompleteGeometry::sdk(),
+                    geometry: gpui_luma::theme::stylesheet::AutocompleteGeometry::sdk(),
                     id: id.clone(),
                     textfield: super::textfields::selection_field(
                         look,
@@ -277,7 +277,7 @@ fn sample(look: &Look, preview: Preview, window: &mut Window, cx: &mut App) -> A
                     status_label: "Searching".into(),
                     status_detail: "3 options".into(),
                     status_color: status_color,
-                    status_typography: xgpui_luma::controls::autocomplete::status_typography(chrome),
+                    status_typography: gpui_luma::controls::autocomplete::status_typography(chrome),
                     muted_text_color: muted_text_color,
                     popup_placement: None,
                     popup_menu: popup_look,
@@ -292,7 +292,7 @@ fn sample(look: &Look, preview: Preview, window: &mut Window, cx: &mut App) -> A
         Kind::ComboBox => combobox::default_combobox_template().render(
             combobox::ComboBoxRenderModel {
                 icons: sheet.icons.clone(),
-                geometry: xgpui_luma::theme::stylesheet::ComboBoxGeometry::sdk(),
+                geometry: gpui_luma::theme::stylesheet::ComboBoxGeometry::sdk(),
                 textfield: super::textfields::selection_field(
                     look,
                     &id,
@@ -342,7 +342,7 @@ fn sample(look: &Look, preview: Preview, window: &mut Window, cx: &mut App) -> A
                 .render(
                     search_selector::SearchSelectorRenderModel {
                         icons: sheet.icons.clone(),
-                        geometry: xgpui_luma::theme::stylesheet::SearchSelectorGeometry::sdk(),
+                        geometry: gpui_luma::theme::stylesheet::SearchSelectorGeometry::sdk(),
                         id: id.clone(),
                         trigger_label: "Option one".into(),
                         trigger_label_is_placeholder: false,
@@ -436,14 +436,14 @@ fn expanded_panel(
     let indices = [0, 1, 2];
     let mut panel_look = radix::selector_items_panel_style_for(look, PopupMenuVariant::Solid, Tone::Accent, size);
     if compact_selection(kind) {
-        panel_look = panel_look.overrides(xgpui_luma::style::lss::Overrides::new().set(
-            xgpui_luma::style::lss::PartId::ROOT,
-            xgpui_luma::style::lss::Prop::<f32>::new("min_width"),
+        panel_look = panel_look.overrides(gpui_luma::style::lss::Overrides::new().set(
+            gpui_luma::style::lss::PartId::ROOT,
+            gpui_luma::style::lss::Prop::<f32>::new("min_width"),
             preview_width(kind),
         ));
     }
     if kind == Kind::SearchSelector {
-        let geometry = xgpui_luma::theme::stylesheet::SearchSelectorGeometry::sdk();
+        let geometry = gpui_luma::theme::stylesheet::SearchSelectorGeometry::sdk();
         let list = search_selector::default_search_selector_items_template().render(
             &search_selector::SearchSelectorItemsRenderModel {
                 trailing_icon_size: geometry.trailing_icon_size,

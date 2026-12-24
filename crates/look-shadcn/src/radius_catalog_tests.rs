@@ -2,8 +2,8 @@
 //! the SDK has no radius vocabulary and its own defaults are fixed pixels.
 // Some radii are read from the compatibility Looks (#433).
 
-use xgpui_luma::controls::overlay_window::OverlayWindowMode;
-use xgpui_luma::controls::toolbar::ToolbarVariant;
+use gpui_luma::controls::overlay_window::OverlayWindowMode;
+use gpui_luma::controls::toolbar::ToolbarVariant;
 
 use crate::{ShadcnLook, ShadcnSize};
 
@@ -25,25 +25,25 @@ struct Radii {
 }
 
 fn radii(look: &ShadcnLook) -> Radii {
-    use xgpui_luma::style::PartRead;
-    let menu = xgpui_luma::controls::floating_menu::MenuStyle::resolve(&look.floating_menu_theme().style());
+    use gpui_luma::style::PartRead;
+    let menu = gpui_luma::controls::floating_menu::MenuStyle::resolve(&look.floating_menu_theme().style());
     Radii {
         floating_menu: menu.panel().number("radius"),
         floating_menu_item: menu.item_radius(),
         selector_panel: {
-            use xgpui_luma::style::PartRead;
+            use gpui_luma::style::PartRead;
             look.selector_items_panel_style(ShadcnSize::Md).resolve(&[], 1.0).root().number("radius")
         },
         tooltip: {
-            use xgpui_luma::style::PartRead;
-            xgpui_luma::controls::tooltip::resolve_tooltip(&crate::tooltip::tooltip_theme(look).style())
+            use gpui_luma::style::PartRead;
+            gpui_luma::controls::tooltip::resolve_tooltip(&crate::tooltip::tooltip_theme(look).style())
                 .root()
                 .number("radius")
         },
         toolbar: look.toolbar_theme().resolve_style(true, ToolbarVariant::Outline).root().number("radius"),
         overlay_window: {
-            use xgpui_luma::style::PartRead;
-            xgpui_luma::controls::overlay_window::resolve_overlay_window(
+            use gpui_luma::style::PartRead;
+            gpui_luma::controls::overlay_window::resolve_overlay_window(
                 &look.overlay_window_theme().style(),
                 OverlayWindowMode::Modal,
             )

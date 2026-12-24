@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, Context, SharedString, Subscription, Window};
-use xgpui_luma::controls::button::ButtonRenderModel;
-use xgpui_luma::controls::switch::{self, SwitchControl, SwitchData, SwitchEvent, StyledSwitchTemplate};
-use xgpui_luma::style::lss::Theme;
+use gpui_luma::controls::button::ButtonRenderModel;
+use gpui_luma::controls::switch::{self, SwitchControl, SwitchData, SwitchEvent, StyledSwitchTemplate};
+use gpui_luma::style::lss::Theme;
 
 use super::choice_labels::{ChoiceExamples, LabelText, messages};
 use super::pinned_template::{Pin, PinnedTemplate};
@@ -132,8 +132,8 @@ mod tests {
 
     fn open(app: &mut TestAppContext) -> (Entity<SurfacePage>, &mut VisualTestContext) {
         app.update(|cx| {
-            xgpui_luma::init(cx).unwrap();
-            xgpui_luma::key_handling::bind_default_control_keys(cx);
+            gpui_luma::init(cx).unwrap();
+            gpui_luma::key_handling::bind_default_control_keys(cx);
         });
         let (workshop, cx) = app.add_window_view(|window, cx| {
             window.activate_window();

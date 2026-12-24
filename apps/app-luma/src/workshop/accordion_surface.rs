@@ -5,16 +5,16 @@
 use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, Context, SharedString, Subscription, Window, div, prelude::*};
-use xgpui_luma::controls::accordion::{
+use gpui_luma::controls::accordion::{
     self, Accordion, AccordionContent, AccordionContentPalette, AccordionEvent, AccordionItem,
     AccordionItemRenderModel, AccordionItemState, AccordionPalette, AccordionRenderModel, AccordionScale,
     AccordionSelectionMode, AccordionTemplate, AccordionTemplateHandlers, AccordionTheme, AccordionTrigger,
     ControlFocusState, StyledAccordion, ThemedAccordionTemplate,
 };
-use xgpui_luma::prelude::Label;
-use xgpui_luma::style::lss::Theme;
-use xgpui_luma::style::{StyleBinding, ThemeSource};
-use xgpui_luma::theme::{InteractionState, MetricTokens};
+use gpui_luma::prelude::Label;
+use gpui_luma::style::lss::Theme;
+use gpui_luma::style::{StyleBinding, ThemeSource};
+use gpui_luma::theme::{InteractionState, MetricTokens};
 
 use super::choice_labels::{messages::*};
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};

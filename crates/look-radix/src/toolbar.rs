@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use xgpui_luma::controls::toolbar::{ToolbarTemplate, ToolbarTheme, toolbar_template_with_theme};
-use xgpui_luma::style::lss::{Overrides, PartId, Prop};
+use gpui_luma::controls::toolbar::{ToolbarTemplate, ToolbarTheme, toolbar_template_with_theme};
+use gpui_luma::style::lss::{Overrides, PartId, Prop};
 
 use crate::Look;
 
@@ -24,7 +24,7 @@ impl Default for ToolbarStyle {
         let look = Look::built_in();
         let resolved = toolbar_binding(&look).resolve(&[], 1.0);
         let root = resolved.root();
-        let number = |name| root.value(name).and_then(xgpui_luma::style::lss::Value::as_number).unwrap_or(0.0);
+        let number = |name| root.value(name).and_then(gpui_luma::style::lss::Value::as_number).unwrap_or(0.0);
         let control_height = look.control_sizes().for_size(look.size()).height;
         Self {
             padding_x: number("padding_x"),
@@ -42,13 +42,13 @@ impl Default for ToolbarStyle {
 
 /// The `.lss` toolbar (`style/toolbar.lss`), with an instance's explicit shell geometry over it.
 struct RadixToolbarTheme {
-    binding: xgpui_luma::style::StyleBinding,
+    binding: gpui_luma::style::StyleBinding,
     look: Look,
     style: Option<ToolbarStyle>,
 }
 
 impl ToolbarTheme for RadixToolbarTheme {
-    fn style(&self) -> xgpui_luma::style::StyleBinding {
+    fn style(&self) -> gpui_luma::style::StyleBinding {
         let Some(style) = self.style else {
             return self.binding.clone();
         };
@@ -69,8 +69,8 @@ impl ToolbarTheme for RadixToolbarTheme {
     }
 }
 
-fn toolbar_binding(look: &Look) -> xgpui_luma::style::StyleBinding {
-    let binding = xgpui_luma::style::StyleBinding::new("toolbar", crate::textfield::live_source(look));
+fn toolbar_binding(look: &Look) -> gpui_luma::style::StyleBinding {
+    let binding = gpui_luma::style::StyleBinding::new("toolbar", crate::textfield::live_source(look));
     let size = look.size();
     if size != crate::RadixSize::Two {
         binding.attr("size", size.key())
@@ -103,9 +103,9 @@ pub fn toolbar_template(look: &Look) -> Arc<dyn ToolbarTemplate> {
 mod tests {
     use super::*;
     use crate::ScaleFamily;
-    use xgpui_luma::controls::toolbar::ToolbarVariant;
-    use xgpui_luma::style::PartRead;
-    use xgpui_luma::theme::ThemeMode;
+    use gpui_luma::controls::toolbar::ToolbarVariant;
+    use gpui_luma::style::PartRead;
+    use gpui_luma::theme::ThemeMode;
 
     #[test]
     fn custom_geometry_keeps_palette_resolution_and_defaults_independent() {

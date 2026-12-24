@@ -3,11 +3,11 @@
 use std::sync::Arc;
 
 use gpui::{prelude::*, *};
-use xgpui_luma::prelude::UiText;
+use gpui_luma::prelude::UiText;
 use crate::theme::Look;
 
 use crate::language::messages::*;
-use xgpui_luma_l10n::L10nExt;
+use gpui_luma_l10n::L10nExt;
 use crate::custom_controls::kit::type_scale::*;
 use crate::custom_controls::kit::{Body, CardSize, Gallery, Rung, Sample};
 use crate::screen::TextRole;
@@ -20,7 +20,7 @@ pub(crate) fn sample(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) 
                 .stylesheet()
                 .with_source(
                     "app",
-                    xgpui_luma::style::lss::Source::new(
+                    gpui_luma::style::lss::Source::new(
                         "radii-switch.lss",
                         format!("switch {{ track_radius := exact({radius}) }}"),
                     ),
@@ -28,11 +28,11 @@ pub(crate) fn sample(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) 
                 .expect("radii-switch.lss compiles");
             let follow = look.clone();
             let template: Arc<
-                dyn xgpui_luma::controls::button::ButtonTemplate<xgpui_luma::controls::switch::SwitchData>,
-            > = Arc::new(xgpui_luma::controls::switch::StyledSwitchTemplate::live(Arc::new(move || {
+                dyn gpui_luma::controls::button::ButtonTemplate<gpui_luma::controls::switch::SwitchData>,
+            > = Arc::new(gpui_luma::controls::switch::StyledSwitchTemplate::live(Arc::new(move || {
                 follow.style_theme().with_stylesheet(&sheet).expect("radii-switch.lss binds")
             })));
-            let switch = xgpui_luma::controls::switch::new(format!("custom-controls-radii-{name}"))
+            let switch = gpui_luma::controls::switch::new(format!("custom-controls-radii-{name}"))
                 .template(template)
                 .aria_label(UiText::localized(move |cx| cx.tr_message(msg_cc_radii_switch(name))))
                 .with_data(name != "none" && name != "large")

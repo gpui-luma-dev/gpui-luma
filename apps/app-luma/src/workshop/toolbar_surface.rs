@@ -7,18 +7,18 @@ use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, Context, SharedString, Subscription, Window, div, prelude::*};
 use lucide_svg_static::Icon as LucideIcon;
-use xgpui_luma::controls::button::Button;
-use xgpui_luma::prelude::UiText;
-use xgpui_luma_l10n::L10nExt;
+use gpui_luma::controls::button::Button;
+use gpui_luma::prelude::UiText;
+use gpui_luma_l10n::L10nExt;
 use super::choice_labels::{messages::*};
-use xgpui_luma::controls::selector::SelectorItem;
-use xgpui_luma::controls::toolbar::{
+use gpui_luma::controls::selector::SelectorItem;
+use gpui_luma::controls::toolbar::{
     StyledToolbarTheme, Toolbar, ToolbarBuilder, ToolbarEvent, ToolbarItem, ToolbarItemKind, ToolbarRenderModel,
     ToolbarRenderedItem, ToolbarTheme, ToolbarValue, ToolbarVariant, toolbar_template_with_theme,
 };
-use xgpui_luma::infra::menu_item::MenuItem;
-use xgpui_luma::style::lss::{Resolved, Theme};
-use xgpui_luma::style::{StyleBinding, ThemeSource};
+use gpui_luma::infra::menu_item::MenuItem;
+use gpui_luma::style::lss::{Resolved, Theme};
+use gpui_luma::style::{StyleBinding, ThemeSource};
 
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
@@ -232,7 +232,7 @@ fn toolbar_menu<T: 'static>(
     cx: &mut Context<T>,
 ) -> ToolbarItem {
     let label = label.into();
-    let menu = xgpui_luma::controls::popup_menu::PopupMenuBuilder::new(id)
+    let menu = gpui_luma::controls::popup_menu::PopupMenuBuilder::new(id)
         .label(label.clone())
         .icon(icon)
         .items(items)
@@ -247,7 +247,7 @@ fn toolbar_label_menu<T: 'static>(
     items: impl IntoIterator<Item = MenuItem>,
     cx: &mut Context<T>,
 ) -> ToolbarItem {
-    let menu = xgpui_luma::controls::popup_menu::PopupMenuBuilder::new(id).label(label).items(items).spawn(cx);
+    let menu = gpui_luma::controls::popup_menu::PopupMenuBuilder::new(id).label(label).items(items).spawn(cx);
     ToolbarItem::menu_control(id, menu, cx).label(name)
 }
 
@@ -259,7 +259,7 @@ fn toolbar_selector<T: 'static>(
     cx: &mut Context<T>,
 ) -> ToolbarItem {
     let label = label.into();
-    let selector = xgpui_luma::controls::selector::SelectorBuilder::new(id)
+    let selector = gpui_luma::controls::selector::SelectorBuilder::new(id)
         .placeholder(label.clone())
         .items(items)
         .selected_id(selected)
@@ -273,7 +273,7 @@ fn toolbar_toggle<T: 'static>(
     icon: LucideIcon,
     cx: &mut Context<T>,
 ) -> ToolbarItem {
-    let toggle = xgpui_luma::controls::toggle::new(id).icon(icon).compact().spawn(cx);
+    let toggle = gpui_luma::controls::toggle::new(id).icon(icon).compact().spawn(cx);
     ToolbarItem::toggle_button(id, toggle, cx).label(name)
 }
 
@@ -284,7 +284,7 @@ fn toolbar_button<T: 'static>(
     cx: &mut Context<T>,
 ) -> ToolbarItem {
     let button = Button::new(id)
-        .role(xgpui_luma::controls::button_family::ButtonFamilyRole::Icon)
+        .role(gpui_luma::controls::button_family::ButtonFamilyRole::Icon)
         .icon(icon)
         .compact()
         .spawn(cx);
@@ -292,7 +292,7 @@ fn toolbar_button<T: 'static>(
 }
 
 fn toolbar_search(cx: &mut Context<ControlSide>) -> ToolbarItem {
-    let field = xgpui_luma::controls::textfield::TextFieldBuilder::new("search")
+    let field = gpui_luma::controls::textfield::TextFieldBuilder::new("search")
         .placeholder(msg_toolbar_search())
         .spawn(cx);
     ToolbarItem::textfield_control("search", field, cx).label(msg_toolbar_search())
@@ -303,16 +303,16 @@ mod tests {
     use gpui::{Entity, TestAppContext, VisualTestContext};
 
     use super::*;
-    use xgpui_luma::controls::toolbar::resolve_toolbar;
-    use xgpui_luma::style::PartRead;
-    use xgpui_luma::style::lss::{Overrides, PartId, Prop};
+    use gpui_luma::controls::toolbar::resolve_toolbar;
+    use gpui_luma::style::PartRead;
+    use gpui_luma::style::lss::{Overrides, PartId, Prop};
     use crate::workshop::surface_page::{SurfacePage, WorkMode};
     use crate::workshop::{Sample, Workshop};
 
     fn open(app: &mut TestAppContext) -> (Entity<Workshop>, Entity<SurfacePage>, &mut VisualTestContext) {
         app.update(|cx| {
-            xgpui_luma::init(cx).unwrap();
-            xgpui_luma::key_handling::bind_default_control_keys(cx);
+            gpui_luma::init(cx).unwrap();
+            gpui_luma::key_handling::bind_default_control_keys(cx);
         });
         let (workshop, cx) = app.add_window_view(|window, cx| {
             window.activate_window();

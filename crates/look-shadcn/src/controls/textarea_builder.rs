@@ -1,10 +1,10 @@
-//! Look-owned text-area builder. Spawn synthesizes the SDK [`xgpui_luma::controls::textarea::TextArea`].
+//! Look-owned text-area builder. Spawn synthesizes the SDK [`gpui_luma::controls::textarea::TextArea`].
 
 use std::sync::Arc;
 
 use gpui::{App, Context, Div, Entity, SharedString, Stateful};
-use xgpui_luma::controls::textarea::{TextAreaBuilder, TextAreaRenderModel, ThemedTextAreaTemplate, Validator};
-use xgpui_luma::infra::icon::IconSource;
+use gpui_luma::controls::textarea::{TextAreaBuilder, TextAreaRenderModel, ThemedTextAreaTemplate, Validator};
+use gpui_luma::infra::icon::IconSource;
 use super::textfield::ShadcnTextFieldStyle;
 use crate::look::{ShadcnLook, resolve_look_from};
 use crate::size::ShadcnSize;
@@ -13,19 +13,19 @@ type TextAreaModifier = Box<dyn Fn(Stateful<Div>, &TextAreaRenderModel<'_>) -> S
 
 /// Builder in the guise of a text area: Shadcn axes plus SDK options, until `.spawn(cx)`.
 pub struct TextArea {
-    callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::textarea::TextAreaEvent>,
+    callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::textarea::TextAreaEvent>,
 
     id: SharedString,
     look: Option<ShadcnLook>,
     style: ShadcnTextFieldStyle,
     size: ShadcnSize,
-    placeholder: xgpui_luma::prelude::UiText,
-    aria_label: Option<xgpui_luma::prelude::UiText>,
+    placeholder: gpui_luma::prelude::UiText,
+    aria_label: Option<gpui_luma::prelude::UiText>,
     direction: gpui::TextDirection,
     value: SharedString,
     enabled: bool,
-    pointer_focus: xgpui_luma::interaction::PointerFocusPolicy,
-    scroll_interaction: xgpui_luma::interaction::ScrollInteraction,
+    pointer_focus: gpui_luma::interaction::PointerFocusPolicy,
+    scroll_interaction: gpui_luma::interaction::ScrollInteraction,
     full_width: bool,
     rows: usize,
     clean_on_escape: bool,
@@ -33,7 +33,7 @@ pub struct TextArea {
     max_clipboard_paste_bytes: Option<usize>,
     resize_handle_icon: Option<IconSource>,
     validator: Option<Validator>,
-    overrides: xgpui_luma::style::lss::Overrides,
+    overrides: gpui_luma::style::lss::Overrides,
     modifiers: Vec<TextAreaModifier>,
 }
 
@@ -43,7 +43,7 @@ impl TextArea {
     pub fn on_event<M: 'static>(
         mut self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &xgpui_luma::controls::textarea::TextAreaEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui_luma::controls::textarea::TextAreaEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.callbacks = self.callbacks.on_event(cx, callback);
         self
@@ -56,7 +56,7 @@ impl TextArea {
         callback: impl Fn(&mut M, &String, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::textarea::TextAreaEvent::ValueChanged { value } = event {
+            if let gpui_luma::controls::textarea::TextAreaEvent::ValueChanged { value } = event {
                 callback(owner, value, cx);
             }
         })
@@ -69,7 +69,7 @@ impl TextArea {
         callback: impl Fn(&mut M, &String, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::textarea::TextAreaEvent::Commit { value } = event {
+            if let gpui_luma::controls::textarea::TextAreaEvent::Commit { value } = event {
                 callback(owner, value, cx);
             }
         })
@@ -82,7 +82,7 @@ impl TextArea {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::textarea::TextAreaEvent::HoverChanged { hovered } = event {
+            if let gpui_luma::controls::textarea::TextAreaEvent::HoverChanged { hovered } = event {
                 callback(owner, *hovered, cx);
             }
         })
@@ -95,7 +95,7 @@ impl TextArea {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::textarea::TextAreaEvent::FocusChanged { focused } = event {
+            if let gpui_luma::controls::textarea::TextAreaEvent::FocusChanged { focused } = event {
                 callback(owner, *focused, cx);
             }
         })
@@ -109,21 +109,21 @@ impl TextArea {
             look: None,
             style: ShadcnTextFieldStyle::Primary,
             size: ShadcnSize::Md,
-            placeholder: xgpui_luma::prelude::UiText::from(""),
+            placeholder: gpui_luma::prelude::UiText::from(""),
             aria_label: None,
             direction: gpui::TextDirection::Auto,
             value: SharedString::default(),
             enabled: true,
             pointer_focus: Default::default(),
-            scroll_interaction: xgpui_luma::interaction::ScrollInteraction::DOCUMENT,
+            scroll_interaction: gpui_luma::interaction::ScrollInteraction::DOCUMENT,
             full_width: false,
             rows: 4,
             clean_on_escape: false,
             select_all_on_tab_focus: false,
-            max_clipboard_paste_bytes: Some(xgpui_luma::controls::text::DEFAULT_MAX_CLIPBOARD_PASTE_BYTES),
+            max_clipboard_paste_bytes: Some(gpui_luma::controls::text::DEFAULT_MAX_CLIPBOARD_PASTE_BYTES),
             resize_handle_icon: None,
             validator: None,
-            overrides: xgpui_luma::style::lss::Overrides::new(),
+            overrides: gpui_luma::style::lss::Overrides::new(),
             modifiers: Vec::new(),
         }
     }
@@ -161,13 +161,13 @@ impl TextArea {
     }
 
     /// Hint shown in an empty area. Localized messages resolve at render time.
-    pub fn placeholder(mut self, placeholder: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+    pub fn placeholder(mut self, placeholder: impl Into<gpui_luma::prelude::UiText>) -> Self {
         self.placeholder = placeholder.into();
         self
     }
 
     /// Accessible name, independent of the hint and the editable value.
-    pub fn aria_label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+    pub fn aria_label(mut self, label: impl Into<gpui_luma::prelude::UiText>) -> Self {
         self.aria_label = Some(label.into());
         self
     }
@@ -185,24 +185,24 @@ impl TextArea {
 
     /// Override the SDK interaction policy.
     /// Override pointer_focus independently of wheel routing.
-    pub fn pointer_focus_policy(mut self, policy: xgpui_luma::interaction::PointerFocusPolicy) -> Self {
+    pub fn pointer_focus_policy(mut self, policy: gpui_luma::interaction::PointerFocusPolicy) -> Self {
         self.pointer_focus = policy;
         self
     }
 
-    pub fn wheel_scroll_policy(mut self, policy: xgpui_luma::interaction::WheelScrollPolicy) -> Self {
+    pub fn wheel_scroll_policy(mut self, policy: gpui_luma::interaction::WheelScrollPolicy) -> Self {
         self.scroll_interaction.wheel = policy;
         self
     }
 
     /// Override the SDK interaction policy.
-    pub fn scroll_boundary_policy(mut self, policy: xgpui_luma::interaction::ScrollBoundaryPolicy) -> Self {
+    pub fn scroll_boundary_policy(mut self, policy: gpui_luma::interaction::ScrollBoundaryPolicy) -> Self {
         self.scroll_interaction.boundary = policy;
         self
     }
 
     /// Override the SDK interaction policy.
-    pub fn wheel_focus_scope(mut self, policy: xgpui_luma::interaction::WheelFocusScope) -> Self {
+    pub fn wheel_focus_scope(mut self, policy: gpui_luma::interaction::WheelFocusScope) -> Self {
         self.scroll_interaction.focus_scope = policy;
         self
     }
@@ -249,7 +249,7 @@ impl TextArea {
     }
 
     /// Style overrides for this control (#433): values set over its style, such as `padding_x` or `font_size`.
-    pub fn overrides(mut self, overrides: xgpui_luma::style::lss::Overrides) -> Self {
+    pub fn overrides(mut self, overrides: gpui_luma::style::lss::Overrides) -> Self {
         self.overrides = overrides;
         self
     }
@@ -262,7 +262,7 @@ impl TextArea {
         self
     }
 
-    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> Entity<xgpui_luma::controls::textarea::TextArea> {
+    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> Entity<gpui_luma::controls::textarea::TextArea> {
         let callbacks = std::mem::take(&mut self.callbacks);
         let control = {
             let look = self.resolve_look(cx);
@@ -284,12 +284,12 @@ impl TextArea {
             ShadcnTextFieldStyle::Primary => (look.primary_textarea_template(), look.primary_textarea_theme()),
             ShadcnTextFieldStyle::Surface => {
                 let theme = look.surface_textarea_theme();
-                let template: Arc<dyn xgpui_luma::controls::textarea::TextAreaTemplate> =
+                let template: Arc<dyn gpui_luma::controls::textarea::TextAreaTemplate> =
                     Arc::new(ThemedTextAreaTemplate::new(theme.clone()));
                 (template, theme)
             }
         };
-        let mut builder = xgpui_luma::controls::textarea::TextArea::new(self.id)
+        let mut builder = gpui_luma::controls::textarea::TextArea::new(self.id)
             .stylesheet(look.mode_tokens().common())
             .template(template)
             .theme(theme)
@@ -352,7 +352,7 @@ mod tests {
 #[cfg(all(test, feature = "test-support"))]
 #[test]
 fn forwards_independent_wheel_policies_after_look_synthesis() {
-    use xgpui_luma::interaction::{WheelScrollPolicy, ScrollBoundaryPolicy, WheelFocusScope};
+    use gpui_luma::interaction::{WheelScrollPolicy, ScrollBoundaryPolicy, WheelFocusScope};
     let mut app = gpui::TestAppContext::single();
     let control = TextArea::new("policy")
         .wheel_scroll_policy(WheelScrollPolicy::PassThrough)

@@ -1,13 +1,13 @@
 use std::sync::{Arc, OnceLock, RwLock};
 
 use gpui::{App, Div, Hsla, Stateful, Window, div, img, px, prelude::*};
-use xgpui_luma::style::lss::{PartId, Resolved};
-use xgpui_luma::style::{PartRead, StyleBinding, StyleStates};
-use xgpui_luma::theme::InteractionState;
+use gpui_luma::style::lss::{PartId, Resolved};
+use gpui_luma::style::{PartRead, StyleBinding, StyleStates};
+use gpui_luma::theme::InteractionState;
 
 use crate::color_slider::color_thumb::styled_radial_thumb;
 use crate::style::color_control_style;
-use xgpui_luma::controls::slider::{
+use gpui_luma::controls::slider::{
     SliderRenderModel, SliderTemplate, SliderTemplateHandlers, ThumbId, attach_radial_interaction, display_position,
     render_domain_track_layer, track_bounds_canvas,
 };

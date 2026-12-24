@@ -1,6 +1,6 @@
 //! Every size, gap and type role a lab screen uses. Defaults are Color Spaces' values.
 use gpui::{Div, ParentElement, Pixels, Rems, SharedString, Styled, div, px, rems};
-use xgpui_luma::theme::{LumaTextStyle, tokens::TextTokens};
+use gpui_luma::theme::{LumaTextStyle, tokens::TextTokens};
 use crate::theme::Look;
 
 use crate::theme::{ColorVizLookExt, TypographyExt};
@@ -194,8 +194,8 @@ pub(crate) fn readout<K: Into<SharedString>, V: Into<SharedString>>(
 
 /// Style overrides for a text field that edits a value: the same mono `code` size and family as
 /// `TextRole::Value` (the field keeps its own weight).
-pub(crate) fn value_field_overrides(look: &Look) -> xgpui_luma::style::lss::Overrides {
-    use xgpui_luma::style::lss::{Overrides, PartId, Prop};
+pub(crate) fn value_field_overrides(look: &Look) -> gpui_luma::style::lss::Overrides {
+    use gpui_luma::style::lss::{Overrides, PartId, Prop};
     let style = TextRole::Value.style(look);
     let family = mono_family(look);
     Overrides::new()

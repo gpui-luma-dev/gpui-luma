@@ -12,20 +12,20 @@ use gpui::{
     AnyElement, Context, Div, Entity, HighlightStyle, Hsla, StrikethroughStyle, Render, SharedString, WeakEntity,
     Window, div, prelude::*, px,
 };
-use xgpui_luma::controls::accordion::{Accordion, AccordionContent, AccordionEvent, AccordionItem, AccordionTrigger};
-use xgpui_luma::controls::button::Button;
-use xgpui_luma::controls::control_group::{ControlGroup, ControlGroupEvent, ControlGroupItem};
-use xgpui_luma::prelude::HasPresenter;
-use xgpui_luma::style::lss::{
+use gpui_luma::controls::accordion::{Accordion, AccordionContent, AccordionEvent, AccordionItem, AccordionTrigger};
+use gpui_luma::controls::button::Button;
+use gpui_luma::controls::control_group::{ControlGroup, ControlGroupEvent, ControlGroupItem};
+use gpui_luma::prelude::HasPresenter;
+use gpui_luma::style::lss::{
     Category, ControlId, Inspection, PartInspection, Reference, Row, RuleInfo, Source, StateId, StyleKey, Theme, Value,
     display_value,
 };
 
 use super::box_model;
 use crate::language::{self, Named, messages::*};
-use xgpui_luma_l10n::{L10nExt, Message};
-use xgpui_luma::prelude::UiText;
-use xgpui_luma::controls::tabs::TabsItem;
+use gpui_luma_l10n::{L10nExt, Message};
+use gpui_luma::prelude::UiText;
+use gpui_luma::controls::tabs::TabsItem;
 use super::pane_type;
 use crate::theme::{ColorVizLookExt, Look, TypographyExt};
 
@@ -170,13 +170,13 @@ pub(super) struct LssInspector {
     /// Whether each part shows its box-model diagram (margin › border › padding › content).
     show_box_model: bool,
     /// Tabs: Properties · Source · Palette.
-    view_tabs: Entity<xgpui_luma::controls::tabs::Tabs>,
+    view_tabs: Entity<gpui_luma::controls::tabs::Tabs>,
     /// Toggle groups: Part (multiple), Show and Group (one each).
     part_tabs: ControlGroup<ControlGroupItem>,
     filter_tabs: ControlGroup<ControlGroupItem>,
     grouping_tabs: ControlGroup<ControlGroupItem>,
     /// Switch: Box model on or off.
-    box_model_switch: xgpui_luma::controls::switch::Switch,
+    box_model_switch: gpui_luma::controls::switch::Switch,
     /// Each property's row, as a button that opens its rules and references.
     row_buttons: HashMap<RowId, Entity<Button>>,
     row_heads: RowHeads,
@@ -191,7 +191,7 @@ impl LssInspector {
         let parts: Vec<SharedString> = inspection.parts.iter().map(|p| p.part.name().to_string().into()).collect();
         let palette = theme.stylesheet().sources().find(|(_, s)| s.name.contains("palette")).map(|(_, s)| s.clone());
 
-        let view_tabs = xgpui_luma::controls::tabs::TabsBuilder::new("lss-inspector-view")
+        let view_tabs = gpui_luma::controls::tabs::TabsBuilder::new("lss-inspector-view")
             .template(look.tabs_template())
             .items([
                 TabsItem::new("properties").label(language::text(msg_wsc_tab_properties)),
@@ -254,7 +254,7 @@ impl LssInspector {
             }
         })
         .detach();
-        let box_model_switch = xgpui_luma::controls::switch::new("lss-inspector-box-model")
+        let box_model_switch = gpui_luma::controls::switch::new("lss-inspector-box-model")
             .template(look.switch_template())
             .content(|_, _| div().child(language::label(msg_wsc_box_model)))
             .aria_label(language::text(msg_wsc_box_model))
@@ -361,7 +361,7 @@ impl LssInspector {
                 Some(AccordionItem::new(name, trigger, content).expanded(self.open_parts.contains(&index)))
             })
             .collect();
-        let accordion = xgpui_luma::controls::accordion::new("lss-inspector-parts")
+        let accordion = gpui_luma::controls::accordion::new("lss-inspector-parts")
             .template(self.look.accordion_template())
             .multiple()
             .collapsible(true)
@@ -790,7 +790,7 @@ impl LssInspector {
         let value = reference
             .value
             .as_ref()
-            .map(|v| display_value(Some(v), v.kind().unwrap_or(xgpui_luma::style::lss::Kind::Number)))
+            .map(|v| display_value(Some(v), v.kind().unwrap_or(gpui_luma::style::lss::Kind::Number)))
             .unwrap_or_else(|| cx.tr_message(msg_wsc_absent()).to_string());
         let at = reference
             .defined_at
@@ -1299,11 +1299,11 @@ impl Render for LssInspector {
 
 /// Choose a tab as a person would, for tests.
 #[cfg(all(test, feature = "test-support"))]
-pub(super) fn choose_tab(tabs: &Entity<xgpui_luma::controls::tabs::Tabs>, id: &str, cx: &mut gpui::App) {
+pub(super) fn choose_tab(tabs: &Entity<gpui_luma::controls::tabs::Tabs>, id: &str, cx: &mut gpui::App) {
     let id = gpui::SharedString::from(id.to_string());
     tabs.update(cx, |tabs, cx| {
         tabs.set_active(id.clone(), cx);
-        cx.emit(xgpui_luma::controls::tabs::TabsEvent::SelectionChanged {
+        cx.emit(gpui_luma::controls::tabs::TabsEvent::SelectionChanged {
             item_id: id,
             label: gpui::SharedString::default(),
         });

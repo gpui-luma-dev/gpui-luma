@@ -9,14 +9,14 @@ use gpui::{
     AnyElement, AnyView, App, Context, Div, ElementId, Entity, SharedString, Stateful, Subscription, Window, div,
     prelude::*, px,
 };
-use xgpui_luma::controls::listbox::{
+use gpui_luma::controls::listbox::{
     ListBoxBuilder, ListBoxControl, ListBoxDragLook, ListBoxDragDrop, ListBoxDropProposal, ListBoxFlow, ListBoxInput,
     ListBoxItemState, ListBoxMotion, ListBoxRenderModel, ListBoxRowRenderModel, ListBoxSnapshot, ListBoxState,
     ListBoxTemplate, SelectionMode, StyledListBox, ThemedListBoxTemplate, ListBoxVirtualization,
 };
-use xgpui_luma::style::PartRead;
-use xgpui_luma::style::lss::{PartId, Resolved, Theme};
-use xgpui_luma::style::{StyleBinding, ThemeSource};
+use gpui_luma::style::PartRead;
+use gpui_luma::style::lss::{PartId, Resolved, Theme};
+use gpui_luma::style::{StyleBinding, ThemeSource};
 
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
@@ -24,10 +24,10 @@ use crate::theme::Look;
 use crate::lab_controls::{Choice, labels};
 use super::choice_labels::{messages};
 use super::selection_surface::quality_labels;
-use xgpui_luma::prelude::Label;
-use xgpui_luma::infra::label::ReadingDirection;
-use xgpui_luma::infra::popup_placement::LayoutDirection;
-use xgpui_luma_l10n::{L10nExt, Localizer};
+use gpui_luma::prelude::Label;
+use gpui_luma::infra::label::ReadingDirection;
+use gpui_luma::infra::popup_placement::LayoutDirection;
+use gpui_luma_l10n::{L10nExt, Localizer};
 
 struct Item {
     key: &'static str,

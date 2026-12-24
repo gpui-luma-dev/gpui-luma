@@ -1,9 +1,9 @@
 //! Shadcn chrome for the shared SDK listbox builder.
 use std::sync::Arc;
-use xgpui_luma::style::PartRead;
+use gpui_luma::style::PartRead;
 use gpui::{App, Div, Stateful, prelude::*, px};
-use xgpui_luma::controls::frame::FrameBuilder;
-use xgpui_luma::controls::listbox::{
+use gpui_luma::controls::frame::FrameBuilder;
+use gpui_luma::controls::listbox::{
     ListBoxTemplate, ListBoxRenderModel, ListBoxRowRenderModel, ListBoxDragLook, ListBoxMotion,
 };
 use crate::ShadcnLook;
@@ -38,7 +38,7 @@ impl ListBoxTemplate for ShadcnListBoxTemplate {
             marker_color: color,
             marker_width: 2.0,
             surface_color: Some(color),
-            preview: xgpui_luma::controls::tooltip::resolve_tooltip(&crate::tooltip_theme(&self.look).style()),
+            preview: gpui_luma::controls::tooltip::resolve_tooltip(&crate::tooltip_theme(&self.look).style()),
         }
     }
     fn motion_defaults(&self) -> ListBoxMotion {

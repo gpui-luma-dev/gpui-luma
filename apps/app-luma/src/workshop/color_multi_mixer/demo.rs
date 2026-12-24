@@ -14,29 +14,29 @@ use gpui::{
 use xgpui_color::{GamutMapping, RgbSpace};
 use xgpui_gamut::WideColor;
 use xgpui_gamut::instanced::WidePainter;
-use xgpui_luma::color::{ColorValue, gpui_bridge};
-use xgpui_luma::controls::badge::{Badge, StyledBadge};
-use xgpui_luma::controls::button::ButtonTemplate;
-use xgpui_luma::controls::switch::{StyledSwitchTemplate, Switch, SwitchData};
-use xgpui_luma::controls::control_group::ControlGroupItem;
-use xgpui_luma::controls::radio_group::{self, RadioGroup, RadioGroupEvent};
-use xgpui_luma::controls::control_group::ControlGroupTemplate;
-use xgpui_luma::controls::segmented::{StyledSegmented, segmented_template};
-use xgpui_luma::controls::slider::SliderEventExt;
-use xgpui_luma::controls::slider::{SliderControl, SliderEvent};
-use xgpui_luma::infra::label::{Label, UiText};
-use xgpui_luma::style::lss::Theme;
-use xgpui_luma::style::{StyleBinding, ThemeSource, default_theme};
-use xgpui_luma::theme::ThemeMode;
-use xgpui_luma_color::ColorSwatch;
-use xgpui_luma_color::color_slider::color_spec::{
+use gpui_luma::color::{ColorValue, gpui_bridge};
+use gpui_luma::controls::badge::{Badge, StyledBadge};
+use gpui_luma::controls::button::ButtonTemplate;
+use gpui_luma::controls::switch::{StyledSwitchTemplate, Switch, SwitchData};
+use gpui_luma::controls::control_group::ControlGroupItem;
+use gpui_luma::controls::radio_group::{self, RadioGroup, RadioGroupEvent};
+use gpui_luma::controls::control_group::ControlGroupTemplate;
+use gpui_luma::controls::segmented::{StyledSegmented, segmented_template};
+use gpui_luma::controls::slider::SliderEventExt;
+use gpui_luma::controls::slider::{SliderControl, SliderEvent};
+use gpui_luma::infra::label::{Label, UiText};
+use gpui_luma::style::lss::Theme;
+use gpui_luma::style::{StyleBinding, ThemeSource, default_theme};
+use gpui_luma::theme::ThemeMode;
+use gpui_luma_color::ColorSwatch;
+use gpui_luma_color::color_slider::color_spec::{
     ColorChannel, ColorSpecification, Hsl, Hsv, HueAlpha, Lab, Oklch, RgbaSpec, slider_step_for_channel,
 };
-use xgpui_luma_color::color_slider::{
+use gpui_luma_color::color_slider::{
     AlphaDelegate, ChannelDelegate, ColorSliderBuilder, ColorSliderDelegate, ColorSliderDomainRenderer, HueDelegate,
     primary_slider_value, refresh_color_slider, update_domain_delegate,
 };
-use xgpui_luma_l10n::{L10nExt, LayoutDirection, Message};
+use gpui_luma_l10n::{L10nExt, LayoutDirection, Message};
 
 use super::super::color_exposition_common::{
     channel_label, channel_value, composition_inset_radius, control_label, detail_row, format_compact_hsla,
@@ -266,7 +266,7 @@ impl MultiMixerDemo {
             }
         }));
 
-        let p3_switch = xgpui_luma::controls::switch::new("workshop-multi-mixer-p3")
+        let p3_switch = gpui_luma::controls::switch::new("workshop-multi-mixer-p3")
             .template(look.switch_template())
             .aria_label(msg_wsc_mixer_p3())
             .template(switch_template(&sdk_theme(&look)))
@@ -760,7 +760,7 @@ mod tests {
 
     fn open(app: &mut TestAppContext) -> (Entity<MultiMixerDemo>, &mut gpui::VisualTestContext) {
         app.update(|cx| {
-            xgpui_luma::init(cx).unwrap();
+            gpui_luma::init(cx).unwrap();
             crate::language::install_messages(cx).unwrap();
         });
         app.add_window_view(|_, cx| MultiMixerDemo::new(crate::theme::default_look(), cx))
@@ -808,7 +808,7 @@ mod tests {
         let color = demo.read_with(cx, |demo, _| demo.color);
         for tag in ["en", "ar"] {
             cx.update(|window, cx| {
-                xgpui_luma_l10n::set_locale(tag.parse().unwrap(), cx);
+                gpui_luma_l10n::set_locale(tag.parse().unwrap(), cx);
                 window.refresh();
             });
             for mode in 0..3 {
@@ -888,7 +888,7 @@ mod tests {
         cx.simulate_resize(gpui::size(px(1200.), px(900.)));
         for (tag, rtl) in [("en", false), ("ar", true)] {
             cx.update(|window, cx| {
-                xgpui_luma_l10n::set_locale(tag.parse().unwrap(), cx);
+                gpui_luma_l10n::set_locale(tag.parse().unwrap(), cx);
                 window.refresh();
             });
             cx.run_until_parked();

@@ -9,7 +9,7 @@ use gpui::{prelude::*, *};
 use crate::theme::Look;
 
 use crate::language::{self, messages::*};
-use xgpui_luma_l10n::L10nExt;
+use gpui_luma_l10n::L10nExt;
 use crate::custom_controls::kit::type_scale::*;
 use crate::custom_controls::kit::{Body, CardSize, Gallery, Rung, Sample};
 
@@ -17,7 +17,7 @@ pub(crate) fn sample(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) 
     // Horizontal, then vertical; each off and on.
     let rows = [false, true].map(|vertical| {
         [false, true].map(|checked| {
-            let switch = xgpui_luma::controls::switch::new(format!("custom-controls-thumb-{vertical}-{checked}"))
+            let switch = gpui_luma::controls::switch::new(format!("custom-controls-thumb-{vertical}-{checked}"))
                 .template(look.switch_template())
                 .with_data(checked)
                 .aria_label(language::text(if vertical {

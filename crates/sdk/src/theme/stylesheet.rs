@@ -387,7 +387,7 @@ impl CommonStylesheet {
     ///
     /// ```
     /// use xgpui_color::GamutMapping;
-    /// use xgpui_luma::theme::{ThemeMode, stylesheet::{CommonStylesheet, RowLimits}};
+    /// use gpui_luma::theme::{ThemeMode, stylesheet::{CommonStylesheet, RowLimits}};
     /// let sheet = CommonStylesheet::sdk_default().clone().with(|sheet| {
     ///     sheet.row_limits.0.insert("pager".into(), RowLimits { min: Some(3), max: Some(9) });
     /// });

@@ -1,6 +1,6 @@
 use gpui::{IntoElement, div, prelude::*, px};
-use xgpui_luma::controls::tooltip::{TooltipRenderModel, bubble};
-use xgpui_luma_look_radix::{self as radix, Look, SemanticRole};
+use gpui_luma::controls::tooltip::{TooltipRenderModel, bubble};
+use gpui_luma_look_radix::{self as radix, Look, SemanticRole};
 
 const SAMPLES: [(&str, &str, Option<&str>); 3] = [
     ("Basic help", "Create a new item", None),
@@ -24,7 +24,7 @@ impl TooltipExamples {
         let foreground = look.resolve_role(SemanticRole::Foreground).hsla();
         let border = look.resolve_role(SemanticRole::Border).hsla();
         let muted = look.resolve_role(SemanticRole::MutedForeground).hsla();
-        let style = xgpui_luma::controls::tooltip::resolve_tooltip(&radix::tooltip_theme(look).style());
+        let style = gpui_luma::controls::tooltip::resolve_tooltip(&radix::tooltip_theme(look).style());
         let samples = SAMPLES.iter().map(|(title, text, hint)| {
             let model = TooltipRenderModel::from_resolved(&style, (*text).into(), hint.map(Into::into));
             div()

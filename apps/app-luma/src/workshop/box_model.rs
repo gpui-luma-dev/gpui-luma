@@ -3,8 +3,8 @@
 //! no dependency on Studio).
 
 use gpui::{Div, Hsla, SharedString, div, hsla, prelude::*, px};
-use xgpui_luma::style::lss::{BoxModel, Edges};
-use xgpui_luma::theme::ThemeMode;
+use gpui_luma::style::lss::{BoxModel, Edges};
+use gpui_luma::theme::ThemeMode;
 
 use super::pane_type;
 

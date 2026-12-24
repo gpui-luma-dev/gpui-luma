@@ -1,10 +1,10 @@
 //! Static, bounded SDK panel surfaces; no live example controls or window overlays.
-use xgpui_luma_look_radix::RadixSize;
+use gpui_luma_look_radix::RadixSize;
 use std::sync::Arc;
 use gpui::{AnyElement, App, Context, Entity, FocusHandle, SharedString, Window, div, prelude::*, px};
-use xgpui_luma::controls::{resizable_panels::*, slide_panel::*, tabs::Tabs};
-use xgpui_luma::theme::InteractionState;
-use xgpui_luma_look_radix::{self as radix, Accent, Gray, Look, ScaleFamily, SemanticRole};
+use gpui_luma::controls::{resizable_panels::*, slide_panel::*, tabs::Tabs};
+use gpui_luma::theme::InteractionState;
+use gpui_luma_look_radix::{self as radix, Accent, Gray, Look, ScaleFamily, SemanticRole};
 use super::{matrix_grid::*, preview_handlers, states};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -200,8 +200,8 @@ struct Cell {
 fn panels(look: &Look, id: &SharedString, cell: &Cell) -> AnyElement {
     // The cell's Radix size selects the resize handle size.
     let theme = radix::resizable_panels_theme(&look.with_size(cell.size));
-    use xgpui_luma::style::PartRead;
-    let style = xgpui_luma::controls::resizable_panels::resolve_resizable_panels(&theme.style(), cell.state);
+    use gpui_luma::style::PartRead;
+    let style = gpui_luma::controls::resizable_panels::resolve_resizable_panels(&theme.style(), cell.state);
     let resolved = style.root();
     let orientation = if cell.variant == 0 {
         ResizablePanelsOrientation::Horizontal
@@ -248,7 +248,7 @@ fn panels(look: &Look, id: &SharedString, cell: &Cell) -> AnyElement {
 mod tests {
     use super::*;
     use gpui::{Render, TestAppContext};
-    use xgpui_luma::theme::ThemeMode;
+    use gpui_luma::theme::ThemeMode;
     struct Harness {
         look: Arc<Look>,
         previews: Previews,

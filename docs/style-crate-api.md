@@ -1,7 +1,7 @@
-# `xgpui_luma::style::lss` — public API
+# `gpui_luma::style::lss` — public API
 
 > The style language used to be the separate `xgpui-luma-style` crate. It now lives inside
-> `xgpui-luma` at `crates/sdk/src/style/lss/` and is reached as `xgpui_luma::style::lss`;
+> `gpui-luma` at `crates/sdk/src/style/lss/` and is reached as `gpui_luma::style::lss`;
 > references below to the "style crate" mean that module. Its integration tests are
 > `crates/sdk/tests/lss_*.rs`.
 
@@ -22,7 +22,7 @@ Controls, parts and control-specific properties are declared **in the style file
 
 ## 2. Configuration
 
-Built once by the SDK (`xgpui_luma::style::config()`), shared by every stylesheet.
+Built once by the SDK (`gpui_luma::style::config()`), shared by every stylesheet.
 
 ```rust
 let config = Arc::new(Config::builder()
@@ -57,7 +57,7 @@ let radix = Arc::new(config.extend().attributes(&["tone", "radius"]).states(&["h
 
 ```rust
 let sheet = Stylesheet::builder(config)
-    .layer("sdk",  xgpui_luma::style::sources())   // SDK tokens + one .lss beside each control
+    .layer("sdk",  gpui_luma::style::sources())   // SDK tokens + one .lss beside each control
     .layer("look", shadcn::style::sources())       // look tokens + overrides
     .layer("app",  app_sources)                    // optional
     .compile()?;                                   // Result<Stylesheet, Diagnostics>
@@ -195,8 +195,8 @@ Supply the current direction on the style binding or the lower-level
 when it needs direction independently of text.
 
 ```rust
-use xgpui_luma::infra::label::ReadingDirection;
-use xgpui_luma::style::{StyleBinding, lss::{InlinePosition, Prop}};
+use gpui_luma::infra::label::ReadingDirection;
+use gpui_luma::style::{StyleBinding, lss::{InlinePosition, Prop}};
 
 let style = StyleBinding::sdk("checkbox")
     .reading_direction(ReadingDirection::of(cx))
@@ -251,7 +251,7 @@ export_tokens(&theme.token_values())                                 // a tokens
 
 | Piece | Lives in |
 |---|---|
-| Parser, compiler, cascade, values, resolve, cache, lerp, overrides, inspection, edit/export, diagnostics | `xgpui_luma::style::lss` |
+| Parser, compiler, cascade, values, resolve, cache, lerp, overrides, inspection, edit/export, diagnostics | `gpui_luma::style::lss` |
 | `Config`, SDK `.lss` files and `sources()`, templates reading `PartView`, the animation runtime reading `transition`, holding the current `Theme` | SDK |
 | Look `.lss` files and `sources()`, look `TokenSource`s, variant/size builder helpers | `look-shadcn`, `look-radix` |
 | Inspector UI (from Studio's generic display) | SDK feature or a small `style-inspector` crate |
@@ -260,7 +260,7 @@ export_tokens(&theme.token_values())                                 // a tokens
 
 | Topic | Decision |
 |---|---|
-| Module | `xgpui_luma::style::lss` in `crates/sdk/src/style/lss` (was the `xgpui-luma-style` crate); files are `.lss` |
+| Module | `gpui_luma::style::lss` in `crates/sdk/src/style/lss` (was the `xgpui-luma-style` crate); files are `.lss` |
 | 1 Reading styles | Generic view with typed property handles; `.apply()` later as a gpui feature |
 | 2 Keys | Handles: interned names for controls, parts, attribute values and properties; `Config` indices for states and attributes |
 | 3 Setup | Layered builder; files beside controls with a completeness test; embedded and from-disk sources; `modes()` |

@@ -113,7 +113,7 @@ impl ColorValue {
         Ok(value)
     }
 
-    /// Import Oklch with straight alpha, keeping xgpui's normalized hue.
+    /// Import Oklch with straight alpha, keeping `xgpui-color`'s normalized hue.
     pub fn from_oklch(color: Oklch, alpha: f32) -> Result<Self> {
         let [l, c, h] = narrow(color.components())?;
         let value = Self::oklch(l, c, h, alpha);

@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use gpui::{AnyElement, App, Entity, IntoElement, SharedString, Window, div, prelude::*, px};
-use xgpui_luma::controls::tabs::Tabs;
-use xgpui_luma::theme::InteractionState;
-use xgpui_luma_look_shadcn::ShadcnLook;
+use gpui_luma::controls::tabs::Tabs;
+use gpui_luma::theme::InteractionState;
+use gpui_luma_look_shadcn::ShadcnLook;
 
 use crate::studio::style::sections::buttons::render_button_state_sample;
 use crate::studio::style::shared::button_matrix::{

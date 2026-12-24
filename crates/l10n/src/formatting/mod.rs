@@ -17,7 +17,7 @@
 //! ```
 //! # #[cfg(feature = "format-numbers")]
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
-//! use xgpui_luma_l10n::{Locale, formatting::{ByteUnits, Decimal}};
+//! use gpui_luma_l10n::{Locale, formatting::{ByteUnits, Decimal}};
 //! let locale: Locale = "de".parse()?;
 //! let number: Decimal = "1234.50".parse()?;
 //! assert_eq!(locale.fmt_number(&number)?, "1.234,50");

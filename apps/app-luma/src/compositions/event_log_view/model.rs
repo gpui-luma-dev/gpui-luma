@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use gpui::{AppContext, Entity, FocusHandle, SharedString};
 
-use xgpui_luma::controls::scrollbar::ScrollbarTemplate;
-use xgpui_luma::prelude::UiText;
+use gpui_luma::controls::scrollbar::ScrollbarTemplate;
+use gpui_luma::prelude::UiText;
 
 use super::control::EventLogView;
 use super::theme::EventLogTheme;

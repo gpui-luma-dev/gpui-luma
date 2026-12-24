@@ -5,9 +5,9 @@ use crate::size::ShadcnSize;
 use crate::mode::ShadcnModeTokens;
 
 /// Shadcn progress's style at `size` (`style/progress.lss`) for `mode`'s catalog (#433).
-pub fn progress_style(mode: &ShadcnModeTokens, size: ShadcnSize) -> xgpui_luma::style::StyleBinding {
+pub fn progress_style(mode: &ShadcnModeTokens, size: ShadcnSize) -> gpui_luma::style::StyleBinding {
     let binding =
-        xgpui_luma::style::StyleBinding::new("progress", xgpui_luma::style::ThemeSource::Fixed(mode.style_theme()));
+        gpui_luma::style::StyleBinding::new("progress", gpui_luma::style::ThemeSource::Fixed(mode.style_theme()));
     let binding = if size != ShadcnSize::Md {
         binding.attr("size", size.key())
     } else {
@@ -20,7 +20,7 @@ pub fn progress_style(mode: &ShadcnModeTokens, size: ShadcnSize) -> xgpui_luma::
 mod tests {
 
     use std::collections::BTreeMap;
-    use xgpui_luma::theme::ThemeMode;
+    use gpui_luma::theme::ThemeMode;
 
     use crate::catalog::CssTokenMap;
     use crate::mode::ShadcnModeTokens;
@@ -35,9 +35,9 @@ mod tests {
     }
 
     fn progress_look(mode: &crate::mode::ShadcnModeTokens, enabled: bool, size: crate::ShadcnSize) -> Probe {
-        use xgpui_luma::style::PartRead;
-        use xgpui_luma::style::lss::PartId;
-        let resolved = xgpui_luma::controls::progress::resolve_progress(&progress_style(mode, size), enabled);
+        use gpui_luma::style::PartRead;
+        use gpui_luma::style::lss::PartId;
+        let resolved = gpui_luma::controls::progress::resolve_progress(&progress_style(mode, size), enabled);
         Probe {
             track_color: resolved.part(PartId::new("track")).color("background"),
             progress_color: resolved.part(PartId::new("fill")).color("background"),

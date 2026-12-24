@@ -1,29 +1,29 @@
 //! Tooltip presentation bound to the control's mutable Shadcn look.
 use std::sync::Arc;
-use xgpui_luma::controls::tooltip::{StyledTooltipTheme, TooltipTheme};
+use gpui_luma::controls::tooltip::{StyledTooltipTheme, TooltipTheme};
 use crate::ShadcnLook;
 /// Tooltip presentation drawn from `.lss` (`style/tooltip.lss`), resolved on each presentation, including
 /// mode changes.
 pub fn tooltip_theme(look: &ShadcnLook) -> Arc<dyn TooltipTheme> {
     let look = look.clone();
-    Arc::new(StyledTooltipTheme::new(xgpui_luma::style::StyleBinding::new(
+    Arc::new(StyledTooltipTheme::new(gpui_luma::style::StyleBinding::new(
         "tooltip",
-        xgpui_luma::style::ThemeSource::Live(Arc::new(move || look.style_theme())),
+        gpui_luma::style::ThemeSource::Live(Arc::new(move || look.style_theme())),
     )))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xgpui_luma::style::PartRead;
+    use gpui_luma::style::PartRead;
     use crate::ShadcnToken;
-    use xgpui_luma::theme::ThemeMode;
+    use gpui_luma::theme::ThemeMode;
     #[test]
     fn tooltip_tracks_bound_look_mode() {
         let look = ShadcnLook::from_css_str(crate::FALLBACK_CSS).expect("bundled CSS");
         let theme = tooltip_theme(&look);
-        let root = |theme: &Arc<dyn xgpui_luma::controls::tooltip::TooltipTheme>| {
-            xgpui_luma::controls::tooltip::resolve_tooltip(&theme.style())
+        let root = |theme: &Arc<dyn gpui_luma::controls::tooltip::TooltipTheme>| {
+            gpui_luma::controls::tooltip::resolve_tooltip(&theme.style())
         };
         let light = root(&theme);
         look.set_mode(ThemeMode::Dark);
@@ -40,11 +40,11 @@ mod coverage_tests {
     use super::*;
     use crate::ShadcnToken;
     use gpui::{AnyView, Context, IntoElement, Render, TestAppContext, Window};
-    use xgpui_luma::{
+    use gpui_luma::{
         controls::tooltip::{Tooltip, bubble},
         infra::attachments::TooltipEntityExt,
     };
-    use xgpui_luma::theme::ThemeMode;
+    use gpui_luma::theme::ThemeMode;
     use std::{
         sync::{Arc, Mutex},
         time::Duration,
@@ -118,11 +118,11 @@ mod coverage_tests {
     coverage!(selector_help_tracks_look, crate::Selector::new("selector"));
     coverage!(
         search_selector_help_tracks_look,
-        crate::SearchSelector::new("search", [xgpui_luma::controls::search_selector::SelectionItem::new("one", "One")])
+        crate::SearchSelector::new("search", [gpui_luma::controls::search_selector::SelectionItem::new("one", "One")])
     );
     coverage!(
         combobox_help_tracks_look,
-        crate::ComboBox::new("combo", [xgpui_luma::controls::combobox::SelectionItem::new("one", "One")])
+        crate::ComboBox::new("combo", [gpui_luma::controls::combobox::SelectionItem::new("one", "One")])
     );
 
     macro_rules! popup_behavior {
@@ -131,7 +131,7 @@ mod coverage_tests {
             fn $name() {
                 use $event as ControlEvent;
                 let mut app = TestAppContext::single();
-                app.update(xgpui_luma::key_handling::bind_default_control_keys);
+                app.update(gpui_luma::key_handling::bind_default_control_keys);
                 let look = ShadcnLook::from_css_str(crate::FALLBACK_CSS).expect("bundled CSS");
                 let tips = Arc::new(Mutex::new(Vec::new()));
                 let openings = Arc::new(Mutex::new(Vec::new()));
@@ -163,7 +163,7 @@ mod coverage_tests {
                 cx.run_until_parked();
                 assert_eq!(
                     tips.lock().unwrap().as_slice(),
-                    &[xgpui_luma::controls::tooltip::TooltipEvent::OpenChanged { open: true }]
+                    &[gpui_luma::controls::tooltip::TooltipEvent::OpenChanged { open: true }]
                 );
                 cx.simulate_click(position, Default::default());
                 cx.run_until_parked();
@@ -175,7 +175,7 @@ mod coverage_tests {
                 assert_eq!(openings.lock().unwrap().last(), Some(&true));
                 assert_eq!(
                     tips.lock().unwrap().last(),
-                    Some(&xgpui_luma::controls::tooltip::TooltipEvent::OpenChanged { open: false })
+                    Some(&gpui_luma::controls::tooltip::TooltipEvent::OpenChanged { open: false })
                 );
                 let count = tips.lock().unwrap().len();
                 cx.simulate_event(gpui::MouseMoveEvent {
@@ -197,26 +197,26 @@ mod coverage_tests {
     }
     popup_behavior!(
         popup_help_preserves_activation,
-        crate::PopupMenu::new("popup").items([xgpui_luma::infra::menu_item::MenuItem::new("one").label("One")]),
-        xgpui_luma::controls::popup_menu::PopupMenuEvent,
+        crate::PopupMenu::new("popup").items([gpui_luma::infra::menu_item::MenuItem::new("one").label("One")]),
+        gpui_luma::controls::popup_menu::PopupMenuEvent,
         ControlEvent::Select { .. }
     );
     popup_behavior!(
         selector_help_preserves_selection,
-        crate::Selector::new("selector").items([xgpui_luma::controls::selector::SelectorItem::new("one").label("One")]),
-        xgpui_luma::controls::selector::SelectorEvent,
+        crate::Selector::new("selector").items([gpui_luma::controls::selector::SelectorItem::new("one").label("One")]),
+        gpui_luma::controls::selector::SelectorEvent,
         ControlEvent::SelectionChanged { .. }
     );
     popup_behavior!(
         search_help_preserves_selection,
-        crate::SearchSelector::new("search", [xgpui_luma::controls::search_selector::SelectionItem::new("one", "One")]),
-        xgpui_luma::controls::search_selector::SearchSelectorEvent,
+        crate::SearchSelector::new("search", [gpui_luma::controls::search_selector::SelectionItem::new("one", "One")]),
+        gpui_luma::controls::search_selector::SearchSelectorEvent,
         ControlEvent::Select { .. } | ControlEvent::Complete { .. }
     );
     popup_behavior!(
         combo_help_preserves_selection,
-        crate::ComboBox::new("combo", [xgpui_luma::controls::combobox::SelectionItem::new("one", "One")]),
-        xgpui_luma::controls::combobox::ComboBoxEvent,
+        crate::ComboBox::new("combo", [gpui_luma::controls::combobox::SelectionItem::new("one", "One")]),
+        gpui_luma::controls::combobox::ComboBoxEvent,
         ControlEvent::Select { .. } | ControlEvent::Complete { .. }
     );
 

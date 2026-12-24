@@ -1,4 +1,4 @@
-use xgpui_luma::theme::{LumaTextRole, LumaTextStyle};
+use gpui_luma::theme::{LumaTextRole, LumaTextStyle};
 
 /// Semantic shadcn color tokens mapped from CSS custom properties.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,10 +1,10 @@
-//! Look-owned text-field builder. Spawn synthesizes the SDK [`xgpui_luma::controls::textfield::TextField`].
+//! Look-owned text-field builder. Spawn synthesizes the SDK [`gpui_luma::controls::textfield::TextField`].
 
-use xgpui_luma::infra::attachments::TooltipEntityExt;
+use gpui_luma::infra::attachments::TooltipEntityExt;
 
 use gpui::{App, Context, Div, SharedString, Stateful};
-use xgpui_luma::controls::button::ControlIcon;
-use xgpui_luma::controls::textfield::{TextFieldBuilder, TextFieldRenderModel, Validator};
+use gpui_luma::controls::button::ControlIcon;
+use gpui_luma::controls::textfield::{TextFieldBuilder, TextFieldRenderModel, Validator};
 
 use crate::look::{Look, resolve_look};
 use crate::textfield::{TextFieldSize, TextFieldVariant, textfield_template};
@@ -13,14 +13,14 @@ type TextFieldModifier = Box<dyn Fn(Stateful<Div>, &TextFieldRenderModel<'_>) ->
 
 /// Builder in the guise of a text field: Radix axes plus SDK options, until `.spawn(cx)`.
 pub struct TextField {
-    callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::textfield::TextFieldEvent>,
+    callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::textfield::TextFieldEvent>,
 
     id: SharedString,
     look: Option<Look>,
     variant: TextFieldVariant,
     size: TextFieldSize,
-    placeholder: xgpui_luma::prelude::UiText,
-    aria_label: Option<xgpui_luma::prelude::UiText>,
+    placeholder: gpui_luma::prelude::UiText,
+    aria_label: Option<gpui_luma::prelude::UiText>,
     direction: gpui::TextDirection,
     value: SharedString,
     prefix_icon: Option<ControlIcon>,
@@ -33,7 +33,7 @@ pub struct TextField {
     propagate_home_end_to_parent: bool,
     max_clipboard_paste_bytes: Option<usize>,
     validator: Option<Validator>,
-    overrides: xgpui_luma::style::lss::Overrides,
+    overrides: gpui_luma::style::lss::Overrides,
     modifiers: Vec<TextFieldModifier>,
 }
 
@@ -43,7 +43,7 @@ impl TextField {
     pub fn on_event<M: 'static>(
         mut self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &xgpui_luma::controls::textfield::TextFieldEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui_luma::controls::textfield::TextFieldEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.callbacks = self.callbacks.on_event(cx, callback);
         self
@@ -56,7 +56,7 @@ impl TextField {
         callback: impl Fn(&mut M, &String, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::textfield::TextFieldEvent::ValueChanged { value } = event {
+            if let gpui_luma::controls::textfield::TextFieldEvent::ValueChanged { value } = event {
                 callback(owner, value, cx);
             }
         })
@@ -69,7 +69,7 @@ impl TextField {
         callback: impl Fn(&mut M, &String, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::textfield::TextFieldEvent::Submit { value } = event {
+            if let gpui_luma::controls::textfield::TextFieldEvent::Submit { value } = event {
                 callback(owner, value, cx);
             }
         })
@@ -82,7 +82,7 @@ impl TextField {
         callback: impl Fn(&mut M, &String, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::textfield::TextFieldEvent::Commit { value } = event {
+            if let gpui_luma::controls::textfield::TextFieldEvent::Commit { value } = event {
                 callback(owner, value, cx);
             }
         })
@@ -95,7 +95,7 @@ impl TextField {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::textfield::TextFieldEvent::HoverChanged { hovered } = event {
+            if let gpui_luma::controls::textfield::TextFieldEvent::HoverChanged { hovered } = event {
                 callback(owner, *hovered, cx);
             }
         })
@@ -108,7 +108,7 @@ impl TextField {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::textfield::TextFieldEvent::FocusChanged { focused } = event {
+            if let gpui_luma::controls::textfield::TextFieldEvent::FocusChanged { focused } = event {
                 callback(owner, *focused, cx);
             }
         })
@@ -122,7 +122,7 @@ impl TextField {
             look: None,
             variant: TextFieldVariant::default(),
             size: TextFieldSize::default(),
-            placeholder: xgpui_luma::prelude::UiText::from(""),
+            placeholder: gpui_luma::prelude::UiText::from(""),
             aria_label: None,
             direction: gpui::TextDirection::Auto,
             value: SharedString::default(),
@@ -134,9 +134,9 @@ impl TextField {
             clean_on_escape: false,
             select_all_on_tab_focus: false,
             propagate_home_end_to_parent: false,
-            max_clipboard_paste_bytes: Some(xgpui_luma::controls::text::DEFAULT_MAX_CLIPBOARD_PASTE_BYTES),
+            max_clipboard_paste_bytes: Some(gpui_luma::controls::text::DEFAULT_MAX_CLIPBOARD_PASTE_BYTES),
             validator: None,
-            overrides: xgpui_luma::style::lss::Overrides::new(),
+            overrides: gpui_luma::style::lss::Overrides::new(),
             modifiers: Vec::new(),
         }
     }
@@ -169,13 +169,13 @@ impl TextField {
         self
     }
 
-    pub fn placeholder(mut self, placeholder: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+    pub fn placeholder(mut self, placeholder: impl Into<gpui_luma::prelude::UiText>) -> Self {
         self.placeholder = placeholder.into();
         self
     }
 
     /// Accessible name, independent of the hint and the editable value.
-    pub fn aria_label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+    pub fn aria_label(mut self, label: impl Into<gpui_luma::prelude::UiText>) -> Self {
         self.aria_label = Some(label.into());
         self
     }
@@ -243,7 +243,7 @@ impl TextField {
     }
 
     /// Style overrides for this control (#433): values set over its style, such as `padding_x` or `font_size`.
-    pub fn overrides(mut self, overrides: xgpui_luma::style::lss::Overrides) -> Self {
+    pub fn overrides(mut self, overrides: gpui_luma::style::lss::Overrides) -> Self {
         self.overrides = overrides;
         self
     }
@@ -256,7 +256,7 @@ impl TextField {
         self
     }
 
-    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> xgpui_luma::controls::textfield::TextField {
+    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> gpui_luma::controls::textfield::TextField {
         let callbacks = std::mem::take(&mut self.callbacks);
         let control = {
             let look = self.resolve_look(cx);
@@ -274,7 +274,7 @@ impl TextField {
     fn into_sdk_builder(self, look: Look) -> TextFieldBuilder {
         let look = look.with_size(self.size.control_size());
         let template = textfield_template(&look, self.variant);
-        let mut builder = xgpui_luma::controls::textfield::new(self.id)
+        let mut builder = gpui_luma::controls::textfield::new(self.id)
             .template(template)
             .placeholder(self.placeholder)
             .direction(self.direction)

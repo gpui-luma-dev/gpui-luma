@@ -3,21 +3,21 @@ use std::sync::Arc;
 
 use gpui::{Context, IntoElement, ParentElement, Styled, div, px};
 use lucide_svg_static::Icon;
-use xgpui_luma::controls::accordion::{AccordionContent, AccordionItem, AccordionTrigger};
-use xgpui_luma::controls::sidebar::{
+use gpui_luma::controls::accordion::{AccordionContent, AccordionItem, AccordionTrigger};
+use gpui_luma::controls::sidebar::{
     SidebarBuilder, SidebarContentBuilder, SidebarGroupBuilder, SidebarMenuBuilder, SidebarMenuItemBuilder,
     SidebarPresentation,
 };
-use xgpui_luma::controls::tooltip::Tooltip;
-use xgpui_luma::infra::attachments::TooltipEntityExt;
-use xgpui_luma_l10n::L10nExt;
+use gpui_luma::controls::tooltip::Tooltip;
+use gpui_luma::infra::attachments::TooltipEntityExt;
+use gpui_luma_l10n::L10nExt;
 
 use super::{row, sample};
 use crate::color_stop_list::{ColorStopListBuilder, HeaderActions};
 use crate::custom_controls::kit::{CardSize, Gallery, Sample};
 use crate::language::{self, messages::*};
 use crate::theme::Look;
-use xgpui_luma::color::ColorValue;
+use gpui_luma::color::ColorValue;
 
 pub(crate) fn listbox(look: &Arc<Look>, _index: usize, cx: &mut Context<Gallery>) -> Sample {
     let srgb =
@@ -44,7 +44,7 @@ pub(crate) fn accordion(look: &Arc<Look>, _index: usize, cx: &mut Context<Galler
         )
         .expanded(open)
     };
-    let accordion = xgpui_luma::controls::accordion::new("look-accordion")
+    let accordion = gpui_luma::controls::accordion::new("look-accordion")
         .template(look.accordion_template())
         .multiple()
         .collapsible(true)
@@ -84,7 +84,7 @@ pub(crate) fn sidebar(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>)
     ] {
         menu = menu.item(item(id, label, icon));
     }
-    let sidebar = xgpui_luma::controls::sidebar::new("look-sidebar")
+    let sidebar = gpui_luma::controls::sidebar::new("look-sidebar")
         .selected_id("controls")
         .on_activate(cx, move |this: &mut Gallery, _, cx| this.activate_index(index, cx))
         .presentation(SidebarPresentation::Icons)

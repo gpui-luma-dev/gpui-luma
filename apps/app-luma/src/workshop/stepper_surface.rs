@@ -7,18 +7,18 @@ use std::{cell::Cell, rc::Rc, sync::Arc};
 use gpui::{
     AnyElement, AnyView, App, Context, Div, Entity, SharedString, Stateful, Subscription, Window, div, prelude::*, px,
 };
-use xgpui_luma::controls::button::Button;
-use xgpui_luma::prelude::Label;
-use xgpui_luma_l10n::{L10nExt, Message};
-use xgpui_luma::controls::progress::{ProgressDirection, ProgressOrientation};
-use xgpui_luma::controls::stepper::{
+use gpui_luma::controls::button::Button;
+use gpui_luma::prelude::Label;
+use gpui_luma_l10n::{L10nExt, Message};
+use gpui_luma::controls::progress::{ProgressDirection, ProgressOrientation};
+use gpui_luma::controls::stepper::{
     StepState, Stepper, StepperBuilder, StepperContentRenderer, StepperLabelPlacement, StepperRenderModel,
     StepperTemplate, StepperText, StyledStepperTheme, ThemedStepperTemplate,
 };
-use xgpui_luma::infra::icon::SelectionStatusIcons;
-use xgpui_luma::style::lss::{Theme, InlinePosition};
-use xgpui_luma::style::{StyleBinding, ThemeSource};
-use xgpui_luma::theme::ThemeTokens;
+use gpui_luma::infra::icon::SelectionStatusIcons;
+use gpui_luma::style::lss::{Theme, InlinePosition};
+use gpui_luma::style::{StyleBinding, ThemeSource};
+use gpui_luma::theme::ThemeTokens;
 
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl};
 use super::surface_page::ControlSide;
@@ -202,9 +202,9 @@ impl StepperSurface {
         );
         label_position.selector.update(cx, |selector, cx| {
             let positions = POSITIONS.iter().enumerate().map(|(index, position)| {
-                xgpui_luma::controls::selector::SelectorItem::new(index.to_string()).label(*position)
+                gpui_luma::controls::selector::SelectorItem::new(index.to_string()).label(*position)
             });
-            let below = xgpui_luma::controls::selector::SelectorItem::new(POSITIONS.len().to_string());
+            let below = gpui_luma::controls::selector::SelectorItem::new(POSITIONS.len().to_string());
             selector.set_items(positions.chain([below.label(crate::language::messages::msg_wss_below())]), cx);
         });
         Box::new(Self { stepper, next, reset, orientation, content, first_position, label_position, vertical })

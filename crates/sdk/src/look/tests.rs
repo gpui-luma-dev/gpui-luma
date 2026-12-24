@@ -222,7 +222,7 @@ fn every_styled_sdk_control_is_accounted_for() {
         "callout",
         "segmented",
         "color_chrome",
-        // In `xgpui-luma-color`: give it `style_source()` through `set_active_color_style_source`.
+        // In `gpui-luma-color`: give it `style_source()` through `set_active_color_style_source`.
         "color_ring",
         "color_arc",
         "color_slider",

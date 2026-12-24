@@ -1,7 +1,7 @@
 //! Radix progress bar styling and SDK template adapter.
 use std::sync::Arc;
 use gpui::{BoxShadow, div, point, prelude::*, px};
-use xgpui_luma::controls::progress::{ProgressTemplate, ProgressTheme, StyledProgressTheme, ThemedLinearProgressTemplate};
+use gpui_luma::controls::progress::{ProgressTemplate, ProgressTheme, StyledProgressTheme, ThemedLinearProgressTemplate};
 use crate::RadixSize;
 use crate::{Look, Paint, Radius, ScaleFamily, Tone};
 
@@ -81,7 +81,7 @@ pub fn progress_theme(look: &Look) -> Arc<dyn ProgressTheme> {
 /// Radix progress drawn from `.lss` (`style/progress.lss`) at the look's size; follows the look's later edits.
 pub fn progress_theme_with(look: &Look, variant: ProgressVariant, paint: Paint) -> Arc<dyn ProgressTheme> {
     let size = look.size();
-    let binding = xgpui_luma::style::StyleBinding::new("progress", crate::textfield::live_source(look))
+    let binding = gpui_luma::style::StyleBinding::new("progress", crate::textfield::live_source(look))
         .state("high_contrast", paint.high_contrast);
     let binding = if variant == ProgressVariant::Soft {
         binding.variant("soft")
@@ -113,8 +113,8 @@ pub fn progress_template(
         let look = look.clone();
         Arc::new(template.with_modifier(move |root, model| {
             let height = {
-                use xgpui_luma::style::PartRead;
-                xgpui_luma::controls::progress::resolve_progress(&theme.style(), model.enabled)
+                use gpui_luma::style::PartRead;
+                gpui_luma::controls::progress::resolve_progress(&theme.style(), model.enabled)
                     .root()
                     .number("track_height")
             };
@@ -136,10 +136,10 @@ pub fn progress_template(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xgpui_luma::theme::ThemeMode;
-    use xgpui_luma::controls::progress::resolve_progress;
-    use xgpui_luma::style::PartRead;
-    use xgpui_luma::style::lss::PartId;
+    use gpui_luma::theme::ThemeMode;
+    use gpui_luma::controls::progress::resolve_progress;
+    use gpui_luma::style::PartRead;
+    use gpui_luma::style::lss::PartId;
     #[test]
     fn sizes_and_radii_match_radix_geometry() {
         for size in ProgressSize::ALL {
@@ -193,7 +193,7 @@ mod tests {
 mod render_tests {
     use super::*;
     use gpui::{Context, Render, TestAppContext, Window};
-    use xgpui_luma::controls::progress::{ProgressDirection, ProgressRenderModel};
+    use gpui_luma::controls::progress::{ProgressDirection, ProgressRenderModel};
 
     struct Harness {
         template: Arc<dyn ProgressTemplate>,
@@ -241,11 +241,11 @@ mod render_tests {
                             });
                             cx.run_until_parked();
                             cx.update(|window, _| {
-                                use xgpui_luma::style::PartRead;
+                                use gpui_luma::style::PartRead;
                                 let theme = progress_theme_with(&look.with_size(size), variant, Paint::accent());
-                                let resolved = xgpui_luma::controls::progress::resolve_progress(&theme.style(), true);
+                                let resolved = gpui_luma::controls::progress::resolve_progress(&theme.style(), true);
                                 let part =
-                                    |name| resolved.part(xgpui_luma::style::lss::PartId::new(name)).color("background");
+                                    |name| resolved.part(gpui_luma::style::lss::PartId::new(name)).color("background");
                                 let (track_color, progress_color) = (part("track"), part("fill"));
                                 let quads = window.painted_quads();
                                 let track =

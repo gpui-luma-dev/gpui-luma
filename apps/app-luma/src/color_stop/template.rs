@@ -8,8 +8,8 @@
 use std::sync::{Arc, OnceLock};
 
 use gpui::{AnyElement, App, Bounds, IntoElement, Pixels, SharedString, Window, div, prelude::*, px};
-use xgpui_luma::color::ColorValue;
-use xgpui_luma::infra::ElementExt;
+use gpui_luma::color::ColorValue;
+use gpui_luma::infra::ElementExt;
 
 use crate::theme::{ColorVizLookExt, Look, TextSize, TypographyExt};
 
@@ -174,7 +174,7 @@ pub(crate) fn gamut_badge(model: &ColorStopRenderModel<'_>) -> Option<impl IntoE
         div()
             .flex_shrink_0()
             .debug_selector(move || selector.to_string())
-            .child(xgpui_luma::controls::badge::Badge::new(text))
+            .child(gpui_luma::controls::badge::Badge::new(text))
     })
 }
 

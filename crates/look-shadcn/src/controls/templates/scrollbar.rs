@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use xgpui_luma::controls::scrollbar::{ScrollbarTemplate, ScrollbarTheme, StyledScrollbarTheme, ThemedScrollbarTemplate};
-use xgpui_luma::theme::MetricTokens;
+use gpui_luma::controls::scrollbar::{ScrollbarTemplate, ScrollbarTheme, StyledScrollbarTheme, ThemedScrollbarTemplate};
+use gpui_luma::theme::MetricTokens;
 
 use crate::look::ShadcnLook;
 
@@ -17,7 +17,7 @@ struct ShadcnScrollbarTheme {
 }
 
 impl ScrollbarTheme for ShadcnScrollbarTheme {
-    fn style(&self) -> xgpui_luma::style::StyleBinding {
+    fn style(&self) -> gpui_luma::style::StyleBinding {
         self.styled.style()
     }
 

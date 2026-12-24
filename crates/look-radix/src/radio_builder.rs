@@ -1,10 +1,10 @@
-//! Look-owned radio builder. Spawn synthesizes the SDK [`xgpui_luma::controls::radio_button::RadioButton`].
+//! Look-owned radio builder. Spawn synthesizes the SDK [`gpui_luma::controls::radio_button::RadioButton`].
 
-use xgpui_luma::infra::attachments::TooltipEntityExt;
+use gpui_luma::infra::attachments::TooltipEntityExt;
 use gpui::{App, Context, SharedString};
-use xgpui_luma::controls::button::{ButtonContentContext, ControlPresenter, HasPresenter};
-use xgpui_luma::controls::button_family::ButtonFamilyRole;
-use xgpui_luma::controls::radio_button::{RadioButtonBuilder, RadioButtonData};
+use gpui_luma::controls::button::{ButtonContentContext, ControlPresenter, HasPresenter};
+use gpui_luma::controls::button_family::ButtonFamilyRole;
+use gpui_luma::controls::radio_button::{RadioButtonBuilder, RadioButtonData};
 
 use crate::button::Paint;
 use crate::look::{Look, resolve_look};
@@ -13,8 +13,8 @@ use crate::tone::Tone;
 
 /// Builder in the guise of a radio: Radix axes plus SDK options, until `.spawn(cx)`.
 pub struct Radio {
-    transition: Option<xgpui_luma::motion::Transition>,
-    callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::radio_button::RadioButtonEvent>,
+    transition: Option<gpui_luma::motion::Transition>,
+    callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::radio_button::RadioButtonEvent>,
 
     id: SharedString,
     look: Option<Look>,
@@ -22,7 +22,7 @@ pub struct Radio {
     paint: Paint,
     size: RadioSize,
     selected: bool,
-    aria_label: Option<xgpui_luma::prelude::UiText>,
+    aria_label: Option<gpui_luma::prelude::UiText>,
     enabled: bool,
     tab_stop: bool,
     compact: bool,
@@ -38,7 +38,7 @@ impl Radio {
     pub fn on_event<M: 'static>(
         mut self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &xgpui_luma::controls::radio_button::RadioButtonEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui_luma::controls::radio_button::RadioButtonEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.callbacks = self.callbacks.on_event(cx, callback);
         self
@@ -51,7 +51,7 @@ impl Radio {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::radio_button::RadioButtonEvent::ValueChanged { selected } = event {
+            if let gpui_luma::controls::radio_button::RadioButtonEvent::ValueChanged { selected } = event {
                 callback(owner, *selected, cx);
             }
         })
@@ -64,7 +64,7 @@ impl Radio {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::radio_button::RadioButtonEvent::FocusChanged { focused } = event {
+            if let gpui_luma::controls::radio_button::RadioButtonEvent::FocusChanged { focused } = event {
                 callback(owner, *focused, cx);
             }
         })
@@ -77,7 +77,7 @@ impl Radio {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::radio_button::RadioButtonEvent::HoverChanged { hovered } = event {
+            if let gpui_luma::controls::radio_button::RadioButtonEvent::HoverChanged { hovered } = event {
                 callback(owner, *hovered, cx);
             }
         })
@@ -90,7 +90,7 @@ impl Radio {
         callback: impl Fn(&mut M, bool, &Option<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::radio_button::RadioButtonEvent::PressedChanged { pressed, key } = event {
+            if let gpui_luma::controls::radio_button::RadioButtonEvent::PressedChanged { pressed, key } = event {
                 callback(owner, *pressed, key, cx);
             }
         })
@@ -119,7 +119,7 @@ impl Radio {
     }
 
     /// Animate selection changes with `transition` instead of the look's `.lss` `transition`.
-    pub fn transition(mut self, transition: xgpui_luma::motion::Transition) -> Self {
+    pub fn transition(mut self, transition: gpui_luma::motion::Transition) -> Self {
         self.transition = Some(transition);
         self
     }
@@ -179,7 +179,7 @@ impl Radio {
     }
 
     /// Name the choice independently of its visible content.
-    pub fn aria_label(mut self, name: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+    pub fn aria_label(mut self, name: impl Into<gpui_luma::prelude::UiText>) -> Self {
         self.aria_label = Some(name.into());
         self
     }
@@ -214,7 +214,7 @@ impl Radio {
         self
     }
 
-    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> xgpui_luma::controls::radio_button::RadioButton {
+    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> gpui_luma::controls::radio_button::RadioButton {
         let callbacks = std::mem::take(&mut self.callbacks);
         let control = {
             let look = self.resolve_look(cx);
@@ -232,7 +232,7 @@ impl Radio {
     fn into_sdk_builder(self, look: Look) -> RadioButtonBuilder {
         let look = look.with_size(self.size.control_size());
         let template = radio_template_for(&look, self.variant, self.paint, self.size);
-        let mut builder = xgpui_luma::controls::radio_button::new(self.id)
+        let mut builder = gpui_luma::controls::radio_button::new(self.id)
             .template(template)
             .with_data(self.selected)
             .enabled(self.enabled)
@@ -269,7 +269,7 @@ impl HasPresenter<ButtonContentContext<RadioButtonData>> for Radio {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xgpui_luma::controls::button::HasPresenter;
+    use gpui_luma::controls::button::HasPresenter;
     use crate::RadixSize;
 
     #[test]

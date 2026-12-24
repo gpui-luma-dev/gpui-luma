@@ -5,17 +5,17 @@ use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
 use lucide_svg_static::Icon as LucideIcon;
-use xgpui_luma::controls::avatar::{Avatar, StyledAvatar};
-use xgpui_luma::controls::callout::{Callout, StyledCallout};
-use xgpui_luma::controls::badge::Badge;
-use xgpui_luma::controls::card::{self, Card, StyledCard};
-use xgpui_luma::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
-use xgpui_luma_l10n::L10nExt;
-use xgpui_luma::controls::button::{Button, StyledButtonTemplate};
-use xgpui_luma::controls::tooltip::{StyledTooltipTheme, Tooltip, TooltipRenderModel, bubble, resolve_tooltip};
-use xgpui_luma::prelude::TooltipEntityExt;
-use xgpui_luma::style::lss::Theme;
-use xgpui_luma::style::{StyleBinding, ThemeSource};
+use gpui_luma::controls::avatar::{Avatar, StyledAvatar};
+use gpui_luma::controls::callout::{Callout, StyledCallout};
+use gpui_luma::controls::badge::Badge;
+use gpui_luma::controls::card::{self, Card, StyledCard};
+use gpui_luma::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
+use gpui_luma_l10n::L10nExt;
+use gpui_luma::controls::button::{Button, StyledButtonTemplate};
+use gpui_luma::controls::tooltip::{StyledTooltipTheme, Tooltip, TooltipRenderModel, bubble, resolve_tooltip};
+use gpui_luma::prelude::TooltipEntityExt;
+use gpui_luma::style::lss::Theme;
+use gpui_luma::style::{StyleBinding, ThemeSource};
 
 use super::choice_labels::{POSITIONS, localized_choice, messages::*, position_picker};
 use crate::language;
@@ -581,7 +581,7 @@ mod tests {
         let (page, cx) = open_surface(&mut app, "avatar");
         let row = cx.debug_bounds("workshop-sdk-avatar").expect("the avatars are drawn");
         let diameter = {
-            use xgpui_luma::style::PartRead;
+            use gpui_luma::style::PartRead;
             StyledAvatar::sdk().resolve().root().number("height")
         };
         assert_eq!(row.size.height, px(diameter), "a row of SDK avatars, one diameter tall");

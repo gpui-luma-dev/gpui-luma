@@ -7,24 +7,24 @@
 use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, Context, Entity, Render, SharedString, Subscription, Window, div, prelude::*, px};
-use xgpui_luma::controls::text::StyledTextFieldTheme;
-use xgpui_luma::controls::textfield::{
+use gpui_luma::controls::text::StyledTextFieldTheme;
+use gpui_luma::controls::textfield::{
     self, TextField, TextFieldEvent, TextFieldRenderModel, TextFieldState, TextFieldTemplate,
     TextFieldTemplateHandlers, TextFieldTheme, ThemedTextFieldTemplate,
 };
-use xgpui_luma::style::lss::Theme;
-use xgpui_luma::style::ThemeSource;
+use gpui_luma::style::lss::Theme;
+use gpui_luma::style::ThemeSource;
 
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
-use xgpui_luma::controls::parley_text::{
+use gpui_luma::controls::parley_text::{
     AreaChrome, AreaHandlers, FieldChrome, FieldHandlers, ParleyFieldTemplate, ParleyTextField, ParleyTextFieldEvent,
     ThemedParleyFieldTemplate, static_content,
 };
 use crate::theme::Look;
 
 use super::choice_labels::{messages::*};
-use xgpui_luma_l10n::L10nExt;
+use gpui_luma_l10n::L10nExt;
 use lucide_svg_static::Icon;
 
 /// The `.lss` states the text-field themes read.
@@ -46,7 +46,7 @@ struct CompareFields {
 
 impl Render for CompareFields {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let caption = |text: fn() -> xgpui_luma_l10n::Message<'static>| {
+        let caption = |text: fn() -> gpui_luma_l10n::Message<'static>| {
             div().text_size(px(11.)).text_color(gpui::rgb(0x6b6b6b)).child(crate::language::label(text))
         };
         div()
@@ -88,7 +88,7 @@ impl TextFieldSurface {
             .placeholder(msg_textfield_prompt())
             .validator(no_digits())
             .spawn(cx);
-        let parley = xgpui_luma::controls::parley_text::ParleyTextFieldBuilder::new("workshop-parley-textfield")
+        let parley = gpui_luma::controls::parley_text::ParleyTextFieldBuilder::new("workshop-parley-textfield")
             .full_width(true)
             .prefix_icon(Icon::MessageSquare)
             .aria_label(msg_textfield_reply())
@@ -141,7 +141,7 @@ pub(super) struct PinnedTextFieldTemplate {
 }
 
 impl TextFieldTemplate for PinnedTextFieldTemplate {
-    fn style(&self) -> xgpui_luma::style::StyleBinding {
+    fn style(&self) -> gpui_luma::style::StyleBinding {
         self.base.style()
     }
 
@@ -149,8 +149,8 @@ impl TextFieldTemplate for PinnedTextFieldTemplate {
         &self,
         state: TextFieldState,
         enabled: bool,
-        overrides: &xgpui_luma::style::lss::Overrides,
-    ) -> std::sync::Arc<xgpui_luma::style::lss::Resolved> {
+        overrides: &gpui_luma::style::lss::Overrides,
+    ) -> std::sync::Arc<gpui_luma::style::lss::Resolved> {
         match &self.pinned {
             Some(states) => self.base.resolve_style(pinned_state(state, states), !states.has("disabled"), overrides),
             None => self.base.resolve_style(state, enabled, overrides),
@@ -193,7 +193,7 @@ pub(super) struct PinnedParleyTemplate {
 }
 
 impl ParleyFieldTemplate for PinnedParleyTemplate {
-    fn style(&self) -> xgpui_luma::style::StyleBinding {
+    fn style(&self) -> gpui_luma::style::StyleBinding {
         self.base.style()
     }
 
@@ -218,7 +218,7 @@ impl ParleyFieldTemplate for PinnedParleyTemplate {
             enabled,
             full_width: chrome.full_width,
             state,
-            style: self.base.resolve_style(state, enabled, &xgpui_luma::style::lss::Overrides::new()),
+            style: self.base.resolve_style(state, enabled, &gpui_luma::style::lss::Overrides::new()),
         };
         self.base.render(&pinned, content, handlers, window, cx)
     }
@@ -245,7 +245,7 @@ impl ParleyFieldTemplate for PinnedParleyTemplate {
             full_width: chrome.full_width,
             rows: chrome.rows,
             state,
-            style: self.base.resolve_style(state, enabled, &xgpui_luma::style::lss::Overrides::new()),
+            style: self.base.resolve_style(state, enabled, &gpui_luma::style::lss::Overrides::new()),
         };
         self.base.render_area(&pinned, content, scrollbar, handlers, window, cx)
     }
@@ -337,12 +337,12 @@ impl SurfaceControl for TextFieldSurface {
         let enabled = !states.has("disabled");
         let state = pinned_state(
             TextFieldState {
-                reading_direction: xgpui_luma::infra::label::ReadingDirection::of(cx),
+                reading_direction: gpui_luma::infra::label::ReadingDirection::of(cx),
                 ..Default::default()
             },
             states,
         );
-        let style = template.resolve_style(state, enabled, &xgpui_luma::style::lss::Overrides::new());
+        let style = template.resolve_style(state, enabled, &gpui_luma::style::lss::Overrides::new());
         // The placeholder sizes the field; the sample text is drawn over it.
         let value = cx.tr_message(msg_textfield_sample());
         let placeholder = value.clone();
@@ -364,7 +364,7 @@ impl SurfaceControl for TextFieldSurface {
 
         // The same state drawn by the lab's template, with the sample as its text content.
         let parley_template = ThemedParleyFieldTemplate::new(text_theme(theme.clone()));
-        let parley_style = parley_template.resolve_style(state, enabled, &xgpui_luma::style::lss::Overrides::new());
+        let parley_style = parley_template.resolve_style(state, enabled, &gpui_luma::style::lss::Overrides::new());
         let parley_id = SharedString::from(format!("{id}-parley"));
         let chrome = FieldChrome {
             id: &parley_id,

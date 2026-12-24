@@ -5,9 +5,9 @@ use crate::color_slider::color_thumb::ColorThumb;
 use crate::style::{ActiveTheme as _, ElementExt as _, StyledExt as _};
 use gpui::{prelude::*, *};
 use std::sync::Arc;
-use xgpui_luma::style::PartRead;
-use xgpui_luma::style::lss::{PartId, Resolved};
-use xgpui_luma::theme::InteractionState;
+use gpui_luma::style::PartRead;
+use gpui_luma::style::lss::{PartId, Resolved};
+use gpui_luma::theme::InteractionState;
 
 #[derive(Clone)]
 struct ColorFieldDrag(EntityId);
@@ -318,7 +318,7 @@ impl ColorField {
                         return;
                     }
                     state.finish_keyboard_adjustment(cx);
-                    if state.pointer_focus == xgpui_luma::interaction::PointerFocusPolicy::Focus {
+                    if state.pointer_focus == gpui_luma::interaction::PointerFocusPolicy::Focus {
                         state.focus_handle(cx).focus(window, cx);
                     }
                     state.begin_interaction(cx);

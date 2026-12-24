@@ -1,15 +1,15 @@
 use gpui::Subscription;
-use xgpui_luma::controls::tabs::TabsEventExt;
-use xgpui_luma::infra::popup_dismiss::PopupDismiss;
-use xgpui_luma::controls::popover_button::PopoverButtonEventExt;
+use gpui_luma::controls::tabs::TabsEventExt;
+use gpui_luma::infra::popup_dismiss::PopupDismiss;
+use gpui_luma::controls::popover_button::PopoverButtonEventExt;
 use std::sync::Arc;
 
 use gpui::{AnyElement, App, Bounds, Context, Entity, Focusable, Pixels, Render, Window, div, prelude::*, px};
-use xgpui_luma::controls::popover_button::{PopoverButton, PopoverButtonEvent, PopoverPlacement};
-use xgpui_luma::controls::tabs::{Tabs, TabsContent, TabsEvent, TabsItem, TabsTemplate, TabsWidthMode};
-use xgpui_luma_look_shadcn::ShadcnSize;
-use xgpui_luma_look_shadcn as shadcn;
-use xgpui_luma_look_shadcn::ShadcnLook;
+use gpui_luma::controls::popover_button::{PopoverButton, PopoverButtonEvent, PopoverPlacement};
+use gpui_luma::controls::tabs::{Tabs, TabsContent, TabsEvent, TabsItem, TabsTemplate, TabsWidthMode};
+use gpui_luma_look_shadcn::ShadcnSize;
+use gpui_luma_look_shadcn as shadcn;
+use gpui_luma_look_shadcn::ShadcnLook;
 
 use super::cards::render_demo_board;
 use super::controls;
@@ -181,7 +181,7 @@ impl ContentPaneHost {
     }
 
     pub(super) fn render_catalog_picker(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let menu_look = xgpui_luma::controls::floating_menu::MenuStyle::resolve(
+        let menu_look = gpui_luma::controls::floating_menu::MenuStyle::resolve(
             &self.board.look.with_size(ShadcnSize::Sm).floating_menu_theme().style(),
         );
         let selected_entry_id = self.controls_panel.read(cx).selected_entry_id();
@@ -289,7 +289,7 @@ fn scrollable_body() -> gpui::Div {
 mod tests {
     use super::*;
     use std::time::Duration;
-    use xgpui_luma::motion::{Transition, Easing};
+    use gpui_luma::motion::{Transition, Easing};
 
     #[test]
     fn main_tabs_route_panels_through_the_inherited_content_role() {

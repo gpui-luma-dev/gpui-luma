@@ -1,15 +1,15 @@
 use std::sync::Arc;
-use xgpui_luma::prelude::HasPresenter;
+use gpui_luma::prelude::HasPresenter;
 
 use gpui::{Context, Entity, IntoElement, Render, Window, div, prelude::*, px};
-use xgpui_luma::{
+use gpui_luma::{
     controls::{
         button::Button,
         tooltip::{Tooltip, TooltipRenderModel, bubble},
     },
     infra::attachments::TooltipEntityExt,
 };
-use xgpui_luma_look_shadcn::{self as shadcn, ShadcnLook};
+use gpui_luma_look_shadcn::{self as shadcn, ShadcnLook};
 use crate::studio::style::shared::shell::section_shell_with_width;
 
 const SAMPLES: [(&str, &str, Option<&str>); 3] = [
@@ -60,7 +60,7 @@ impl TooltipPreview {
 impl Render for TooltipPreview {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let chrome = self.look.chrome();
-        let style = xgpui_luma::controls::tooltip::resolve_tooltip(&shadcn::tooltip_theme(&self.look).style());
+        let style = gpui_luma::controls::tooltip::resolve_tooltip(&shadcn::tooltip_theme(&self.look).style());
         let samples = SAMPLES.iter().zip(&self.buttons).map(|((title, text, hint), button)| {
             let model = TooltipRenderModel::from_resolved(&style, (*text).into(), hint.map(Into::into));
             div()

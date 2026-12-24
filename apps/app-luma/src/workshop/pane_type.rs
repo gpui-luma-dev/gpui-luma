@@ -4,7 +4,7 @@
 //! cells draw with the SDK theme and are not affected.
 
 use gpui::{FontWeight, Pixels, px};
-use xgpui_luma::theme::LumaTextStyle;
+use gpui_luma::theme::LumaTextStyle;
 
 use crate::screen::TextRole;
 use crate::theme::{ColorVizLookExt, Look, TextSize};

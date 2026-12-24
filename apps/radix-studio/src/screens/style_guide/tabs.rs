@@ -1,14 +1,14 @@
 //! Tabs examples using the same three preview pages as other controls.
 
-use xgpui_luma::controls::tabs::TabsEventExt;
+use gpui_luma::controls::tabs::TabsEventExt;
 use std::sync::Arc;
 
 use gpui::{AnyElement, App, Context, Entity, Hsla, IntoElement, SharedString, div, prelude::*, px};
-use xgpui_luma::controls::tabs::{Tabs, TabsEvent, TabsItem, TabsTheme, TabsBaseline, ThemedTabsTemplate, resolve_tab};
-use xgpui_luma::style::{PartRead, StyleBinding};
-use xgpui_luma::style::lss::{Overrides, PartId, Prop};
-use xgpui_luma::theme::InteractionState;
-use xgpui_luma_look_radix::{Accent, Gray, Look, ScaleFamily, TabsSize};
+use gpui_luma::controls::tabs::{Tabs, TabsEvent, TabsItem, TabsTheme, TabsBaseline, ThemedTabsTemplate, resolve_tab};
+use gpui_luma::style::{PartRead, StyleBinding};
+use gpui_luma::style::lss::{Overrides, PartId, Prop};
+use gpui_luma::theme::InteractionState;
+use gpui_luma_look_radix::{Accent, Gray, Look, ScaleFamily, TabsSize};
 
 use super::matrix_grid::{preview_tabbed, fixed_grid, equal_data_columns};
 
@@ -21,7 +21,7 @@ pub struct TabsExamples {
 }
 
 fn example<M: 'static>(id: String, look: &Look, size: TabsSize, enabled: bool, cx: &mut Context<M>) -> Entity<Tabs> {
-    xgpui_luma_look_radix::Tabs::new(id)
+    gpui_luma_look_radix::Tabs::new(id)
         .look(look)
         .line()
         .size(size)
@@ -39,7 +39,7 @@ fn example<M: 'static>(id: String, look: &Look, size: TabsSize, enabled: bool, c
 
 impl TabsExamples {
     pub fn spawn<M: 'static>(look: &Look, cx: &mut Context<M>) -> Self {
-        let navigation = xgpui_luma_look_radix::Tabs::new("guide-tabs-preview-navigation")
+        let navigation = gpui_luma_look_radix::Tabs::new("guide-tabs-preview-navigation")
             .look(look)
             .with_template_modifier(|root, _| root.w_full())
             .items([
@@ -140,7 +140,7 @@ impl TabsTheme for ContrastTabsTheme {
         if !active || resolve_tab(&base, active, state).root().painted("indicator").is_none() {
             return base;
         }
-        let accent = xgpui_luma::style::lss_color(self.look.resolve_step(ScaleFamily::Color, 12).hsla());
+        let accent = gpui_luma::style::lss_color(self.look.resolve_step(ScaleFamily::Color, 12).hsla());
         base.with_overrides(&Overrides::new().set(PartId::ROOT, Prop::new("indicator"), accent))
     }
 
@@ -160,7 +160,7 @@ impl TabsTheme for ContrastTabsTheme {
 }
 
 fn color_example<M: 'static>(id: String, look: &Look, contrast: bool, cx: &mut Context<M>) -> Entity<Tabs> {
-    let base = xgpui_luma_look_radix::tabs_theme(look);
+    let base = gpui_luma_look_radix::tabs_theme(look);
     let theme: Arc<dyn TabsTheme> = if contrast {
         Arc::new(ContrastTabsTheme { base, look: look.clone() })
     } else {
@@ -177,12 +177,12 @@ fn color_example<M: 'static>(id: String, look: &Look, contrast: bool, cx: &mut C
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xgpui_luma::theme::ThemeMode;
+    use gpui_luma::theme::ThemeMode;
 
     #[test]
     fn contrast_indicator_tracks_palette_and_mode_without_changing_labels() {
         let look = Look::built_in();
-        let base = xgpui_luma_look_radix::tabs_theme(&look);
+        let base = gpui_luma_look_radix::tabs_theme(&look);
         let contrast = ContrastTabsTheme { base: base.clone(), look: look.clone() };
         for accent in [Accent::Gold, Accent::Bronze] {
             look.set_palettes(accent, Gray::Auto);

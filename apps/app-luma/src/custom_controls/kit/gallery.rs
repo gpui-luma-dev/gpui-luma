@@ -13,7 +13,7 @@ use super::card::{Card, GRID_GAP};
 use super::sample::Sample;
 use crate::screen::{Hero, LabScreen};
 use crate::language::messages::*;
-use xgpui_luma_l10n::{L10nExt, Message};
+use gpui_luma_l10n::{L10nExt, Message};
 
 /// What a page says about itself, and the samples it lists.
 pub(crate) struct PageSpec {

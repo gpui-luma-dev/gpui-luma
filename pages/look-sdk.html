@@ -29,11 +29,11 @@
 </ul>
 <p>It is not a finished design system: it defines no button styles or size scale of its own. Looks are also not interchangeable, so choose your base when you write the app.</p></section>
 <section id="use"><h2>Use it</h2><div class="codebox"><div class="codebar"><span>SDK look · integration snippet</span><button class="copy" aria-label="Copy SDK look usage">Copy</button></div><pre><code class="language-rust">use gpui::{Context, Entity};
-use xgpui_luma::controls::button::Button;
-use xgpui_luma::controls::toggle::{self, Toggle};
-use xgpui_luma::infra::presenter::HasPresenter;
-use xgpui_luma::look::SdkLook;
-use xgpui_luma::theme::ThemeMode;
+use gpui_luma::controls::button::Button;
+use gpui_luma::controls::toggle::{self, Toggle};
+use gpui_luma::infra::presenter::HasPresenter;
+use gpui_luma::look::SdkLook;
+use gpui_luma::theme::ThemeMode;
 
 struct Example { look: SdkLook, saves: usize }
 
@@ -63,9 +63,9 @@ impl Example {
 }</code></pre></div><p class="small">Keep one <code>SdkLook</code> in your app state. Clones share the mode.</p>
 <p><strong>Call <code>look.install()</code> at startup</strong> so controls built without a template follow the look too. It applies to the whole process. Without it they keep the SDK&#39;s fixed light theme.</p></section>
 <section id="customize"><h2>Add your own styles</h2><p>Implement <code>SdkLookSource</code> to add <code>.lss</code> files over the SDK&#39;s. See <a href="style-language.html">Style language (.lss)</a>.</p><div class="codebox"><div class="codebar"><span>SDK look · app layer</span><button class="copy" aria-label="Copy SDK look app layer">Copy</button></div><pre><code class="language-rust">use std::sync::Arc;
-use xgpui_luma::look::{SdkLook, SdkLookSource};
-use xgpui_luma::style::lss::{Diagnostics, Source};
-use xgpui_luma::theme::ThemeMode;
+use gpui_luma::look::{SdkLook, SdkLookSource};
+use gpui_luma::style::lss::{Diagnostics, Source};
+use gpui_luma::theme::ThemeMode;
 
 struct AppStyles;
 
@@ -96,10 +96,10 @@ fn app_look() -&gt; Result&lt;SdkLook, Diagnostics&gt; {
 <div class="codebox"><div class="codebar"><span>A Look built on the SDK look</span><button class="copy" aria-label="Copy look skeleton">Copy</button></div><pre><code class="language-rust">use std::ops::Deref;
 use std::sync::Arc;
 use gpui::SharedString;
-use xgpui_luma::controls::button::ButtonBuilder;
-use xgpui_luma::look::{SdkLook, SdkLookSource};
-use xgpui_luma::style::lss::{Diagnostics, Source};
-use xgpui_luma::theme::ThemeMode;
+use gpui_luma::controls::button::ButtonBuilder;
+use gpui_luma::look::{SdkLook, SdkLookSource};
+use gpui_luma::style::lss::{Diagnostics, Source};
+use gpui_luma::theme::ThemeMode;
 
 /// Your look&#x27;s styles. Keep them in .lss files and load each with include_str!.
 const ACME: &amp;str = &quot;
@@ -145,10 +145,10 @@ impl Deref for AcmeLook {
         &amp;self.0
     }
 }</code></pre></div>
-<p>For a larger worked example, see how <a class="source-link" href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/apps/app-luma/src/theme/look.rs">app-luma builds its look</a>, with color scales, density profiles and user customization.</p></section>
+<p>For a larger worked example, see how <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/apps/app-luma/src/theme/look.rs">app-luma builds its look</a>, with color scales, density profiles and user customization.</p></section>
 <section id="controls"><h2>What it covers</h2><div class="event-table support-table"><table><caption>SdkLook methods by control</caption><thead><tr><th scope="col">Group</th><th scope="col">Controls</th></tr></thead><tbody><tr><th scope="row">Buttons and choices</th><td><code>button()</code>, <code>button_template()</code>, and templates for trigger button, toggle, switch, checkbox, radio button, radio group, control group, segmented and toolbar</td></tr><tr><th scope="row">Navigation and collections</th><td>Tabs, accordion, pager, stepper, sidebar, table, tree view, list box, selector, autocomplete</td></tr><tr><th scope="row">Menus and overlays</th><td>Floating menu, selection panel, popup menu, split button, context menu, tooltip, overlay window</td></tr><tr><th scope="row">Fields and ranges</th><td>Text field, text area, slider, linear and circular progress</td></tr><tr><th scope="row">Layout</th><td>Scrollbar, dock splitter, resizable panels, split view</td></tr><tr><th scope="row">Display</th><td><code>avatar()</code>, <code>badge()</code>, <code>callout()</code>, <code>card()</code>, <code>color_chrome()</code>; pass to the element&#39;s <code>styled(..)</code></td></tr><tr><th scope="row">Everything else</th><td><code>binding("control")</code> or <code>style_source()</code>, for example combobox, search selector, popover, slide panel, frame, drag preview and the color controls</td></tr></tbody></table></div>
 <p>The title bar takes only layout sizes, not colors. Unlike the Shadcn and Radix builders, SDK builders do not pick up a look automatically.</p>
-<p><a class="source-link" href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/sdk/src/look/mod.rs">Public API</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/sdk/src/look/controls.rs">Control methods</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/xgpui-luma/tree/main/apps/app-luma">Example app</a></p></section>
+<p><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/sdk/src/look/mod.rs">Public API</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/sdk/src/look/controls.rs">Control methods</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/tree/main/apps/app-luma">Example app</a></p></section>
 <footer data-site-footer></footer></main>
 <nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#intent">What it is for</a><a href="#use">Use it</a><a href="#customize">Add your own styles</a><a href="#build">Build your own Look</a><a href="#controls">What it covers</a></nav>
 </div>

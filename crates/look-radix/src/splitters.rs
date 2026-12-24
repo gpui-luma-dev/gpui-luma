@@ -1,7 +1,7 @@
 //! Radix resize chrome over the SDK splitter and split-view engines.
 use std::sync::Arc;
 use gpui::{SharedString, px};
-use xgpui_luma::controls::{dock_splitter::*, split_view::*};
+use gpui_luma::controls::{dock_splitter::*, split_view::*};
 use crate::Look;
 
 /// Live Radix splitter from `.lss` (`style/dock_splitter.lss`). Notify controls after Look edits.
@@ -36,8 +36,8 @@ pub fn split_view_template() -> Arc<dyn SplitViewTemplate> {
 ///
 /// ```no_run
 /// use gpui::{Context, div, px};
-/// use xgpui_luma::controls::dock_splitter::SplitterOrientation;
-/// use xgpui_luma_look_radix::{Look, dock_splitter_builder, split_view_builder};
+/// use gpui_luma::controls::dock_splitter::SplitterOrientation;
+/// use gpui_luma_look_radix::{Look, dock_splitter_builder, split_view_builder};
 /// fn panes<M: 'static>(look: &Look, cx: &mut Context<M>) {
 ///     dock_splitter_builder(look, "divider", SplitterOrientation::Vertical).spawn(cx);
 ///     split_view_builder(look, "panes").sidebar(|| div()).content(|| div())
@@ -45,7 +45,7 @@ pub fn split_view_template() -> Arc<dyn SplitViewTemplate> {
 /// }
 /// ```
 pub fn split_view_builder(look: &Look, id: impl Into<SharedString>) -> SplitViewBuilder {
-    let geometry = xgpui_luma::theme::stylesheet::SharedGeometry::from_theme(&look.style_theme());
+    let geometry = gpui_luma::theme::stylesheet::SharedGeometry::from_theme(&look.style_theme());
     SplitViewBuilder::new(id)
         .motion_defaults(look.motion_defaults().split_view)
         .sidebar_min_width(px(geometry.split_sidebar_min_width))
@@ -59,10 +59,10 @@ pub fn split_view_builder(look: &Look, id: impl Into<SharedString>) -> SplitView
 mod tests {
     use super::*;
     use crate::{Accent, Gray, SemanticRole};
-    use xgpui_luma::theme::ThemeMode;
-    use xgpui_luma::controls::dock_splitter::resolve_dock_splitter;
-    use xgpui_luma::controls::split_view::resolve_split_view;
-    use xgpui_luma::style::PartRead;
+    use gpui_luma::theme::ThemeMode;
+    use gpui_luma::controls::dock_splitter::resolve_dock_splitter;
+    use gpui_luma::controls::split_view::resolve_split_view;
+    use gpui_luma::style::PartRead;
     #[test]
     fn splitter_colors_follow_live_palettes_and_disabled_state() {
         let look = Look::built_in();
@@ -120,13 +120,13 @@ mod tests {
 
 #[cfg(test)]
 mod lss_tests {
-    use xgpui_luma::controls::scrollbar::{ScrollbarOrientation, ScrollbarStyle, resolve_scrollbar, scrollbar_length};
-    use xgpui_luma::controls::dock_splitter::resolve_dock_splitter;
-    use xgpui_luma::controls::resizable_panels::resolve_resizable_panels;
-    use xgpui_luma::controls::split_view::resolve_split_view;
-    use xgpui_luma::theme::stylesheet::{DockSplitterGeometry, SplitViewGeometry};
-    use xgpui_luma::style::PartRead;
-    use xgpui_luma::theme::{InteractionState, ThemeMode};
+    use gpui_luma::controls::scrollbar::{ScrollbarOrientation, ScrollbarStyle, resolve_scrollbar, scrollbar_length};
+    use gpui_luma::controls::dock_splitter::resolve_dock_splitter;
+    use gpui_luma::controls::resizable_panels::resolve_resizable_panels;
+    use gpui_luma::controls::split_view::resolve_split_view;
+    use gpui_luma::theme::stylesheet::{DockSplitterGeometry, SplitViewGeometry};
+    use gpui_luma::style::PartRead;
+    use gpui_luma::theme::{InteractionState, ThemeMode};
 
     use crate::control_group::assert_close;
     use crate::{Look, RadixSize, ScaleFamily, SemanticRole};

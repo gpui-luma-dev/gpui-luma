@@ -7,7 +7,7 @@ use gpui::{
     prelude::*, App, AppContext, Context, Entity, Focusable, Render, SharedString, TestAppContext, VisualTestContext,
     Window, div, point, px, size,
 };
-use xgpui_luma::controls::{table::*, tree_view::*};
+use gpui_luma::controls::{table::*, tree_view::*};
 
 #[derive(Clone)]
 pub struct Row {
@@ -220,7 +220,7 @@ pub fn setup(
     let paints = Arc::new(Paints::default());
     let (host, cx) = app.add_window_view(|window, cx| {
         window.activate_window();
-        xgpui_luma::key_handling::bind_default_control_keys(cx);
+        gpui_luma::key_handling::bind_default_control_keys(cx);
         Host {
             control: Some(control(case, count, paints.clone(), cx)),
             source: if case.is_tree() {
@@ -258,9 +258,9 @@ pub fn operate(host: &Entity<Host>, cx: &mut VisualTestContext, phase: &str, cou
         // Fixed fixture columns and the SDK theme define the actual divider.
         // GPUI debug selectors are absent in release; integration tests verify
         // these coordinates against measured geometry and the committed resize.
-        use xgpui_luma::style::PartRead;
-        let frame = xgpui_luma::controls::table::StyledTable::sdk().resolve(true, true);
-        let (root, header) = (frame.root(), frame.part(xgpui_luma::style::lss::PartId::new("header")));
+        use gpui_luma::style::PartRead;
+        let frame = gpui_luma::controls::table::StyledTable::sdk().resolve(true, true);
+        let (root, header) = (frame.root(), frame.part(gpui_luma::style::lss::PartId::new("header")));
         let border_width = root.number("border_width");
         let start = point(
             px(border_width + root.number("padding_x") + 150.0 + if step.is_multiple_of(2) { 24.0 } else { 0.0 }),

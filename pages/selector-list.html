@@ -20,8 +20,8 @@
 <div data-site-mobile-nav></div>
 <div class="layout">
 <aside class="sidebar" data-site-sidebar aria-label="Documentation navigation"></aside>
-<main id="main"><div class="breadcrumb"><span>SDK</span><span aria-hidden="true">/</span><span>Composition &amp; helpers</span></div><h1>Selector List</h1><div class="look-badges" role="group" aria-label="Available Looks"><a class="look-badge look-badge--shadcn" href="look-shadcn.html#support" aria-label="look-shadcn styling support">look-shadcn</a><a class="look-badge look-badge--radix" href="look-radix.html#support" aria-label="look-radix styling support">look-radix</a></div><p class="intro">Shared option-list rendering infrastructure.</p><section id="use"><h2>Basic use</h2><div class="codebox"><div class="codebar"><span>Radix · integration snippet</span><button class="copy" aria-label="Copy Radix · integration snippet">Copy</button></div><pre><code class="language-rust">use xgpui_luma::style::StyleBinding;
-use xgpui_luma_look_radix as radix;
+<main id="main"><div class="breadcrumb"><span>SDK</span><span aria-hidden="true">/</span><span>Composition &amp; helpers</span></div><h1>Selector List</h1><div class="look-badges" role="group" aria-label="Available Looks"><a class="look-badge look-badge--shadcn" href="look-shadcn.html#support" aria-label="look-shadcn styling support">look-shadcn</a><a class="look-badge look-badge--radix" href="look-radix.html#support" aria-label="look-radix styling support">look-radix</a></div><p class="intro">Shared option-list rendering infrastructure.</p><section id="use"><h2>Basic use</h2><div class="codebox"><div class="codebar"><span>Radix · integration snippet</span><button class="copy" aria-label="Copy Radix · integration snippet">Copy</button></div><pre><code class="language-rust">use gpui_luma::style::StyleBinding;
+use gpui_luma_look_radix as radix;
 
 fn radix_items_style(look: &amp;radix::Look) -&gt; StyleBinding {
     radix::selector_items_panel_style(look, radix::PopupMenuVariant::Solid, radix::Tone::Accent)
@@ -30,11 +30,11 @@ fn radix_items_style(look: &amp;radix::Look) -&gt; StyleBinding {
 <div class="event-table"><table>
 <thead><tr><th>Style</th><th>Parts</th><th>Files</th></tr></thead>
 <tbody>
-<tr><td><code>floating_menu</code></td><td><code>root</code>, <code>item</code>, <code>separator</code></td><td><a href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/sdk/src/controls/overlay/floating_menu/floating_menu.lss">SDK</a> · <a href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/look-shadcn/src/style/floating_menu.lss">Shadcn</a> · <a href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/look-radix/src/style/floating_menu.lss">Radix</a></td></tr>
-<tr><td><code>popover</code></td><td><code>root</code>, <code>panel</code></td><td><a href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/sdk/src/controls/overlay/popover_button/popover.lss">SDK</a></td></tr>
+<tr><td><code>floating_menu</code></td><td><code>root</code>, <code>item</code>, <code>separator</code></td><td><a href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/sdk/src/controls/overlay/floating_menu/floating_menu.lss">SDK</a> · <a href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/look-shadcn/src/style/floating_menu.lss">Shadcn</a> · <a href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/look-radix/src/style/floating_menu.lss">Radix</a></td></tr>
+<tr><td><code>popover</code></td><td><code>root</code>, <code>panel</code></td><td><a href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/sdk/src/controls/overlay/popover_button/popover.lss">SDK</a></td></tr>
 </tbody></table></div>
 </section>
-<section id="source"><h2>Source</h2><p><a class="source-link" href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/sdk/src/controls/selection/selector_list/mod.rs">SDK module</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/look-radix/src/selector_list.rs">Radix adapter</a></p></section><footer data-site-footer></footer></main>
+<section id="source"><h2>Source</h2><p><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/sdk/src/controls/selection/selector_list/mod.rs">SDK module</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/look-radix/src/selector_list.rs">Radix adapter</a></p></section><footer data-site-footer></footer></main>
 <nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#use">Basic use</a><a href="#radix">Radix styling</a><a href="#sdk">SDK behavior</a><a href="#style-files">Style files</a><a href="#source">Source</a></nav>
 </div>
 </body>

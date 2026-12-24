@@ -1,14 +1,14 @@
 //! Full-height navigation and workspace with the Chat shell's overlay title bar.
 use std::{sync::Arc, time::Duration};
 use gpui::{AnyView, Context, Entity, FocusHandle, Pixels, Render, Window, div, prelude::*, px};
-use xgpui_luma::controls::resizable_panels::{
+use gpui_luma::controls::resizable_panels::{
     PanelHideMode, ResizablePanelSpec, ResizablePanels, ResizablePanelsEvent, ResizeCollapseBehavior,
     ResizeCollapseDirection, ResizeCollapseMode, ResizeHandleVisibility,
 };
-use xgpui_luma::focus::LumaFocusScopeExt;
-use xgpui_luma::motion::{Easing, Transition};
-use xgpui_luma::theme::{LumaThemeSyncExt, ThemeMode};
-use xgpui_luma_color::style::{ColorControlTheme, set_active_color_control_theme};
+use gpui_luma::focus::LumaFocusScopeExt;
+use gpui_luma::motion::{Easing, Transition};
+use gpui_luma::theme::{LumaThemeSyncExt, ThemeMode};
+use gpui_luma_color::style::{ColorControlTheme, set_active_color_control_theme};
 
 use crate::compositions::ColorCompositions;
 use crate::theme::{ColorVizLookExt, Look};
@@ -100,7 +100,7 @@ impl LumaApp {
         .min(px(380.));
         ResizablePanels::horizontal("shell-panels")
             .theme(look.resizable_panels_theme())
-            .layout_direction(xgpui_luma::infra::popup_placement::LayoutDirection::LeftToRight)
+            .layout_direction(gpui_luma::infra::popup_placement::LayoutDirection::LeftToRight)
             .show_border(false)
             .motion(|motion| motion.extent = Transition::timed(Duration::from_millis(260), Easing::InOutCubic))
             .handle_visibility(ResizeHandleVisibility::Hover)

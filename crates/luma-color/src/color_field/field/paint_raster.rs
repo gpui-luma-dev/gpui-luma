@@ -1,4 +1,4 @@
-use xgpui_luma::color::gpui_bridge;
+use gpui_luma::color::gpui_bridge;
 use super::super::domain::FieldDomain2D;
 use super::super::model::{ColorFieldModel2D, ColorFieldModelKind};
 use super::super::rotation::{FieldRotation, PlacedRotation};

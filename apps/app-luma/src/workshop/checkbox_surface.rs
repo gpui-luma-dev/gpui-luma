@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, Context, SharedString, Subscription, Window};
-use xgpui_luma::controls::button::ButtonRenderModel;
-use xgpui_luma::controls::checkbox::{self, CheckboxControl, CheckboxData, CheckboxEvent, StyledCheckboxTemplate};
-use xgpui_luma::style::lss::Theme;
+use gpui_luma::controls::button::ButtonRenderModel;
+use gpui_luma::controls::checkbox::{self, CheckboxControl, CheckboxData, CheckboxEvent, StyledCheckboxTemplate};
+use gpui_luma::style::lss::Theme;
 
 use super::choice_labels::{ChoiceExamples, LabelText, messages};
 use super::pinned_template::{Pin, PinnedTemplate};

@@ -5,13 +5,13 @@
 use crate::language::MessageFn;
 use gpui::{AnyElement, App, Context, SharedString, Window, div, prelude::*, px};
 use lucide_svg_static::Icon;
-use xgpui_luma::controls::control_group::{
+use gpui_luma::controls::control_group::{
     ControlFocusState, ControlGroup, ControlGroupEvent, ControlGroupFocusStrategy, ControlGroupItem,
     ControlGroupItemLike, ControlGroupItemRenderModel, ControlGroupItemState, ControlGroupItemTemplate,
     ControlGroupRenderModel, ControlGroupStateMode, ControlGroupTemplate, ControlGroupTemplateHandlers,
 };
-use xgpui_luma::controls::switch::Switch;
-use xgpui_luma::prelude::{HasPresenter, Label, UiText};
+use gpui_luma::controls::switch::Switch;
+use gpui_luma::prelude::{HasPresenter, Label, UiText};
 use super::choice_labels::{POSITIONS, messages::*};
 
 use super::state_icons::icon_in_text_color;
@@ -20,7 +20,7 @@ use super::surface_page::ControlSide;
 use crate::language;
 use crate::lab_controls::{Choice, labels};
 use crate::theme::Look;
-use xgpui_luma::controls::selector::SelectorItem;
+use gpui_luma::controls::selector::SelectorItem;
 
 const DISABLED_ITEM: &str = "right";
 
@@ -134,7 +134,7 @@ pub(super) fn disabled_item_switch(
     cx: &mut Context<ControlSide>,
     set: impl Fn(bool, &mut App) + 'static,
 ) -> Switch {
-    xgpui_luma::controls::switch::new(id)
+    gpui_luma::controls::switch::new(id)
         .template(look.switch_template())
         .aria_label(crate::language::messages::msg_wss_disabled_item())
         .content(|_, _| div().child(language::label(crate::language::messages::msg_wss_disabled_item)))

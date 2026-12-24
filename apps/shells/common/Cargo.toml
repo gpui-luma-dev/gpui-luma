@@ -8,11 +8,11 @@ publish = false
 [dependencies]
 anyhow = { workspace = true }
 gpui = { workspace = true }
-xgpui-luma.workspace = true
-xgpui-luma-color.workspace = true
+gpui-luma.workspace = true
+gpui-luma-color.workspace = true
 luma-app-common.workspace = true
 lucide-svg-static = { workspace = true }
-xgpui-luma-look-shadcn.workspace = true
+gpui-luma-look-shadcn.workspace = true
 tracing = "0.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]

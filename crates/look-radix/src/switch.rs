@@ -6,8 +6,8 @@
 
 use std::sync::Arc;
 
-use xgpui_luma::controls::button::ButtonTemplate;
-use xgpui_luma::controls::switch::StyledSwitchTemplate;
+use gpui_luma::controls::button::ButtonTemplate;
+use gpui_luma::controls::switch::StyledSwitchTemplate;
 
 use crate::button::Paint;
 use crate::button_layout::Radius;
@@ -64,7 +64,7 @@ pub fn switch_template(
     look: &Look,
     variant: SwitchVariant,
     paint: Paint,
-) -> Arc<dyn ButtonTemplate<xgpui_luma::controls::switch::SwitchData>> {
+) -> Arc<dyn ButtonTemplate<gpui_luma::controls::switch::SwitchData>> {
     let size = match look.size() {
         crate::RadixSize::One => SwitchSize::One,
         crate::RadixSize::Two => SwitchSize::Two,
@@ -79,7 +79,7 @@ pub fn switch_template_for(
     paint: Paint,
     size: SwitchSize,
     radius: Radius,
-) -> Arc<dyn ButtonTemplate<xgpui_luma::controls::switch::SwitchData>> {
+) -> Arc<dyn ButtonTemplate<gpui_luma::controls::switch::SwitchData>> {
     let source = look.clone();
     let mut template =
         StyledSwitchTemplate::live(Arc::new(move || source.style_theme())).state("high_contrast", paint.high_contrast);

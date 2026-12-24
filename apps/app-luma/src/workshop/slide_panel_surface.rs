@@ -5,20 +5,20 @@ use gpui::{
     AnyElement, AnyView, App, Context, Entity, Focusable, FocusHandle, SharedString, Subscription, Window, div,
     prelude::*, px, size,
 };
-use xgpui_luma::controls::button::HasPresenter;
-use xgpui_luma::controls::button::Button;
-use xgpui_luma::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
-use xgpui_luma_l10n::{self as l10n, L10nExt};
+use gpui_luma::controls::button::HasPresenter;
+use gpui_luma::controls::button::Button;
+use gpui_luma::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
+use gpui_luma_l10n::{self as l10n, L10nExt};
 use super::choice_labels::{messages::*};
 use crate::lab_controls::{Choice, labels};
-use xgpui_luma::controls::resizable_panels::{ResizablePanelsTheme, StyledResizablePanelsTheme};
-use xgpui_luma::controls::slide_panel::{
+use gpui_luma::controls::resizable_panels::{ResizablePanelsTheme, StyledResizablePanelsTheme};
+use gpui_luma::controls::slide_panel::{
     SlidePanelEdge, SlidePanelGeometry, SlidePanelOverlayHandlers, SlidePanelResizeHandlers, SlidePanelSizeConfig,
     SlidePanelState, SlidePanelTopAnchor, SlidePanelResizeDrag, render_slide_panel_surface, render_slide_panel_overlay,
 };
-use xgpui_luma::style::lss::Theme;
-use xgpui_luma::style::{StyleBinding, ThemeSource};
-use xgpui_luma::theme::{InteractionState, ThemeTokens};
+use gpui_luma::style::lss::Theme;
+use gpui_luma::style::{StyleBinding, ThemeSource};
+use gpui_luma::theme::{InteractionState, ThemeTokens};
 
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl};
 use super::surface_page::ControlSide;
@@ -76,7 +76,7 @@ fn open_state(theme: &Theme, edge: SlidePanelEdge, focus: FocusHandle, motion: b
 fn drawer(theme: &Theme, state: &SlidePanelState, frame: (f32, f32), cx: &App) -> AnyElement {
     let panels = StyledResizablePanelsTheme::new(binding("resizable_panels", theme));
     let look =
-        xgpui_luma::controls::resizable_panels::resolve_resizable_panels(&panels.style(), InteractionState::default());
+        gpui_luma::controls::resizable_panels::resolve_resizable_panels(&panels.style(), InteractionState::default());
     let palette = ThemeTokens::default().palette.surface;
     let content = content(cx).into_any_element();
     let handlers =
@@ -223,7 +223,7 @@ impl Render for SlidePanelHost {
             return root;
         }
         let panels = StyledResizablePanelsTheme::new(binding("resizable_panels", theme));
-        let look = xgpui_luma::controls::resizable_panels::resolve_resizable_panels(
+        let look = gpui_luma::controls::resizable_panels::resolve_resizable_panels(
             &panels.style(),
             InteractionState::default(),
         );
@@ -398,7 +398,7 @@ mod tests {
     fn live_drawer_resizes_mirrors_and_returns_focus() {
         use gpui::{point, MouseButton};
         let mut app = TestAppContext::single();
-        app.update(xgpui_luma::focus::bind_default_focus_keys);
+        app.update(gpui_luma::focus::bind_default_focus_keys);
         let (page, cx) = open_surface(&mut app, "slide-panel");
         let host =
             cx.update(|_, cx| page.read(cx).side().read(cx).control_as::<SlidePanelSurface>().unwrap().host.clone());
@@ -442,7 +442,7 @@ mod tests {
     #[test]
     fn physical_edges_stay_fixed_and_arrows_move_each_divider() {
         let mut app = TestAppContext::single();
-        app.update(xgpui_luma::focus::bind_default_focus_keys);
+        app.update(gpui_luma::focus::bind_default_focus_keys);
         let (page, cx) = open_surface(&mut app, "slide-panel");
         let (host, picker) = cx.update(|_, cx| {
             let side = page.read(cx).side();

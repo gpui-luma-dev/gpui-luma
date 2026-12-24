@@ -1,9 +1,9 @@
-//! Look-owned tabs builder. Spawn synthesizes the SDK [`xgpui_luma::controls::tabs::Tabs`].
+//! Look-owned tabs builder. Spawn synthesizes the SDK [`gpui_luma::controls::tabs::Tabs`].
 
 use gpui::{App, Context, Div, Entity, IntoElement, Render, SharedString, Stateful, Window};
 use std::collections::HashMap;
-use xgpui_luma::controls::tabs::{TabsBuilder, TabsContent, TabsItem, TabsRenderModel, TabsWidthMode};
-use xgpui_luma::infra::icon::DisclosureIcons;
+use gpui_luma::controls::tabs::{TabsBuilder, TabsContent, TabsItem, TabsRenderModel, TabsWidthMode};
+use gpui_luma::infra::icon::DisclosureIcons;
 
 use crate::look::{Look, resolve_look};
 use crate::tabs::{TabsSize, TabsVariant, tabs_template_for};
@@ -12,7 +12,7 @@ type TabsModifier = Box<dyn Fn(Stateful<Div>, &TabsRenderModel<'_>) -> Stateful<
 
 /// Builder in the guise of tabs: Radix axes plus SDK options, until `.spawn(cx)`.
 pub struct Tabs {
-    callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::tabs::TabsEvent>,
+    callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::tabs::TabsEvent>,
 
     id: SharedString,
     look: Option<Look>,
@@ -21,13 +21,13 @@ pub struct Tabs {
     width_mode: TabsWidthMode,
     items: Vec<TabsItem>,
     active_id: Option<SharedString>,
-    aria_label: Option<xgpui_luma::prelude::UiText>,
+    aria_label: Option<gpui_luma::prelude::UiText>,
     reordering: bool,
     enabled: bool,
-    content_layout: xgpui_luma::controls::tabs::TabsContentLayout,
-    content_transition: Option<xgpui_luma::controls::tabs::TabsContentTransition>,
+    content_layout: gpui_luma::controls::tabs::TabsContentLayout,
+    content_transition: Option<gpui_luma::controls::tabs::TabsContentTransition>,
     motion_enabled: bool,
-    motion: xgpui_luma::motion::MotionOverrides<xgpui_luma::controls::tabs::TabsMotion>,
+    motion: gpui_luma::motion::MotionOverrides<gpui_luma::controls::tabs::TabsMotion>,
     contents: HashMap<SharedString, TabsContent>,
     disclosure_icons: Option<DisclosureIcons>,
     modifiers: Vec<TabsModifier>,
@@ -40,10 +40,10 @@ impl Tabs {
     pub fn on_drag_drop<M: 'static>(
         self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &xgpui_luma::controls::tabs::TabsDragEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui_luma::controls::tabs::TabsDragEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::tabs::TabsEvent::DragDrop(event) = event {
+            if let gpui_luma::controls::tabs::TabsEvent::DragDrop(event) = event {
                 callback(owner, event, cx);
             }
         })
@@ -55,7 +55,7 @@ impl Tabs {
         callback: impl Fn(&mut M, gpui::EntityId, &Vec<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let xgpui_luma::infra::drag_drop::DragDropEvent::DragStarted { source, item_keys: keys } = event {
+            if let gpui_luma::infra::drag_drop::DragDropEvent::DragStarted { source, item_keys: keys } = event {
                 callback(owner, *source, keys, cx);
             }
         })
@@ -68,7 +68,7 @@ impl Tabs {
         callback: impl Fn(&mut M, gpui::EntityId, gpui::EntityId, &Vec<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let xgpui_luma::infra::drag_drop::DragDropEvent::ItemsRemoved { source, target, item_keys: keys } = event
+            if let gpui_luma::infra::drag_drop::DragDropEvent::ItemsRemoved { source, target, item_keys: keys } = event
             {
                 callback(owner, *source, *target, keys, cx);
             }
@@ -89,7 +89,7 @@ impl Tabs {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let xgpui_luma::infra::drag_drop::DragDropEvent::ItemsAdded { source, target, item_keys: keys, before } =
+            if let gpui_luma::infra::drag_drop::DragDropEvent::ItemsAdded { source, target, item_keys: keys, before } =
                 event
             {
                 callback(owner, *source, *target, keys, before, cx);
@@ -110,7 +110,7 @@ impl Tabs {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let xgpui_luma::infra::drag_drop::DragDropEvent::ItemsReordered { target, item_keys: keys, before } =
+            if let gpui_luma::infra::drag_drop::DragDropEvent::ItemsReordered { target, item_keys: keys, before } =
                 event
             {
                 callback(owner, *target, keys, before, cx);
@@ -133,7 +133,7 @@ impl Tabs {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let xgpui_luma::infra::drag_drop::DragDropEvent::Dropped {
+            if let gpui_luma::infra::drag_drop::DragDropEvent::Dropped {
                 source,
                 target,
                 item_keys: keys,
@@ -161,7 +161,7 @@ impl Tabs {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let xgpui_luma::infra::drag_drop::DragDropEvent::DropRejected {
+            if let gpui_luma::infra::drag_drop::DragDropEvent::DropRejected {
                 source,
                 target,
                 item_keys: keys,
@@ -182,12 +182,12 @@ impl Tabs {
             &mut M,
             gpui::EntityId,
             &Vec<gpui::SharedString>,
-            xgpui_luma::infra::drag_drop::DragEndReason,
+            gpui_luma::infra::drag_drop::DragEndReason,
             &mut gpui::Context<M>,
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let xgpui_luma::infra::drag_drop::DragDropEvent::DragEnded { source, item_keys: keys, reason } = event {
+            if let gpui_luma::infra::drag_drop::DragDropEvent::DragEnded { source, item_keys: keys, reason } = event {
                 callback(owner, *source, keys, *reason, cx);
             }
         })
@@ -196,7 +196,7 @@ impl Tabs {
     pub fn on_event<M: 'static>(
         mut self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &xgpui_luma::controls::tabs::TabsEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui_luma::controls::tabs::TabsEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.callbacks = self.callbacks.on_event(cx, callback);
         self
@@ -209,7 +209,7 @@ impl Tabs {
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::tabs::TabsEvent::SelectionChanged { item_id: tab_id, label } = event {
+            if let gpui_luma::controls::tabs::TabsEvent::SelectionChanged { item_id: tab_id, label } = event {
                 callback(owner, tab_id, label, cx);
             }
         })
@@ -222,7 +222,7 @@ impl Tabs {
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::tabs::TabsEvent::Activate { item_id: tab_id, label } = event {
+            if let gpui_luma::controls::tabs::TabsEvent::Activate { item_id: tab_id, label } = event {
                 callback(owner, tab_id, label, cx);
             }
         })
@@ -235,7 +235,7 @@ impl Tabs {
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::tabs::TabsEvent::Reactivate { item_id: tab_id, label } = event {
+            if let gpui_luma::controls::tabs::TabsEvent::Reactivate { item_id: tab_id, label } = event {
                 callback(owner, tab_id, label, cx);
             }
         })
@@ -254,7 +254,7 @@ impl Tabs {
         ) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::tabs::TabsEvent::DropdownRequested { item_id: tab_id, label, bounds } = event {
+            if let gpui_luma::controls::tabs::TabsEvent::DropdownRequested { item_id: tab_id, label, bounds } = event {
                 callback(owner, tab_id, label, bounds, cx);
             }
         })
@@ -267,7 +267,7 @@ impl Tabs {
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::Bounds<gpui::Pixels>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::tabs::TabsEvent::ItemBoundsChanged { item_id: tab_id, bounds } = event {
+            if let gpui_luma::controls::tabs::TabsEvent::ItemBoundsChanged { item_id: tab_id, bounds } = event {
                 callback(owner, tab_id, bounds, cx);
             }
         })
@@ -280,7 +280,7 @@ impl Tabs {
         callback: impl Fn(&mut M, &gpui::SharedString, gpui::Point<gpui::Pixels>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::tabs::TabsEvent::ItemContextRequested { item_id, position, .. } = event {
+            if let gpui_luma::controls::tabs::TabsEvent::ItemContextRequested { item_id, position, .. } = event {
                 callback(owner, item_id, *position, cx);
             }
         })
@@ -293,7 +293,7 @@ impl Tabs {
         callback: impl Fn(&mut M, &gpui::SharedString, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::tabs::TabsEvent::ItemHoverChanged { item_id, hovered } = event {
+            if let gpui_luma::controls::tabs::TabsEvent::ItemHoverChanged { item_id, hovered } = event {
                 callback(owner, item_id, *hovered, cx);
             }
         })
@@ -306,7 +306,7 @@ impl Tabs {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::tabs::TabsEvent::FocusChanged { focused } = event {
+            if let gpui_luma::controls::tabs::TabsEvent::FocusChanged { focused } = event {
                 callback(owner, *focused, cx);
             }
         })
@@ -319,7 +319,7 @@ impl Tabs {
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::tabs::TabsEvent::ActiveItemChanged { item_id: tab_id, label } = event {
+            if let gpui_luma::controls::tabs::TabsEvent::ActiveItemChanged { item_id: tab_id, label } = event {
                 callback(owner, tab_id, label, cx);
             }
         })
@@ -332,7 +332,7 @@ impl Tabs {
         callback: impl Fn(&mut M, &gpui::SharedString, bool, &Option<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::tabs::TabsEvent::ItemPressedChanged { item_id, pressed, key } = event {
+            if let gpui_luma::controls::tabs::TabsEvent::ItemPressedChanged { item_id, pressed, key } = event {
                 callback(owner, item_id, *pressed, key, cx);
             }
         })
@@ -406,7 +406,7 @@ impl Tabs {
     pub fn tab<V: Render + 'static>(
         self,
         id: impl Into<SharedString>,
-        label: impl Into<xgpui_luma::prelude::Label>,
+        label: impl Into<gpui_luma::prelude::Label>,
         view: Entity<V>,
     ) -> Self {
         self.tab_with(id, label, move |_, _| view.clone())
@@ -416,7 +416,7 @@ impl Tabs {
     pub fn tab_with<F, E>(
         self,
         id: impl Into<SharedString>,
-        label: impl Into<xgpui_luma::prelude::Label>,
+        label: impl Into<gpui_luma::prelude::Label>,
         presenter: F,
     ) -> Self
     where
@@ -434,19 +434,19 @@ impl Tabs {
     }
 
     /// Explicit SDK content sizing; transitions do not change layout policy.
-    pub fn content_layout(mut self, layout: xgpui_luma::controls::tabs::TabsContentLayout) -> Self {
+    pub fn content_layout(mut self, layout: gpui_luma::controls::tabs::TabsContentLayout) -> Self {
         self.content_layout = layout;
         self
     }
 
     /// Choose the SDK content transition, retaining the configured motion timing.
-    pub fn content_transition(mut self, transition: xgpui_luma::controls::tabs::TabsContentTransition) -> Self {
+    pub fn content_transition(mut self, transition: gpui_luma::controls::tabs::TabsContentTransition) -> Self {
         self.content_transition = Some(transition);
         self
     }
 
     /// Name the tab list for assistive technology.
-    pub fn aria_label(mut self, name: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+    pub fn aria_label(mut self, name: impl Into<gpui_luma::prelude::UiText>) -> Self {
         self.aria_label = Some(name.into());
         self
     }
@@ -467,7 +467,7 @@ impl Tabs {
         self
     }
 
-    xgpui_luma::forward_motion!(xgpui_luma::controls::tabs::TabsMotion, edits motion);
+    gpui_luma::forward_motion!(gpui_luma::controls::tabs::TabsMotion, edits motion);
 
     pub fn motion_enabled(mut self, motion_enabled: bool) -> Self {
         self.motion_enabled = motion_enabled;
@@ -487,7 +487,7 @@ impl Tabs {
         self
     }
 
-    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> Entity<xgpui_luma::controls::tabs::Tabs> {
+    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> Entity<gpui_luma::controls::tabs::Tabs> {
         let callbacks = std::mem::take(&mut self.callbacks);
         let control = {
             let look = self.resolve_look(cx);
@@ -504,7 +504,7 @@ impl Tabs {
     fn into_sdk_builder(self, look: Look) -> TabsBuilder {
         let look = look.with_size(self.size.control_size());
         let template = tabs_template_for(&look, self.variant);
-        let mut builder = xgpui_luma::controls::tabs::Tabs::new(self.id)
+        let mut builder = gpui_luma::controls::tabs::Tabs::new(self.id)
             .stylesheet(&look.stylesheet_snapshot())
             .template(template)
             .width_mode(self.width_mode)
@@ -548,7 +548,7 @@ mod tests {
 
     #[test]
     fn sdk_motion_roles_inherit_override_and_keep_their_snapshot() {
-        use xgpui_luma::motion::{Easing, MotionState, Transition};
+        use gpui_luma::motion::{Easing, MotionState, Transition};
         let look = Look::built_in();
         look.motion(|m| {
             m.tabs.indicator = Transition::timed(Duration::from_millis(800), Easing::Linear);
@@ -559,7 +559,7 @@ mod tests {
             .motion(|m| m.indicator = Transition::timed(Duration::from_millis(200), Easing::Linear))
             .look(&look)
             .into_sdk_builder(look.clone());
-        let sample = |transition: xgpui_luma::motion::Transition| {
+        let sample = |transition: gpui_luma::motion::Transition| {
             transition.start(MotionState::default(), 1.0).sample(Duration::from_millis(100)).state.value
         };
         assert_eq!(sample(inherited.motion_profile().indicator), 0.125);
@@ -572,8 +572,8 @@ mod tests {
 
     #[test]
     fn look_edits_apply_to_future_builders_only() {
-        use xgpui_luma::theme::stylesheet::CommonStylesheet;
-        use xgpui_luma::motion::{Transition, Easing};
+        use gpui_luma::theme::stylesheet::CommonStylesheet;
+        use gpui_luma::motion::{Transition, Easing};
         let look = Look::built_in();
         let existing = Tabs::new("existing").into_sdk_builder(look.clone());
         look.set_common_stylesheet(CommonStylesheet::default());

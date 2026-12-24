@@ -10,9 +10,9 @@
 pub(crate) mod backdrop;
 
 /// The side a horizontal slider starts from in the current reading direction.
-pub(crate) fn minimum_position(cx: &gpui::App) -> xgpui_luma::style::lss::InlinePosition {
-    use xgpui_luma::style::lss::InlinePosition;
-    use xgpui_luma_l10n::{L10nExt, LayoutDirection};
+pub(crate) fn minimum_position(cx: &gpui::App) -> gpui_luma::style::lss::InlinePosition {
+    use gpui_luma::style::lss::InlinePosition;
+    use gpui_luma_l10n::{L10nExt, LayoutDirection};
     match cx.layout_direction() {
         LayoutDirection::Rtl => InlinePosition::Right,
         LayoutDirection::Ltr => InlinePosition::Left,

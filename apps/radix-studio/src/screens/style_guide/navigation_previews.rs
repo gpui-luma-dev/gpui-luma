@@ -1,17 +1,17 @@
 //! Presentation-only SDK template matrices for groups and navigation.
-use xgpui_luma_look_radix::RadixSize;
+use gpui_luma_look_radix::RadixSize;
 use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::Arc};
 use gpui::{AnyElement, App, Context, Entity, SharedString, Window, div, prelude::*, px};
-use xgpui_luma::controls::control_group::ControlGroupItemLike;
-use xgpui_luma::controls::{accordion, control_group as group, dock_splitter, split_view, pager, sidebar, stepper};
-use xgpui_luma::controls::{progress::ProgressDirection, scroll_container::ScrollContainer, tabs::Tabs};
-use xgpui_luma::infra::{
+use gpui_luma::controls::control_group::ControlGroupItemLike;
+use gpui_luma::controls::{accordion, control_group as group, dock_splitter, split_view, pager, sidebar, stepper};
+use gpui_luma::controls::{progress::ProgressDirection, scroll_container::ScrollContainer, tabs::Tabs};
+use gpui_luma::infra::{
     icon::{DisclosureIcons, SelectionStatusIcons},
     state::{CompositeItemState, ControlFocusState},
 };
-use xgpui_luma::theme::InteractionState;
-use xgpui_luma::GridTrack;
-use xgpui_luma_look_radix::{self as radix, Accent, Gray, Look, ScaleFamily, SemanticRole};
+use gpui_luma::theme::InteractionState;
+use gpui_luma::GridTrack;
+use gpui_luma_look_radix::{self as radix, Accent, Gray, Look, ScaleFamily, SemanticRole};
 use super::{
     matrix_grid::{column_header, empty_corner, equal_data_columns, fixed_grid, preview_tabbed, row_label},
     preview_handlers, states,
@@ -425,7 +425,7 @@ fn splitter_sample(
                 radix::dock_splitter_template(true)
                     .render(
                         &model,
-                        xgpui_luma::controls::dock_splitter::resolve_dock_splitter(
+                        gpui_luma::controls::dock_splitter::resolve_dock_splitter(
                             &radix::dock_splitter_theme(&fork).style(),
                             !cell.state.disabled,
                         )
@@ -702,7 +702,7 @@ fn sidebar_sample(
 mod tests {
     use super::*;
     use gpui::{Render, TestAppContext};
-    use xgpui_luma::theme::ThemeMode;
+    use gpui_luma::theme::ThemeMode;
     struct Harness {
         look: Arc<Look>,
         previews: Previews,
@@ -840,7 +840,7 @@ mod tests {
             let focus = Look::built_in().resolve_role(SemanticRole::Focus).hsla();
             let metrics = Look::built_in().metrics();
             let width = px(metrics.focus.width);
-            let radius = (px(xgpui_luma_look_radix::RadixRadii::DEFAULT.medium) + width).scale(window.scale_factor());
+            let radius = (px(gpui_luma_look_radix::RadixRadii::DEFAULT.medium) + width).scale(window.scale_factor());
             let focus_quads: Vec<_> = quads
                 .iter()
                 .filter(|q| q.bounds == focused.dilate(width).scale(window.scale_factor()) && q.border_color == focus)

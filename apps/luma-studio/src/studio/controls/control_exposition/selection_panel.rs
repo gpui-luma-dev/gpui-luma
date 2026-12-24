@@ -1,12 +1,12 @@
-use xgpui_luma::controls::selection_panel::SelectionPanelEventExt;
+use gpui_luma::controls::selection_panel::SelectionPanelEventExt;
 use std::sync::Arc;
 
 use gpui::{Context, Entity, Render, Subscription, Window, div, prelude::*, px};
-use xgpui_luma::controls::selection_panel::{SelectionPanelControl, SelectionPanelEvent, SelectionPanelItem};
-use xgpui_luma::controls::scroll_container::{ScrollbarAutoHideActivate, ScrollbarVisibility};
-use xgpui_luma_look_shadcn::prelude::*;
-use xgpui_luma_look_shadcn as shadcn;
-use xgpui_luma_look_shadcn::ShadcnLook;
+use gpui_luma::controls::selection_panel::{SelectionPanelControl, SelectionPanelEvent, SelectionPanelItem};
+use gpui_luma::controls::scroll_container::{ScrollbarAutoHideActivate, ScrollbarVisibility};
+use gpui_luma_look_shadcn::prelude::*;
+use gpui_luma_look_shadcn as shadcn;
+use gpui_luma_look_shadcn::ShadcnLook;
 use lucide_svg_static::Icon as LucideIcon;
 
 use crate::studio::controls::catalog::{ControlDocEntry, catalog_entry};
@@ -72,7 +72,7 @@ impl SelectionPanelControlExposition {
         let wide_panel_look = Arc::new({
             let active_look = look.clone();
             move || {
-                use xgpui_luma::style::lss::{Overrides, PartId, Prop};
+                use gpui_luma::style::lss::{Overrides, PartId, Prop};
                 active_look.selection_panel_style(active_look.size()).overrides(Overrides::new().set(
                     PartId::ROOT,
                     Prop::<f32>::new("min_width"),

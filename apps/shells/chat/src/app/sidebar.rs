@@ -1,7 +1,7 @@
 use gpui::{Context, Entity};
 use lucide_svg_static::Icon;
-use xgpui_luma::controls::sidebar::SidebarControl;
-use xgpui_luma_look_shadcn::{ShadcnLook, Sidebar};
+use gpui_luma::controls::sidebar::SidebarControl;
+use gpui_luma_look_shadcn::{ShadcnLook, Sidebar};
 use super::ChatShell;
 
 pub(super) fn navigation(look: &ShadcnLook, cx: &mut Context<ChatShell>) -> Entity<SidebarControl> {
@@ -18,11 +18,11 @@ pub(super) fn navigation(look: &ShadcnLook, cx: &mut Context<ChatShell>) -> Enti
     let mut projects = Sidebar::menu("projects");
     for (id, title, chats) in [
         (
-            "xgpui",
-            "xgpui",
+            "gpui",
+            "gpui",
             ["Explore window controls", "Review keyboard navigation", "Compare rendering backends"],
         ),
-        ("luma", "xgpui-luma", ["Build a sidebar shell", "Review SDK controls", "Design a color picker"]),
+        ("luma", "gpui-luma", ["Build a sidebar shell", "Review SDK controls", "Design a color picker"]),
     ] {
         let mut sub = Sidebar::menu_sub();
         for chat in chats {

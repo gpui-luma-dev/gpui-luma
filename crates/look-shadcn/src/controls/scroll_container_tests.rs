@@ -3,7 +3,7 @@ use gpui::{
     Context, Render, Window, TestAppContext, VisualTestContext, ScrollEvent, ScrollDelta, TouchPhase, div, px, point,
     prelude::*,
 };
-use xgpui_luma::controls::scroll_container::ScrollContainer;
+use gpui_luma::controls::scroll_container::ScrollContainer;
 use crate::ShadcnLook;
 
 struct Harness {

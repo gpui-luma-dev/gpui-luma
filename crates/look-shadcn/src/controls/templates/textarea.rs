@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use xgpui_luma::controls::text::StyledTextAreaTheme;
-use xgpui_luma::controls::textarea::{TextAreaTemplate, TextAreaTheme, ThemedTextAreaTemplate};
-use xgpui_luma::style::ThemeSource;
+use gpui_luma::controls::text::StyledTextAreaTheme;
+use gpui_luma::controls::textarea::{TextAreaTemplate, TextAreaTheme, ThemedTextAreaTemplate};
+use gpui_luma::style::ThemeSource;
 
 use crate::look::ShadcnLook;
 

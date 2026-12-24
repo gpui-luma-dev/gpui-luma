@@ -10,10 +10,10 @@
 use std::sync::{Arc, OnceLock};
 
 use gpui::Hsla;
-use xgpui_luma::style::lss::{
+use gpui_luma::style::lss::{
     Color, Config, Diagnostics, FunctionSig, Kind, Source, Stylesheet, Theme, TokenCx, TokenSource, Value,
 };
-use xgpui_luma::theme::ThemeMode;
+use gpui_luma::theme::ThemeMode;
 
 use crate::look::Look;
 use crate::scale::{ModeScales, ScaleFamily};
@@ -25,7 +25,7 @@ pub fn config() -> Arc<Config> {
     CONFIG
         .get_or_init(|| {
             Arc::new(
-                xgpui_luma::style::config()
+                gpui_luma::style::config()
                     .extend()
                     .attributes(&["tone", "radius"])
                     .states(&["high_contrast"])
@@ -94,7 +94,7 @@ pub fn stylesheet() -> Stylesheet {
     SHEET
         .get_or_init(|| {
             Stylesheet::builder(config())
-                .layer("sdk", xgpui_luma::style::sources())
+                .layer("sdk", gpui_luma::style::sources())
                 .layer("look", sources())
                 .compile()
                 .unwrap_or_else(|d| panic!("the Radix style files compile:\n{d}"))
@@ -115,7 +115,7 @@ pub(crate) fn lss_number(control: &str, attrs: &[(&str, &str)], property: &str) 
         Look::from_palettes(
             crate::Accent::default(),
             crate::Gray::default(),
-            xgpui_luma::theme::MetricTokens::default(),
+            gpui_luma::theme::MetricTokens::default(),
             ThemeMode::Light,
         )
         .style_theme()
@@ -123,7 +123,7 @@ pub(crate) fn lss_number(control: &str, attrs: &[(&str, &str)], property: &str) 
     theme
         .key_named(control, attrs, &[])
         .ok()
-        .and_then(|key| theme.resolve(&key).root().value(property).and_then(xgpui_luma::style::lss::Value::as_number))
+        .and_then(|key| theme.resolve(&key).root().value(property).and_then(gpui_luma::style::lss::Value::as_number))
         .unwrap_or(0.0)
 }
 
@@ -147,7 +147,7 @@ impl ThemeCache {
         }
         // The look's files are compiled in and bind for every look the tests cover; should one still fail
         // to bind, the SDK alone keeps the control drawable.
-        let theme = self::theme(look).unwrap_or_else(|_| xgpui_luma::style::default_theme());
+        let theme = self::theme(look).unwrap_or_else(|_| gpui_luma::style::default_theme());
         *cached = Some((revision, mode, theme.clone()));
         theme
     }

@@ -7,13 +7,13 @@
 use std::sync::Arc;
 
 use gpui::{prelude::*, *};
-use xgpui_luma::controls::button::ButtonTemplate;
-use xgpui_luma::controls::switch::{self, StyledSwitchTemplate, SwitchData};
-use xgpui_luma::style::lss::Source;
+use gpui_luma::controls::button::ButtonTemplate;
+use gpui_luma::controls::switch::{self, StyledSwitchTemplate, SwitchData};
+use gpui_luma::style::lss::Source;
 use crate::theme::Look;
 
 use crate::language::{self, messages::*};
-use xgpui_luma_l10n::L10nExt;
+use gpui_luma_l10n::L10nExt;
 use crate::custom_controls::kit::type_scale::*;
 use crate::custom_controls::kit::{CardSize, Gallery, Rung, Sample};
 

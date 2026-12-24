@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use gpui::{App, Context, Entity, div, prelude::*};
-use xgpui_luma_l10n::{L10nExt, Message};
+use gpui_luma_l10n::{L10nExt, Message};
 use crate::language::messages::{msg_comp_event_log_placeholder, msg_comp_events};
 use crate::screen::PanelShell;
 use crate::theme::Look;

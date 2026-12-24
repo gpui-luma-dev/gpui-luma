@@ -1,20 +1,20 @@
 use std::sync::Arc;
 
 use gpui::{App, Div, Hsla, Stateful, Window, div, prelude::*, px};
-use xgpui_luma::infra::ElementExt;
-use xgpui_luma::controls::control_group::ControlGroupItemHandlerExt;
-use xgpui_luma::controls::tabs::{
+use gpui_luma::infra::ElementExt;
+use gpui_luma::controls::control_group::ControlGroupItemHandlerExt;
+use gpui_luma::controls::tabs::{
     TabsIndicatorMotion, TabsRenderModel, TabsTemplate, TabsTemplateHandlers, TabsTheme, render_tab_button,
     resolve_tab, resolve_tabs_list, resolve_tabs_uniform_item_width,
 };
-use xgpui_luma::style::PartRead;
-use xgpui_luma::style::lss::PartId;
-use xgpui_luma::theme::InteractionState;
-use xgpui_luma_look_shadcn::ShadcnLook;
+use gpui_luma::style::PartRead;
+use gpui_luma::style::lss::PartId;
+use gpui_luma::theme::InteractionState;
+use gpui_luma_look_shadcn::ShadcnLook;
 
 pub fn luma_studio_tabs_template(
     look: Arc<ShadcnLook>,
-    tab_size: xgpui_luma_look_shadcn::ShadcnSize,
+    tab_size: gpui_luma_look_shadcn::ShadcnSize,
 ) -> Arc<dyn TabsTemplate> {
     let full_bar_color = look.token_color("border").unwrap_or(look.chrome().border);
     Arc::new(LumaStudioTabsTemplate { theme: look.with_size(tab_size).tabs_theme(), full_bar_color })
@@ -119,14 +119,14 @@ impl TabsTemplate for LumaStudioTabsTemplate {
 #[cfg(all(test, feature = "test-support"))]
 mod tests {
     use super::*;
-    use xgpui_luma::controls::tabs::TabsItem;
+    use gpui_luma::controls::tabs::TabsItem;
 
     #[test]
     fn content_tab_targets_preserve_navigation() {
         let mut app = gpui::TestAppContext::single();
         let look = Arc::new(ShadcnLook::built_in());
         struct Page {
-            tabs: gpui::Entity<xgpui_luma::controls::tabs::Tabs>,
+            tabs: gpui::Entity<gpui_luma::controls::tabs::Tabs>,
         }
         impl gpui::Render for Page {
             fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
@@ -135,8 +135,8 @@ mod tests {
         }
         let (page, cx) = app.add_window_view(|window, cx| {
             window.activate_window();
-            let builder = xgpui_luma::controls::tabs::Tabs::new("luma-studio-content-tabs")
-                .template(luma_studio_tabs_template(look.clone(), xgpui_luma_look_shadcn::ShadcnSize::Lg))
+            let builder = gpui_luma::controls::tabs::Tabs::new("luma-studio-content-tabs")
+                .template(luma_studio_tabs_template(look.clone(), gpui_luma_look_shadcn::ShadcnSize::Lg))
                 .items([TabsItem::new("cards").label("Cards"), TabsItem::new("dashboard").label("Dashboard")])
                 .active("cards");
             Page { tabs: builder.spawn(cx) }

@@ -1,5 +1,5 @@
-use xgpui_luma::style::lss::Theme;
-use xgpui_luma::theme::{LumaTypography, MetricTokens};
+use gpui_luma::style::lss::Theme;
+use gpui_luma::theme::{LumaTypography, MetricTokens};
 
 use crate::ShadcnRadii;
 use crate::size::{ShadcnControlMetrics, ShadcnSize};

@@ -1,10 +1,10 @@
-//! Look-owned toggle builder. Spawn synthesizes the SDK [`xgpui_luma::controls::toggle::Toggle`].
+//! Look-owned toggle builder. Spawn synthesizes the SDK [`gpui_luma::controls::toggle::Toggle`].
 
-use xgpui_luma::controls::toggle::{ToggleCallbacks, ToggleEvent};
-use xgpui_luma::infra::attachments::TooltipEntityExt;
+use gpui_luma::controls::toggle::{ToggleCallbacks, ToggleEvent};
+use gpui_luma::infra::attachments::TooltipEntityExt;
 use gpui::{App, Context, SharedString};
-use xgpui_luma::controls::button::{ButtonContentContext, ControlIcon, ControlPresenter, HasPresenter};
-use xgpui_luma::controls::toggle::{ToggleBuilder, ToggleData};
+use gpui_luma::controls::button::{ButtonContentContext, ControlIcon, ControlPresenter, HasPresenter};
+use gpui_luma::controls::toggle::{ToggleBuilder, ToggleData};
 
 use crate::button::Paint;
 use crate::button_layout::ButtonSize;
@@ -14,7 +14,7 @@ use crate::tone::Tone;
 
 /// Builder in the guise of a toggle: Radix axes plus SDK options, until `.spawn(cx)`.
 pub struct Toggle {
-    transition: Option<xgpui_luma::motion::Transition>,
+    transition: Option<gpui_luma::motion::Transition>,
     callbacks: ToggleCallbacks,
     id: SharedString,
     look: Option<Look>,
@@ -105,7 +105,7 @@ impl Toggle {
     }
 
     /// Animate selection changes with `transition` instead of the look's `.lss` `transition`.
-    pub fn transition(mut self, transition: xgpui_luma::motion::Transition) -> Self {
+    pub fn transition(mut self, transition: gpui_luma::motion::Transition) -> Self {
         self.transition = Some(transition);
         self
     }
@@ -189,7 +189,7 @@ impl Toggle {
         self
     }
 
-    pub fn spawn<M: 'static>(self, cx: &mut Context<M>) -> xgpui_luma::controls::toggle::Toggle {
+    pub fn spawn<M: 'static>(self, cx: &mut Context<M>) -> gpui_luma::controls::toggle::Toggle {
         let look = self.resolve_look(cx);
         let theme = crate::tooltip::tooltip_theme(&look);
         self.into_sdk_builder(look).spawn(cx).with_tooltip_theme(theme, cx)
@@ -202,7 +202,7 @@ impl Toggle {
     fn into_sdk_builder(self, look: Look) -> ToggleBuilder {
         let look = look.with_size(self.size.control_size());
         let template = toggle_template_for_size(&look, self.paint, self.page, self.size);
-        let mut builder = xgpui_luma::controls::toggle::new(self.id)
+        let mut builder = gpui_luma::controls::toggle::new(self.id)
             .template(template)
             .with_data(self.selected)
             .enabled(self.enabled)
@@ -284,7 +284,7 @@ mod callback_tests {
     use super::*;
     use gpui::{AppContext, TestAppContext};
     struct Owner {
-        control: xgpui_luma::controls::toggle::Toggle,
+        control: gpui_luma::controls::toggle::Toggle,
         log: Vec<bool>,
     }
     #[test]

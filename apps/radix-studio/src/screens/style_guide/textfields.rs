@@ -4,17 +4,17 @@
 //! - **Template Preview** — variants × interaction states (incl. invalid)
 //! - **Colors** — accents × variants
 //! - **All Sizes** — Sm / Md / Lg per variant
-use xgpui_luma::style::PartRead;
-use xgpui_luma_look_radix::RadixSize;
+use gpui_luma::style::PartRead;
+use gpui_luma_look_radix::RadixSize;
 
 use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Entity, FontWeight, Hsla, IntoElement, SharedString, TextRun, Window, div, font, prelude::*, px,
 };
-use xgpui_luma::controls::tabs::Tabs;
-use xgpui_luma::controls::textfield::{TextFieldRenderModel, TextFieldState, TextFieldTemplate, TextFieldTheme};
-use xgpui_luma_look_radix::{Accent, Gray, Look, LookControlExt, TextFieldVariant, ScaleFamily, textfield_theme_with};
+use gpui_luma::controls::tabs::Tabs;
+use gpui_luma::controls::textfield::{TextFieldRenderModel, TextFieldState, TextFieldTemplate, TextFieldTheme};
+use gpui_luma_look_radix::{Accent, Gray, Look, LookControlExt, TextFieldVariant, ScaleFamily, textfield_theme_with};
 
 use super::matrix_grid::{
     COL_GAP, centered, column_header, empty_corner, equal_data_columns, fixed_grid, preview_tabbed, row_label,
@@ -319,7 +319,7 @@ fn field_style(
     state: TextFieldState,
     enabled: bool,
     _window: &Window,
-) -> Arc<xgpui_luma::style::lss::Resolved> {
+) -> Arc<gpui_luma::style::lss::Resolved> {
     theme.resolve_style(state, enabled)
 }
 

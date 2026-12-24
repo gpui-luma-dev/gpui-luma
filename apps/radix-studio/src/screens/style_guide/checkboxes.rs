@@ -8,12 +8,12 @@
 use std::sync::Arc;
 
 use gpui::{AnyElement, App, Entity, Hsla, IntoElement, SharedString, Window, div, prelude::*, px};
-use xgpui_luma::controls::button::{ButtonRenderModel, ButtonTemplate};
-use xgpui_luma::controls::button_family::{ButtonFamilyRole};
-use xgpui_luma::controls::checkbox::CheckboxData;
-use xgpui_luma::controls::tabs::Tabs;
-use xgpui_luma::{hstack, vstack};
-use xgpui_luma_look_radix::{Accent, Paint, CheckboxSize, CheckboxVariant, Gray, Look, LookControlExt, Radius, ScaleFamily};
+use gpui_luma::controls::button::{ButtonRenderModel, ButtonTemplate};
+use gpui_luma::controls::button_family::{ButtonFamilyRole};
+use gpui_luma::controls::checkbox::CheckboxData;
+use gpui_luma::controls::tabs::Tabs;
+use gpui_luma::{hstack, vstack};
+use gpui_luma_look_radix::{Accent, Paint, CheckboxSize, CheckboxVariant, Gray, Look, LookControlExt, Radius, ScaleFamily};
 
 use super::matrix_grid::{
     COL_GAP, centered, column_header, corner_label, empty_corner, equal_data_columns, fixed_grid, preview_tabbed,
@@ -252,7 +252,7 @@ fn render_checkbox(
     template: &Arc<dyn ButtonTemplate<CheckboxData>>,
     id: &str,
     checked: bool,
-    state: xgpui_luma::theme::InteractionState,
+    state: gpui_luma::theme::InteractionState,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {

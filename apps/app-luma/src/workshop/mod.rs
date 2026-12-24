@@ -55,7 +55,7 @@ mod pane_type;
 
 use std::{collections::HashMap, sync::Arc};
 use gpui::{Context, Entity, Render, Window, div, prelude::*, px};
-use xgpui_luma::theme::ThemeMode;
+use gpui_luma::theme::ThemeMode;
 use crate::language::{self, messages::msg_wsc_sample_coming_soon};
 use crate::theme::{ColorVizLookExt, Look};
 use catalog::COMPONENT_CATALOG;
@@ -269,7 +269,7 @@ mod tests {
     /// `label` orders the sidebar and finds a page's title, so it has to stay the English name.
     #[test]
     fn catalog_labels_are_the_english_names() {
-        use xgpui_luma_l10n::L10nExt;
+        use gpui_luma_l10n::L10nExt;
         let app = TestAppContext::single();
         app.update(|cx| {
             language::install_messages(cx).unwrap();
@@ -285,7 +285,7 @@ mod tests {
     #[test]
     fn workshop_every_route_is_intentional_and_samples_are_retained() {
         let mut app = TestAppContext::single();
-        app.update(|cx| xgpui_luma::init(cx).unwrap());
+        app.update(|cx| gpui_luma::init(cx).unwrap());
         let (view, cx) = app.add_window_view(|_, cx| Workshop::new(crate::theme::default_look(), cx));
         cx.update(|_, cx| {
             let workshop = view.read(cx);
@@ -329,9 +329,9 @@ mod tests {
     #[test]
     fn design_surface_pages_name_sdk_lss_controls_and_open_as_surface_pages() {
         let mut app = TestAppContext::single();
-        app.update(|cx| xgpui_luma::init(cx).unwrap());
+        app.update(|cx| gpui_luma::init(cx).unwrap());
         let (view, cx) = app.add_window_view(|_, cx| Workshop::new(crate::theme::default_look(), cx));
-        let theme = xgpui_luma::style::default_theme();
+        let theme = gpui_luma::style::default_theme();
         for group in COMPONENT_CATALOG {
             for entry in group.entries {
                 let catalog::SampleSource::Surface { control: name, .. } = entry.sample else {
@@ -351,7 +351,7 @@ mod tests {
     #[test]
     fn split_view_inset_explains_the_sdk_limitation() {
         let mut app = TestAppContext::single();
-        app.update(|cx| xgpui_luma::init(cx).unwrap());
+        app.update(|cx| gpui_luma::init(cx).unwrap());
         let (view, cx) = app.add_window_view(|_, cx| Workshop::new(crate::theme::default_look(), cx));
         view.update(cx, |v, cx| v.select("split-view-inset", cx));
         cx.run_until_parked();
@@ -374,8 +374,8 @@ pub(super) mod tests_support {
         id: &'static str,
     ) -> (Entity<SurfacePage>, &'a mut VisualTestContext) {
         app.update(|cx| {
-            xgpui_luma::init(cx).unwrap();
-            xgpui_luma::key_handling::bind_default_control_keys(cx);
+            gpui_luma::init(cx).unwrap();
+            gpui_luma::key_handling::bind_default_control_keys(cx);
         });
         let (workshop, cx) = app.add_window_view(|window, cx| {
             window.activate_window();

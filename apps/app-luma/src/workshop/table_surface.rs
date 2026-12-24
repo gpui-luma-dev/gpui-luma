@@ -8,18 +8,18 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use crate::lab_controls::{Choice, labels};
 use super::choice_labels::{messages};
-use xgpui_luma_l10n::{L10nExt, Localizer};
-use xgpui_luma::infra::label::{IntegerFormatter, UiText};
-use xgpui_luma::prelude::Label;
+use gpui_luma_l10n::{L10nExt, Localizer};
+use gpui_luma::infra::label::{IntegerFormatter, UiText};
+use gpui_luma::prelude::Label;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
-use xgpui_luma::controls::pager;
-use xgpui_luma::controls::table::{self, StyledTable, TableControl, TableEvent, TableTheme};
-use xgpui_luma::style::lss::Theme;
-use xgpui_luma::style::{StyleBinding, ThemeSource};
-use xgpui_luma::theme::MetricTokens;
+use gpui_luma::controls::pager;
+use gpui_luma::controls::table::{self, StyledTable, TableControl, TableEvent, TableTheme};
+use gpui_luma::style::lss::Theme;
+use gpui_luma::style::{StyleBinding, ThemeSource};
+use gpui_luma::theme::MetricTokens;
 
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
@@ -401,7 +401,7 @@ mod tests {
             for (tag, current, total, selected, rows) in
                 [("ar-u-nu-arab", "٢", "١٢", "٣", "٢٥"), ("ar-u-nu-latn", "2", "12", "3", "25")]
             {
-                assert!(xgpui_luma_l10n::set_locale(tag.parse().unwrap(), cx));
+                assert!(gpui_luma_l10n::set_locale(tag.parse().unwrap(), cx));
                 assert_eq!(page.resolve(cx), cx.tr_message(messages::msg_pager_position(current, total)));
                 assert_eq!(summary.resolve(cx), cx.tr_message(messages::msg_table_selected(selected, rows)));
             }

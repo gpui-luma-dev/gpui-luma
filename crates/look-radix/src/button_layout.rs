@@ -6,7 +6,7 @@
 //! - radius from `--radius-{size}` × `--radius-factor`, or pill when `full`
 
 use gpui::FontWeight;
-use xgpui_luma::theme::{ControlMetricTokens, LumaTextStyle, MetricTokens};
+use gpui_luma::theme::{ControlMetricTokens, LumaTextStyle, MetricTokens};
 
 /// Radix `size` prop on Button. Default is [`Self::Two`].
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -148,7 +148,7 @@ pub struct RadixRadii {
 
 impl RadixRadii {
     pub const DEFAULT: Self =
-        Self { none: 0.0, small: 3.0, medium: 4.0, large: 6.0, xl: 8.0, full: xgpui_luma::theme::FULL_RADIUS_PX };
+        Self { none: 0.0, small: 3.0, medium: 4.0, large: 6.0, xl: 8.0, full: gpui_luma::theme::FULL_RADIUS_PX };
 
     /// Pixels for a named [`Radius`].
     pub fn get(&self, radius: Radius) -> f32 {

@@ -24,13 +24,13 @@ use gpui::{
     MouseButton, Pixels, Render, SharedString, Subscription, Window, div, prelude::*, px,
 };
 use lucide_svg_static::Icon as LucideIcon;
-use xgpui_luma::color::ColorValue;
-use xgpui_luma::controls::button::{Button, ButtonEvent};
-use xgpui_luma::infra::label::UiText;
-use xgpui_luma::controls::tooltip::Tooltip;
-use xgpui_luma::infra::attachments::TooltipEntityExt;
-use xgpui_luma_color::{ColorSwatchButtonTemplate, ColorSwatchData};
-use xgpui_luma_l10n::L10nExt;
+use gpui_luma::color::ColorValue;
+use gpui_luma::controls::button::{Button, ButtonEvent};
+use gpui_luma::infra::label::UiText;
+use gpui_luma::controls::tooltip::Tooltip;
+use gpui_luma::infra::attachments::TooltipEntityExt;
+use gpui_luma_color::{ColorSwatchButtonTemplate, ColorSwatchData};
+use gpui_luma_l10n::L10nExt;
 use crate::language::Named;
 use crate::language::messages::{
     msg_comp_stop_remove, msg_swatch_close, msg_swatch_color, msg_swatch_edit, msg_swatch_invalid,
@@ -545,7 +545,7 @@ fn format_percent(position: f32) -> String {
 mod tests {
     use super::*;
     use xgpui_color::GamutMapping;
-    use xgpui_luma::color::gpui_bridge;
+    use gpui_luma::color::gpui_bridge;
     use std::cell::RefCell;
     use std::rc::Rc;
     use gpui::TestAppContext;
@@ -555,7 +555,7 @@ mod tests {
         builder: ColorStopBuilder,
     ) -> (Entity<ColorStop>, Rc<RefCell<Vec<ColorStopEvent>>>) {
         app.update(|cx| {
-            xgpui_luma::init(cx).expect("initialize SDK");
+            gpui_luma::init(cx).expect("initialize SDK");
             let stop = builder.spawn(cx);
             let events = Rc::new(RefCell::new(Vec::new()));
             let sink = events.clone();
@@ -592,8 +592,8 @@ mod tests {
     fn focus_inside_the_stop_shows_the_picker() {
         let mut app = TestAppContext::single();
         app.update(|cx| {
-            xgpui_luma::init(cx).expect("initialize SDK");
-            xgpui_luma::key_handling::bind_default_control_keys(cx);
+            gpui_luma::init(cx).expect("initialize SDK");
+            gpui_luma::key_handling::bind_default_control_keys(cx);
         });
         let gray = ColorValue::srgb(0.5, 0.5, 0.5, 1.0);
         let look = crate::theme::default_look();
@@ -686,7 +686,7 @@ mod tests {
         use super::picker::{color_from, hsv_from};
         // Full saturation/value red over P3 is P3 red: outside sRGB, unclipped.
         let red = color_from(
-            xgpui_luma_color::color_slider::color_spec::Hsv { h: 0.0, s: 1.0, v: 1.0, a: 1.0 },
+            gpui_luma_color::color_slider::color_spec::Hsv { h: 0.0, s: 1.0, v: 1.0, a: 1.0 },
             RgbSpace::DisplayP3,
         );
         assert_eq!(red, ColorValue::display_p3(1.0, 0.0, 0.0, 1.0));

@@ -4,7 +4,7 @@ use std::time::Instant;
 use gpui::{Context, Entity, Render, Window};
 use crate::theme::{Look};
 use crate::language::{self, messages::*};
-use xgpui_luma_l10n::Message;
+use gpui_luma_l10n::Message;
 
 use super::event_log_view::{EventLogView, EventLogViewLookExt, look_event_log_theme};
 

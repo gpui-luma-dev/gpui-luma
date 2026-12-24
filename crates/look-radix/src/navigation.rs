@@ -1,30 +1,30 @@
 //! Shared Radix navigation pieces: the drag preview and the stepper.
 use std::sync::Arc;
 use gpui::SharedString;
-use xgpui_luma::controls::stepper::*;
+use gpui_luma::controls::stepper::*;
 use crate::Look;
 
 /// The Radix drag preview, drawn from `.lss` (`style/drag_preview.lss`) at `size`.
-pub(crate) fn drag_style(look: &Look, size: crate::RadixSize) -> Arc<xgpui_luma::style::lss::Resolved> {
-    let binding = xgpui_luma::style::StyleBinding::new("drag_preview", crate::textfield::live_source(look));
+pub(crate) fn drag_style(look: &Look, size: crate::RadixSize) -> Arc<gpui_luma::style::lss::Resolved> {
+    let binding = gpui_luma::style::StyleBinding::new("drag_preview", crate::textfield::live_source(look));
     let binding = if size != crate::RadixSize::Two {
         binding.attr("size", size.key())
     } else {
         binding
     };
-    xgpui_luma::infra::drag_drop::resolve_drag_preview(&binding)
+    gpui_luma::infra::drag_drop::resolve_drag_preview(&binding)
 }
 /// Live Radix step status and connector colors, with SDK per-size geometry.
 /// Drawn from `.lss` (`style/stepper.lss`) at the look's size.
 pub fn stepper_theme(look: &Look) -> Arc<dyn StepperTheme> {
     let size = look.size();
-    let binding = xgpui_luma::style::StyleBinding::new("stepper", crate::textfield::live_source(look));
+    let binding = gpui_luma::style::StyleBinding::new("stepper", crate::textfield::live_source(look));
     let binding = if size != crate::RadixSize::Two {
         binding.attr("size", size.key())
     } else {
         binding
     };
-    Arc::new(xgpui_luma::controls::stepper::StyledStepperTheme::new(binding))
+    Arc::new(gpui_luma::controls::stepper::StyledStepperTheme::new(binding))
 }
 /// SDK stepper template with Radix status styling.
 pub fn stepper_template(look: &Look) -> Arc<dyn StepperTemplate> {
@@ -37,8 +37,8 @@ pub fn stepper_template(look: &Look) -> Arc<dyn StepperTemplate> {
 ///
 /// ```no_run
 /// use gpui::{Context, IntoElement, ParentElement};
-/// use xgpui_luma::controls::{control_group::{ControlGroupItem, ControlGroupItemLike}, accordion::{AccordionItem, AccordionTrigger, AccordionContent}};
-/// use xgpui_luma_look_radix::*;
+/// use gpui_luma::controls::{control_group::{ControlGroupItem, ControlGroupItemLike}, accordion::{AccordionItem, AccordionTrigger, AccordionContent}};
+/// use gpui_luma_look_radix::*;
 /// fn navigation<M: 'static>(look: &Look, cx: &mut Context<M>) {
 ///     let icons = icon_group_builder(look, "icons")
 ///         .item_template(icon_group_item_template(look, RadixSize::One, |item: &ControlGroupItem| {

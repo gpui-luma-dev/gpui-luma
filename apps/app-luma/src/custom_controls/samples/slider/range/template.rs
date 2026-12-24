@@ -10,9 +10,9 @@ use std::sync::{
 };
 
 use gpui::{App, Bounds, Corners, Div, Hsla, Pixels, Stateful, Window, div, fill, point, prelude::*, px, relative, size};
-use xgpui_luma::style::lss::InlinePosition;
-use xgpui_luma::theme::InteractionState;
-use xgpui_luma::controls::slider::{
+use gpui_luma::style::lss::InlinePosition;
+use gpui_luma::theme::InteractionState;
+use gpui_luma::controls::slider::{
     display_position, DomainTrackRenderer, SliderInteractionHandlers, SliderOrientation, SliderRenderModel,
     SliderTemplate, SliderTemplateHandlers, ThumbId, attach_linear_interaction, attach_thumb_drag,
     render_domain_track_layer, track_bounds_canvas,

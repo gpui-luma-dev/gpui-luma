@@ -39,7 +39,7 @@ pub trait RunningMotion: Debug + Send + Sync {
 /// [`super::VisualTransition`] without selecting an animation implementation.
 ///
 /// ```no_run
-/// use xgpui_luma::{controls::{switch, tabs::Tabs}, motion::Transition};
+/// use gpui_luma::{controls::{switch, tabs::Tabs}, motion::Transition};
 ///
 /// let switch = switch::new("notifications").transition(Transition::spring(300.0, 28.0));
 /// let tabs = Tabs::new("settings")

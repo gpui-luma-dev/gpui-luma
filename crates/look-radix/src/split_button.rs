@@ -1,7 +1,7 @@
 //! Radix split actions using the SDK's shared popup engine and independent face states.
 use std::sync::Arc;
 use gpui::SharedString;
-use xgpui_luma::controls::{
+use gpui_luma::controls::{
     popup_menu::{PopupMenuBuilder, PopupMenuTriggerStyle},
     split_button::*,
 };
@@ -24,8 +24,8 @@ pub fn split_button_template(look: &Look, variant: PopupMenuVariant, tone: Tone)
 ///
 /// ```no_run
 /// use gpui::Context;
-/// use xgpui_luma::infra::menu_item::MenuItem;
-/// use xgpui_luma_look_radix::{Look, PopupMenuVariant, Tone, split_button_builder};
+/// use gpui_luma::infra::menu_item::MenuItem;
+/// use gpui_luma_look_radix::{Look, PopupMenuVariant, Tone, split_button_builder};
 /// fn save<M: 'static>(look: &Look, cx: &mut Context<M>) {
 ///     split_button_builder(look, "save", PopupMenuVariant::Solid, Tone::Accent)
 ///         .label("Save").primary_enabled(false)
@@ -52,14 +52,14 @@ pub fn split_button_builder(
 mod tests {
     use super::*;
     use crate::{Accent, Gray, SemanticRole};
-    use xgpui_luma::controls::popup_menu::resolve_popup_menu_trigger;
-    use xgpui_luma::style::PartRead as _;
-    use xgpui_luma::theme::{InteractionState, ThemeMode};
+    use gpui_luma::controls::popup_menu::resolve_popup_menu_trigger;
+    use gpui_luma::style::PartRead as _;
+    use gpui_luma::theme::{InteractionState, ThemeMode};
     #[test]
     fn split_faces_and_menu_follow_the_bound_look() {
         let base = Look::built_in();
         let fork = base.fork();
-        let background = |theme: &std::sync::Arc<dyn xgpui_luma::controls::split_button::SplitButtonTheme>| {
+        let background = |theme: &std::sync::Arc<dyn gpui_luma::controls::split_button::SplitButtonTheme>| {
             resolve_popup_menu_trigger(&theme.style(), PopupMenuTriggerStyle::Primary, Default::default(), false, 1.0)
                 .root()
                 .color("background")
@@ -96,7 +96,7 @@ mod tests {
                             crate::control_group::assert_close(foreground, Tone::Accent.contrast(&fork));
                         }
                         crate::control_group::assert_close(
-                            xgpui_luma::controls::floating_menu::MenuStyle::resolve(&theme.menu())
+                            gpui_luma::controls::floating_menu::MenuStyle::resolve(&theme.menu())
                                 .row_colors()
                                 .hover_background,
                             Tone::Accent.step(&fork, 9),
@@ -114,8 +114,8 @@ mod tests {
 mod interaction_tests {
     use super::*;
     use gpui::{Context, Entity, Focusable, Render, TestAppContext, Window, div, prelude::*};
-    use xgpui_luma::infra::menu_item::MenuItem;
-    use xgpui_luma::focus::LumaFocusScopeExt;
+    use gpui_luma::infra::menu_item::MenuItem;
+    use gpui_luma::focus::LumaFocusScopeExt;
     use std::{cell::RefCell, rc::Rc};
     struct Harness {
         split: Entity<SplitButton>,
@@ -133,8 +133,8 @@ mod interaction_tests {
         let capture = events.clone();
         let (view, cx) = app.add_window_view(|window, cx| {
             window.activate_window();
-            xgpui_luma::key_handling::bind_default_control_keys(cx);
-            xgpui_luma::focus::bind_default_focus_keys(cx);
+            gpui_luma::key_handling::bind_default_control_keys(cx);
+            gpui_luma::focus::bind_default_focus_keys(cx);
             let split = split_button_builder(&Look::built_in(), "save", PopupMenuVariant::Solid, Tone::Accent)
                 .label("Save")
                 .primary_enabled(false)

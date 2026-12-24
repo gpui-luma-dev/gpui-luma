@@ -45,7 +45,7 @@ impl RgbSpace {
 
 impl RgbSpace {
     /// The `xgpui-color` space holding these channels, and whether they are encoded.
-    fn xgpui(self) -> (xgpui_color::RgbSpace, bool) {
+    fn color_space(self) -> (xgpui_color::RgbSpace, bool) {
         use xgpui_color::RgbSpace as X;
         match self {
             Self::Srgb => (X::Srgb, true),
@@ -86,15 +86,15 @@ impl Color {
     /// `color(<space> r g b / alpha)`.
     pub fn rgb(space: RgbSpace, r: f32, g: f32, b: f32, alpha: f32) -> Self {
         let v = [r as f64, g as f64, b as f64];
-        let (xgpui_space, encoded) = space.xgpui();
+        let (color_space, encoded) = space.color_space();
         let linear = if space == RgbSpace::Rec2020 {
             // CSS Color 4 decodes `rec2020` with the display-referred BT.1886 curve
             // (gamma 2.4); xgpui-color's Rec2020 uses the BT.2020 camera curve.
-            LinearRgb::new(xgpui_space, v.map(|c| c.abs().powf(2.4).copysign(c)))
+            LinearRgb::new(color_space, v.map(|c| c.abs().powf(2.4).copysign(c)))
         } else if encoded {
-            EncodedRgb::new(xgpui_space, v).and_then(EncodedRgb::decode)
+            EncodedRgb::new(color_space, v).and_then(EncodedRgb::decode)
         } else {
-            LinearRgb::new(xgpui_space, v)
+            LinearRgb::new(color_space, v)
         };
         let [l, a, b] = linear.and_then(LinearRgb::to_oklab).map_or([f64::NAN; 3], Oklab::components);
         Self::oklab(l as f32, a as f32, b as f32, alpha)

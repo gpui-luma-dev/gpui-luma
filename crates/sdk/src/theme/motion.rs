@@ -64,7 +64,7 @@ impl CommonStylesheet {
     /// Resolve motion without depending on a look crate.
     ///
     /// ```
-    /// use xgpui_luma::{controls::stepper::StepperBuilder, theme::stylesheet::CommonStylesheet};
+    /// use gpui_luma::{controls::stepper::StepperBuilder, theme::stylesheet::CommonStylesheet};
     /// let sheet = CommonStylesheet::parse(r#"
     /// [common.motion.stepper.selection]
     /// kind = "spring"

@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use gpui::SharedString;
-use xgpui_luma::style::PartRead;
-use xgpui_luma::controls::textarea::TextAreaState;
-use xgpui_luma::theme::StandardBoxScale;
+use gpui_luma::style::PartRead;
+use gpui_luma::controls::textarea::TextAreaState;
+use gpui_luma::theme::StandardBoxScale;
 use crate::theme::{Look, ColorVizLookExt, TextSize};
 
 use super::model::EventLogViewBuilder;
@@ -14,7 +14,7 @@ struct LookEventLogTheme {
 }
 
 impl EventLogTheme for LookEventLogTheme {
-    fn metrics(&self) -> xgpui_luma::theme::MetricTokens {
+    fn metrics(&self) -> gpui_luma::theme::MetricTokens {
         self.look.metrics()
     }
 

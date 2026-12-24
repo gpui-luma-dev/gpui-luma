@@ -5,18 +5,18 @@
 use std::sync::Arc;
 
 use gpui::{AnyElement, App, Window, div, prelude::*, px};
-use xgpui_luma::controls::button::{ButtonRenderModel, ButtonTemplate, StyledButtonTemplate};
-use xgpui_luma::controls::control_group::{
+use gpui_luma::controls::button::{ButtonRenderModel, ButtonTemplate, StyledButtonTemplate};
+use gpui_luma::controls::control_group::{
     ControlGroupItemLike, ControlGroupItemTemplate, ControlGroupLayout, ControlGroupTemplate,
     animated_toggle_button_item_template, control_group_item_layout_template,
 };
-use xgpui_luma::controls::toggle::ToggleData;
-use xgpui_luma::infra::focus_adorner::FocusAdorner;
-use xgpui_luma::infra::label::{ReadingDirection, ResolvedLabel};
-use xgpui_luma::infra::popup_placement::LayoutDirection;
-use xgpui_luma::style::PartRead;
-use xgpui_luma::style::lss::{Color, Overrides, PartId, Prop, Value};
-use xgpui_luma::theme::InteractionState;
+use gpui_luma::controls::toggle::ToggleData;
+use gpui_luma::infra::focus_adorner::FocusAdorner;
+use gpui_luma::infra::label::{ReadingDirection, ResolvedLabel};
+use gpui_luma::infra::popup_placement::LayoutDirection;
+use gpui_luma::style::PartRead;
+use gpui_luma::style::lss::{Color, Overrides, PartId, Prop, Value};
+use gpui_luma::theme::InteractionState;
 
 use super::{ColorVizLookExt, Look, ScaleFamily};
 
@@ -63,7 +63,7 @@ impl Look {
     {
         let look = self.clone();
         let content = Arc::new(content);
-        xgpui_luma::controls::control_group::make_control_group_item_template::<T, _, _>(move |item, window, cx| {
+        gpui_luma::controls::control_group::make_control_group_item_template::<T, _, _>(move |item, window, cx| {
             // Separators, outer corners and focus rings belong to physical edges.
             let first = item.index == 0;
             let last = item.index + 1 == item.sibling_count;
@@ -120,11 +120,11 @@ impl ButtonTemplate<ToggleData> for JoinedToggleTemplate {
     ) -> gpui::Stateful<gpui::Div> {
         let (background, foreground) = self.colors(model.data.selected, model.state);
         let root = PartId::ROOT;
-        let clear = xgpui_luma::style::lss_color(gpui::transparent_black());
+        let clear = gpui_luma::style::lss_color(gpui::transparent_black());
         let template = StyledButtonTemplate::<ToggleData>::live(self.look.provider()).with_overrides(
             &Overrides::new()
-                .set(root, Prop::<Color>::new("background"), xgpui_luma::style::lss_color(background))
-                .set(root, Prop::<Color>::new("foreground"), xgpui_luma::style::lss_color(foreground))
+                .set(root, Prop::<Color>::new("background"), gpui_luma::style::lss_color(background))
+                .set(root, Prop::<Color>::new("foreground"), gpui_luma::style::lss_color(foreground))
                 .set(root, Prop::<Color>::new("border"), clear)
                 .set(root, Prop::<Color>::new("focus_border"), clear)
                 .set(root, Prop::<Value>::new("shadow"), Value::Shadow(Vec::new().into())),

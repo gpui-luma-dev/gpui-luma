@@ -27,9 +27,9 @@ macro_rules! check_look {
 }
 check_look!(
     checkbox_group_forwards_callbacks,
-    crate::CheckboxGroup::<xgpui_luma::controls::control_group::ControlGroupItem>::new("callbacks"),
+    crate::CheckboxGroup::<gpui_luma::controls::control_group::ControlGroupItem>::new("callbacks"),
     on_selection_changed(_, _, _),
-    xgpui_luma::controls::control_group::ControlGroupEvent::SelectionChanged {
+    gpui_luma::controls::control_group::ControlGroupEvent::SelectionChanged {
         item_id: "payload".into(),
         selected: true,
         selected_ids: Vec::new()
@@ -39,68 +39,68 @@ check_look!(
     toolbar_forwards_callbacks,
     crate::Toolbar::new("callbacks"),
     on_item_value_changed(_, _),
-    xgpui_luma::controls::toolbar::ToolbarEvent::ItemValueChanged {
+    gpui_luma::controls::toolbar::ToolbarEvent::ItemValueChanged {
         item_id: "payload".into(),
-        value: xgpui_luma::controls::toolbar::ToolbarValue::Bool(true)
+        value: gpui_luma::controls::toolbar::ToolbarValue::Bool(true)
     }
 );
 check_look!(
     tree_view_forwards_callbacks,
     crate::TreeView::<()>::new("callbacks"),
     on_focus_changed(_),
-    xgpui_luma::controls::tree_view::TreeViewEvent::<()>::FocusChanged { focused: true }
+    gpui_luma::controls::tree_view::TreeViewEvent::<()>::FocusChanged { focused: true }
 );
 check_look!(
     selector_forwards_callbacks,
     crate::Selector::new("callbacks"),
     on_selection_changed(_, _),
-    xgpui_luma::controls::selector::SelectorEvent::SelectionChanged {
+    gpui_luma::controls::selector::SelectorEvent::SelectionChanged {
         item_id: "payload".into(),
         label: "payload".into()
     }
 );
 check_look!(
     radio_group_forwards_callbacks,
-    crate::RadioGroup::<xgpui_luma::controls::control_group::ControlGroupItem>::new("callbacks"),
+    crate::RadioGroup::<gpui_luma::controls::control_group::ControlGroupItem>::new("callbacks"),
     on_selection_changed(_),
-    xgpui_luma::controls::radio_group::RadioGroupEvent::SelectionChanged { item_id: None, selected_ids: Vec::new() }
+    gpui_luma::controls::radio_group::RadioGroupEvent::SelectionChanged { item_id: None, selected_ids: Vec::new() }
 );
 check_look!(
     popup_menu_forwards_callbacks,
     crate::PopupMenu::new("callbacks"),
     on_focus_changed(_),
-    xgpui_luma::controls::popup_menu::PopupMenuEvent::FocusChanged { focused: true }
+    gpui_luma::controls::popup_menu::PopupMenuEvent::FocusChanged { focused: true }
 );
 check_look!(
     text_area_forwards_callbacks,
     crate::TextArea::new("callbacks"),
     on_value_changed(_),
-    xgpui_luma::controls::textarea::TextAreaEvent::ValueChanged { value: "payload".into() }
+    gpui_luma::controls::textarea::TextAreaEvent::ValueChanged { value: "payload".into() }
 );
 check_look!(
     radio_forwards_callbacks,
     crate::Radio::new("callbacks"),
     on_value_changed(_),
-    xgpui_luma::controls::radio_button::RadioButtonEvent::ValueChanged { selected: true }
+    gpui_luma::controls::radio_button::RadioButtonEvent::ValueChanged { selected: true }
 );
 check_look!(
     text_field_forwards_callbacks,
     crate::TextField::new("callbacks"),
     on_value_changed(_),
-    xgpui_luma::controls::textfield::TextFieldEvent::ValueChanged { value: "payload".into() }
+    gpui_luma::controls::textfield::TextFieldEvent::ValueChanged { value: "payload".into() }
 );
 check_look!(
     tabs_forwards_callbacks,
     crate::Tabs::new("callbacks"),
     on_selection_changed(_, _),
-    xgpui_luma::controls::tabs::TabsEvent::SelectionChanged { item_id: "payload".into(), label: "payload".into() }
+    gpui_luma::controls::tabs::TabsEvent::SelectionChanged { item_id: "payload".into(), label: "payload".into() }
 );
 check_look!(
     slider_forwards_callbacks,
     crate::Slider::new("callbacks"),
     on_value_changed(_, _),
-    xgpui_luma::controls::slider::SliderEvent::ValueChanged {
-        thumb_id: xgpui_luma::controls::slider::ThumbId::next(),
+    gpui_luma::controls::slider::SliderEvent::ValueChanged {
+        thumb_id: gpui_luma::controls::slider::ThumbId::next(),
         value: 0.75
     }
 );
@@ -108,15 +108,15 @@ check_look!(
     context_menu_forwards_callbacks,
     crate::ContextMenu::new("callbacks"),
     on_focus_changed(_),
-    xgpui_luma::controls::context_menu::ContextMenuEvent::FocusChanged { focused: true }
+    gpui_luma::controls::context_menu::ContextMenuEvent::FocusChanged { focused: true }
 );
 
 check_look!(
     tree_drag_started_forwards,
     crate::TreeView::<()>::new("drag"),
     on_drag_started(_, _, _),
-    xgpui_luma::controls::tree_view::TreeViewEvent::<()>::DragDrop(
-        xgpui_luma::controls::tree_view::TreeViewDragEvent::DragStarted {
+    gpui_luma::controls::tree_view::TreeViewEvent::<()>::DragDrop(
+        gpui_luma::controls::tree_view::TreeViewDragEvent::DragStarted {
             source: gpui::EntityId::from(1),
             item_id: "a".into(),
             item_ids: vec!["a".into(), "b".into()]
@@ -128,16 +128,16 @@ check_look!(
     tree_dropped_forwards,
     crate::TreeView::<()>::new("drag"),
     on_dropped(_, _, _, _, _, _),
-    xgpui_luma::controls::tree_view::TreeViewEvent::<()>::DragDrop(
-        xgpui_luma::controls::tree_view::TreeViewDragEvent::Dropped {
+    gpui_luma::controls::tree_view::TreeViewEvent::<()>::DragDrop(
+        gpui_luma::controls::tree_view::TreeViewDragEvent::Dropped {
             source: gpui::EntityId::from(1),
             target: gpui::EntityId::from(2),
             item_id: "a".into(),
             item_ids: vec!["a".into(), "b".into()],
-            location: xgpui_luma::controls::tree_view::TreeDropLocation {
+            location: gpui_luma::controls::tree_view::TreeDropLocation {
                 parent_id: None,
                 anchor_id: Some("c".into()),
-                position: xgpui_luma::controls::tree_view::TreeDropPosition::Before
+                position: gpui_luma::controls::tree_view::TreeDropPosition::Before
             },
             changed: false
         }
@@ -148,8 +148,8 @@ check_look!(
     tree_drop_rejected_forwards,
     crate::TreeView::<()>::new("drag"),
     on_drop_rejected(_, _, _, _, _),
-    xgpui_luma::controls::tree_view::TreeViewEvent::<()>::DragDrop(
-        xgpui_luma::controls::tree_view::TreeViewDragEvent::DropRejected {
+    gpui_luma::controls::tree_view::TreeViewEvent::<()>::DragDrop(
+        gpui_luma::controls::tree_view::TreeViewDragEvent::DropRejected {
             source: gpui::EntityId::from(1),
             target: gpui::EntityId::from(2),
             item_id: "a".into(),
@@ -163,12 +163,12 @@ check_look!(
     tree_drag_ended_forwards,
     crate::TreeView::<()>::new("drag"),
     on_drag_ended(_, _, _, _),
-    xgpui_luma::controls::tree_view::TreeViewEvent::<()>::DragDrop(
-        xgpui_luma::controls::tree_view::TreeViewDragEvent::DragEnded {
+    gpui_luma::controls::tree_view::TreeViewEvent::<()>::DragDrop(
+        gpui_luma::controls::tree_view::TreeViewDragEvent::DragEnded {
             source: gpui::EntityId::from(1),
             item_id: "a".into(),
             item_ids: vec!["a".into(), "b".into()],
-            reason: xgpui_luma::controls::tree_view::TreeDragEndReason::Unchanged
+            reason: gpui_luma::controls::tree_view::TreeDragEndReason::Unchanged
         }
     )
 );
@@ -177,8 +177,8 @@ check_look!(
     tree_items_removed_forwards,
     crate::TreeView::<()>::new("drag"),
     on_items_removed(_, _, _, _),
-    xgpui_luma::controls::tree_view::TreeViewEvent::<()>::DragDrop(
-        xgpui_luma::controls::tree_view::TreeViewDragEvent::ItemsRemoved {
+    gpui_luma::controls::tree_view::TreeViewEvent::<()>::DragDrop(
+        gpui_luma::controls::tree_view::TreeViewDragEvent::ItemsRemoved {
             source: gpui::EntityId::from(1),
             target: gpui::EntityId::from(2),
             item_id: "a".into(),
@@ -191,16 +191,16 @@ check_look!(
     tree_items_added_forwards,
     crate::TreeView::<()>::new("drag"),
     on_items_added(_, _, _, _, _),
-    xgpui_luma::controls::tree_view::TreeViewEvent::<()>::DragDrop(
-        xgpui_luma::controls::tree_view::TreeViewDragEvent::ItemsAdded {
+    gpui_luma::controls::tree_view::TreeViewEvent::<()>::DragDrop(
+        gpui_luma::controls::tree_view::TreeViewDragEvent::ItemsAdded {
             source: gpui::EntityId::from(1),
             target: gpui::EntityId::from(2),
             item_id: "a".into(),
             item_ids: vec!["a".into(), "b".into()],
-            location: xgpui_luma::controls::tree_view::TreeDropLocation {
+            location: gpui_luma::controls::tree_view::TreeDropLocation {
                 parent_id: None,
                 anchor_id: Some("c".into()),
-                position: xgpui_luma::controls::tree_view::TreeDropPosition::Before
+                position: gpui_luma::controls::tree_view::TreeDropPosition::Before
             }
         }
     )
@@ -210,15 +210,15 @@ check_look!(
     tree_items_reordered_forwards,
     crate::TreeView::<()>::new("drag"),
     on_items_reordered(_, _, _, _),
-    xgpui_luma::controls::tree_view::TreeViewEvent::<()>::DragDrop(
-        xgpui_luma::controls::tree_view::TreeViewDragEvent::ItemsReordered {
+    gpui_luma::controls::tree_view::TreeViewEvent::<()>::DragDrop(
+        gpui_luma::controls::tree_view::TreeViewDragEvent::ItemsReordered {
             target: gpui::EntityId::from(2),
             item_id: "a".into(),
             item_ids: vec!["a".into(), "b".into()],
-            location: xgpui_luma::controls::tree_view::TreeDropLocation {
+            location: gpui_luma::controls::tree_view::TreeDropLocation {
                 parent_id: None,
                 anchor_id: Some("c".into()),
-                position: xgpui_luma::controls::tree_view::TreeDropPosition::Before
+                position: gpui_luma::controls::tree_view::TreeDropPosition::Before
             }
         }
     )
@@ -228,29 +228,29 @@ check_look!(
     autocomplete_factory_forwards_callbacks,
     crate::autocomplete_builder(&crate::Look::built_in(), "callbacks", []),
     on_select(_, _),
-    xgpui_luma::controls::autocomplete::AutocompleteEvent::Select { item_id: "a".into(), label: "A".into() }
+    gpui_luma::controls::autocomplete::AutocompleteEvent::Select { item_id: "a".into(), label: "A".into() }
 );
 check_look!(
     combobox_factory_forwards_callbacks,
     crate::combobox_builder(&crate::Look::built_in(), "callbacks", []),
     on_query_changed(_),
-    xgpui_luma::controls::combobox::ComboBoxEvent::QueryChanged { query: "a".into() }
+    gpui_luma::controls::combobox::ComboBoxEvent::QueryChanged { query: "a".into() }
 );
 check_look!(
     search_selector_factory_forwards_callbacks,
     crate::search_selector_builder(&crate::Look::built_in(), "callbacks", []),
     on_select(_, _),
-    xgpui_luma::controls::search_selector::SearchSelectorEvent::Select { item_id: "a".into(), label: "A".into() }
+    gpui_luma::controls::search_selector::SearchSelectorEvent::Select { item_id: "a".into(), label: "A".into() }
 );
 check_look!(
     selection_panel_factory_forwards_callbacks,
     crate::selection_panel_builder(
         &crate::Look::built_in(),
         "callbacks",
-        Vec::<xgpui_luma::controls::selection_panel::SelectionPanelItem>::new()
+        Vec::<gpui_luma::controls::selection_panel::SelectionPanelItem>::new()
     ),
     on_activate(_, _, _),
-    xgpui_luma::controls::selection_panel::SelectionPanelEvent::Activate {
+    gpui_luma::controls::selection_panel::SelectionPanelEvent::Activate {
         source_index: 2,
         visible_index: 1,
         item_id: "a".into()
@@ -259,37 +259,37 @@ check_look!(
 
 check_look!(
     icon_group_factory_forwards_callbacks,
-    crate::icon_group_builder::<xgpui_luma::controls::control_group::ControlGroupItem>(
+    crate::icon_group_builder::<gpui_luma::controls::control_group::ControlGroupItem>(
         &crate::Look::built_in(),
         "callbacks"
     ),
     on_activate(_),
-    xgpui_luma::controls::control_group::ControlGroupEvent::Activate { item_id: "a".into() }
+    gpui_luma::controls::control_group::ControlGroupEvent::Activate { item_id: "a".into() }
 );
 check_look!(
     accordion_factory_forwards_callbacks,
     crate::accordion_builder(&crate::Look::built_in(), "callbacks"),
     on_expanded_changed(_, _),
-    xgpui_luma::controls::accordion::AccordionEvent::ExpandedChanged { item_id: "a".into(), expanded: true }
+    gpui_luma::controls::accordion::AccordionEvent::ExpandedChanged { item_id: "a".into(), expanded: true }
 );
 check_look!(
     pager_factory_forwards_callbacks,
     crate::pager_builder(&crate::Look::built_in(), "callbacks"),
     on_page_changed(_),
-    xgpui_luma::controls::pager::PagerEvent::PageChanged { page: 3 }
+    gpui_luma::controls::pager::PagerEvent::PageChanged { page: 3 }
 );
 check_look!(
     sidebar_factory_forwards_callbacks,
     crate::sidebar_builder(&crate::Look::built_in(), "callbacks"),
     on_activate(_),
-    xgpui_luma::controls::sidebar::SidebarEvent::Activate { item_id: "a".into() }
+    gpui_luma::controls::sidebar::SidebarEvent::Activate { item_id: "a".into() }
 );
 
 check_look!(
     table_factory_forwards_callbacks,
-    crate::table_builder::<xgpui_luma::controls::table::TableLabel>(&crate::Look::built_in(), "callbacks"),
+    crate::table_builder::<gpui_luma::controls::table::TableLabel>(&crate::Look::built_in(), "callbacks"),
     on_selection_changed(_),
-    xgpui_luma::controls::table::TableEvent::SelectionChanged { selected_indices: vec![1] }
+    gpui_luma::controls::table::TableEvent::SelectionChanged { selected_indices: vec![1] }
 );
 
 check_look!(
@@ -297,23 +297,23 @@ check_look!(
     crate::dock_splitter_builder(
         &crate::Look::built_in(),
         "callbacks",
-        xgpui_luma::controls::dock_splitter::SplitterOrientation::Vertical
+        gpui_luma::controls::dock_splitter::SplitterOrientation::Vertical
     ),
     on_resized(_),
-    xgpui_luma::controls::dock_splitter::DockSplitterEvent::Resized { total_delta: 17.0 }
+    gpui_luma::controls::dock_splitter::DockSplitterEvent::Resized { total_delta: 17.0 }
 );
 check_look!(
     split_view_factory_forwards_callbacks,
     crate::split_view_builder(&crate::Look::built_in(), "callbacks"),
     on_collapsed_changed(_),
-    xgpui_luma::controls::split_view::SplitViewEvent::CollapsedChanged { collapsed: true }
+    gpui_luma::controls::split_view::SplitViewEvent::CollapsedChanged { collapsed: true }
 );
 
 check_look!(
     resizable_panels_factory_forwards_callbacks,
     crate::resizable_panels_builder(&crate::Look::built_in(), "callbacks"),
     on_sizes_changed(_),
-    xgpui_luma::controls::resizable_panels::ResizablePanelsEvent::SizesChanged { sizes_px: vec![80.0, 160.0] }
+    gpui_luma::controls::resizable_panels::ResizablePanelsEvent::SizesChanged { sizes_px: vec![80.0, 160.0] }
 );
 
 check_look!(
@@ -325,7 +325,7 @@ check_look!(
         crate::Tone::Accent
     ),
     on_activate(),
-    xgpui_luma::controls::split_button::SplitButtonEvent::Activate
+    gpui_luma::controls::split_button::SplitButtonEvent::Activate
 );
 check_look!(
     split_button_factory_forwards_menu_callbacks,
@@ -336,5 +336,5 @@ check_look!(
         crate::Tone::Gray
     ),
     on_select(_, _),
-    xgpui_luma::controls::split_button::SplitButtonEvent::Select { item_id: "save-as".into(), label: "Save as".into() }
+    gpui_luma::controls::split_button::SplitButtonEvent::Select { item_id: "save-as".into(), label: "Save as".into() }
 );

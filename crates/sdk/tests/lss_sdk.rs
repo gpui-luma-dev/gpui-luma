@@ -5,7 +5,7 @@ mod lss_common;
 use lss_common::*;
 use std::sync::Arc;
 
-use xgpui_luma::style::lss::{
+use gpui_luma::style::lss::{
     Easing, Motion, NoNativeTokens, PartId, Resolved, Source, Stylesheet, Theme, ValueSource, props,
 };
 

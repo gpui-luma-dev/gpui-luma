@@ -12,7 +12,7 @@ changed or published until the owner approves it. See `docs/RELEASING.md`.
 - **Baseline:** latest completed release tag (`just release-baseline`) and its release link.
 - **Candidate:** `main` at `<commit>`. If anything else merges before publishing,
   re-run the review and update this issue.
-- **xgpui:** version required, and the xgpui release this follows (link its notes).
+- **gpui-unofficial:** version required (link its release notes).
 
 ## Local validation
 
@@ -27,15 +27,15 @@ could be a minor), with options and a recommendation. Delete if none.
 
 | Crate | Published | Next | Kind | Why |
 | --- | --- | --- | --- | --- |
-| `xgpui-luma` |  |  |  |  |
-| `xgpui-luma-color` |  |  |  |  |
-| `xgpui-luma-look-radix` |  |  |  |  |
-| `xgpui-luma-look-shadcn` |  |  |  |  |
-| `xgpui-luma-plot` |  |  |  |  |
+| `gpui-luma` |  |  |  |  |
+| `gpui-luma-color` |  |  |  |  |
+| `gpui-luma-look-radix` |  |  |  |  |
+| `gpui-luma-look-shadcn` |  |  |  |  |
+| `gpui-luma-plot` |  |  |  |  |
 
 ### Dependency pins to raise
 
-Internal and xgpui requirements that must change, and why.
+Internal and `gpui-unofficial` requirements that must change, and why.
 
 ## Changes since the baseline
 

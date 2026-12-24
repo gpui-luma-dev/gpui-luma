@@ -1,6 +1,6 @@
 use gpui::{BoxShadow, Hsla};
-use xgpui_luma::style::lss::{AttrValue, Color, ControlId, PartId, StyleKey, Value, box_shadows};
-use xgpui_luma::theme::ThemeMode;
+use gpui_luma::style::lss::{AttrValue, Color, ControlId, PartId, StyleKey, Value, box_shadows};
+use gpui_luma::theme::ThemeMode;
 
 use super::*;
 
@@ -88,8 +88,8 @@ fn resolve(
     look: &ShadcnLook,
     attrs: &[(&str, &str)],
     states: &[&str],
-) -> std::sync::Arc<xgpui_luma::style::lss::Resolved> {
-    let config = xgpui_luma::style::config();
+) -> std::sync::Arc<gpui_luma::style::lss::Resolved> {
+    let config = gpui_luma::style::config();
     let key = attrs.iter().fold(StyleKey::new(ControlId::new(control)), |key, (attr, value)| {
         key.attr(config.attribute(attr).expect("attribute"), AttrValue::named(value))
     });
@@ -101,7 +101,7 @@ fn checkbox(
     look: &ShadcnLook,
     attrs: &[(&str, &str)],
     states: &[&str],
-) -> std::sync::Arc<xgpui_luma::style::lss::Resolved> {
+) -> std::sync::Arc<gpui_luma::style::lss::Resolved> {
     resolve("checkbox", look, attrs, states)
 }
 
@@ -109,11 +109,11 @@ fn radio(
     look: &ShadcnLook,
     attrs: &[(&str, &str)],
     states: &[&str],
-) -> std::sync::Arc<xgpui_luma::style::lss::Resolved> {
+) -> std::sync::Arc<gpui_luma::style::lss::Resolved> {
     resolve("radio", look, attrs, states)
 }
 
-fn color(resolved: &xgpui_luma::style::lss::Resolved, part: &'static str, what: &str) -> Hsla {
+fn color(resolved: &gpui_luma::style::lss::Resolved, part: &'static str, what: &str) -> Hsla {
     let part = resolved.part(PartId::new(part));
     let color = match what {
         "background" => part.background(),
@@ -124,7 +124,7 @@ fn color(resolved: &xgpui_luma::style::lss::Resolved, part: &'static str, what: 
     color.map(Hsla::from).unwrap_or_else(|| panic!("{what} is unset"))
 }
 
-fn shadow(resolved: &xgpui_luma::style::lss::Resolved) -> Vec<BoxShadow> {
+fn shadow(resolved: &gpui_luma::style::lss::Resolved) -> Vec<BoxShadow> {
     resolved.part(PartId::new("indicator")).shadow().map(|s| box_shadows(&s)).unwrap_or_default()
 }
 
@@ -201,7 +201,7 @@ fn missing_ring_and_border_fall_back() {
     let tokens = std::sync::Arc::new(tokens);
     let source = ShadcnTokens { light: tokens.clone(), dark: tokens, modes: Default::default() };
     let theme = Theme::bind(&stylesheet(), std::sync::Arc::new(source), "light").expect("binds");
-    let config = xgpui_luma::style::config();
+    let config = gpui_luma::style::config();
     let resolved =
         theme.resolve(&StyleKey::new(ControlId::new("checkbox")).state(config.state("focused").expect("state")));
     let fallback = Hsla::from(Color::BLACK);
@@ -371,11 +371,11 @@ fn switch(
     look: &ShadcnLook,
     attrs: &[(&str, &str)],
     states: &[&str],
-) -> std::sync::Arc<xgpui_luma::style::lss::Resolved> {
+) -> std::sync::Arc<gpui_luma::style::lss::Resolved> {
     resolve("switch", look, attrs, states)
 }
 
-fn track_shadow(resolved: &xgpui_luma::style::lss::Resolved) -> Vec<BoxShadow> {
+fn track_shadow(resolved: &gpui_luma::style::lss::Resolved) -> Vec<BoxShadow> {
     resolved.part(PartId::new("track")).shadow().map(|s| box_shadows(&s)).unwrap_or_default()
 }
 
@@ -409,7 +409,7 @@ fn look_defines_the_visual_variants() {
 #[test]
 fn disabled_controls_fade_over_resting_colors() {
     let look = ShadcnLook::built_in();
-    use xgpui_luma::style::lss::props::OPACITY;
+    use gpui_luma::style::lss::props::OPACITY;
     for control in [
         "button",
         "toggle",
@@ -460,7 +460,7 @@ fn no_disabled_part_fades_a_changed_fill() {
                 scope.spawn(move || {
                     let look = ShadcnLook::from_css_str(&css).expect("catalog");
                     let theme = theme(&look).unwrap_or_else(|d| panic!("{name}: binds:\n{d}"));
-                    let problems = xgpui_luma::style::disabled_fade_problems(&theme);
+                    let problems = gpui_luma::style::disabled_fade_problems(&theme);
                     problems.into_iter().map(|p| format!("{name}: {p}")).collect::<Vec<_>>()
                 })
             })

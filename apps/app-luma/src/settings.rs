@@ -3,12 +3,12 @@
 use std::sync::Arc;
 
 use gpui::{Context, Div, Entity, IntoElement, ParentElement, Render, Styled, WeakEntity, Window, div, prelude::*, px};
-use xgpui_luma::controls::button::Button;
-use xgpui_luma::controls::control_group::{ControlGroup, ControlGroupEvent, ControlGroupItem};
-use xgpui_luma::controls::selector::{Selector, SelectorBuilder, SelectorItem};
-use xgpui_luma::prelude::HasPresenter;
-use xgpui_luma::theme::ThemeMode;
-use xgpui_luma_l10n::{L10nExt, Localizer, Message};
+use gpui_luma::controls::button::Button;
+use gpui_luma::controls::control_group::{ControlGroup, ControlGroupEvent, ControlGroupItem};
+use gpui_luma::controls::selector::{Selector, SelectorBuilder, SelectorItem};
+use gpui_luma::prelude::HasPresenter;
+use gpui_luma::theme::ThemeMode;
+use gpui_luma_l10n::{L10nExt, Localizer, Message};
 
 use crate::app::LumaApp;
 use crate::color_stop::{InlineColorPicker, InlineColorPickerEvent};
@@ -93,7 +93,7 @@ fn scale_id(scale: Scale) -> String {
 impl SettingsScreen {
     pub(crate) fn new(look: Arc<Look>, app: WeakEntity<LumaApp>, cx: &mut Context<Self>) -> Self {
         // Follow a change made elsewhere: the title bar's theme button, size menu or language button.
-        xgpui_luma::theme::observe_theme_revision(cx, |_, cx| cx.notify()).detach();
+        gpui_luma::theme::observe_theme_revision(cx, |_, cx| cx.notify()).detach();
         cx.observe_global::<Localizer>(|this, cx| this.sync(cx)).detach();
 
         let modes = [ThemeMode::Light, ThemeMode::Dark].map(|mode| {
@@ -284,14 +284,14 @@ impl SettingsScreen {
         let picker = InlineColorPicker::spawn(
             "settings-picker",
             &self.look,
-            xgpui_luma::color::gpui_bridge::from_hsla(current),
+            gpui_luma::color::gpui_bridge::from_hsla(current),
             RgbSpace::Srgb,
             cx,
         );
         picker.update(cx, |picker, cx| picker.set_show_alpha(false, cx));
         let subscription = cx.subscribe(&picker, move |this: &mut Self, _, event: &InlineColorPickerEvent, cx| {
             let InlineColorPickerEvent::Change(color) = *event;
-            if let Ok(mut color) = xgpui_luma::color::gpui_bridge::to_hsla(color, GamutMapping::CssLocalMinde) {
+            if let Ok(mut color) = gpui_luma::color::gpui_bridge::to_hsla(color, GamutMapping::CssLocalMinde) {
                 color.a = 1.0;
                 this.look.customize(|custom| match field {
                     Field::Accent => custom.accent = Some(color),
@@ -530,7 +530,7 @@ mod tests {
     fn reset_restores_every_setting() {
         let mut app = TestAppContext::single();
         app.update(|cx| {
-            xgpui_luma::init(cx).unwrap();
+            gpui_luma::init(cx).unwrap();
             language::install_messages(cx).unwrap();
         });
         let (view, cx) = app.add_window_view(LumaApp::new);

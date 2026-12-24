@@ -1,6 +1,6 @@
 #![cfg(feature = "build-support")]
 
-use xgpui_luma_l10n::build_support::{Catalog, Diagnostic};
+use gpui_luma_l10n::build_support::{Catalog, Diagnostic};
 
 fn catalog(source: &str) -> Catalog {
     Catalog::from_sources([("test.ftl", source)]).unwrap()

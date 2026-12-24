@@ -2,7 +2,7 @@
 
 use std::{hash::Hash, sync::Arc};
 use gpui::{App, Context, SharedString, Div, ElementId, Stateful, Window, div, prelude::*};
-use xgpui_luma::controls::listbox::{
+use gpui_luma::controls::listbox::{
     ListBoxBuilder as SdkListBoxBuilder, ListBoxControl, ListBoxFlow, ListBoxTemplate, ListBoxRenderModel,
     ListBoxRowRenderModel, ListBoxDragLook, ListBoxMotion, ListBoxItemRenderModel, ListBoxItemState,
     ListBoxItemTemplate, StyledListBox, make_listbox_item_template,
@@ -12,7 +12,7 @@ use crate::look::resolve_look;
 
 /// The listbox chrome from `.lss` (`style/listbox.lss`).
 pub fn styled_listbox(look: &Look) -> StyledListBox {
-    StyledListBox::new(xgpui_luma::style::StyleBinding::new("listbox", crate::textfield::live_source(look)))
+    StyledListBox::new(gpui_luma::style::StyleBinding::new("listbox", crate::textfield::live_source(look)))
 }
 
 /// Radix row surface. The SDK binding attaches selection and keyboard input.
@@ -37,7 +37,7 @@ pub struct ListBoxBuilder<'a, M: 'static, T, K: 'static> {
     look: Option<Look>,
 }
 impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<'a, M, T, K> {
-    xgpui_luma::forward_motion!(ListBoxMotion, builder builder);
+    gpui_luma::forward_motion!(ListBoxMotion, builder builder);
     pub fn motion_enabled(mut self, enabled: bool) -> Self {
         self.builder = self.builder.motion_enabled(enabled);
         self
@@ -64,7 +64,7 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
         }
     }
     /// Literal or localized accessible name of the list surface.
-    pub fn aria_label(mut self, label: impl Into<xgpui_luma::infra::label::UiText>) -> Self {
+    pub fn aria_label(mut self, label: impl Into<gpui_luma::infra::label::UiText>) -> Self {
         self.builder = self.builder.aria_label(label);
         self
     }
@@ -104,7 +104,7 @@ impl ListBoxTemplate for RadixListBoxTemplate {
             marker_color: self.look.resolve_role(SemanticRole::Focus).hsla(),
             marker_width: 2.0,
             surface_color: None,
-            preview: xgpui_luma::controls::tooltip::resolve_tooltip(&crate::tooltip_theme(&self.look).style()),
+            preview: gpui_luma::controls::tooltip::resolve_tooltip(&crate::tooltip_theme(&self.look).style()),
         }
     }
     fn motion_defaults(&self) -> ListBoxMotion {
@@ -122,7 +122,7 @@ pub fn listbox_surface_template(look: &Look) -> Arc<dyn ListBoxTemplate> {
 mod persistent_drag_tests {
     fn render_drag_list(
         side: usize,
-        list: &mut xgpui_luma::controls::listbox::ListBoxControl<DragHarness, u32, u32>,
+        list: &mut gpui_luma::controls::listbox::ListBoxControl<DragHarness, u32, u32>,
         window: &mut gpui::Window,
         cx: &mut gpui::Context<DragHarness>,
     ) -> gpui::Stateful<gpui::Div> {
@@ -136,13 +136,13 @@ mod persistent_drag_tests {
 
     #[test]
     fn retained_list_captures_typed_look_roles_once() {
-        use xgpui_luma::motion::{Transition, Easing};
+        use gpui_luma::motion::{Transition, Easing};
         use std::time::Duration;
         let make_look = |ms| {
             let source =
                 format!("[common.motion.listbox.drop_layout]\nkind = 'timed'\nduration_ms = {ms}\neasing = 'linear'");
             let look = crate::Look::built_in();
-            look.set_common_stylesheet(xgpui_luma::theme::stylesheet::CommonStylesheet::parse(&source).unwrap());
+            look.set_common_stylesheet(gpui_luma::theme::stylesheet::CommonStylesheet::parse(&source).unwrap());
             look
         };
         let expected = Transition::timed(Duration::from_millis(350), Easing::Linear).description();
@@ -180,15 +180,15 @@ mod measured_tests;
 
 #[cfg(test)]
 mod lss_tests {
-    use xgpui_luma::controls::listbox::ListBoxItemState;
+    use gpui_luma::controls::listbox::ListBoxItemState;
 
     use crate::control_group::assert_close;
     use crate::{Look, ScaleFamily, SemanticRole};
 
     #[test]
     fn lss_rows_match_the_native_rows() {
-        use xgpui_luma::style::PartRead;
-        let part = xgpui_luma::style::lss::PartId::new("row");
+        use gpui_luma::style::PartRead;
+        let part = gpui_luma::style::lss::PartId::new("row");
         let look = Look::built_in();
         let styled = super::styled_listbox(&look);
         let step = |n| look.resolve_step(ScaleFamily::Color, n).hsla();

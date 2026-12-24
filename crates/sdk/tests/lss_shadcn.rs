@@ -3,7 +3,7 @@
 mod lss_common;
 
 use lss_common::*;
-use xgpui_luma::style::lss::{Color, Easing, Motion, PartId};
+use gpui_luma::style::lss::{Color, Easing, Motion, PartId};
 
 const INDICATOR: PartId = PartId::new("indicator");
 const GLYPH: PartId = PartId::new("glyph");
@@ -89,7 +89,7 @@ fn owning_assignments_replace_every_state() {
 fn modes_pick_mode_specific_tokens() {
     let light = shadcn_theme("light");
     let dark = light.with_mode("dark").expect("dark exists");
-    let outline = |t: &xgpui_luma::style::lss::Theme| t.resolve(&key(t, "button", &[("variant", "outline")], &[]));
+    let outline = |t: &gpui_luma::style::lss::Theme| t.resolve(&key(t, "button", &[("variant", "outline")], &[]));
     assert_color(outline(&light).root().background(), css("light", "background"), "light outline");
     assert_color(outline(&dark).root().background(), css("dark", "input").with_alpha(0.3), "dark outline");
     // Native tokens switch with the mode too.

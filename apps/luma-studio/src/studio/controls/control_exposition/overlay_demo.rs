@@ -1,12 +1,12 @@
-use xgpui_luma::style::PartRead;
+use gpui_luma::style::PartRead;
 use gpui::{AnyElement, FontWeight, IntoElement, SharedString, div, prelude::*, px};
-use xgpui_luma::controls::button_family::ButtonFamilyRole;
-use xgpui_luma::grid_layout;
-use xgpui_luma::theme::{InteractionState};
-use xgpui_luma::GridTrack;
-use xgpui_luma::controls::overlay_window::OverlayWindowEvent;
-use xgpui_luma_look_shadcn::prelude::{LumaTypographyExt, ShadcnTextRole};
-use xgpui_luma_look_shadcn::ShadcnLook;
+use gpui_luma::controls::button_family::ButtonFamilyRole;
+use gpui_luma::grid_layout;
+use gpui_luma::theme::{InteractionState};
+use gpui_luma::GridTrack;
+use gpui_luma::controls::overlay_window::OverlayWindowEvent;
+use gpui_luma_look_shadcn::prelude::{LumaTypographyExt, ShadcnTextRole};
+use gpui_luma_look_shadcn::ShadcnLook;
 
 pub(super) fn overlay_status_for(event: &OverlayWindowEvent, label: &str) -> String {
     match event {
@@ -83,9 +83,9 @@ fn render_overlay_dialog_header(
 ) -> AnyElement {
     let chrome = look.chrome();
     let header_action = look.button_face_style(
-        xgpui_luma_look_shadcn::ShadcnButtonStyle::ContentOnly,
+        gpui_luma_look_shadcn::ShadcnButtonStyle::ContentOnly,
         ButtonFamilyRole::Icon,
-        xgpui_luma_look_shadcn::ShadcnSize::Md,
+        gpui_luma_look_shadcn::ShadcnSize::Md,
         None,
         InteractionState::default(),
     );

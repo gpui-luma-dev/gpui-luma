@@ -5,8 +5,8 @@
 //! rules and tokens through [`SdkLookSource`], and wrap [`SdkLook`] in a type of your own to name choices.
 //!
 //! ```
-//! use xgpui_luma::look::SdkLook;
-//! use xgpui_luma::theme::ThemeMode;
+//! use gpui_luma::look::SdkLook;
+//! use gpui_luma::theme::ThemeMode;
 //!
 //! let look = SdkLook::new(ThemeMode::Dark);
 //! look.install(); // controls built without a template follow it

@@ -7,19 +7,19 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, Context, SharedString, Subscription, Window, div, prelude::*, px};
-use xgpui_luma::controls::button::{ButtonTemplate, StyledButtonTemplate};
-use xgpui_luma::controls::control_group::{
+use gpui_luma::controls::button::{ButtonTemplate, StyledButtonTemplate};
+use gpui_luma::controls::control_group::{
     self, ControlGroup, ControlGroupEvent, ControlGroupItem, ControlGroupItemLike, ControlGroupItemState,
     ControlGroupItemTemplate, ControlGroupLayout, ControlGroupTemplate, ControlSelectionMode, StyledControlGroupTheme,
     ThemedControlGroupTemplate, animated_toggle_button_item_template, resolve_control_group,
 };
-use xgpui_luma::controls::icon_group;
-use xgpui_luma::controls::switch::Switch;
-use xgpui_luma::controls::toggle::{ToggleData, default_toggle_template};
-use xgpui_luma::style::PartRead;
-use xgpui_luma::style::lss::Theme;
-use xgpui_luma::style::{StyleBinding, ThemeSource};
-use xgpui_luma::theme::MetricTokens;
+use gpui_luma::controls::icon_group;
+use gpui_luma::controls::switch::Switch;
+use gpui_luma::controls::toggle::{ToggleData, default_toggle_template};
+use gpui_luma::style::PartRead;
+use gpui_luma::style::lss::Theme;
+use gpui_luma::style::{StyleBinding, ThemeSource};
+use gpui_luma::theme::MetricTokens;
 
 use super::choice_labels::{messages::*};
 use crate::lab_controls::{Choice, labels};

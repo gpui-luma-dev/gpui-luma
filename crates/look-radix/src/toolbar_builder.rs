@@ -1,25 +1,25 @@
 //! Look-owned toolbar composition, including its icon-button recipe.
 
 use gpui::{Context, SharedString};
-use xgpui_luma::controls::button::ControlIcon;
-use xgpui_luma::controls::button_family::ButtonFamilyRole;
-use xgpui_luma::controls::toolbar::{ToolbarBuilder, ToolbarItem};
+use gpui_luma::controls::button::ControlIcon;
+use gpui_luma::controls::button_family::ButtonFamilyRole;
+use gpui_luma::controls::toolbar::{ToolbarBuilder, ToolbarItem};
 use crate::RadixSize;
 
 use crate::{Button, ButtonSize, Look, ToolbarStyle, toolbar_template_with};
 
 enum Item {
-    Command { id: SharedString, label: xgpui_luma::prelude::Label, icon: ControlIcon },
+    Command { id: SharedString, label: gpui_luma::prelude::Label, icon: ControlIcon },
     Hosted(ToolbarItem),
 }
 
 /// Radix toolbar with compact, neutral icon buttons and a static outline.
 /// Command IDs, labels, icons, and hosted controls are supplied by the application.
 pub struct Toolbar {
-    callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::toolbar::ToolbarEvent>,
+    callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::toolbar::ToolbarEvent>,
 
     id: SharedString,
-    aria_label: Option<xgpui_luma::prelude::UiText>,
+    aria_label: Option<gpui_luma::prelude::UiText>,
     look: Option<Look>,
     items: Vec<Item>,
     style: Option<ToolbarStyle>,
@@ -34,7 +34,7 @@ impl Toolbar {
     pub fn on_event<M: 'static>(
         mut self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &xgpui_luma::controls::toolbar::ToolbarEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui_luma::controls::toolbar::ToolbarEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.callbacks = self.callbacks.on_event(cx, callback);
         self
@@ -47,7 +47,7 @@ impl Toolbar {
         callback: impl Fn(&mut M, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::toolbar::ToolbarEvent::Activate { item_id: id } = event {
+            if let gpui_luma::controls::toolbar::ToolbarEvent::Activate { item_id: id } = event {
                 callback(owner, id, cx);
             }
         })
@@ -57,11 +57,11 @@ impl Toolbar {
     pub fn on_item_value_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &gpui::SharedString, &xgpui_luma::controls::toolbar::ToolbarValue, &mut gpui::Context<M>)
+        callback: impl Fn(&mut M, &gpui::SharedString, &gpui_luma::controls::toolbar::ToolbarValue, &mut gpui::Context<M>)
         + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::toolbar::ToolbarEvent::ItemValueChanged { item_id: id, value } = event {
+            if let gpui_luma::controls::toolbar::ToolbarEvent::ItemValueChanged { item_id: id, value } = event {
                 callback(owner, id, value, cx);
             }
         })
@@ -74,14 +74,14 @@ impl Toolbar {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::toolbar::ToolbarEvent::FocusChanged { focused } = event {
+            if let gpui_luma::controls::toolbar::ToolbarEvent::FocusChanged { focused } = event {
                 callback(owner, *focused, cx);
             }
         })
     }
 
     /// Name the toolbar for assistive technology.
-    pub fn aria_label(mut self, name: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+    pub fn aria_label(mut self, name: impl Into<gpui_luma::prelude::UiText>) -> Self {
         self.aria_label = Some(name.into());
         self
     }
@@ -136,7 +136,7 @@ impl Toolbar {
     pub fn command(
         mut self,
         id: impl Into<SharedString>,
-        label: impl Into<xgpui_luma::prelude::Label>,
+        label: impl Into<gpui_luma::prelude::Label>,
         icon: impl Into<ControlIcon>,
     ) -> Self {
         self.items.push(Item::Command { id: id.into(), label: label.into(), icon: icon.into() });
@@ -153,7 +153,7 @@ impl Toolbar {
         self.item(ToolbarItem::separator(id))
     }
 
-    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> xgpui_luma::controls::toolbar::Toolbar {
+    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> gpui_luma::controls::toolbar::Toolbar {
         let callbacks = std::mem::take(&mut self.callbacks);
         let control = {
             let look = crate::look::resolve_look(self.look.as_ref(), cx.try_global::<Look>());

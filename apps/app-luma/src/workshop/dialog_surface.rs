@@ -2,17 +2,17 @@
 use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, Context, Entity, Focusable, SharedString, Subscription, Window, div, prelude::*, px};
-use xgpui_luma::controls::button::{Button, ButtonEvent};
-use xgpui_luma::controls::control_group::{ControlGroup, ControlGroupEvent, ControlGroupItem};
-use xgpui_luma::controls::overlay_window::{
+use gpui_luma::controls::button::{Button, ButtonEvent};
+use gpui_luma::controls::control_group::{ControlGroup, ControlGroupEvent, ControlGroupItem};
+use gpui_luma::controls::overlay_window::{
     OverlayWindow, OverlayWindowBuilder, OverlayWindowEvent, OverlayWindowElementRenderer, OverlayWindowMode,
     OverlayWindowPosition, OverlayWindowRenderModel, OverlayWindowTemplate, OverlayWindowTemplateHandlers,
     OverlayWindowTemplateParts, StyledOverlayWindowTheme, ThemedOverlayWindowTemplate,
 };
-use xgpui_luma::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
-use xgpui_luma_l10n::{self as l10n, L10nExt};
-use xgpui_luma::style::lss::Theme;
-use xgpui_luma::style::{StyleBinding, ThemeSource};
+use gpui_luma::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
+use gpui_luma_l10n::{self as l10n, L10nExt};
+use gpui_luma::style::lss::Theme;
+use gpui_luma::style::{StyleBinding, ThemeSource};
 
 use super::choice_labels::{messages::*};
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
@@ -77,7 +77,7 @@ fn dialog(id: SharedString, theme: &Theme, mode: OverlayWindowMode, window: &mut
         id: &id,
         mode,
         position: OverlayWindowPosition::Center,
-        dismiss: xgpui_luma::infra::popup_dismiss::PopupDismiss::CLICK_OUTSIDE,
+        dismiss: gpui_luma::infra::popup_dismiss::PopupDismiss::CLICK_OUTSIDE,
         draggable: false,
         width: None,
         focused: false,
@@ -86,7 +86,7 @@ fn dialog(id: SharedString, theme: &Theme, mode: OverlayWindowMode, window: &mut
     let parts = OverlayWindowTemplateParts { header_drag_handle: None, handlers: inert_handlers() };
     let backdrop = match mode {
         OverlayWindowMode::Modal => {
-            use xgpui_luma::style::PartRead;
+            use gpui_luma::style::PartRead;
             look.color("backdrop")
         }
         OverlayWindowMode::Modeless => gpui::transparent_black(),
@@ -335,7 +335,7 @@ mod tests {
     #[test]
     fn live_dialog_remeasures_mirrors_and_returns_focus_in_both_modes() {
         let mut app = TestAppContext::single();
-        app.update(xgpui_luma::focus::bind_default_focus_keys);
+        app.update(gpui_luma::focus::bind_default_focus_keys);
         let (page, cx) = open_surface(&mut app, "dialog");
         let (picker, position, trigger, dialog) = cx.update(|_, cx| {
             let side = page.read(cx).side();

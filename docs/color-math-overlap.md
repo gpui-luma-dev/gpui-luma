@@ -9,11 +9,11 @@ tables below describe the code as it was then, not as it is now.
 
 ## What each crate uniquely owns
 
-- **SDK `xgpui_luma::color`** (palette 0.7, f32): the source type `ColorValue`
+- **SDK `gpui_luma::color`** (palette 0.7, f32): the source type `ColorValue`
   (tagged sRGB / linear sRGB / Display P3 / Oklch), serde storage, CSS parse and
   format, unclamped conversions, `is_in_gamut`, CSS local-MINDE and Clip mapping
   to sRGB and Display P3, the GPUI sRGB bridge and render cache.
-- **`xgpui-luma-color`**: interactive controls (field, slider, ring, arc, swatch)
+- **`gpui-luma-color`**: interactive controls (field, slider, ring, arc, swatch)
   and editing specs (`Hsv`, `Hsl`, `Lab`, Oklch).
 - **`xgpui-color`** (f64, no palette): `RgbSpace` (sRGB, Display P3, Rec. 2020,
   Adobe RGB), sign-preserving transfer functions, `XyzD65`, Oklab/Oklch, ICC
@@ -24,7 +24,7 @@ tables below describe the code as it was then, not as it is now.
 
 ## Overlap
 
-| Capability | SDK (palette) | xgpui-luma-color | look-radix `custom_colors` | xgpui-color |
+| Capability | SDK (palette) | gpui-luma-color | look-radix `custom_colors` | xgpui-color |
 |---|---|---|---|---|
 | sRGB / P3 matrices, transfer | palette | palette (`wheel_models` clamps before converting) | own Color.js 0.5.2 matrices, `linearize` / `encode` | `RgbSpace` + WGSL |
 | Oklab / Oklch | palette | palette | own LMS → Oklab | `Oklab` / `Oklch` + WGSL |
@@ -39,12 +39,12 @@ tables below describe the code as it was then, not as it is now.
    chromaticity/gamut demos.
 2. **No bridge.** There is no `ColorValue` ↔ `xgpui_color` adapter. The lab builds
    `EncodedRgb::new(RgbSpace::DisplayP3, [x as f64, ...])` by hand
-   (in xgpui-luma's lab: `apps/xgpui-lab/src/gamut/labs.rs`, `gamut/reference.rs`,
+   (in gpui-luma's lab: `apps/xgpui-lab/src/gamut/labs.rs`, `gamut/reference.rs`,
    `color_demos/interactive_spaces.rs`), and nothing feeds a `ColorValue` into
    `xgpui-gamut`.
 3. **Palette's unclamped HSL clips.** `Hsl::from_color_unclamped` clips negative
    channels (e.g. Oklch(0.65 0.4 145) → hue snapped to 120°, saturation 1.0).
-   `xgpui-luma-color`'s `Hsl::from_color_value` uses it, contradicting the SDK
+   `gpui-luma-color`'s `Hsl::from_color_value` uses it, contradicting the SDK
    docs that spec conversions do not gamut-map. The lab works around it with
    CSS Color 4 extended HSL (PR #142, `color_stop/hsl.rs`).
 4. **Hand-written shader math.** The lab's P3 gradient shaders (`p3.rs`,

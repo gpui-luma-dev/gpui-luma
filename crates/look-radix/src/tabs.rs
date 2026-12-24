@@ -3,10 +3,10 @@
 use std::sync::Arc;
 
 use gpui::{Hsla, SharedString};
-use xgpui_luma::controls::tabs::{TabsBaseline, TabsTemplate, TabsTheme, ThemedTabsTemplate};
-use xgpui_luma::style::lss::{Overrides, PartId, Prop};
+use gpui_luma::controls::tabs::{TabsBaseline, TabsTemplate, TabsTheme, ThemedTabsTemplate};
+use gpui_luma::style::lss::{Overrides, PartId, Prop};
 #[cfg(test)]
-use xgpui_luma::theme::InteractionState;
+use gpui_luma::theme::InteractionState;
 
 use crate::look::Look;
 use crate::typography::font_family;
@@ -98,7 +98,7 @@ impl TabsBaselineStyle {
 /// Look-wide tab tokens. The baseline and selected indicator can be tuned separately.
 ///
 /// ```
-/// let look = xgpui_luma_look_radix::Look::built_in();
+/// let look = gpui_luma_look_radix::Look::built_in();
 /// let mut style = look.tabs_style();
 /// if let Some(baseline) = &mut style.baseline {
 ///     baseline.height = 2.0;
@@ -129,8 +129,8 @@ impl TabsStyle {
     /// `look`'s line tabs from its `.lss`: the list gap, indicator height and baseline at size 2, and the
     /// size 1 and size 2 tab metrics.
     pub(crate) fn from_look(look: &Look) -> Self {
-        use xgpui_luma::controls::tabs::{resolve_tab, resolve_tabs_list};
-        use xgpui_luma::style::PartRead;
+        use gpui_luma::controls::tabs::{resolve_tab, resolve_tabs_list};
+        use gpui_luma::style::PartRead;
         let active = |size| resolve_tab(&tabs_binding(look, TabsVariant::Line, size), true, Default::default());
         let (list, tab) = (
             resolve_tabs_list(&tabs_binding(look, TabsVariant::Line, crate::RadixSize::Two), true),
@@ -173,15 +173,15 @@ impl TabsStyle {
 struct TabsThemeAdapter {
     look: Look,
     variant: TabsVariant,
-    styled: xgpui_luma::controls::tabs::StyledTabs,
+    styled: gpui_luma::controls::tabs::StyledTabs,
 }
 
 impl TabsTheme for TabsThemeAdapter {
-    fn drag_style(&self) -> Arc<xgpui_luma::style::lss::Resolved> {
+    fn drag_style(&self) -> Arc<gpui_luma::style::lss::Resolved> {
         crate::navigation::drag_style(&self.look, self.look.size())
     }
     /// The `.lss` tabs with the look-wide [`TabsStyle`] tuning set over them (#433).
-    fn style(&self) -> xgpui_luma::style::StyleBinding {
+    fn style(&self) -> gpui_luma::style::StyleBinding {
         let binding = self.styled.binding();
         let Some(style) = self.look.tabs_style_override() else {
             return binding;
@@ -239,18 +239,18 @@ pub fn tabs_theme_for(look: &Look, variant: TabsVariant) -> Arc<dyn TabsTheme> {
 }
 
 /// The tabs control's own `.lss` values (`baseline_*`, `content_padding_*`) for `variant` at `size`.
-struct TabsRoot(std::sync::Arc<xgpui_luma::style::lss::Resolved>);
+struct TabsRoot(std::sync::Arc<gpui_luma::style::lss::Resolved>);
 
 impl TabsRoot {
     fn number(&self, name: &str) -> f32 {
-        self.0.root().value(name).and_then(xgpui_luma::style::lss::Value::as_number).unwrap_or(0.0)
+        self.0.root().value(name).and_then(gpui_luma::style::lss::Value::as_number).unwrap_or(0.0)
     }
 
     fn color(&self, name: &str) -> Hsla {
         self.0
             .root()
             .value(name)
-            .and_then(xgpui_luma::style::lss::Value::as_color)
+            .and_then(gpui_luma::style::lss::Value::as_color)
             .map(Hsla::from)
             .unwrap_or_else(gpui::transparent_black)
     }
@@ -261,12 +261,12 @@ fn styled_tabs_root(look: &Look, variant: TabsVariant, size: crate::RadixSize) -
 }
 
 /// The `.lss` tabs (`style/tabs.lss`) for `variant` at `size`, before any [`TabsStyle`] override.
-fn styled_tabs(look: &Look, variant: TabsVariant, size: crate::RadixSize) -> xgpui_luma::controls::tabs::StyledTabs {
-    xgpui_luma::controls::tabs::StyledTabs::new(tabs_binding(look, variant, size))
+fn styled_tabs(look: &Look, variant: TabsVariant, size: crate::RadixSize) -> gpui_luma::controls::tabs::StyledTabs {
+    gpui_luma::controls::tabs::StyledTabs::new(tabs_binding(look, variant, size))
 }
 
-fn tabs_binding(look: &Look, variant: TabsVariant, size: crate::RadixSize) -> xgpui_luma::style::StyleBinding {
-    let binding = xgpui_luma::style::StyleBinding::new("tabs", crate::textfield::live_source(look));
+fn tabs_binding(look: &Look, variant: TabsVariant, size: crate::RadixSize) -> gpui_luma::style::StyleBinding {
+    let binding = gpui_luma::style::StyleBinding::new("tabs", crate::textfield::live_source(look));
     let binding = if variant == TabsVariant::Surface {
         binding.variant("surface")
     } else {
@@ -312,11 +312,11 @@ mod tests {
         indicator_height: f32,
     }
 
-    fn tab_list(theme: &std::sync::Arc<dyn xgpui_luma::controls::tabs::TabsTheme>, enabled: bool) -> ListProbe {
-        use xgpui_luma::controls::tabs::resolve_tabs_list;
-        use xgpui_luma::style::PartRead;
+    fn tab_list(theme: &std::sync::Arc<dyn gpui_luma::controls::tabs::TabsTheme>, enabled: bool) -> ListProbe {
+        use gpui_luma::controls::tabs::resolve_tabs_list;
+        use gpui_luma::style::PartRead;
         let resolved = resolve_tabs_list(&theme.style(), enabled);
-        let list = resolved.part(xgpui_luma::style::lss::PartId::new("list"));
+        let list = resolved.part(gpui_luma::style::lss::PartId::new("list"));
         ListProbe {
             background: list.painted("background"),
             padding: list.number("padding"),
@@ -326,14 +326,14 @@ mod tests {
     }
 
     fn tab_item(
-        theme: &std::sync::Arc<dyn xgpui_luma::controls::tabs::TabsTheme>,
+        theme: &std::sync::Arc<dyn gpui_luma::controls::tabs::TabsTheme>,
         active: bool,
         state: InteractionState,
     ) -> ItemProbe {
-        use xgpui_luma::controls::tabs::resolve_tab;
-        use xgpui_luma::style::PartRead;
+        use gpui_luma::controls::tabs::resolve_tab;
+        use gpui_luma::style::PartRead;
         let resolved = resolve_tab(&theme.item_style(active, state), active, state);
-        let (root, item) = (resolved.root(), resolved.part(xgpui_luma::style::lss::PartId::new("item")));
+        let (root, item) = (resolved.root(), resolved.part(gpui_luma::style::lss::PartId::new("item")));
         ItemProbe {
             background: item.painted("background"),
             indicator: if active { root.painted("indicator") } else { None },
@@ -347,7 +347,7 @@ mod tests {
     #[test]
     fn embedded_geometry_preserves_all_modes_sizes_and_variants() {
         let look = Look::built_in();
-        for mode in [xgpui_luma::theme::ThemeMode::Light, xgpui_luma::theme::ThemeMode::Dark] {
+        for mode in [gpui_luma::theme::ThemeMode::Light, gpui_luma::theme::ThemeMode::Dark] {
             look.set_mode(mode);
             for size in [RadixSize::One, RadixSize::Two, RadixSize::Three] {
                 for variant in [TabsVariant::Line, TabsVariant::Surface] {
@@ -397,7 +397,7 @@ mod tests {
     fn line_hover_and_press_use_gray_ghost_palette() {
         let look = Look::built_in();
         let tabs = tabs_theme(&look);
-        for mode in [xgpui_luma::theme::ThemeMode::Light, xgpui_luma::theme::ThemeMode::Dark] {
+        for mode in [gpui_luma::theme::ThemeMode::Light, gpui_luma::theme::ThemeMode::Dark] {
             look.set_mode(mode);
             for state in [
                 InteractionState { hovered: true, ..Default::default() },
@@ -434,7 +434,7 @@ mod tests {
         let color = look.resolve_step(ScaleFamily::Gray, 8).hsla();
         style.baseline = Some(TabsBaselineStyle { height: 3.0, inset_x: 12.0, bottom: 4.0, color: Some(color) });
         look.set_tabs_style(style);
-        for mode in [xgpui_luma::theme::ThemeMode::Light, xgpui_luma::theme::ThemeMode::Dark] {
+        for mode in [gpui_luma::theme::ThemeMode::Light, gpui_luma::theme::ThemeMode::Dark] {
             look.set_mode(mode);
             let baseline = theme.baseline(true).unwrap();
             assert_eq!((baseline.height, baseline.inset_x, baseline.bottom), (3.0, 12.0, 4.0));
@@ -512,12 +512,12 @@ mod tests {
 
 #[cfg(test)]
 mod drag_tests {
-    use xgpui_luma::style::PartRead;
+    use gpui_luma::style::PartRead;
     use super::*;
     #[test]
     fn drag_surfaces_follow_semantic_roles_in_both_modes() {
         let look = Look::built_in();
-        for mode in [xgpui_luma::theme::ThemeMode::Light, xgpui_luma::theme::ThemeMode::Dark] {
+        for mode in [gpui_luma::theme::ThemeMode::Light, gpui_luma::theme::ThemeMode::Dark] {
             look.set_mode(mode);
             let drag = tabs_theme(&look).drag_style();
             let drag = drag.root();

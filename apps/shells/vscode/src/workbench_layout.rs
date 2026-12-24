@@ -10,8 +10,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{AnyElement, Context, Entity, IntoElement, Pixels, SharedString, div, px, prelude::*};
-use xgpui_luma::controls::resizable_panels::{PanelId, ResizablePanelSpec, ResizablePanels, ResizeHandleVisibility};
-use xgpui_luma_look_shadcn::{LumaTypographyExt, ShadcnLook, ShadcnTextRole};
+use gpui_luma::controls::resizable_panels::{PanelId, ResizablePanelSpec, ResizablePanels, ResizeHandleVisibility};
+use gpui_luma_look_shadcn::{LumaTypographyExt, ShadcnLook, ShadcnTextRole};
 
 use crate::layout_config::{PanelAlignment, PrimarySideBarPosition};
 
@@ -93,7 +93,7 @@ impl WorkbenchLayout {
         // sidebar ownership without rebuilding the panel tree or losing sizes.
         // Workbench splitters use the compact Shadcn handle.
         let panels = look
-            .with_size(xgpui_luma_look_shadcn::ShadcnSize::Sm)
+            .with_size(gpui_luma_look_shadcn::ShadcnSize::Sm)
             .resizable_panels(format!("{id}-panels"))
             .handle_visibility(ResizeHandleVisibility::Hover)
             .handle_grip(true)
@@ -150,7 +150,7 @@ impl WorkbenchLayout {
 
     pub fn sync_theme<T>(
         &self,
-        theme: &Arc<dyn xgpui_luma::controls::resizable_panels::ResizablePanelsTheme>,
+        theme: &Arc<dyn gpui_luma::controls::resizable_panels::ResizablePanelsTheme>,
         cx: &mut Context<T>,
     ) {
         self.panels.update(cx, |panels, cx| panels.set_theme(theme.clone(), cx));

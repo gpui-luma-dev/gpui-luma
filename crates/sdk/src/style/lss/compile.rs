@@ -42,7 +42,7 @@ pub struct StylesheetBuilder {
 }
 
 impl StylesheetBuilder {
-    /// Add files to a layer, e.g. `.layer("sdk", xgpui_luma::style::sources())`.
+    /// Add files to a layer, e.g. `.layer("sdk", gpui_luma::style::sources())`.
     pub fn layer(mut self, layer: &str, sources: impl IntoIterator<Item = Source>) -> Self {
         self.sources.extend(sources.into_iter().map(|s| (layer.to_string(), s)));
         self

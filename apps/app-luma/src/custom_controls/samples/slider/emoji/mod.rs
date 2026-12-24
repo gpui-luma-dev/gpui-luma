@@ -7,7 +7,7 @@ use gpui::{prelude::*, *};
 use crate::theme::Look;
 
 use crate::language::{self, messages::*};
-use xgpui_luma_l10n::L10nExt;
+use gpui_luma_l10n::L10nExt;
 use crate::custom_controls::kit::type_scale::*;
 use crate::custom_controls::kit::{Body, CardSize, Gallery, Rung, Sample};
 use crate::theme::ColorVizLookExt;
@@ -15,7 +15,7 @@ use crate::theme::ColorVizLookExt;
 /// Emoji: a rating whose handle is a face. A full template (`template.rs`).
 fn body(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Body {
     let chrome = look.chrome();
-    let slider = xgpui_luma::controls::slider::new("custom-controls-emoji")
+    let slider = gpui_luma::controls::slider::new("custom-controls-emoji")
         .template(look.slider_template())
         .template(template::EmojiTemplate::new(chrome.content_background, chrome.border))
         .aria_label(language::text(msg_cc_emoji_title))

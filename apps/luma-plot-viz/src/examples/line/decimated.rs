@@ -1,6 +1,6 @@
 use gpui::px;
 use crate::theme::AppTheme;
-use xgpui_luma_plot::{CartesianChartBuilder, Dataset, Decimation};
+use gpui_luma_plot::{CartesianChartBuilder, Dataset, Decimation};
 
 use super::{LineExample, dense};
 use crate::theme;

@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use gpui::{AppContext as _, Context};
-use xgpui_luma_l10n::Message;
+use gpui_luma_l10n::Message;
 
 use super::{
     Sample, Workshop, badge_surface, button_surface, checkbox_surface, color_field_surface, color_multi_mixer,
@@ -42,7 +42,7 @@ impl SampleSource {
     pub(super) fn build(self, looks: &SampleLooks, cx: &mut Context<Workshop>) -> Option<Sample> {
         match self {
             Self::Surface { control, make } => {
-                let (look, theme) = (looks.shell.clone(), xgpui_luma::style::default_theme());
+                let (look, theme) = (looks.shell.clone(), gpui_luma::style::default_theme());
                 theme.stylesheet().control(control).map(|control| {
                     Sample::Surface(cx.new(|cx| surface_page::SurfacePage::new(look, theme.clone(), control, make, cx)))
                 })

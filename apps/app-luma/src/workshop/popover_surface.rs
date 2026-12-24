@@ -6,17 +6,17 @@ use gpui::{
     AnyElement, AnyView, App, Context, Entity, Pixels, SharedString, Size, Subscription, Window, div, point,
     prelude::*, px,
 };
-use xgpui_luma::controls::button::{ButtonRenderModel, HasPresenter, TriggerData, trigger_button};
-use xgpui_luma::infra::{label::ReadingDirection, popup_dismiss::PopupDismiss, popup_placement::LayoutDirection};
-use xgpui_luma::prelude::Label;
-use xgpui_luma_l10n::L10nExt;
-use xgpui_luma::controls::checkbox::Checkbox;
-use xgpui_luma::controls::popover_button::{
+use gpui_luma::controls::button::{ButtonRenderModel, HasPresenter, TriggerData, trigger_button};
+use gpui_luma::infra::{label::ReadingDirection, popup_dismiss::PopupDismiss, popup_placement::LayoutDirection};
+use gpui_luma::prelude::Label;
+use gpui_luma_l10n::L10nExt;
+use gpui_luma::controls::checkbox::Checkbox;
+use gpui_luma::controls::popover_button::{
     PopoverButton, PopoverButtonEvent, PopoverMotion, resolve_popover_panel, show_popover_panel, wrap_popover_panel,
 };
-use xgpui_luma::motion::overlay_presence::OverlayPresence;
-use xgpui_luma::style::lss::Theme;
-use xgpui_luma::style::{StyleBinding, ThemeSource};
+use gpui_luma::motion::overlay_presence::OverlayPresence;
+use gpui_luma::style::lss::Theme;
+use gpui_luma::style::{StyleBinding, ThemeSource};
 
 use super::choice_labels::{messages::*};
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
@@ -135,7 +135,7 @@ impl PopoverSurface {
         let presence = OverlayPresence::with_motion(true, true, PopoverMotion::default().presence);
         let host = cx.new(|_| PanelHost { theme: None, presence, size: None });
         let target = host.clone();
-        let panel_option = xgpui_luma::controls::checkbox::new("workshop-surface-popover-panel")
+        let panel_option = gpui_luma::controls::checkbox::new("workshop-surface-popover-panel")
             .template(look.checkbox_template())
             .with_data(true)
             .aria_label(crate::language::messages::msg_wss_panel())
@@ -225,7 +225,7 @@ impl SurfaceControl for PopoverSurface {
 #[cfg(all(test, feature = "test-support"))]
 mod tests {
     use gpui::TestAppContext;
-    use xgpui_luma::controls::checkbox::CheckboxEvent;
+    use gpui_luma::controls::checkbox::CheckboxEvent;
 
     use super::*;
     use crate::workshop::tests_support::open_surface;
@@ -235,7 +235,7 @@ mod tests {
     fn attached_popover_follows_language_while_open_and_restores_trigger_focus() {
         use gpui::Focusable;
         let mut app = TestAppContext::single();
-        app.update(xgpui_luma::focus::bind_default_focus_keys);
+        app.update(gpui_luma::focus::bind_default_focus_keys);
         let (page, cx) = open_surface(&mut app, "popover");
         let button = cx.update(|_, cx| {
             let side = page.read(cx).side();
@@ -284,8 +284,8 @@ mod tests {
         let panel = cx.debug_bounds("popover-panel").expect("the panel is open on the stage");
         let resolved = resolve_popover_panel(&StyleBinding::sdk("popover"));
         let look = {
-            use xgpui_luma::style::PartRead;
-            let panel = resolved.part(xgpui_luma::style::lss::PartId::new("panel"));
+            use gpui_luma::style::PartRead;
+            let panel = resolved.part(gpui_luma::style::lss::PartId::new("panel"));
             (panel.number("padding"), panel.number("border_width"))
         };
         assert_eq!(panel.size.width, px(236. + 2. * look.0 + 2. * look.1), "text, padding, border");

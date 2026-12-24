@@ -1,27 +1,27 @@
 use xgpui_color::GamutMapping;
-use xgpui_luma::controls::textfield::TextFieldEventExt;
-use xgpui_luma::controls::slider::SliderEventExt;
+use gpui_luma::controls::textfield::TextFieldEventExt;
+use gpui_luma::controls::slider::SliderEventExt;
 use crate::color_hex::format_hex;
-use xgpui_luma::controls::button::ButtonEventExt;
-use xgpui_luma::color::{ColorValue, gpui_bridge};
+use gpui_luma::controls::button::ButtonEventExt;
+use gpui_luma::color::{ColorValue, gpui_bridge};
 use std::sync::Arc;
 
 use gpui::{Context, Entity, EventEmitter, IntoElement, Render, SharedString, Subscription, Window, div, prelude::*, px};
-use xgpui_luma::controls::button::{Button, ButtonEvent};
-use xgpui_luma::infra::popup_dismiss::PopupDismiss;
-use xgpui_luma::controls::popover_button::{PopoverButton, PopoverPlacement};
-use xgpui_luma::controls::slider::{SliderControl, SliderEvent};
-use xgpui_luma::controls::textfield::{TextField, TextFieldEvent};
-use xgpui_luma::prelude::{TooltipEntityExt, HasPresenter};
-use xgpui_luma::theme::InteractionState;
-use xgpui_luma::infra::attachments::{AttachmentHost, AttachmentTarget};
-use xgpui_luma_color::color_field::{ColorFieldEvent, ColorFieldState};
-use xgpui_luma_color::color_slider::color_spec::{Hsv, ColorSpecification};
-use xgpui_luma_color::color_slider::{ColorSliderBuilder, primary_slider_value, sizing};
-use xgpui_luma_color::composition::ColorCompositionSync;
-use xgpui_luma_color::{ColorSwatchButtonTemplate, ColorSwatchData};
-use xgpui_luma_look_radix::{Look, SemanticRole};
-use xgpui_luma_look_radix as radix;
+use gpui_luma::controls::button::{Button, ButtonEvent};
+use gpui_luma::infra::popup_dismiss::PopupDismiss;
+use gpui_luma::controls::popover_button::{PopoverButton, PopoverPlacement};
+use gpui_luma::controls::slider::{SliderControl, SliderEvent};
+use gpui_luma::controls::textfield::{TextField, TextFieldEvent};
+use gpui_luma::prelude::{TooltipEntityExt, HasPresenter};
+use gpui_luma::theme::InteractionState;
+use gpui_luma::infra::attachments::{AttachmentHost, AttachmentTarget};
+use gpui_luma_color::color_field::{ColorFieldEvent, ColorFieldState};
+use gpui_luma_color::color_slider::color_spec::{Hsv, ColorSpecification};
+use gpui_luma_color::color_slider::{ColorSliderBuilder, primary_slider_value, sizing};
+use gpui_luma_color::composition::ColorCompositionSync;
+use gpui_luma_color::{ColorSwatchButtonTemplate, ColorSwatchData};
+use gpui_luma_look_radix::{Look, SemanticRole};
+use gpui_luma_look_radix as radix;
 
 const SWATCH_SIZE: f32 = 16.0;
 const SWATCH_RADIUS: f32 = 2.0;
@@ -111,7 +111,7 @@ impl ColorTextField {
             .dismiss(PopupDismiss::CLICK_OUTSIDE)
             .offset_y(px(4.0))
             .initial_content_size(gpui::size(px(384.0), px(264.0)))
-            .open_on(xgpui_luma::infra::trigger::TriggerOpenOn::Never)
+            .open_on(gpui_luma::infra::trigger::TriggerOpenOn::Never)
             .spawn(cx);
 
         let mut subscriptions = Vec::new();
@@ -311,12 +311,12 @@ fn embedded_textfield(
 
 /// The enclosing color field supplies the chrome and vertical spacing, so the field draws bare: no fill, edge,
 /// focus ring, shadow, padding or corner, and its box is the text line, centered alongside the 16px swatch.
-fn embedded_overrides(look: &Look) -> xgpui_luma::style::lss::Overrides {
-    use xgpui_luma::style::PartRead;
-    use xgpui_luma::style::lss::{Color, Overrides, PartId, Prop, ShadowLayer};
+fn embedded_overrides(look: &Look) -> gpui_luma::style::lss::Overrides {
+    use gpui_luma::style::PartRead;
+    use gpui_luma::style::lss::{Color, Overrides, PartId, Prop, ShadowLayer};
     let theme = radix::textfield_theme(look);
     let line_height = theme.resolve_style(Default::default(), true).root().typography(14.0, 20.0).line_height;
-    let (root, clear) = (PartId::ROOT, xgpui_luma::style::lss_color(gpui::transparent_black()));
+    let (root, clear) = (PartId::ROOT, gpui_luma::style::lss_color(gpui::transparent_black()));
     let no_shadow: Arc<[ShadowLayer]> = Arc::from(Vec::new());
     Overrides::new()
         .set(root, Prop::<Color>::new("background"), clear)

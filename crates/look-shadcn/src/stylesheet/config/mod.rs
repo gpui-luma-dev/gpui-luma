@@ -6,7 +6,7 @@ use serde::Deserialize;
 #[serde(deny_unknown_fields)]
 pub struct StylesheetConfig {
     #[serde(default)]
-    pub common: xgpui_luma::theme::stylesheet::CommonStylesheet,
+    pub common: gpui_luma::theme::stylesheet::CommonStylesheet,
 }
 
 impl StylesheetConfig {
@@ -19,7 +19,7 @@ impl StylesheetConfig {
     /// Applications own file access and any limits required for untrusted input.
     pub fn parse(source: &str) -> anyhow::Result<Self> {
         let mut stylesheet: Self = toml::from_str(source).map_err(|err| anyhow::anyhow!("parse stylesheet: {err}"))?;
-        stylesheet.common = xgpui_luma::theme::stylesheet::CommonStylesheet::resolve_layers(&[source])?;
+        stylesheet.common = gpui_luma::theme::stylesheet::CommonStylesheet::resolve_layers(&[source])?;
         Ok(stylesheet)
     }
 }

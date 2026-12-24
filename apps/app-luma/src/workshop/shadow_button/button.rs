@@ -2,11 +2,11 @@
 use std::sync::Arc;
 
 use gpui::{App, BoxShadow, Div, Hsla, SharedString, Stateful, Window, div, point, prelude::*, px};
-use xgpui_luma::controls::button_family::ButtonFamilyRole;
-use xgpui_luma::style::PartRead;
-use xgpui_luma::controls::button::{ButtonRenderModel, ButtonTemplate, button_content_context_from};
-use xgpui_luma::theme::InteractionState;
-use xgpui_luma::theme::ThemeTokens;
+use gpui_luma::controls::button_family::ButtonFamilyRole;
+use gpui_luma::style::PartRead;
+use gpui_luma::controls::button::{ButtonRenderModel, ButtonTemplate, button_content_context_from};
+use gpui_luma::theme::InteractionState;
+use gpui_luma::theme::ThemeTokens;
 
 const DEFAULT_OFFSET_X: f32 = 0.0;
 const DEFAULT_OFFSET_Y: f32 = 5.0;
@@ -189,8 +189,8 @@ impl PrototypeShadowButtonTemplate {
         &self,
         model: &ButtonRenderModel<()>,
         window: &Window,
-    ) -> std::sync::Arc<xgpui_luma::style::lss::Resolved> {
-        xgpui_luma::controls::button::StyledButtonTemplate::<()>::sdk().resolve_model_face(model, window.scale_factor())
+    ) -> std::sync::Arc<gpui_luma::style::lss::Resolved> {
+        gpui_luma::controls::button::StyledButtonTemplate::<()>::sdk().resolve_model_face(model, window.scale_factor())
     }
 }
 

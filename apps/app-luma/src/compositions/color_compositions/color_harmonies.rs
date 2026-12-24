@@ -8,19 +8,19 @@ use gpui::{
     AnyElement, App, Context, Entity, Hsla, Render, Role, SharedString, Subscription, Window, div, hsla, prelude::*,
     px, rgb, transparent_black,
 };
-use xgpui_luma_color::color_field::{CircleDomain, ColorFieldEvent, ColorFieldState, HslWheelModel};
-use xgpui_luma_color::color_ring::{
+use gpui_luma_color::color_field::{CircleDomain, ColorFieldEvent, ColorFieldState, HslWheelModel};
+use gpui_luma_color::color_ring::{
     ColorRingBuilder, ColorRingDomainRenderer, ColorRingTrackContext, LightnessRingDelegate, primary_slider_value,
 };
-use xgpui_luma_color::color_slider::color_spec::Hsv;
-use xgpui_luma_color::composition::ColorCompositionSync;
-use xgpui_luma::controls::selector::{Selector, SelectorEvent, SelectorItem};
-use xgpui_luma::controls::slider::SliderControl;
-use xgpui_luma::controls::textfield::{TextField, TextFieldEvent};
-use xgpui_luma::color::gpui_bridge::from_hsla;
-use xgpui_luma::{form_field, vstack};
-use xgpui_luma::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
-use xgpui_luma_l10n::Message;
+use gpui_luma_color::color_slider::color_spec::Hsv;
+use gpui_luma_color::composition::ColorCompositionSync;
+use gpui_luma::controls::selector::{Selector, SelectorEvent, SelectorItem};
+use gpui_luma::controls::slider::SliderControl;
+use gpui_luma::controls::textfield::{TextField, TextFieldEvent};
+use gpui_luma::color::gpui_bridge::from_hsla;
+use gpui_luma::{form_field, vstack};
+use gpui_luma::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
+use gpui_luma_l10n::Message;
 use crate::language::messages::*;
 use crate::language::text;
 use crate::theme::{Look, ColorVizLookExt};
@@ -153,13 +153,13 @@ impl ColorHarmoniesDemo {
         let lightness_renderer = lightness_builder.domain_renderer();
         let lightness_context = lightness_builder.track_context();
         let lightness_ring = lightness_builder.spawn(cx);
-        let harmony_menu = xgpui_luma::controls::selector::SelectorBuilder::new("controls-doc-color-harmonies-harmony")
+        let harmony_menu = gpui_luma::controls::selector::SelectorBuilder::new("controls-doc-color-harmonies-harmony")
             .template(look.selector_template())
             .aria_label(msg_harmony_combination())
             .items(color_combination_items())
             .selected_id(ColorCombination::Tetradic.id())
             .spawn(cx);
-        let color_input = xgpui_luma::controls::textfield::new("controls-doc-color-harmonies-input")
+        let color_input = gpui_luma::controls::textfield::new("controls-doc-color-harmonies-input")
             .template(look.textfield_template())
             .value(format_hsl_input(color))
             .aria_label(msg_harmony_base())
@@ -511,7 +511,7 @@ fn render_combo_wheel_layer(
 }
 
 fn render_combinations_body(
-    chrome: xgpui_luma::theme::LumaChrome,
+    chrome: gpui_luma::theme::LumaChrome,
     direction: LayoutDirection,
     metrics: ColorHarmoniesMetrics,
     lightness_ring: Entity<SliderControl>,

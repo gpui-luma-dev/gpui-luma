@@ -28,8 +28,8 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   LIB_PACKAGES: >-
-    xgpui-luma xgpui-luma-color xgpui-luma-look-radix
-    xgpui-luma-look-shadcn xgpui-luma-plot
+    gpui-luma gpui-luma-color gpui-luma-look-radix
+    gpui-luma-look-shadcn gpui-luma-plot
 
 jobs:
   publish:
@@ -85,22 +85,22 @@ jobs:
         id: meta
         run: |
           set -euo pipefail
-          package_id=$(cargo pkgid --locked -p xgpui-luma)
+          package_id=$(cargo pkgid --locked -p gpui-luma)
           version=${package_id##*@}
-          framework_id=$(cargo pkgid --locked -p xgpui)
+          framework_id=$(cargo pkgid --locked -p gpui-unofficial)
           echo "workspace_version=$version" >> "$GITHUB_OUTPUT"
           echo "framework_version=${framework_id##*@}" >> "$GITHUB_OUTPUT"
       - name: Clippy library crates
         if: inputs.mode != 'plan'
         run: |
-          cargo clippy --locked -p xgpui-luma -p xgpui-luma-color \
-            -p xgpui-luma-look-radix -p xgpui-luma-look-shadcn -p xgpui-luma-plot \
+          cargo clippy --locked -p gpui-luma -p gpui-luma-color \
+            -p gpui-luma-look-radix -p gpui-luma-look-shadcn -p gpui-luma-plot \
             --all-targets --all-features -- -D warnings
       - name: Test library crates and documentation
         if: inputs.mode != 'plan'
         run: |
-          cargo test --locked -p xgpui-luma -p xgpui-luma-color \
-            -p xgpui-luma-look-radix -p xgpui-luma-look-shadcn -p xgpui-luma-plot \
+          cargo test --locked -p gpui-luma -p gpui-luma-color \
+            -p gpui-luma-look-radix -p gpui-luma-look-shadcn -p gpui-luma-plot \
             --all-features --no-fail-fast
       - name: Plan or dry-run without upload credentials
         if: inputs.mode != 'publish'
@@ -125,19 +125,19 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          git archive --format=tar.gz --prefix="xgpui-luma-${TAG}/" -o "dist/xgpui-luma-${TAG}.tar.gz" "${RELEASE_COMMIT}"
-          shasum -a 256 "dist/xgpui-luma-${TAG}.tar.gz" | tee "dist/xgpui-luma-${TAG}.tar.gz.sha256"
+          git archive --format=tar.gz --prefix="gpui-luma-${TAG}/" -o "dist/gpui-luma-${TAG}.tar.gz" "${RELEASE_COMMIT}"
+          shasum -a 256 "dist/gpui-luma-${TAG}.tar.gz" | tee "dist/gpui-luma-${TAG}.tar.gz.sha256"
           cat > dist/manifest.json <<EOF
           {
             "version": "${{ steps.meta.outputs.workspace_version }}",
             "tag": "${TAG}",
             "commit": "${RELEASE_COMMIT}",
             "packages": [
-              "xgpui-luma",
-              "xgpui-luma-color",
-              "xgpui-luma-look-radix",
-              "xgpui-luma-look-shadcn",
-              "xgpui-luma-plot"
+              "gpui-luma",
+              "gpui-luma-color",
+              "gpui-luma-look-radix",
+              "gpui-luma-look-shadcn",
+              "gpui-luma-plot"
             ],
             "distribution": "crates.io"
           }
@@ -164,8 +164,8 @@ jobs:
           # The reviewed draft (created before publishing) supplies the notes.
           is_draft=$(gh release view "${TAG}" --json isDraft --jq '.isDraft')
           gh release upload "${TAG}" \
-            "dist/xgpui-luma-${TAG}.tar.gz" \
-            "dist/xgpui-luma-${TAG}.tar.gz.sha256" \
+            "dist/gpui-luma-${TAG}.tar.gz" \
+            "dist/gpui-luma-${TAG}.tar.gz.sha256" \
             dist/manifest.json \
             --clobber
           if [[ "${is_draft}" == true ]]; then

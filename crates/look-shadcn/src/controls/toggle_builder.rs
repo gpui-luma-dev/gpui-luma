@@ -1,16 +1,16 @@
-//! Look-owned toggle builder. Spawn synthesizes the SDK [`xgpui_luma::controls::toggle::Toggle`].
+//! Look-owned toggle builder. Spawn synthesizes the SDK [`gpui_luma::controls::toggle::Toggle`].
 
-use xgpui_luma::controls::toggle::{ToggleCallbacks, ToggleEvent};
+use gpui_luma::controls::toggle::{ToggleCallbacks, ToggleEvent};
 use gpui::{App, Context, SharedString};
-use xgpui_luma::controls::button::{ButtonContentContext, ControlIcon, ControlPresenter, HasPresenter};
-use xgpui_luma::controls::toggle::{ToggleBuilder, ToggleData};
+use gpui_luma::controls::button::{ButtonContentContext, ControlIcon, ControlPresenter, HasPresenter};
+use gpui_luma::controls::toggle::{ToggleBuilder, ToggleData};
 use super::button::ShadcnButtonStyle;
 use crate::look::{ShadcnLook, resolve_look_from};
 use crate::size::ShadcnSize;
 
 /// Builder in the guise of a toggle: Shadcn axes plus SDK options, until `.spawn(cx)`.
 pub struct Toggle {
-    transition: Option<xgpui_luma::motion::Transition>,
+    transition: Option<gpui_luma::motion::Transition>,
     callbacks: ToggleCallbacks,
     id: SharedString,
     look: Option<ShadcnLook>,
@@ -99,7 +99,7 @@ impl Toggle {
     }
 
     /// Animate selection changes with `transition` instead of the look's `.lss` `transition`.
-    pub fn transition(mut self, transition: xgpui_luma::motion::Transition) -> Self {
+    pub fn transition(mut self, transition: gpui_luma::motion::Transition) -> Self {
         self.transition = Some(transition);
         self
     }
@@ -186,9 +186,9 @@ impl Toggle {
         self
     }
 
-    pub fn spawn<M: 'static>(self, cx: &mut Context<M>) -> xgpui_luma::controls::toggle::Toggle {
+    pub fn spawn<M: 'static>(self, cx: &mut Context<M>) -> gpui_luma::controls::toggle::Toggle {
         let look = self.resolve_look(cx);
-        use xgpui_luma::infra::attachments::TooltipEntityExt;
+        use gpui_luma::infra::attachments::TooltipEntityExt;
         let theme = crate::tooltip_theme(&look);
         self.into_sdk_builder(look).spawn(cx).with_tooltip_theme(theme, cx)
     }
@@ -200,7 +200,7 @@ impl Toggle {
     fn into_sdk_builder(self, look: ShadcnLook) -> ToggleBuilder {
         let look = look.with_size(self.size);
         let template = look.toggle_template(self.style);
-        let mut builder = xgpui_luma::controls::toggle::new(self.id)
+        let mut builder = gpui_luma::controls::toggle::new(self.id)
             .template(template)
             .with_data(self.selected)
             .enabled(self.enabled)
@@ -238,7 +238,7 @@ impl HasPresenter<ButtonContentContext<ToggleData>> for Toggle {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xgpui_luma::controls::button::HasPresenter;
+    use gpui_luma::controls::button::HasPresenter;
 
     #[test]
     fn with_data_keeps_shadcn_axes() {
@@ -266,7 +266,7 @@ mod callback_tests {
     use super::*;
     use gpui::{AppContext, TestAppContext};
     struct Owner {
-        control: xgpui_luma::controls::toggle::Toggle,
+        control: gpui_luma::controls::toggle::Toggle,
         log: Vec<bool>,
     }
     #[test]

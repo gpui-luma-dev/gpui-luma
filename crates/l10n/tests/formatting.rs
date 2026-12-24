@@ -5,7 +5,7 @@
     feature = "format-lists"
 ))]
 
-use xgpui_luma_l10n::Locale;
+use gpui_luma_l10n::Locale;
 fn locale(tag: &str) -> Locale {
     tag.parse().unwrap()
 }
@@ -13,7 +13,7 @@ fn locale(tag: &str) -> Locale {
 #[cfg(feature = "format-numbers")]
 mod numbers {
     use super::*;
-    use xgpui_luma_l10n::formatting::{ByteUnits, Decimal, FormatError};
+    use gpui_luma_l10n::formatting::{ByteUnits, Decimal, FormatError};
 
     #[test]
     fn preserves_exact_decimals_and_localizes_separators_and_digits() {
@@ -78,13 +78,13 @@ mod numbers {
 
     #[test]
     fn runtime_locale_switches_change_formatting_and_fluent_isolates_results() {
-        let mut localizer = xgpui_luma_l10n::Localizer::new(locale("en"));
+        let mut localizer = gpui_luma_l10n::Localizer::new(locale("en"));
         assert_eq!(localizer.locale().fmt_float(1234.5, 1).unwrap(), "1,234.5");
         localizer.set_locale(locale("de"));
         let number = localizer.locale().fmt_float(1234.5, 1).unwrap();
         assert_eq!(number, "1.234,5");
         localizer.add_resource(&locale("de"), "value = Wert: { $number }").unwrap();
-        let mut args = xgpui_luma_l10n::FluentArgs::new();
+        let mut args = gpui_luma_l10n::FluentArgs::new();
         args.set("number", number);
         assert_eq!(localizer.tr_args("value", &args), "Wert: \u{2068}1.234,5\u{2069}");
     }
@@ -93,7 +93,7 @@ mod numbers {
 #[cfg(feature = "format-percent")]
 mod percent {
     use super::*;
-    use xgpui_luma_l10n::formatting::FormatError;
+    use gpui_luma_l10n::formatting::FormatError;
 
     #[test]
     fn percentage_patterns_and_scaling_follow_the_locale() {
@@ -117,7 +117,7 @@ mod percent {
 #[cfg(feature = "format-datetime")]
 mod datetime {
     use super::*;
-    use xgpui_luma_l10n::formatting::{DateStyle, FormatError};
+    use gpui_luma_l10n::formatting::{DateStyle, FormatError};
 
     #[test]
     fn dates_use_locale_order_and_requested_calendar() {
@@ -152,7 +152,7 @@ mod datetime {
 #[cfg(feature = "format-lists")]
 mod lists {
     use super::*;
-    use xgpui_luma_l10n::formatting::ListKind;
+    use gpui_luma_l10n::formatting::ListKind;
 
     #[test]
     fn list_patterns_include_contextual_conjunctions_and_boundary_cases() {
@@ -174,7 +174,7 @@ mod lists {
 mod duration {
     use super::*;
     use std::time::Duration;
-    use xgpui_luma_l10n::formatting::DurationStyle;
+    use gpui_luma_l10n::formatting::DurationStyle;
 
     #[test]
     fn elapsed_units_and_zero_have_localized_grammatical_forms() {

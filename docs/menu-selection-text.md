@@ -21,7 +21,7 @@ Radix and Shadcn can style the same SDK control.
 
 ### Load and switch
 
-1. Enable `sdk` on `xgpui-luma-l10n`. Add `format-numbers` for locale-aware
+1. Enable `sdk` on `gpui-luma-l10n`. Add `format-numbers` for locale-aware
    integer display. The SDK remains usable with plain strings and no localizer.
 2. Give each locale the same message IDs, attributes and argument names.
    See `app-luma`’s [English](../apps/app-luma/locales/en/) and
@@ -29,10 +29,10 @@ Radix and Shadcn can style the same SDK control.
    [build script](../apps/app-luma/build.rs) uses the `build-support` feature
    to compare catalogs and generate typed constructors from English.
 3. At startup, create a `Localizer`, add the resources, and call
-   `xgpui_luma_l10n::install(localizer, cx)?`. Pass the generated messages
+   `gpui_luma_l10n::install(localizer, cx)?`. Pass the generated messages
    to controls. The [app integration](../apps/app-luma/src/language.rs)
    shows the complete setup and shared language picker.
-4. Call `xgpui_luma_l10n::set_locale("ar".parse()?, cx)` to refresh open
+4. Call `gpui_luma_l10n::set_locale("ar".parse()?, cx)` to refresh open
    windows. A return value of `false` means the app has no installed localizer.
    The active locale supplies direction and formatting even if an individual
    translation comes from a parent locale or falls back to English.
@@ -112,7 +112,7 @@ description, or just an accessible name. Here are three alternatives using
 the same generated messages.
 
 ```rust
-use xgpui_luma::{controls::checkbox, prelude::Label};
+use gpui_luma::{controls::checkbox, prelude::Label};
 
 checkbox::new("notifications")
     .label(msg_notifications())
@@ -456,7 +456,7 @@ in sync with the editor. The button announces its expanded state. Both
 names resolve in the current language. The app supplies the color description
 and updates it when the source color changes.
 
-These optional methods belong to `xgpui-luma-color` across looks. Existing
+These optional methods belong to `gpui-luma-color` across looks. Existing
 render calls, payloads and serialized colors need no changes. Like other
 controls holding `UiText`, construct the swatch on the UI thread. Pass the
 source color between threads.
@@ -487,7 +487,7 @@ The `color_slider` template uses Slider's `minimum_position` rules. Custom
 color delegates sample the normalized value from zero to one regardless of
 direction. Use `context.paint_reversed()` when painting the track.
 
-Removing `ColorChannel.label` is a source change in `xgpui-luma-color`.
+Removing `ColorChannel.label` is a source change in `gpui-luma-color`.
 Remove that field from custom channel definitions and use `channel.name`
 to choose an app message. Channel identifiers, numeric ranges and serialized
 colors are unchanged. The accessibility methods are additive across looks.
@@ -519,7 +519,7 @@ Ring arrows move by angle. Accessibility actions adjust the numeric channel
 by its step. On mirrored saturation and lightness rings, numeric edits stay
 on the current half. The SDK's optional `SliderValueMapping::value_to_position_near`
 defaults to `value_to_position` for existing mappings. The builder methods
-in `xgpui-luma-color` are optional across looks. Existing calls, serialized
+in `gpui-luma-color` are optional across looks. Existing calls, serialized
 values and LSS need no migration.
 
 ## Color Field, Triangle and Wheel
@@ -547,7 +547,7 @@ channel to the positions available at the current value of the other one.
 Rotation changes the picture and pointer mapping. Arrows move on screen.
 Reading direction leaves the picture and input coordinates unchanged.
 
-These additions belong to `xgpui-luma-color` and work across looks. Existing
+These additions belong to `gpui-luma-color` and work across looks. Existing
 calls and serialized colors need no migration. When a supplied color lands
 outside the domain, the constructor and setters project it to the thumb's
 position. Use `set_hsv` for live changes. No LSS changes are required.
@@ -1500,7 +1500,7 @@ The application owns the page count when page size changes. In the open
 size picker, the list identifies its active option and announces its value
 without changing the committed size until the user selects it.
 
-With the `sdk` and `format-numbers` features enabled on `xgpui-luma-l10n`,
+With the `sdk` and `format-numbers` features enabled on `gpui-luma-l10n`,
 `install` connects the current locale to the SDK's `IntegerFormatter`.
 Numeric buttons, page sizes and fallback page names follow the locale's
 numbering system, including `ar-u-nu-arab` and `ar-u-nu-latn`. Without a
@@ -1511,8 +1511,8 @@ message with display-only arguments, format them when resolving the text.
 Keep numeric arguments used for plural rules separate.
 
 ```rust
-use xgpui_luma::infra::label::{IntegerFormatter, UiText};
-use xgpui_luma_l10n::L10nExt;
+use gpui_luma::infra::label::{IntegerFormatter, UiText};
+use gpui_luma_l10n::L10nExt;
 
 fn page_position(page: usize, total: usize) -> UiText {
     UiText::localized(move |cx| {

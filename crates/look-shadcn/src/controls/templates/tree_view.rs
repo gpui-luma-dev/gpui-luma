@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use xgpui_luma::controls::tree_view::{StyledTreeView, TreeViewTemplate, TreeViewTheme, ThemedTreeViewTemplate};
-use xgpui_luma::theme::{InteractionState};
+use gpui_luma::controls::tree_view::{StyledTreeView, TreeViewTemplate, TreeViewTheme, ThemedTreeViewTemplate};
+use gpui_luma::theme::{InteractionState};
 
 use crate::look::ShadcnLook;
 
@@ -22,10 +22,10 @@ impl TreeViewTheme for ShadcnTreeViewTheme {
             .unwrap_or_default()
     }
 
-    fn icon(&self, role: xgpui_luma::theme::stylesheet::IconRole) -> xgpui_luma::infra::icon::IconSource {
+    fn icon(&self, role: gpui_luma::theme::stylesheet::IconRole) -> gpui_luma::infra::icon::IconSource {
         self.theme.mode_tokens().stylesheet().common.icons.resolve(role)
     }
-    fn resolve_row(&self, state: InteractionState, selected: bool) -> xgpui_luma::controls::tree_view::TreeViewPalette {
+    fn resolve_row(&self, state: InteractionState, selected: bool) -> gpui_luma::controls::tree_view::TreeViewPalette {
         self.styled.row(state, selected)
     }
 
@@ -33,11 +33,11 @@ impl TreeViewTheme for ShadcnTreeViewTheme {
         self.styled.outline(state)
     }
 
-    fn resolve_scale(&self, scale_factor: f32) -> xgpui_luma::controls::tree_view::TreeViewScale {
+    fn resolve_scale(&self, scale_factor: f32) -> gpui_luma::controls::tree_view::TreeViewScale {
         self.styled.scale(scale_factor)
     }
 
-    fn metrics(&self) -> xgpui_luma::theme::MetricTokens {
+    fn metrics(&self) -> gpui_luma::theme::MetricTokens {
         self.theme.mode_tokens().metrics_for(self.theme.size())
     }
 }
@@ -52,9 +52,9 @@ where
 pub fn tree_view_theme(theme: ShadcnLook) -> Arc<dyn TreeViewTheme> {
     let size = theme.size();
     let style = theme.clone();
-    let binding = xgpui_luma::style::StyleBinding::new(
+    let binding = gpui_luma::style::StyleBinding::new(
         "tree_view",
-        xgpui_luma::style::ThemeSource::Live(Arc::new(move || style.style_theme())),
+        gpui_luma::style::ThemeSource::Live(Arc::new(move || style.style_theme())),
     );
     let binding = if size != crate::ShadcnSize::Md {
         binding.attr("size", size.key())

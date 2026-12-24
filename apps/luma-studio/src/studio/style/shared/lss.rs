@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use xgpui_luma::style::lss::{AttrValue, ControlId, Resolved, StyleKey};
-use xgpui_luma::theme::InteractionState;
-use xgpui_luma_look_shadcn::{ShadcnButtonStyle, ShadcnLook, ShadcnSize};
+use gpui_luma::style::lss::{AttrValue, ControlId, Resolved, StyleKey};
+use gpui_luma::theme::InteractionState;
+use gpui_luma_look_shadcn::{ShadcnButtonStyle, ShadcnLook, ShadcnSize};
 
 /// The `.lss` variant for a button style; primary is the base.
 fn variant(style: ShadcnButtonStyle) -> Option<&'static str> {
@@ -58,7 +58,7 @@ pub(crate) fn shadcn_radius_style(
     look: &ShadcnLook,
     control: &'static str,
     size: ShadcnSize,
-    preset: xgpui_luma_look_shadcn::ButtonRadiusPreset,
+    preset: gpui_luma_look_shadcn::ButtonRadiusPreset,
 ) -> Arc<Resolved> {
     let theme = look.style_theme();
     let config = theme.stylesheet().config().clone();
@@ -77,8 +77,8 @@ pub(crate) fn shadcn_radius_style(
 /// A length a resolved style sets on `part` (`None` for the root).
 pub(crate) fn length(style: &Resolved, part: Option<&'static str>, property: &str) -> f32 {
     let part = match part {
-        Some(name) => style.part(xgpui_luma::style::lss::PartId::new(name)),
+        Some(name) => style.part(gpui_luma::style::lss::PartId::new(name)),
         None => style.root(),
     };
-    part.value(property).and_then(xgpui_luma::style::lss::Value::as_number).unwrap_or_default()
+    part.value(property).and_then(gpui_luma::style::lss::Value::as_number).unwrap_or_default()
 }

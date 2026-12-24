@@ -1,9 +1,9 @@
-use xgpui_luma::controls::scrollbar;
+use gpui_luma::controls::scrollbar;
 mod input;
 
-use xgpui_luma::controls::scrollbar::ScrollbarEventExt;
+use gpui_luma::controls::scrollbar::ScrollbarEventExt;
 use gpui::{App, Context, Entity, FocusHandle, IntoElement, MouseButton, Render, Window, div, prelude::*, px};
-use xgpui_luma::{
+use gpui_luma::{
     controls::scrollbar::{Scrollbar, ScrollbarEvent},
     key_handling::{
         ControlKeyProfile, DecreaseValue, DecreaseValueLarge, IncreaseValue, IncreaseValueLarge, MoveToStart, MoveToEnd,
@@ -11,7 +11,7 @@ use xgpui_luma::{
     vstack,
 };
 use crate::theme::AppTheme;
-use xgpui_luma_plot::{Dataset, Decimation, NumericScale};
+use gpui_luma_plot::{Dataset, Decimation, NumericScale};
 
 use super::{dense, diagnostics::Diagnostics};
 use crate::theme::{self, TypographyExt};

@@ -5,8 +5,8 @@
 
 use std::sync::Arc;
 
-use xgpui_luma::controls::button::ButtonTemplate;
-use xgpui_luma::controls::radio_button::StyledRadioButtonTemplate;
+use gpui_luma::controls::button::ButtonTemplate;
+use gpui_luma::controls::radio_button::StyledRadioButtonTemplate;
 
 use crate::button::Paint;
 use crate::look::Look;
@@ -62,7 +62,7 @@ pub fn radio_template(
     look: &Look,
     variant: RadioVariant,
     paint: Paint,
-) -> Arc<dyn ButtonTemplate<xgpui_luma::controls::radio_button::RadioButtonData>> {
+) -> Arc<dyn ButtonTemplate<gpui_luma::controls::radio_button::RadioButtonData>> {
     let size = match look.size() {
         crate::RadixSize::One => RadioSize::One,
         crate::RadixSize::Two => RadioSize::Two,
@@ -76,7 +76,7 @@ pub fn radio_template_for(
     variant: RadioVariant,
     paint: Paint,
     size: RadioSize,
-) -> Arc<dyn ButtonTemplate<xgpui_luma::controls::radio_button::RadioButtonData>> {
+) -> Arc<dyn ButtonTemplate<gpui_luma::controls::radio_button::RadioButtonData>> {
     Arc::new(styled_radio_template(look, variant, paint, size))
 }
 

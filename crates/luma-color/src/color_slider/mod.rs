@@ -27,4 +27,4 @@ pub use template::{
 };
 pub use track_context::ColorSliderTrackContext;
 pub use types::{Axis, ColorInterpolation, ColorSliderDelegate, ThumbPosition, ThumbSize, sizing};
-pub use xgpui_luma::controls::slider::{SliderControl, SliderEvent};
+pub use gpui_luma::controls::slider::{SliderControl, SliderEvent};

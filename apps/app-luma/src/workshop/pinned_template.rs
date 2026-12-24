@@ -8,8 +8,8 @@ use std::cell::Cell;
 use std::sync::Arc;
 
 use gpui::{App, Div, Stateful, Window};
-use xgpui_luma::controls::button::{ButtonRenderModel, ButtonTemplate};
-use xgpui_luma::theme::InteractionState;
+use gpui_luma::controls::button::{ButtonRenderModel, ButtonTemplate};
+use gpui_luma::theme::InteractionState;
 
 /// The data a pinned control draws, from its live data (e.g. a checkbox's `checked`, keeping its icons).
 pub(super) type PinData<D> = Arc<dyn Fn(&D) -> D + Send + Sync>;
@@ -44,7 +44,7 @@ impl<D: Clone + 'static> ButtonTemplate<D> for PinnedTemplate<D> {
     fn render_labeled(
         &self,
         model: &mut ButtonRenderModel<D>,
-        label: &xgpui_luma::infra::label::ResolvedLabel,
+        label: &gpui_luma::infra::label::ResolvedLabel,
         window: &mut Window,
         cx: &mut App,
     ) -> Stateful<Div> {
@@ -53,7 +53,7 @@ impl<D: Clone + 'static> ButtonTemplate<D> for PinnedTemplate<D> {
         self.base.render_labeled(model, label, window, cx)
     }
 
-    fn transition(&self, data: &D) -> Option<xgpui_luma::motion::Transition> {
+    fn transition(&self, data: &D) -> Option<gpui_luma::motion::Transition> {
         self.base.transition(data)
     }
 
@@ -89,7 +89,7 @@ fn pinned_model<D: Clone>(model: &ButtonRenderModel<D>, pin: &Pin<D>) -> ButtonR
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xgpui_luma::controls::checkbox::CheckboxData;
+    use gpui_luma::controls::checkbox::CheckboxData;
 
     #[test]
     fn a_pinned_model_replaces_only_the_state_and_data() {

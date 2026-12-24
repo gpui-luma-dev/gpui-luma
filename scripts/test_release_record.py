@@ -10,7 +10,7 @@ REPORT = {"packages": [{"name": name, "version": "1.2.0", "status": "published-v
 class ReleaseRecordTests(unittest.TestCase):
     def test_table_round_trips_and_is_complete(self):
         body = "Notes\n\n" + record.table(REPORT)
-        self.assertEqual(record.results(body)["xgpui-luma-plot"], ("1.2.0", "published-verified"))
+        self.assertEqual(record.results(body)["gpui-luma-plot"], ("1.2.0", "published-verified"))
         self.assertTrue(record.is_complete(body))
 
     def test_incomplete_records(self):

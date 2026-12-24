@@ -1,9 +1,9 @@
 //! Fluent messages and the app-wide language. English is the reference catalog; `build.rs`
 //! checks that the other catalogs match it and generates one constructor per message.
 use gpui::{App, Entity, IntoElement, RenderOnce, Window};
-use xgpui_luma::controls::button::Button;
-use xgpui_luma::prelude::UiText;
-use xgpui_luma_l10n::{self as l10n, L10nExt, Localizer, Message};
+use gpui_luma::controls::button::Button;
+use gpui_luma::prelude::UiText;
+use gpui_luma_l10n::{self as l10n, L10nExt, Localizer, Message};
 
 pub(crate) mod messages {
     include!(concat!(env!("OUT_DIR"), "/messages.rs"));

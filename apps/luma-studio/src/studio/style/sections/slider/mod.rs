@@ -3,14 +3,14 @@ pub(crate) mod customization;
 use std::sync::Arc;
 
 use gpui::{AnyElement, App, Entity, FontWeight, IntoElement, SharedString, Window, div, prelude::*, px};
-use xgpui_luma::controls::slider::{
+use gpui_luma::controls::slider::{
     SliderInputStrategy, SliderRenderModel, SliderTemplate, SliderThumbPolicy, SliderThumbRole, SliderThumbValue,
     ThumbId, TrackPresentation, build_track_segments,
 };
-use xgpui_luma::controls::tabs::Tabs;
-use xgpui_luma::infra::value::ControlRange;
-use xgpui_luma::theme::{InteractionState};
-use xgpui_luma_look_shadcn::{ButtonRadiusPreset, ShadcnButtonStyle, ShadcnLook};
+use gpui_luma::controls::tabs::Tabs;
+use gpui_luma::infra::value::ControlRange;
+use gpui_luma::theme::{InteractionState};
+use gpui_luma_look_shadcn::{ButtonRadiusPreset, ShadcnButtonStyle, ShadcnLook};
 
 use crate::studio::style::sections::slider::customization::SliderCustomizationPreview;
 use crate::studio::style::shared::button_matrix::{
@@ -36,10 +36,10 @@ const SLIDER_TABLE_SIZE_VARIANT_COLUMN_WIDTH: f32 = BUTTON_TABLE_SIZE_VARIANT_CO
 const SLIDER_TABLE_SIZE_HEADER_HEIGHT: f32 = BUTTON_TABLE_SIZE_HEADER_HEIGHT;
 const SLIDER_TABLE_SIZE_HEADER_CORNER_PADDING_BOTTOM: f32 = 8.0;
 
-const SLIDER_SIZES: [(xgpui_luma_look_shadcn::ShadcnSize, &str); 3] = [
-    (xgpui_luma_look_shadcn::ShadcnSize::Sm, "Small"),
-    (xgpui_luma_look_shadcn::ShadcnSize::Md, "Medium"),
-    (xgpui_luma_look_shadcn::ShadcnSize::Lg, "Large"),
+const SLIDER_SIZES: [(gpui_luma_look_shadcn::ShadcnSize, &str); 3] = [
+    (gpui_luma_look_shadcn::ShadcnSize::Sm, "Small"),
+    (gpui_luma_look_shadcn::ShadcnSize::Md, "Medium"),
+    (gpui_luma_look_shadcn::ShadcnSize::Lg, "Large"),
 ];
 
 pub(crate) fn render_slider_template_section(
@@ -133,7 +133,7 @@ fn render_input_slider_states_body(look: &Arc<ShadcnLook>, window: &mut Window, 
                                 look,
                                 InputInteractionSample { label: "", ..sample },
                                 variant.style,
-                                xgpui_luma_look_shadcn::ShadcnSize::Md,
+                                gpui_luma_look_shadcn::ShadcnSize::Md,
                                 None,
                                 Some(SLIDER_TEMPLATE_DEMO_WIDTH),
                                 1.0,
@@ -205,7 +205,7 @@ fn render_input_slider_state_cell(
     look: &Arc<ShadcnLook>,
     sample: InputInteractionSample,
     style: ShadcnButtonStyle,
-    size: xgpui_luma_look_shadcn::ShadcnSize,
+    size: gpui_luma_look_shadcn::ShadcnSize,
     radius: Option<ButtonRadiusPreset>,
     demo_width: Option<f32>,
     demo_scale: f32,
@@ -239,15 +239,15 @@ fn render_input_slider_state_cell(
 
 fn render_input_slider_size_radius_cell(
     look: &Arc<ShadcnLook>,
-    size: xgpui_luma_look_shadcn::ShadcnSize,
+    size: gpui_luma_look_shadcn::ShadcnSize,
     radius: ButtonRadiusPreset,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
     let sample_id = match size {
-        xgpui_luma_look_shadcn::ShadcnSize::Sm => "size-sm",
-        xgpui_luma_look_shadcn::ShadcnSize::Md => "size-md",
-        xgpui_luma_look_shadcn::ShadcnSize::Lg => "size-lg",
+        gpui_luma_look_shadcn::ShadcnSize::Sm => "size-sm",
+        gpui_luma_look_shadcn::ShadcnSize::Md => "size-md",
+        gpui_luma_look_shadcn::ShadcnSize::Lg => "size-lg",
     };
     let sample = InputInteractionSample { id: sample_id, label: "", state: InteractionState::default() };
 
@@ -269,7 +269,7 @@ fn render_input_slider_sample(
     template: &Arc<dyn SliderTemplate>,
     sample: InputInteractionSample,
     style: ShadcnButtonStyle,
-    size: xgpui_luma_look_shadcn::ShadcnSize,
+    size: gpui_luma_look_shadcn::ShadcnSize,
     radius: Option<ButtonRadiusPreset>,
     demo_width: Option<f32>,
     demo_scale: f32,
@@ -332,11 +332,11 @@ fn render_input_slider_sample(
     root.into_any_element()
 }
 
-fn slider_size_id(size: xgpui_luma_look_shadcn::ShadcnSize) -> &'static str {
+fn slider_size_id(size: gpui_luma_look_shadcn::ShadcnSize) -> &'static str {
     match size {
-        xgpui_luma_look_shadcn::ShadcnSize::Sm => "sm",
-        xgpui_luma_look_shadcn::ShadcnSize::Md => "md",
-        xgpui_luma_look_shadcn::ShadcnSize::Lg => "lg",
+        gpui_luma_look_shadcn::ShadcnSize::Sm => "sm",
+        gpui_luma_look_shadcn::ShadcnSize::Md => "md",
+        gpui_luma_look_shadcn::ShadcnSize::Lg => "lg",
     }
 }
 
@@ -362,7 +362,7 @@ fn slider_radius_id(radius: ButtonRadiusPreset) -> &'static str {
 
 fn slider_thumb_radius_px(
     look: &ShadcnLook,
-    size: xgpui_luma_look_shadcn::ShadcnSize,
+    size: gpui_luma_look_shadcn::ShadcnSize,
     preset: ButtonRadiusPreset,
 ) -> f32 {
     let style = crate::studio::style::shared::lss::shadcn_radius_style(look, "slider", size, preset);
@@ -371,7 +371,7 @@ fn slider_thumb_radius_px(
 
 fn slider_track_radius_px(
     look: &ShadcnLook,
-    size: xgpui_luma_look_shadcn::ShadcnSize,
+    size: gpui_luma_look_shadcn::ShadcnSize,
     preset: ButtonRadiusPreset,
 ) -> f32 {
     let style = crate::studio::style::shared::lss::shadcn_radius_style(look, "slider", size, preset);

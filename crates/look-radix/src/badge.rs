@@ -3,8 +3,8 @@
 #[cfg(test)]
 use gpui::Hsla;
 use gpui::{Div, IntoElement, div, prelude::*, px};
-use xgpui_luma::controls::badge::{Badge as SdkBadge, StyledBadge};
-use xgpui_luma::infra::{icon::IconSource, label::UiText};
+use gpui_luma::controls::badge::{Badge as SdkBadge, StyledBadge};
+use gpui_luma::infra::{icon::IconSource, label::UiText};
 use crate::{Look, Tone};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -107,12 +107,12 @@ impl Badge {
 
     /// The badge's style (`style/badge.lss`) for this variant, tone, contrast and size (#433): the badge draws
     /// from its root.
-    pub fn resolve(&self) -> std::sync::Arc<xgpui_luma::style::lss::Resolved> {
-        xgpui_luma::controls::badge::StyledBadge::new(self.binding()).resolve()
+    pub fn resolve(&self) -> std::sync::Arc<gpui_luma::style::lss::Resolved> {
+        gpui_luma::controls::badge::StyledBadge::new(self.binding()).resolve()
     }
 
-    fn binding(&self) -> xgpui_luma::style::StyleBinding {
-        let binding = xgpui_luma::style::StyleBinding::new("badge", crate::textfield::live_source(&self.look));
+    fn binding(&self) -> gpui_luma::style::StyleBinding {
+        let binding = gpui_luma::style::StyleBinding::new("badge", crate::textfield::live_source(&self.look));
         let binding = match self.variant {
             BadgeVariant::Soft => binding,
             BadgeVariant::Solid => binding.variant("solid"),
@@ -134,7 +134,7 @@ impl Badge {
 
     #[cfg(test)]
     fn colors(&self) -> (Hsla, Hsla, Option<Hsla>) {
-        use xgpui_luma::style::PartRead;
+        use gpui_luma::style::PartRead;
         let resolved = self.resolve();
         let root = resolved.root();
         (root.color("background"), root.color("foreground"), root.painted("border"))
@@ -144,7 +144,7 @@ impl Badge {
 impl IntoElement for Badge {
     type Element = Div;
     fn into_element(self) -> Div {
-        use xgpui_luma::style::PartRead;
+        use gpui_luma::style::PartRead;
         let styled = StyledBadge::new(self.binding());
         let resolved = styled.resolve();
         let content = SdkBadge::new(self.label).styled(styled);
@@ -180,8 +180,8 @@ impl IntoElement for Badge {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xgpui_luma::style::PartRead;
-    use xgpui_luma::theme::ThemeMode;
+    use gpui_luma::style::PartRead;
+    use gpui_luma::theme::ThemeMode;
     #[test]
     fn sizes_follow_radix_metrics() {
         let look = Look::built_in();

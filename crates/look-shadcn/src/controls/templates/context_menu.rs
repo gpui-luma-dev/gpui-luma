@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use xgpui_luma::controls::context_menu::{ContextMenuTheme, StyledContextMenuTheme, ThemedContextMenuTemplate};
-use xgpui_luma::style::ThemeSource;
+use gpui_luma::controls::context_menu::{ContextMenuTheme, StyledContextMenuTheme, ThemedContextMenuTemplate};
+use gpui_luma::style::ThemeSource;
 
 use crate::look::ShadcnLook;
 
@@ -14,6 +14,6 @@ pub fn context_menu_theme(theme: ShadcnLook) -> Arc<dyn ContextMenuTheme> {
     ))
 }
 
-pub fn context_menu_template(theme: ShadcnLook) -> Arc<dyn xgpui_luma::controls::context_menu::ContextMenuTemplate> {
+pub fn context_menu_template(theme: ShadcnLook) -> Arc<dyn gpui_luma::controls::context_menu::ContextMenuTemplate> {
     Arc::new(ThemedContextMenuTemplate::new(context_menu_theme(theme.clone())))
 }

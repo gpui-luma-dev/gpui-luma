@@ -1,10 +1,10 @@
 use super::*;
-use xgpui_luma::controls::resizable_panels::ResizablePanelsEvent;
+use gpui_luma::controls::resizable_panels::ResizablePanelsEvent;
 use gpui::{MouseButton, MouseDownEvent, TestAppContext, point};
 
 fn open_shell(app: &mut TestAppContext) -> (gpui::Entity<ChatShell>, &mut gpui::VisualTestContext) {
     let (view, cx) = app.add_window_view(|window, cx| {
-        xgpui_luma::init(cx).unwrap();
+        gpui_luma::init(cx).unwrap();
         ChatShell::new(window, cx, ShellThemeChoice::Default)
     });
     cx.run_until_parked();
@@ -218,7 +218,7 @@ fn title_bar_switches_modes_without_moving_pinned_panels() {
 fn title_bar_buttons_are_centered() {
     let mut app = TestAppContext::single();
     let (_view, cx) = open_shell(&mut app);
-    xgpui_luma::shell::assert_faces_centered_in_title_bar(
+    gpui_luma::shell::assert_faces_centered_in_title_bar(
         cx,
         &["chat-toggle-face", "chat-back-face", "chat-forward-face", "chat-theme-face"],
     );

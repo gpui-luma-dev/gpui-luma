@@ -4,19 +4,19 @@ use gpui::{
     App, Bounds, ClickEvent, DragMoveEvent, KeyDownEvent, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
     ScrollEvent, Window,
 };
-use xgpui_luma::controls::scrollbar::{
+use gpui_luma::controls::scrollbar::{
     ScrollbarBoundsHandler, ScrollbarDrag, ScrollbarDragMoveHandler, ScrollbarHoverHandler, ScrollbarMouseDownHandler,
     ScrollbarMouseUpHandler, ScrollbarScrollWheelHandler, ScrollbarTemplateHandlers,
 };
-use xgpui_luma::controls::slider::{
+use gpui_luma::controls::slider::{
     SliderBoundsHandler, SliderDrag, SliderHoverHandler, SliderMouseDownHandler, SliderMouseMoveHandler,
     SliderMouseUpHandler, SliderTemplateHandlers, ThumbId,
 };
-use xgpui_luma::controls::textarea::{
+use gpui_luma::controls::textarea::{
     TextAreaClickHandler, TextAreaDrag, TextAreaHoverHandler, TextAreaKeyDownHandler, TextAreaMouseDownHandler,
     TextAreaMouseMoveHandler, TextAreaMouseUpHandler, TextAreaTemplateHandlers,
 };
-use xgpui_luma::controls::textfield::{
+use gpui_luma::controls::textfield::{
     TextFieldClickHandler, TextFieldDrag, TextFieldDragMoveHandler, TextFieldHoverHandler, TextFieldKeyDownHandler,
     TextFieldMouseDownHandler, TextFieldMouseMoveHandler, TextFieldMouseUpHandler, TextFieldTemplateHandlers,
 };

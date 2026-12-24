@@ -198,6 +198,9 @@ name = "app-luma"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "gpui-luma",
+ "gpui-luma-color",
+ "gpui-luma-l10n",
  "gpui-platform-gpui-unofficial",
  "gpui-unofficial",
  "image",
@@ -210,9 +213,6 @@ dependencies = [
  "tracing",
  "xgpui-color",
  "xgpui-gamut",
- "xgpui-luma",
- "xgpui-luma-color",
- "xgpui-luma-l10n",
  "xgpui-parley",
 ]
 
@@ -2516,6 +2516,96 @@ dependencies = [
 ]
 
 [[package]]
+name = "gpui-luma"
+version = "3.0.0"
+dependencies = [
+ "anyhow",
+ "fasteval",
+ "gpui-unofficial",
+ "icu_normalizer",
+ "lucide-static-svg",
+ "pest",
+ "pest_derive",
+ "serde",
+ "smallvec",
+ "thiserror 2.0.20",
+ "toml 0.8.23",
+ "ttf-parser",
+ "unicode-bidi",
+ "unicode-segmentation",
+ "web-time",
+ "xgpui-color",
+]
+
+[[package]]
+name = "gpui-luma-color"
+version = "3.0.0"
+dependencies = [
+ "anyhow",
+ "gpui-luma",
+ "gpui-unofficial",
+ "image",
+ "smallvec",
+ "tiny-skia",
+ "xgpui-color",
+]
+
+[[package]]
+name = "gpui-luma-l10n"
+version = "3.0.0"
+dependencies = [
+ "fixed_decimal",
+ "fluent-bundle",
+ "fluent-syntax",
+ "gpui-luma",
+ "gpui-unofficial",
+ "icu_datetime",
+ "icu_decimal",
+ "icu_experimental",
+ "icu_list",
+ "icu_locale",
+ "icu_provider",
+ "log",
+ "sys-locale",
+ "tempfile",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "gpui-luma-look-radix"
+version = "3.0.0"
+dependencies = [
+ "anyhow",
+ "gpui-luma",
+ "gpui-unofficial",
+ "serde",
+ "toml 0.8.23",
+ "xgpui-color",
+]
+
+[[package]]
+name = "gpui-luma-look-shadcn"
+version = "3.0.0"
+dependencies = [
+ "anyhow",
+ "gpui-luma",
+ "gpui-luma-color",
+ "gpui-unofficial",
+ "lucide-static-svg",
+ "serde",
+ "toml 0.8.23",
+ "xgpui-color",
+]
+
+[[package]]
+name = "gpui-luma-plot"
+version = "3.0.0"
+dependencies = [
+ "gpui-luma",
+ "gpui-unofficial",
+]
+
+[[package]]
 name = "gpui-macros-gpui-unofficial"
 version = "2.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4004,12 +4094,12 @@ name = "luma-app-common"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "gpui-luma",
+ "gpui-luma-color",
+ "gpui-luma-look-shadcn",
  "gpui-unofficial",
  "tracing",
  "xgpui-color",
- "xgpui-luma",
- "xgpui-luma-color",
- "xgpui-luma-look-shadcn",
 ]
 
 [[package]]
@@ -4017,17 +4107,17 @@ name = "luma-docs-embed"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "gpui-luma",
+ "gpui-luma-color",
+ "gpui-luma-look-radix",
+ "gpui-luma-look-shadcn",
+ "gpui-luma-plot",
  "gpui-platform-web-gpui-unofficial",
  "gpui-unofficial",
  "lucide-static-svg",
  "luma-app-common",
  "wasm-bindgen",
  "web-sys",
- "xgpui-luma",
- "xgpui-luma-color",
- "xgpui-luma-look-radix",
- "xgpui-luma-look-shadcn",
- "xgpui-luma-plot",
 ]
 
 [[package]]
@@ -4035,11 +4125,11 @@ name = "luma-neumorphic-demo"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "gpui-luma",
  "gpui-platform-gpui-unofficial",
  "gpui-unofficial",
  "gtk",
  "lucide-static-svg",
- "xgpui-luma",
 ]
 
 [[package]]
@@ -4047,11 +4137,11 @@ name = "luma-plot-viz"
 version = "3.0.0"
 dependencies = [
  "anyhow",
+ "gpui-luma",
+ "gpui-luma-plot",
  "gpui-platform-gpui-unofficial",
  "gpui-unofficial",
  "lucide-static-svg",
- "xgpui-luma",
- "xgpui-luma-plot",
 ]
 
 [[package]]
@@ -4059,6 +4149,9 @@ name = "luma-radix-studio"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "gpui-luma",
+ "gpui-luma-color",
+ "gpui-luma-look-radix",
  "gpui-platform-gpui-unofficial",
  "gpui-unofficial",
  "gtk",
@@ -4067,9 +4160,6 @@ dependencies = [
  "smallvec",
  "tiny-skia",
  "xgpui-color",
- "xgpui-luma",
- "xgpui-luma-color",
- "xgpui-luma-look-radix",
 ]
 
 [[package]]
@@ -4091,17 +4181,17 @@ name = "luma-sdk-perf"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "gpui-luma",
+ "gpui-luma-color",
+ "gpui-luma-look-radix",
+ "gpui-luma-look-shadcn",
+ "gpui-luma-plot",
  "gpui-platform-gpui-unofficial",
  "gpui-unofficial",
  "libc",
  "lucide-static-svg",
  "luma-app-common",
  "serde_json",
- "xgpui-luma",
- "xgpui-luma-color",
- "xgpui-luma-look-radix",
- "xgpui-luma-look-shadcn",
- "xgpui-luma-plot",
 ]
 
 [[package]]
@@ -4109,13 +4199,13 @@ name = "luma-shell-2026"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "gpui-luma",
+ "gpui-luma-look-shadcn",
  "gpui-platform-gpui-unofficial",
  "gpui-unofficial",
  "gtk",
  "lucide-static-svg",
  "luma-shell-common",
- "xgpui-luma",
- "xgpui-luma-look-shadcn",
 ]
 
 [[package]]
@@ -4123,12 +4213,12 @@ name = "luma-shell-chat"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "gpui-luma",
+ "gpui-luma-look-shadcn",
  "gpui-platform-gpui-unofficial",
  "gpui-unofficial",
  "lucide-static-svg",
  "luma-shell-common",
- "xgpui-luma",
- "xgpui-luma-look-shadcn",
 ]
 
 [[package]]
@@ -4136,15 +4226,15 @@ name = "luma-shell-common"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "gpui-luma",
+ "gpui-luma-color",
+ "gpui-luma-look-shadcn",
  "gpui-unofficial",
  "lucide-static-svg",
  "luma-app-common",
  "objc2-app-kit 0.3.2",
  "raw-window-handle",
  "tracing",
- "xgpui-luma",
- "xgpui-luma-color",
- "xgpui-luma-look-shadcn",
 ]
 
 [[package]]
@@ -4152,13 +4242,13 @@ name = "luma-shell-detached"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "gpui-luma",
+ "gpui-luma-look-shadcn",
  "gpui-platform-gpui-unofficial",
  "gpui-unofficial",
  "gtk",
  "lucide-static-svg",
  "luma-shell-common",
- "xgpui-luma",
- "xgpui-luma-look-shadcn",
 ]
 
 [[package]]
@@ -4166,13 +4256,13 @@ name = "luma-shell-split-titlebar"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "gpui-luma",
+ "gpui-luma-look-shadcn",
  "gpui-platform-gpui-unofficial",
  "gpui-unofficial",
  "gtk",
  "lucide-static-svg",
  "luma-shell-common",
- "xgpui-luma",
- "xgpui-luma-look-shadcn",
 ]
 
 [[package]]
@@ -4180,13 +4270,13 @@ name = "luma-shell-vscode"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "gpui-luma",
+ "gpui-luma-look-shadcn",
  "gpui-platform-gpui-unofficial",
  "gpui-unofficial",
  "gtk",
  "lucide-static-svg",
  "luma-shell-common",
- "xgpui-luma",
- "xgpui-luma-look-shadcn",
 ]
 
 [[package]]
@@ -4194,6 +4284,9 @@ name = "luma-studio"
 version = "0.1.1"
 dependencies = [
  "anyhow",
+ "gpui-luma",
+ "gpui-luma-color",
+ "gpui-luma-look-shadcn",
  "gpui-platform-gpui-unofficial",
  "gpui-unofficial",
  "gtk",
@@ -4203,9 +4296,6 @@ dependencies = [
  "thiserror 2.0.20",
  "tracing",
  "xgpui-color",
- "xgpui-luma",
- "xgpui-luma-color",
- "xgpui-luma-look-shadcn",
  "zed-font-kit 0.14.1-zed",
 ]
 
@@ -8641,96 +8731,6 @@ dependencies = [
  "xgpui-color",
  "xgpui-shader",
  "xgpui-windows",
-]
-
-[[package]]
-name = "xgpui-luma"
-version = "3.0.0"
-dependencies = [
- "anyhow",
- "fasteval",
- "gpui-unofficial",
- "icu_normalizer",
- "lucide-static-svg",
- "pest",
- "pest_derive",
- "serde",
- "smallvec",
- "thiserror 2.0.20",
- "toml 0.8.23",
- "ttf-parser",
- "unicode-bidi",
- "unicode-segmentation",
- "web-time",
- "xgpui-color",
-]
-
-[[package]]
-name = "xgpui-luma-color"
-version = "3.0.0"
-dependencies = [
- "anyhow",
- "gpui-unofficial",
- "image",
- "smallvec",
- "tiny-skia",
- "xgpui-color",
- "xgpui-luma",
-]
-
-[[package]]
-name = "xgpui-luma-l10n"
-version = "3.0.0"
-dependencies = [
- "fixed_decimal",
- "fluent-bundle",
- "fluent-syntax",
- "gpui-unofficial",
- "icu_datetime",
- "icu_decimal",
- "icu_experimental",
- "icu_list",
- "icu_locale",
- "icu_provider",
- "log",
- "sys-locale",
- "tempfile",
- "thiserror 2.0.20",
- "xgpui-luma",
-]
-
-[[package]]
-name = "xgpui-luma-look-radix"
-version = "3.0.0"
-dependencies = [
- "anyhow",
- "gpui-unofficial",
- "serde",
- "toml 0.8.23",
- "xgpui-color",
- "xgpui-luma",
-]
-
-[[package]]
-name = "xgpui-luma-look-shadcn"
-version = "3.0.0"
-dependencies = [
- "anyhow",
- "gpui-unofficial",
- "lucide-static-svg",
- "serde",
- "toml 0.8.23",
- "xgpui-color",
- "xgpui-luma",
- "xgpui-luma-color",
-]
-
-[[package]]
-name = "xgpui-luma-plot"
-version = "3.0.0"
-dependencies = [
- "gpui-unofficial",
- "xgpui-luma",
 ]
 
 [[package]]

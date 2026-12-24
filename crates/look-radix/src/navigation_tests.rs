@@ -1,13 +1,13 @@
 //! Radix ownership, state precedence, and shared geometry contracts.
 // These contracts read the compatibility Looks, which build from the resolved styles (#433).
 use super::*;
-use xgpui_luma::controls::pager::resolve_pager;
-use xgpui_luma::controls::sidebar::resolve_sidebar_row;
-use xgpui_luma::controls::stepper::resolve_stepper;
-use xgpui_luma::style::lss::PartId;
-use xgpui_luma::style::PartRead;
-use xgpui_luma::controls::{button_family::ButtonFamilyRole, pager::PagerStyle};
-use xgpui_luma::theme::{InteractionState, StandardBoxScale, ThemeMode};
+use gpui_luma::controls::pager::resolve_pager;
+use gpui_luma::controls::sidebar::resolve_sidebar_row;
+use gpui_luma::controls::stepper::resolve_stepper;
+use gpui_luma::style::lss::PartId;
+use gpui_luma::style::PartRead;
+use gpui_luma::controls::{button_family::ButtonFamilyRole, pager::PagerStyle};
+use gpui_luma::theme::{InteractionState, StandardBoxScale, ThemeMode};
 
 #[test]
 fn group_rows_reuse_radix_button_colors_across_modes_palettes_sizes_and_states() {
@@ -116,7 +116,7 @@ fn live_palette_edits_remain_local_to_forks() {
     let base = Look::built_in();
     let fork = base.fork();
     let sidebar = sidebar_theme(&fork);
-    let item = |theme: &std::sync::Arc<dyn xgpui_luma::controls::sidebar::SidebarTheme>| {
+    let item = |theme: &std::sync::Arc<dyn gpui_luma::controls::sidebar::SidebarTheme>| {
         resolve_sidebar_row(&theme.style(), true, Default::default())
     };
     let before = item(&sidebar);

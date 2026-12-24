@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use xgpui_luma::controls::popup_menu::{PopupMenuTemplate, PopupMenuTheme, StyledPopupMenuTheme, ThemedPopupMenuTemplate};
+use gpui_luma::controls::popup_menu::{PopupMenuTemplate, PopupMenuTheme, StyledPopupMenuTheme, ThemedPopupMenuTemplate};
 
 use crate::look::Look;
 use crate::tone::Tone;
@@ -26,8 +26,8 @@ pub fn floating_menu_binding_for(
     variant: PopupMenuVariant,
     tone: Tone,
     size: crate::RadixSize,
-) -> xgpui_luma::style::StyleBinding {
-    let binding = xgpui_luma::style::StyleBinding::new("floating_menu", crate::textfield::live_source(look));
+) -> gpui_luma::style::StyleBinding {
+    let binding = gpui_luma::style::StyleBinding::new("floating_menu", crate::textfield::live_source(look));
     let binding = match variant {
         PopupMenuVariant::Solid => binding,
         PopupMenuVariant::Soft => binding.variant("soft"),
@@ -95,13 +95,13 @@ pub fn popup_menu_template_with_menu_size(
 
 #[cfg(test)]
 mod tests {
-    use xgpui_luma::controls::floating_menu::MenuStyle;
+    use gpui_luma::controls::floating_menu::MenuStyle;
     use super::*;
     use crate::control_group::assert_close;
     use crate::semantic::SemanticRole;
-    use xgpui_luma::controls::popup_menu::{PopupMenuTriggerStyle, resolve_popup_menu_trigger};
-    use xgpui_luma::style::PartRead as _;
-    use xgpui_luma::theme::InteractionState;
+    use gpui_luma::controls::popup_menu::{PopupMenuTriggerStyle, resolve_popup_menu_trigger};
+    use gpui_luma::style::PartRead as _;
+    use gpui_luma::theme::InteractionState;
 
     fn trigger_background(look: &Look, tone: Tone) -> gpui::Hsla {
         let theme = popup_menu_theme(look, PopupMenuVariant::default(), tone);

@@ -4,7 +4,7 @@
 //! selected size to pixel metrics and geometry before creating SDK controls; the
 //! SDK itself has no size axis.
 
-use xgpui_luma::theme::ControlMetricTokens;
+use gpui_luma::theme::ControlMetricTokens;
 
 /// Shadcn size axis (`sm` / `default` / `lg`). Default is [`Self::Md`].
 ///

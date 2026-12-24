@@ -1,37 +1,37 @@
-use xgpui_luma::style::PartRead;
+use gpui_luma::style::PartRead;
 use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Entity, FontWeight, IntoElement, SharedString, TextRun, Window, div, font, prelude::*, px, svg,
 };
-use xgpui_luma::controls::autocomplete::{
+use gpui_luma::controls::autocomplete::{
     AutocompleteItemsRenderModel, AutocompleteItemsTemplateHandlers, AutocompleteRenderModel,
     AutocompleteTemplateHandlers, default_autocomplete_items_template, default_autocomplete_template,
 };
-use xgpui_luma::controls::combobox::{
+use gpui_luma::controls::combobox::{
     ComboBoxItemsRenderModel, ComboBoxItemsTemplate, ComboBoxItemsTemplateHandlers, ComboBoxPanelRenderModel,
     ComboBoxPanelTemplate, ComboBoxRenderModel, ComboBoxTemplateHandlers, SelectionItem as ComboBoxSelectionItem,
     default_combobox_items_template, default_combobox_panel_template, default_combobox_template,
 };
-use xgpui_luma::controls::search_selector::{
+use gpui_luma::controls::search_selector::{
     SearchSelectorItemsRenderModel, SearchSelectorItemsTemplate, SearchSelectorItemsTemplateHandlers,
     SearchSelectorPanelRenderModel, SearchSelectorPanelTemplate, SearchSelectorRenderModel,
     SearchSelectorTemplateHandlers, SelectionItem as SearchSelectorSelectionItem,
     default_search_selector_items_template, default_search_selector_panel_template, default_search_selector_template,
 };
-use xgpui_luma::controls::selector::{
+use gpui_luma::controls::selector::{
     ControlFocusState, SelectorIcons, SelectorItem, SelectorPath, SelectorPlacement, SelectorRenderModel,
     SelectorTemplateHandlers, SelectorVisualState,
 };
-use xgpui_luma::motion::overlay_presence::OverlayPresence;
-use xgpui_luma::controls::selector_list::{
+use gpui_luma::motion::overlay_presence::OverlayPresence;
+use gpui_luma::controls::selector_list::{
     SelectorItem as SelectorPanelItem, SelectorItemsRenderModel, SelectorItemsTemplateHandlers,
     SelectorPanelClickHandler, SelectorPanelHoverHandler, default_selector_items_template,
 };
-use xgpui_luma::controls::tabs::Tabs;
-use xgpui_luma::controls::textfield::{TextFieldRenderModel, TextFieldState, TextFieldTemplate, TextFieldTheme};
-use xgpui_luma::theme::InteractionState;
-use xgpui_luma_look_shadcn::{ShadcnLook, ShadcnSize};
+use gpui_luma::controls::tabs::Tabs;
+use gpui_luma::controls::textfield::{TextFieldRenderModel, TextFieldState, TextFieldTemplate, TextFieldTheme};
+use gpui_luma::theme::InteractionState;
+use gpui_luma_look_shadcn::{ShadcnLook, ShadcnSize};
 use lucide_svg_static::Icon as LucideIcon;
 
 use crate::studio::style::shared::preview_handlers::{input_noop_click, input_noop_hover, input_textfield_handlers};
@@ -95,7 +95,7 @@ struct ComboBoxPopupTemplates<'a> {
 }
 
 struct SearchSelectorPopupTemplates<'a> {
-    geometry: xgpui_luma::theme::stylesheet::SearchSelectorGeometry,
+    geometry: gpui_luma::theme::stylesheet::SearchSelectorGeometry,
     items: &'a Arc<dyn SearchSelectorItemsTemplate>,
     panel: &'a Arc<dyn SearchSelectorPanelTemplate>,
 }
@@ -406,19 +406,19 @@ fn render_selector_autocomplete_trigger(
     let placeholder = SharedString::from(placeholder);
     let status_style = look.autocomplete_theme().style().resolve(&[], 1.0);
     let status_root = status_style.root();
-    let status_typography = xgpui_luma::controls::autocomplete::status_typography(status_root);
+    let status_typography = gpui_luma::controls::autocomplete::status_typography(status_root);
     let (status_color, muted_text_color) = {
-        use xgpui_luma::style::PartRead;
+        use gpui_luma::style::PartRead;
         (status_root.color("status"), status_root.color("muted_text"))
     };
     let popup_look = look.selector_items_panel_style(size);
 
     let model = AutocompleteRenderModel {
         icons: look.stylesheet().common.icons.clone(),
-        geometry: xgpui_luma::theme::stylesheet::AutocompleteGeometry {
+        geometry: gpui_luma::theme::stylesheet::AutocompleteGeometry {
             status_font_size: status_typography.size,
             status_line_height: status_typography.line_height,
-            ..xgpui_luma::theme::stylesheet::AutocompleteGeometry::sdk()
+            ..gpui_luma::theme::stylesheet::AutocompleteGeometry::sdk()
         },
         status_typography,
         id: id.clone(),
@@ -481,7 +481,7 @@ fn render_selector_combobox_trigger(
     let status_style = look.autocomplete_theme().style().resolve(&[], 1.0);
     let status_root = status_style.root();
     let (status_color, muted_text_color) = {
-        use xgpui_luma::style::PartRead;
+        use gpui_luma::style::PartRead;
         (status_root.color("status"), status_root.color("muted_text"))
     };
     let popup_look = look.selector_items_panel_style(size);
@@ -491,7 +491,7 @@ fn render_selector_combobox_trigger(
 
     let model = ComboBoxRenderModel {
         icons: look.stylesheet().common.icons.clone(),
-        geometry: xgpui_luma::theme::stylesheet::ComboBoxGeometry::sdk(),
+        geometry: gpui_luma::theme::stylesheet::ComboBoxGeometry::sdk(),
         textfield: render_selector_preview_textfield(
             SelectorPreviewTextfieldRequest {
                 template: &textfield_template,
@@ -554,7 +554,7 @@ fn render_selector_search_selector_trigger(
         disabled: !state.textfield_enabled,
         ..InteractionState::default()
     };
-    let trigger = xgpui_luma::controls::selector::resolve_selector_trigger(
+    let trigger = gpui_luma::controls::selector::resolve_selector_trigger(
         &selector_theme.style(),
         Default::default(),
         SelectorVisualState {
@@ -567,7 +567,7 @@ fn render_selector_search_selector_trigger(
     );
     let model = SearchSelectorRenderModel {
         icons: look.stylesheet().common.icons.clone(),
-        geometry: xgpui_luma::theme::stylesheet::SearchSelectorGeometry::sdk(),
+        geometry: gpui_luma::theme::stylesheet::SearchSelectorGeometry::sdk(),
         id: id.clone(),
         trigger_label: if state.selector_selected {
             SharedString::from("California")
@@ -642,7 +642,7 @@ fn render_selector_selector_trigger(
         panel_template: None,
         focus: state.selector_focus,
         state: state.selector_state,
-        visual_state: xgpui_luma::controls::selector::SelectorVisualState {
+        visual_state: gpui_luma::controls::selector::SelectorVisualState {
             interaction: state.selector_state,
             open: state.selector_open,
             selected: state.selector_selected,
@@ -809,7 +809,7 @@ fn render_selector_popup_preview(
                 &items,
                 popup_look.clone(),
                 SearchSelectorPopupTemplates {
-                    geometry: xgpui_luma::theme::stylesheet::SearchSelectorGeometry::sdk(),
+                    geometry: gpui_luma::theme::stylesheet::SearchSelectorGeometry::sdk(),
                     items: &default_search_selector_items_template(),
                     panel: &default_search_selector_panel_template(),
                 },
@@ -823,7 +823,7 @@ fn render_selector_popup_preview(
 
     div()
         .w(px({
-            use xgpui_luma::style::PartRead;
+            use gpui_luma::style::PartRead;
             popup_look.resolve(&[], 1.0).root().number("min_width")
         }))
         .on_scroll(move |event, window, cx| scroll_wheel(event, window, cx))
@@ -1010,7 +1010,7 @@ fn selector_preview_textfield_look(
     state: TextFieldState,
     enabled: bool,
     window: &Window,
-) -> std::sync::Arc<xgpui_luma::style::lss::Resolved> {
+) -> std::sync::Arc<gpui_luma::style::lss::Resolved> {
     let _ = window;
     theme.resolve_style(state, enabled)
 }
@@ -1018,7 +1018,7 @@ fn selector_preview_textfield_look(
 fn render_selector_combobox_popup_preview_from_templates(
     popup_id: &SharedString,
     items: &[SelectorPanelItem],
-    look: xgpui_luma::style::StyleBinding,
+    look: gpui_luma::style::StyleBinding,
     templates: ComboBoxPopupTemplates<'_>,
     handlers: SelectorPopupHandlers,
     scroll_wheel: SelectorPreviewScrollWheelHandler,
@@ -1080,7 +1080,7 @@ fn render_selector_combobox_popup_preview_from_templates(
 fn render_selector_search_selector_popup_preview_from_templates(
     popup_id: &SharedString,
     items: &[SelectorPanelItem],
-    look: xgpui_luma::style::StyleBinding,
+    look: gpui_luma::style::StyleBinding,
     templates: SearchSelectorPopupTemplates<'_>,
     search_content: AnyElement,
     handlers: SelectorPopupHandlers,

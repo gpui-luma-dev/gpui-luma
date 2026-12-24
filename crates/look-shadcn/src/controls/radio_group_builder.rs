@@ -1,8 +1,8 @@
-//! Look-owned radio-group builder. Spawn synthesizes the SDK [`xgpui_luma::controls::radio_group::RadioGroup`].
+//! Look-owned radio-group builder. Spawn synthesizes the SDK [`gpui_luma::controls::radio_group::RadioGroup`].
 
 use gpui::{Context, SharedString};
-use xgpui_luma::controls::control_group::{ControlGroupItemLike, ControlGroupTemplate};
-use xgpui_luma::controls::radio_group::{
+use gpui_luma::controls::control_group::{ControlGroupItemLike, ControlGroupTemplate};
+use gpui_luma::controls::radio_group::{
     RadioGroupBuilder, radio_group_button_item_element_template, radio_group_buttons_template_with,
 };
 
@@ -14,7 +14,7 @@ pub struct RadioGroup<T>
 where
     T: ControlGroupItemLike + Clone + 'static,
 {
-    callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::radio_group::RadioGroupEvent>,
+    callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::radio_group::RadioGroupEvent>,
 
     look: Option<ShadcnLook>,
     style: ShadcnButtonStyle,
@@ -26,7 +26,7 @@ impl<T> RadioGroup<T>
 where
     T: ControlGroupItemLike + Clone + 'static,
 {
-    xgpui_luma::forward_motion!(xgpui_luma::controls::control_group::ControlGroupMotion, builder builder);
+    gpui_luma::forward_motion!(gpui_luma::controls::control_group::ControlGroupMotion, builder builder);
     pub fn motion_enabled(mut self, enabled: bool) -> Self {
         self.builder = self.builder.motion_enabled(enabled);
         self
@@ -37,7 +37,7 @@ where
     pub fn on_event<M: 'static>(
         mut self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &xgpui_luma::controls::radio_group::RadioGroupEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui_luma::controls::radio_group::RadioGroupEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.callbacks = self.callbacks.on_event(cx, callback);
         self
@@ -50,7 +50,7 @@ where
         callback: impl Fn(&mut M, &Option<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::radio_group::RadioGroupEvent::SelectionChanged { item_id: value, .. } = event {
+            if let gpui_luma::controls::radio_group::RadioGroupEvent::SelectionChanged { item_id: value, .. } = event {
                 callback(owner, value, cx);
             }
         })
@@ -63,7 +63,7 @@ where
         callback: impl Fn(&mut M, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::radio_group::RadioGroupEvent::Activate { item_id: value } = event {
+            if let gpui_luma::controls::radio_group::RadioGroupEvent::Activate { item_id: value } = event {
                 callback(owner, value, cx);
             }
         })
@@ -76,8 +76,7 @@ where
         callback: impl Fn(&mut M, &gpui::SharedString, gpui::Point<gpui::Pixels>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::radio_group::RadioGroupEvent::ItemContextRequested { item_id, position } =
-                event
+            if let gpui_luma::controls::radio_group::RadioGroupEvent::ItemContextRequested { item_id, position } = event
             {
                 callback(owner, item_id, *position, cx);
             }
@@ -91,7 +90,7 @@ where
         callback: impl Fn(&mut M, &gpui::SharedString, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::radio_group::RadioGroupEvent::ItemHoverChanged { item_id, hovered } = event {
+            if let gpui_luma::controls::radio_group::RadioGroupEvent::ItemHoverChanged { item_id, hovered } = event {
                 callback(owner, item_id, *hovered, cx);
             }
         })
@@ -104,7 +103,7 @@ where
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::radio_group::RadioGroupEvent::FocusChanged { focused } = event {
+            if let gpui_luma::controls::radio_group::RadioGroupEvent::FocusChanged { focused } = event {
                 callback(owner, *focused, cx);
             }
         })
@@ -117,7 +116,7 @@ where
         callback: impl Fn(&mut M, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::radio_group::RadioGroupEvent::ActiveItemChanged { item_id } = event {
+            if let gpui_luma::controls::radio_group::RadioGroupEvent::ActiveItemChanged { item_id } = event {
                 callback(owner, item_id, cx);
             }
         })
@@ -130,7 +129,7 @@ where
         callback: impl Fn(&mut M, &gpui::SharedString, bool, &Option<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::radio_group::RadioGroupEvent::ItemPressedChanged { item_id, pressed, key } =
+            if let gpui_luma::controls::radio_group::RadioGroupEvent::ItemPressedChanged { item_id, pressed, key } =
                 event
             {
                 callback(owner, item_id, *pressed, key, cx);
@@ -144,7 +143,7 @@ where
 
             look: None,
             style: ShadcnButtonStyle::Primary,
-            builder: xgpui_luma::controls::radio_group::new(id),
+            builder: gpui_luma::controls::radio_group::new(id),
             custom_template: false,
         }
     }
@@ -155,7 +154,7 @@ where
 
             look: None,
             style: ShadcnButtonStyle::Primary,
-            builder: xgpui_luma::controls::radio_group::horizontal(id),
+            builder: gpui_luma::controls::radio_group::horizontal(id),
             custom_template: false,
         }
     }
@@ -192,7 +191,7 @@ where
     }
 
     /// Set the accessible name of the group.
-    pub fn aria_label(mut self, name: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+    pub fn aria_label(mut self, name: impl Into<gpui_luma::prelude::UiText>) -> Self {
         self.builder = self.builder.aria_label(name);
         self
     }
@@ -218,7 +217,7 @@ where
         self
     }
 
-    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> xgpui_luma::controls::radio_group::RadioGroup<T> {
+    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> gpui_luma::controls::radio_group::RadioGroup<T> {
         let callbacks = std::mem::take(&mut self.callbacks);
         let control = {
             let look = resolve_look_from(self.look.as_ref(), cx);
@@ -249,7 +248,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xgpui_luma::controls::radio_group::RadioGroupItem;
+    use gpui_luma::controls::radio_group::RadioGroupItem;
 
     #[test]
     fn into_sdk_builder_does_not_panic() {

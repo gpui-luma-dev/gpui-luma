@@ -11,7 +11,7 @@
 #[cfg(test)]
 mod tests {
 
-    use xgpui_luma::theme::{InteractionState, ThemeMode};
+    use gpui_luma::theme::{InteractionState, ThemeMode};
 
     /// A tab list in `enabled`, read from the theme's resolved style (#433).
     struct ListProbe {
@@ -29,23 +29,23 @@ mod tests {
         line_height: f32,
     }
 
-    fn tab_list(theme: &std::sync::Arc<dyn xgpui_luma::controls::tabs::TabsTheme>, enabled: bool) -> ListProbe {
-        use xgpui_luma::controls::tabs::resolve_tabs_list;
-        use xgpui_luma::style::PartRead;
+    fn tab_list(theme: &std::sync::Arc<dyn gpui_luma::controls::tabs::TabsTheme>, enabled: bool) -> ListProbe {
+        use gpui_luma::controls::tabs::resolve_tabs_list;
+        use gpui_luma::style::PartRead;
         let resolved = resolve_tabs_list(&theme.style(), enabled);
-        let list = resolved.part(xgpui_luma::style::lss::PartId::new("list"));
+        let list = resolved.part(gpui_luma::style::lss::PartId::new("list"));
         ListProbe { padding: list.number("padding"), radius: list.number("radius"), gap: list.number("gap") }
     }
 
     fn tab_item(
-        theme: &std::sync::Arc<dyn xgpui_luma::controls::tabs::TabsTheme>,
+        theme: &std::sync::Arc<dyn gpui_luma::controls::tabs::TabsTheme>,
         active: bool,
         state: InteractionState,
     ) -> ItemProbe {
-        use xgpui_luma::controls::tabs::resolve_tab;
-        use xgpui_luma::style::PartRead;
+        use gpui_luma::controls::tabs::resolve_tab;
+        use gpui_luma::style::PartRead;
         let resolved = resolve_tab(&theme.item_style(active, state), active, state);
-        let (root, item) = (resolved.root(), resolved.part(xgpui_luma::style::lss::PartId::new("item")));
+        let (root, item) = (resolved.root(), resolved.part(gpui_luma::style::lss::PartId::new("item")));
         ItemProbe {
             radius: item.number("radius"),
             padding_x: item.number("padding_x"),

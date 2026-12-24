@@ -1,21 +1,19 @@
-use xgpui_luma::controls::button;
-use xgpui_luma::controls::radio_group;
-use xgpui_luma::motion::{Transition, Easing};
-use xgpui_luma::controls::radio_group::RadioGroupEventExt;
+use gpui_luma::controls::button;
+use gpui_luma::controls::radio_group;
+use gpui_luma::motion::{Transition, Easing};
+use gpui_luma::controls::radio_group::RadioGroupEventExt;
 use std::time::Duration;
 
 use gpui::{App, Context, Entity, IntoElement, Render, Subscription, Window, div, prelude::*, px};
-use xgpui_luma::controls::button::ButtonEventExt;
-use xgpui_luma::{
+use gpui_luma::controls::button::ButtonEventExt;
+use gpui_luma::{
     controls::button::{Button},
     motion::VisualTransition,
     controls::radio_group::{RadioGroup, RadioGroupEvent, RadioGroupItem},
     hstack, vstack,
 };
 use crate::theme::AppTheme;
-use xgpui_luma_plot::{
-    CartesianChartBuilder, Dataset, DatasetError, Interpolation, LineLayer, NumericScale, Sample, Series,
-};
+use gpui_luma_plot::{CartesianChartBuilder, Dataset, DatasetError, Interpolation, LineLayer, NumericScale, Sample, Series};
 
 use crate::theme::{self, TypographyExt};
 

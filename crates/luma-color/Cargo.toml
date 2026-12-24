@@ -1,21 +1,21 @@
 [package]
-name = "xgpui-luma-color"
+name = "gpui-luma-color"
 version.workspace = true
 edition = "2024"
 license = "Apache-2.0"
 publish = ["crates-io"]
-description = "Color primitives and interactive color controls for XGPUI-Luma"
+description = "Color primitives and interactive color controls for GPUI-Luma"
 repository.workspace = true
 homepage.workspace = true
-keywords = ["xgpui", "gpui", "color", "color-picker", "widgets"]
+keywords = ["gpui", "color", "color-picker", "widgets"]
 categories = ["gui", "graphics"]
 
 [features]
-test-support = ["xgpui-luma/test-support"]
+test-support = ["gpui-luma/test-support"]
 
 [dependencies]
 gpui.workspace = true
-xgpui-luma.workspace = true
+gpui-luma.workspace = true
 anyhow.workspace = true
 tiny-skia.workspace = true
 xgpui-color.workspace = true

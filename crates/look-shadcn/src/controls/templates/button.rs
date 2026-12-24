@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use xgpui_luma::controls::button::{ButtonData, ButtonTemplate, StyledButtonTemplate};
-use xgpui_luma::controls::toggle::ToggleData;
+use gpui_luma::controls::button::{ButtonData, ButtonTemplate, StyledButtonTemplate};
+use gpui_luma::controls::toggle::ToggleData;
 
 use crate::controls::button::ShadcnButtonStyle;
 use crate::look::ShadcnLook;

@@ -1,8 +1,8 @@
 //! Segmented presentation for the SDK radio group; selection stays SDK-owned.
 
-use xgpui_luma::controls::control_group::ControlGroupItemLike;
-use xgpui_luma::controls::radio_group::RadioGroupTemplate;
-use xgpui_luma::controls::segmented::{StyledSegmented, segmented_template};
+use gpui_luma::controls::control_group::ControlGroupItemLike;
+use gpui_luma::controls::radio_group::RadioGroupTemplate;
+use gpui_luma::controls::segmented::{StyledSegmented, segmented_template};
 use crate::Look;
 
 /// Horizontal radio-group template with a shared track and selected segment.
@@ -13,5 +13,5 @@ pub fn segmented_radio_template<T: ControlGroupItemLike + 'static>(look: &Look) 
 
 /// The segmented choice from `.lss` (`style/segmented.lss`).
 pub fn styled_segmented(look: &Look) -> StyledSegmented {
-    StyledSegmented::new(xgpui_luma::style::StyleBinding::new("segmented", crate::textfield::live_source(look)))
+    StyledSegmented::new(gpui_luma::style::StyleBinding::new("segmented", crate::textfield::live_source(look)))
 }

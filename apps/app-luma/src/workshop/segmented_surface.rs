@@ -8,15 +8,15 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, Context, SharedString, Subscription, Window, div, prelude::*, px};
-use xgpui_luma::controls::control_group::{
+use gpui_luma::controls::control_group::{
     ControlGroup, ControlGroupItem, ControlGroupItemRenderModel, ControlGroupItemState, ControlGroupItemTemplate,
     ControlGroupTemplate, make_control_group_item_template,
 };
-use xgpui_luma::controls::radio_group::{self, RadioGroup, RadioGroupEvent};
-use xgpui_luma::controls::segmented::{StyledSegmented, segmented_template};
-use xgpui_luma::controls::switch::Switch;
-use xgpui_luma::style::lss::Theme;
-use xgpui_luma::style::{StyleBinding, ThemeSource};
+use gpui_luma::controls::radio_group::{self, RadioGroup, RadioGroupEvent};
+use gpui_luma::controls::segmented::{StyledSegmented, segmented_template};
+use gpui_luma::controls::switch::Switch;
+use gpui_luma::style::lss::Theme;
+use gpui_luma::style::{StyleBinding, ThemeSource};
 
 use super::choice_labels::{messages::msg_alignment};
 use super::group_surface::{self, AlignmentContent, StillGroup};
@@ -242,7 +242,7 @@ mod tests {
 
     #[test]
     fn localized_segments_keep_equal_widths_and_follow_visual_navigation() {
-        use xgpui_luma::controls::control_group::ControlGroupItemLike;
+        use gpui_luma::controls::control_group::ControlGroupItemLike;
         let mut app = TestAppContext::single();
         let (page, cx) = open_surface(&mut app, "segmented");
         let side = cx.update(|_, cx| page.read(cx).side());

@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use xgpui_luma::controls::button::ButtonTemplate;
-use xgpui_luma::controls::toggle::ToggleData;
+use gpui_luma::controls::button::ButtonTemplate;
+use gpui_luma::controls::toggle::ToggleData;
 
 use crate::ButtonSize;
 use crate::button::{ButtonVariant, Paint, button_template, styled_button_template};

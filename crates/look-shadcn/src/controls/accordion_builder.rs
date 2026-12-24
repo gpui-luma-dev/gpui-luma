@@ -1,18 +1,18 @@
-//! Look-owned accordion builder. Spawn synthesizes the SDK [`xgpui_luma::controls::accordion::Accordion`].
+//! Look-owned accordion builder. Spawn synthesizes the SDK [`gpui_luma::controls::accordion::Accordion`].
 
 use std::sync::Arc;
 
 use gpui::{Context, Entity, SharedString};
-use xgpui_luma::controls::accordion::{
+use gpui_luma::controls::accordion::{
     AccordionBuilder, AccordionControl, AccordionItem, AccordionSelectionMode, AccordionTemplate,
 };
-use xgpui_luma::infra::icon::DisclosureIcons;
+use gpui_luma::infra::icon::DisclosureIcons;
 use crate::look::{ShadcnLook, resolve_look_from};
 use crate::size::ShadcnSize;
 
 /// Builder in the guise of an accordion: Shadcn template plus SDK options, until `.spawn(cx)`.
 pub struct Accordion {
-    callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::accordion::AccordionEvent>,
+    callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::accordion::AccordionEvent>,
 
     look: Option<ShadcnLook>,
     builder: AccordionBuilder,
@@ -21,14 +21,14 @@ pub struct Accordion {
 }
 
 impl Accordion {
-    xgpui_luma::forward_motion!(xgpui_luma::controls::accordion::AccordionMotion, builder builder);
+    gpui_luma::forward_motion!(gpui_luma::controls::accordion::AccordionMotion, builder builder);
 
     /// Append an owner-bound handler for every semantic event.
     /// Registrations append in order; released owners are skipped.
     pub fn on_event<M: 'static>(
         mut self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &xgpui_luma::controls::accordion::AccordionEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui_luma::controls::accordion::AccordionEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.callbacks = self.callbacks.on_event(cx, callback);
         self
@@ -38,10 +38,10 @@ impl Accordion {
     pub fn on_drag_drop<M: 'static>(
         self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &xgpui_luma::controls::accordion::AccordionDragEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui_luma::controls::accordion::AccordionDragEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::accordion::AccordionEvent::DragDrop(event) = event {
+            if let gpui_luma::controls::accordion::AccordionEvent::DragDrop(event) = event {
                 callback(owner, event, cx);
             }
         })
@@ -53,7 +53,7 @@ impl Accordion {
         callback: impl Fn(&mut M, gpui::EntityId, &Vec<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let xgpui_luma::infra::drag_drop::DragDropEvent::DragStarted { source, item_keys: keys } = event {
+            if let gpui_luma::infra::drag_drop::DragDropEvent::DragStarted { source, item_keys: keys } = event {
                 callback(owner, *source, keys, cx);
             }
         })
@@ -66,7 +66,7 @@ impl Accordion {
         callback: impl Fn(&mut M, gpui::EntityId, gpui::EntityId, &Vec<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let xgpui_luma::infra::drag_drop::DragDropEvent::ItemsRemoved { source, target, item_keys: keys } = event
+            if let gpui_luma::infra::drag_drop::DragDropEvent::ItemsRemoved { source, target, item_keys: keys } = event
             {
                 callback(owner, *source, *target, keys, cx);
             }
@@ -87,7 +87,7 @@ impl Accordion {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let xgpui_luma::infra::drag_drop::DragDropEvent::ItemsAdded { source, target, item_keys: keys, before } =
+            if let gpui_luma::infra::drag_drop::DragDropEvent::ItemsAdded { source, target, item_keys: keys, before } =
                 event
             {
                 callback(owner, *source, *target, keys, before, cx);
@@ -108,7 +108,7 @@ impl Accordion {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let xgpui_luma::infra::drag_drop::DragDropEvent::ItemsReordered { target, item_keys: keys, before } =
+            if let gpui_luma::infra::drag_drop::DragDropEvent::ItemsReordered { target, item_keys: keys, before } =
                 event
             {
                 callback(owner, *target, keys, before, cx);
@@ -131,7 +131,7 @@ impl Accordion {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let xgpui_luma::infra::drag_drop::DragDropEvent::Dropped {
+            if let gpui_luma::infra::drag_drop::DragDropEvent::Dropped {
                 source,
                 target,
                 item_keys: keys,
@@ -159,7 +159,7 @@ impl Accordion {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let xgpui_luma::infra::drag_drop::DragDropEvent::DropRejected {
+            if let gpui_luma::infra::drag_drop::DragDropEvent::DropRejected {
                 source,
                 target,
                 item_keys: keys,
@@ -180,12 +180,12 @@ impl Accordion {
             &mut M,
             gpui::EntityId,
             &Vec<gpui::SharedString>,
-            xgpui_luma::infra::drag_drop::DragEndReason,
+            gpui_luma::infra::drag_drop::DragEndReason,
             &mut gpui::Context<M>,
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let xgpui_luma::infra::drag_drop::DragDropEvent::DragEnded { source, item_keys: keys, reason } = event {
+            if let gpui_luma::infra::drag_drop::DragDropEvent::DragEnded { source, item_keys: keys, reason } = event {
                 callback(owner, *source, keys, *reason, cx);
             }
         })
@@ -198,7 +198,7 @@ impl Accordion {
         callback: impl Fn(&mut M, &gpui::SharedString, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::accordion::AccordionEvent::ExpandedChanged { item_id, expanded } = event {
+            if let gpui_luma::controls::accordion::AccordionEvent::ExpandedChanged { item_id, expanded } = event {
                 callback(owner, item_id, *expanded, cx);
             }
         })
@@ -211,7 +211,7 @@ impl Accordion {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::accordion::AccordionEvent::FocusChanged { focused } = event {
+            if let gpui_luma::controls::accordion::AccordionEvent::FocusChanged { focused } = event {
                 callback(owner, *focused, cx);
             }
         })
@@ -224,7 +224,7 @@ impl Accordion {
         callback: impl Fn(&mut M, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::accordion::AccordionEvent::ActiveItemChanged { item_id } = event {
+            if let gpui_luma::controls::accordion::AccordionEvent::ActiveItemChanged { item_id } = event {
                 callback(owner, item_id, cx);
             }
         })
@@ -237,7 +237,7 @@ impl Accordion {
         callback: impl Fn(&mut M, &gpui::SharedString, bool, &Option<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::accordion::AccordionEvent::ItemPressedChanged { item_id, pressed, key } = event
+            if let gpui_luma::controls::accordion::AccordionEvent::ItemPressedChanged { item_id, pressed, key } = event
             {
                 callback(owner, item_id, *pressed, key, cx);
             }
@@ -251,7 +251,7 @@ impl Accordion {
         callback: impl Fn(&mut M, &gpui::SharedString, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::accordion::AccordionEvent::ItemHoverChanged { item_id, hovered } = event {
+            if let gpui_luma::controls::accordion::AccordionEvent::ItemHoverChanged { item_id, hovered } = event {
                 callback(owner, item_id, *hovered, cx);
             }
         })
@@ -262,7 +262,7 @@ impl Accordion {
             callbacks: Default::default(),
 
             look: None,
-            builder: xgpui_luma::controls::accordion::new(id),
+            builder: gpui_luma::controls::accordion::new(id),
             custom_template: false,
             size: ShadcnSize::Md,
         }
@@ -291,13 +291,13 @@ impl Accordion {
     }
 
     /// Give the accordion a localized group name.
-    pub fn aria_label(mut self, name: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+    pub fn aria_label(mut self, name: impl Into<gpui_luma::prelude::UiText>) -> Self {
         self.builder = self.builder.aria_label(name);
         self
     }
 
     /// Set the accessible name and tooltip for the optional reorder handles.
-    pub fn drag_handle_label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+    pub fn drag_handle_label(mut self, label: impl Into<gpui_luma::prelude::UiText>) -> Self {
         self.builder = self.builder.drag_handle_label(label);
         self
     }
@@ -406,7 +406,7 @@ impl Accordion {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xgpui_luma::controls::accordion::{AccordionContent, AccordionTrigger};
+    use gpui_luma::controls::accordion::{AccordionContent, AccordionTrigger};
 
     #[test]
     fn into_sdk_builder_does_not_panic() {

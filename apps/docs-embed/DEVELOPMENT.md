@@ -72,7 +72,7 @@ For focused runtime validation and deployment packaging:
 ```sh
 cargo fmt --all --check
 cargo clippy --locked -p luma-docs-embed --target wasm32-unknown-unknown -- -D warnings
-cargo test --locked -p xgpui-luma --lib --features test-support
+cargo test --locked -p gpui-luma --lib --features test-support
 python3 -B scripts/check_control_docs.py
 python3 -B -m unittest discover -s apps/docs-embed -p 'test_*.py'
 sh apps/docs-embed/build.sh
@@ -95,7 +95,7 @@ The documentation workflow retains the build and GitHub Pages deployment steps
 for future re-enablement. It builds the WASM runtime, validates its package, and
 uploads the complete `pages/` directory, including ignored generated assets. A
 branch-based Pages deployment cannot publish those ignored runtime files.
-The configured documentation domain remains `xgpui-luma.dev`.
+The configured documentation domain remains `gpui-luma.dev`.
 
 ## Follow-ups
 

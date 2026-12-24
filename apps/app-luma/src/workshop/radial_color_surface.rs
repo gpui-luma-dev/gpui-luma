@@ -12,26 +12,26 @@ use std::rc::Rc;
 use std::sync::{Arc, RwLock};
 
 use gpui::{AnyElement, AnyView, App, Context, Hsla, SharedString, Subscription, Window, div, hsla, prelude::*, px};
-use xgpui_luma::controls::control_group::{ControlGroup, ControlGroupEvent, ControlGroupItem};
-use xgpui_luma::controls::slider::{
+use gpui_luma::controls::control_group::{ControlGroup, ControlGroupEvent, ControlGroupItem};
+use gpui_luma::controls::slider::{
     DomainTrackRenderer, Slider, SliderEvent, SliderInputStrategy, SliderRenderModel, SliderTemplate,
     SliderThumbPolicy, SliderThumbRole, SliderThumbValue, ThumbId, TrackPresentation, build_track_segments,
 };
-use xgpui_luma::infra::value::ControlRange;
-use xgpui_luma::style::lss::Theme;
-use xgpui_luma::style::lss::{Overrides, PartId, Prop};
-use xgpui_luma::style::{PartRead, StyleBinding, ThemeSource};
-use xgpui_luma_color::color_arc::{
+use gpui_luma::infra::value::ControlRange;
+use gpui_luma::style::lss::Theme;
+use gpui_luma::style::lss::{Overrides, PartId, Prop};
+use gpui_luma::style::{PartRead, StyleBinding, ThemeSource};
+use gpui_luma_color::color_arc::{
     COLOR_ARC_STYLE, ColorArcBuilder, ColorArcDelegate, ColorArcDomainRenderer, ColorArcTemplateConfig,
     ColorArcTrackContext, HueArcDelegate, LightnessArcDelegate, RasterArcDelegate, SaturationArcDelegate,
     arc_angle_range, color_arc_template, update_arc_delegate,
 };
-use xgpui_luma_color::color_ring::{
+use gpui_luma_color::color_ring::{
     COLOR_RING_STYLE, ColorRingBuilder, ColorRingDomainRenderer, ColorRingTemplateConfig, ColorRingTrackContext,
     ColorRingTrackDelegate, HueRingDelegate, LightnessRingDelegate, RasterRingDelegate, SaturationRingDelegate,
     color_ring_template, update_ring_delegate,
 };
-use xgpui_luma_l10n::{L10nExt, Message};
+use gpui_luma_l10n::{L10nExt, Message};
 
 use super::choice_labels::{
     localized_choice,
@@ -42,7 +42,7 @@ use super::choice_labels::{
     },
 };
 use crate::language;
-use xgpui_luma::infra::label::UiText;
+use gpui_luma::infra::label::UiText;
 use super::color_exposition_common::{channel_label, color_readout, picked_id, refresh_color_slider as refresh};
 use super::length_overrides::{Bound, LengthOption, LengthOverrides, LengthValues};
 use super::slider_surface::{PinnedSliderTemplate, inert_handlers, pinned_state};

@@ -2,9 +2,9 @@
 //! theme live (`textfield::live_source`), and every setter bumps the look's revision, which rebinds the
 //! theme. These bind first, like a spawned control, then edit the look.
 
-use xgpui_luma::style::StyleBinding;
-use xgpui_luma::style::lss::{Color, PartId};
-use xgpui_luma::theme::ThemeMode;
+use gpui_luma::style::StyleBinding;
+use gpui_luma::style::lss::{Color, PartId};
+use gpui_luma::theme::ThemeMode;
 
 use crate::{Accent, Gray, Look};
 

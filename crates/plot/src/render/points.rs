@@ -1,5 +1,5 @@
 use gpui::{AnyElement, App, AvailableSpace, Bounds, Pixels, Point, Window, div, point, prelude::*, px, size};
-use xgpui_luma::{
+use gpui_luma::{
     infra::attachments::{AttachmentHost, AttachmentTarget, TooltipEntityExt},
     theme::InteractionState,
 };

@@ -1,11 +1,11 @@
 //! Look-owned icon-group builder. Spawn synthesizes the SDK icon-group control-group.
 
 use gpui::{App, Context, Entity, IntoElement, SharedString};
-use xgpui_luma::controls::control_group::{
+use gpui_luma::controls::control_group::{
     ControlGroupBuilder, ControlGroupControl, ControlGroupItemLike, ControlGroupItemTemplate, ControlGroupRenderModel,
     ControlGroupTemplate,
 };
-use xgpui_luma::controls::icon_group::{self, IconGroupItem};
+use gpui_luma::controls::icon_group::{self, IconGroupItem};
 
 use crate::look::{ShadcnLook, resolve_look_from};
 
@@ -19,7 +19,7 @@ pub struct IconGroup<T = IconGroupItem>
 where
     T: ControlGroupItemLike + Clone + 'static,
 {
-    callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::control_group::ControlGroupEvent>,
+    callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::control_group::ControlGroupEvent>,
 
     look: Option<ShadcnLook>,
     kind: IconGroupKind,
@@ -31,14 +31,14 @@ impl<T> IconGroup<T>
 where
     T: ControlGroupItemLike + Clone + 'static,
 {
-    xgpui_luma::forward_motion!(xgpui_luma::controls::control_group::ControlGroupMotion, builder builder);
+    gpui_luma::forward_motion!(gpui_luma::controls::control_group::ControlGroupMotion, builder builder);
 
     /// Append an owner-bound handler for every semantic event.
     /// Registrations append in order; released owners are skipped.
     pub fn on_event<M: 'static>(
         mut self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &xgpui_luma::controls::control_group::ControlGroupEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui_luma::controls::control_group::ControlGroupEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.callbacks = self.callbacks.on_event(cx, callback);
         self
@@ -51,7 +51,7 @@ where
         callback: impl Fn(&mut M, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::control_group::ControlGroupEvent::Activate { item_id: activated_id } = event {
+            if let gpui_luma::controls::control_group::ControlGroupEvent::Activate { item_id: activated_id } = event {
                 callback(owner, activated_id, cx);
             }
         })
@@ -64,7 +64,7 @@ where
         callback: impl Fn(&mut M, &gpui::SharedString, bool, &Vec<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::control_group::ControlGroupEvent::SelectionChanged {
+            if let gpui_luma::controls::control_group::ControlGroupEvent::SelectionChanged {
                 item_id: changed_id,
                 selected,
                 selected_ids,
@@ -82,7 +82,7 @@ where
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::Bounds<gpui::Pixels>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::control_group::ControlGroupEvent::ItemBoundsChanged { item_id, bounds } = event
+            if let gpui_luma::controls::control_group::ControlGroupEvent::ItemBoundsChanged { item_id, bounds } = event
             {
                 callback(owner, item_id, bounds, cx);
             }
@@ -96,7 +96,7 @@ where
         callback: impl Fn(&mut M, &gpui::SharedString, gpui::Point<gpui::Pixels>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::control_group::ControlGroupEvent::ItemContextRequested { item_id, position } =
+            if let gpui_luma::controls::control_group::ControlGroupEvent::ItemContextRequested { item_id, position } =
                 event
             {
                 callback(owner, item_id, *position, cx);
@@ -111,7 +111,7 @@ where
         callback: impl Fn(&mut M, &gpui::SharedString, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::control_group::ControlGroupEvent::ItemHoverChanged { item_id, hovered } = event
+            if let gpui_luma::controls::control_group::ControlGroupEvent::ItemHoverChanged { item_id, hovered } = event
             {
                 callback(owner, item_id, *hovered, cx);
             }
@@ -125,7 +125,7 @@ where
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::control_group::ControlGroupEvent::FocusChanged { focused } = event {
+            if let gpui_luma::controls::control_group::ControlGroupEvent::FocusChanged { focused } = event {
                 callback(owner, *focused, cx);
             }
         })
@@ -138,7 +138,7 @@ where
         callback: impl Fn(&mut M, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::control_group::ControlGroupEvent::ActiveItemChanged { item_id } = event {
+            if let gpui_luma::controls::control_group::ControlGroupEvent::ActiveItemChanged { item_id } = event {
                 callback(owner, item_id, cx);
             }
         })
@@ -151,11 +151,8 @@ where
         callback: impl Fn(&mut M, &gpui::SharedString, bool, &Option<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::control_group::ControlGroupEvent::ItemPressedChanged {
-                item_id,
-                pressed,
-                key,
-            } = event
+            if let gpui_luma::controls::control_group::ControlGroupEvent::ItemPressedChanged { item_id, pressed, key } =
+                event
             {
                 callback(owner, item_id, *pressed, key, cx);
             }
@@ -201,7 +198,7 @@ where
     }
 
     /// Name the group for assistive technology in the active locale.
-    pub fn aria_label(mut self, name: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+    pub fn aria_label(mut self, name: impl Into<gpui_luma::prelude::UiText>) -> Self {
         self.builder = self.builder.aria_label(name);
         self
     }
@@ -284,7 +281,7 @@ where
     pub fn with_item_layout<F, E>(mut self, layout: F) -> Self
     where
         F: for<'a> Fn(
-                xgpui_luma::controls::control_group::ControlGroupItemElements,
+                gpui_luma::controls::control_group::ControlGroupItemElements,
                 &ControlGroupRenderModel<'a, T>,
                 &mut gpui::Window,
                 &mut App,

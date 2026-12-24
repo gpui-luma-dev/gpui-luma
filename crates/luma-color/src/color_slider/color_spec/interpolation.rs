@@ -1,5 +1,5 @@
 use gpui::{Hsla, Rgba};
-use xgpui_luma::color::gpui_bridge;
+use gpui_luma::color::gpui_bridge;
 
 pub fn interpolate_rgb(start: Hsla, end: Hsla, t: f32) -> Hsla {
     let start_rgba = gpui_bridge::preview_rgba(start);
@@ -53,13 +53,13 @@ pub fn interpolate_lab(start: Hsla, end: Hsla, t: f32) -> Hsla {
 /// with `xgpui-color`'s gradient math (encoded sRGB output). Alpha is straight.
 /// This is a UI gradient operation.
 pub fn interpolate_source(
-    start: xgpui_luma::color::ColorValue,
-    end: xgpui_luma::color::ColorValue,
+    start: gpui_luma::color::ColorValue,
+    end: gpui_luma::color::ColorValue,
     t: f32,
     space: super::super::types::ColorInterpolation,
-) -> anyhow::Result<xgpui_luma::color::ColorValue> {
+) -> anyhow::Result<gpui_luma::color::ColorValue> {
     use xgpui_color::{ColorInterpolation, HueInterpolation, LinearGradient, RgbSpace, WhitePoint};
-    use xgpui_luma::color::ColorValue;
+    use gpui_luma::color::ColorValue;
     use super::super::types::ColorInterpolation as Space;
     start.validate()?;
     end.validate()?;

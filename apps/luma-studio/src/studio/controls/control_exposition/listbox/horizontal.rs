@@ -3,13 +3,13 @@
 use std::sync::Arc;
 
 use gpui::{Context, Entity, IntoElement, Render, SharedString, Window, div, prelude::*, px};
-use xgpui_luma::controls::listbox::{ListBoxInput, ListBoxSnapshot, ListBoxState, SelectionMode, SelectionPolicy};
-use xgpui_luma::hstack;
-use xgpui_luma_look_shadcn::ShadcnLook;
+use gpui_luma::controls::listbox::{ListBoxInput, ListBoxSnapshot, ListBoxState, SelectionMode, SelectionPolicy};
+use gpui_luma::hstack;
+use gpui_luma_look_shadcn::ShadcnLook;
 
 use super::presentation::{ExamplePresentation, SelectionMark};
 use super::markup::listbox;
-use xgpui_luma::controls::listbox::{ListBoxControl, ListBoxVirtualization};
+use gpui_luma::controls::listbox::{ListBoxControl, ListBoxVirtualization};
 use super::super::event_stream::ControlEventStream;
 
 const ID: &str = "listbox-horizontal";

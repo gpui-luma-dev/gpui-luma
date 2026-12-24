@@ -3,7 +3,7 @@ use std::collections::HashMap;
 
 use gpui::{Context, Entity};
 use lucide_svg_static::Icon;
-use xgpui_luma::controls::sidebar::*;
+use gpui_luma::controls::sidebar::*;
 
 use super::LumaApp;
 use crate::compositions::ColorCompositions;
@@ -63,7 +63,7 @@ pub(super) fn sidebar(look: &Look, cx: &mut Context<LumaApp>) -> Entity<SidebarC
             SidebarFooterBuilder::new()
                 .child(SidebarMenuItemBuilder::new("shell-settings", text(msg_nav_settings)).icon(Icon::Settings)),
         );
-    xgpui_luma::controls::sidebar::new("shell-sidebar")
+    gpui_luma::controls::sidebar::new("shell-sidebar")
         .selected_id(format!("control-{}", workshop::START_CONTROL))
         .panel_template(look.sidebar_template())
         // Keep adjacent sections immediately reachable when closing the long controls list.

@@ -19,11 +19,11 @@ pub(crate) fn slider_preset_corners(
     size: crate::ShadcnSize,
     preset: ButtonRadiusPreset,
 ) -> (f32, f32) {
-    use xgpui_luma::style::lss::{PartId, Value};
+    use gpui_luma::style::lss::{PartId, Value};
     let source = look.clone();
-    let binding = xgpui_luma::style::StyleBinding::new(
+    let binding = gpui_luma::style::StyleBinding::new(
         "slider",
-        xgpui_luma::style::ThemeSource::Live(std::sync::Arc::new(move || source.style_theme())),
+        gpui_luma::style::ThemeSource::Live(std::sync::Arc::new(move || source.style_theme())),
     );
     let binding = if size != crate::ShadcnSize::Md {
         binding.attr("size", size.key())

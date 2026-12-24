@@ -1,6 +1,6 @@
 //! Headless resource checks; see `--help` for usage.
 use std::{collections::BTreeSet, env, fs, path::PathBuf};
-use xgpui_luma_l10n::{Locale, build_support::Catalog};
+use gpui_luma_l10n::{Locale, build_support::Catalog};
 
 const USAGE: &str = "Usage: luma-l10n-check --reference EN.ftl [--locale TAG=FILE.ftl ...] [--used IDs.txt]\n\nChecks Fluent syntax, references, argument parity, and translation coverage.\n--used checks code-used IDs against English and reports unused messages.\nIDs.txt contains one ID or id.attribute per line; blank lines and # comments are ignored.\nAll reported differences (including unused messages) produce a nonzero exit status.";
 

@@ -32,10 +32,10 @@
 <p>Implement the control’s template trait and install it with <code>.template(...)</code>. The template receives a render model containing the current state. This small button template reuses the built-in renderer for state and focus feedback, then adjusts its geometry:</p>
 <div class="codebox"><div class="codebar"><span>Rust · Custom button template</span><button class="copy" aria-label="Copy custom button template">Copy</button></div><pre><code class="language-rust">use std::sync::Arc;
 use gpui::{App, Div, Stateful, Window, prelude::*, px};
-use xgpui_luma::controls::button::{
+use gpui_luma::controls::button::{
     Button, ButtonRenderModel, ButtonTemplate, default_button_template,
 };
-use xgpui_luma::infra::presenter::HasPresenter;
+use gpui_luma::infra::presenter::HasPresenter;
 
 struct CompactButtonTemplate;
 

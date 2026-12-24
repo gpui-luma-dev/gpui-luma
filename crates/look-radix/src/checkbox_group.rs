@@ -2,11 +2,11 @@
 
 use std::sync::Arc;
 use gpui::{Context, SharedString, div, prelude::*};
-use xgpui_luma::controls::checkbox::CheckboxData;
-use xgpui_luma::controls::control_group::{
+use gpui_luma::controls::checkbox::CheckboxData;
+use gpui_luma::controls::control_group::{
     self, ControlGroupBuilder, ControlGroupItem, ControlGroupItemLike, ControlGroupLayout, ControlGroupTemplate,
 };
-use xgpui_luma::controls::radio_group::{RadioGroupGeometry, render_choice_rows};
+use gpui_luma::controls::radio_group::{RadioGroupGeometry, render_choice_rows};
 use crate::{Look, Paint, CheckboxSize, CheckboxVariant, Radius};
 use crate::look::resolve_look;
 
@@ -19,14 +19,14 @@ pub fn checkbox_group_template<T: ControlGroupItemLike + 'static>(
     size: CheckboxSize,
     radius: Radius,
 ) -> ControlGroupTemplate<T> {
-    let checkbox: Arc<dyn xgpui_luma::controls::button::ButtonTemplate<CheckboxData>> =
+    let checkbox: Arc<dyn gpui_luma::controls::button::ButtonTemplate<CheckboxData>> =
         Arc::new(crate::checkbox::styled_checkbox_template_for(look, variant, paint, size, radius).with_modifier(
             |element, model| {
                 let selector = model.id.to_string();
                 element.debug_selector(move || selector.clone())
             },
         ));
-    let binding = xgpui_luma::style::StyleBinding::new("radio_group", crate::textfield::live_source(look));
+    let binding = gpui_luma::style::StyleBinding::new("radio_group", crate::textfield::live_source(look));
     Arc::new(move |model, handlers, window, cx| {
         let geometry = RadioGroupGeometry::from_binding(&binding);
         let rows = render_choice_rows(model, handlers, &checkbox, &CheckboxData::new, &geometry, window, cx);
@@ -42,7 +42,7 @@ pub fn checkbox_group_template<T: ControlGroupItemLike + 'static>(
 
 /// Look-owned checkbox group. Subscribe to SDK `ControlGroupEvent` for changes.
 pub struct CheckboxGroup<T: ControlGroupItemLike + 'static = ControlGroupItem> {
-    callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::control_group::ControlGroupEvent>,
+    callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::control_group::ControlGroupEvent>,
 
     look: Option<Look>,
     variant: CheckboxVariant,
@@ -52,7 +52,7 @@ pub struct CheckboxGroup<T: ControlGroupItemLike + 'static = ControlGroupItem> {
     builder: ControlGroupBuilder<T>,
 }
 impl<T: ControlGroupItemLike + 'static> CheckboxGroup<T> {
-    xgpui_luma::forward_motion!(xgpui_luma::controls::control_group::ControlGroupMotion, builder builder);
+    gpui_luma::forward_motion!(gpui_luma::controls::control_group::ControlGroupMotion, builder builder);
     pub fn motion_enabled(mut self, enabled: bool) -> Self {
         self.builder = self.builder.motion_enabled(enabled);
         self
@@ -63,7 +63,7 @@ impl<T: ControlGroupItemLike + 'static> CheckboxGroup<T> {
     pub fn on_event<M: 'static>(
         mut self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &xgpui_luma::controls::control_group::ControlGroupEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui_luma::controls::control_group::ControlGroupEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.callbacks = self.callbacks.on_event(cx, callback);
         self
@@ -76,7 +76,7 @@ impl<T: ControlGroupItemLike + 'static> CheckboxGroup<T> {
         callback: impl Fn(&mut M, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::control_group::ControlGroupEvent::Activate { item_id: activated_id } = event {
+            if let gpui_luma::controls::control_group::ControlGroupEvent::Activate { item_id: activated_id } = event {
                 callback(owner, activated_id, cx);
             }
         })
@@ -89,7 +89,7 @@ impl<T: ControlGroupItemLike + 'static> CheckboxGroup<T> {
         callback: impl Fn(&mut M, &gpui::SharedString, bool, &Vec<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::control_group::ControlGroupEvent::SelectionChanged {
+            if let gpui_luma::controls::control_group::ControlGroupEvent::SelectionChanged {
                 item_id: changed_id,
                 selected,
                 selected_ids,
@@ -107,7 +107,7 @@ impl<T: ControlGroupItemLike + 'static> CheckboxGroup<T> {
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::Bounds<gpui::Pixels>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::control_group::ControlGroupEvent::ItemBoundsChanged { item_id, bounds } = event
+            if let gpui_luma::controls::control_group::ControlGroupEvent::ItemBoundsChanged { item_id, bounds } = event
             {
                 callback(owner, item_id, bounds, cx);
             }
@@ -121,7 +121,7 @@ impl<T: ControlGroupItemLike + 'static> CheckboxGroup<T> {
         callback: impl Fn(&mut M, &gpui::SharedString, gpui::Point<gpui::Pixels>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::control_group::ControlGroupEvent::ItemContextRequested { item_id, position } =
+            if let gpui_luma::controls::control_group::ControlGroupEvent::ItemContextRequested { item_id, position } =
                 event
             {
                 callback(owner, item_id, *position, cx);
@@ -136,7 +136,7 @@ impl<T: ControlGroupItemLike + 'static> CheckboxGroup<T> {
         callback: impl Fn(&mut M, &gpui::SharedString, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::control_group::ControlGroupEvent::ItemHoverChanged { item_id, hovered } = event
+            if let gpui_luma::controls::control_group::ControlGroupEvent::ItemHoverChanged { item_id, hovered } = event
             {
                 callback(owner, item_id, *hovered, cx);
             }
@@ -150,7 +150,7 @@ impl<T: ControlGroupItemLike + 'static> CheckboxGroup<T> {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::control_group::ControlGroupEvent::FocusChanged { focused } = event {
+            if let gpui_luma::controls::control_group::ControlGroupEvent::FocusChanged { focused } = event {
                 callback(owner, *focused, cx);
             }
         })
@@ -163,7 +163,7 @@ impl<T: ControlGroupItemLike + 'static> CheckboxGroup<T> {
         callback: impl Fn(&mut M, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::control_group::ControlGroupEvent::ActiveItemChanged { item_id } = event {
+            if let gpui_luma::controls::control_group::ControlGroupEvent::ActiveItemChanged { item_id } = event {
                 callback(owner, item_id, cx);
             }
         })
@@ -176,11 +176,8 @@ impl<T: ControlGroupItemLike + 'static> CheckboxGroup<T> {
         callback: impl Fn(&mut M, &gpui::SharedString, bool, &Option<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::control_group::ControlGroupEvent::ItemPressedChanged {
-                item_id,
-                pressed,
-                key,
-            } = event
+            if let gpui_luma::controls::control_group::ControlGroupEvent::ItemPressedChanged { item_id, pressed, key } =
+                event
             {
                 callback(owner, item_id, *pressed, key, cx);
             }
@@ -257,7 +254,7 @@ impl<T: ControlGroupItemLike + 'static> CheckboxGroup<T> {
 #[cfg(all(test, feature = "test-support"))]
 mod tests {
     use gpui::{Context, Render, TestAppContext, Window, px};
-    use xgpui_luma::controls::control_group::{ControlGroup, make_control_group_item_template};
+    use gpui_luma::controls::control_group::{ControlGroup, make_control_group_item_template};
 
     use super::*;
 

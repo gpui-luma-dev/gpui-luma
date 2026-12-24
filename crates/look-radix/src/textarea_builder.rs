@@ -1,8 +1,8 @@
-//! Look-owned text-area builder. Spawn synthesizes the SDK [`xgpui_luma::controls::textarea::TextArea`].
+//! Look-owned text-area builder. Spawn synthesizes the SDK [`gpui_luma::controls::textarea::TextArea`].
 
 use gpui::{App, Context, Div, Entity, SharedString, Stateful};
-use xgpui_luma::controls::textarea::{TextAreaBuilder, TextAreaRenderModel, Validator};
-use xgpui_luma::infra::icon::IconSource;
+use gpui_luma::controls::textarea::{TextAreaBuilder, TextAreaRenderModel, Validator};
+use gpui_luma::infra::icon::IconSource;
 
 use crate::look::{Look, resolve_look};
 use crate::textarea::{TextAreaSize, textarea_template};
@@ -12,14 +12,14 @@ type TextAreaModifier = Box<dyn Fn(Stateful<Div>, &TextAreaRenderModel<'_>) -> S
 
 /// Builder in the guise of a text area: Radix axes plus SDK options, until `.spawn(cx)`.
 pub struct TextArea {
-    callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::textarea::TextAreaEvent>,
+    callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::textarea::TextAreaEvent>,
 
     id: SharedString,
     look: Option<Look>,
     variant: TextFieldVariant,
     size: TextAreaSize,
-    placeholder: xgpui_luma::prelude::UiText,
-    aria_label: Option<xgpui_luma::prelude::UiText>,
+    placeholder: gpui_luma::prelude::UiText,
+    aria_label: Option<gpui_luma::prelude::UiText>,
     direction: gpui::TextDirection,
     value: SharedString,
     enabled: bool,
@@ -30,7 +30,7 @@ pub struct TextArea {
     max_clipboard_paste_bytes: Option<usize>,
     resize_handle_icon: Option<IconSource>,
     validator: Option<Validator>,
-    overrides: xgpui_luma::style::lss::Overrides,
+    overrides: gpui_luma::style::lss::Overrides,
     modifiers: Vec<TextAreaModifier>,
 }
 
@@ -40,7 +40,7 @@ impl TextArea {
     pub fn on_event<M: 'static>(
         mut self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &xgpui_luma::controls::textarea::TextAreaEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui_luma::controls::textarea::TextAreaEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.callbacks = self.callbacks.on_event(cx, callback);
         self
@@ -53,7 +53,7 @@ impl TextArea {
         callback: impl Fn(&mut M, &String, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::textarea::TextAreaEvent::ValueChanged { value } = event {
+            if let gpui_luma::controls::textarea::TextAreaEvent::ValueChanged { value } = event {
                 callback(owner, value, cx);
             }
         })
@@ -66,7 +66,7 @@ impl TextArea {
         callback: impl Fn(&mut M, &String, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::textarea::TextAreaEvent::Commit { value } = event {
+            if let gpui_luma::controls::textarea::TextAreaEvent::Commit { value } = event {
                 callback(owner, value, cx);
             }
         })
@@ -79,7 +79,7 @@ impl TextArea {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::textarea::TextAreaEvent::HoverChanged { hovered } = event {
+            if let gpui_luma::controls::textarea::TextAreaEvent::HoverChanged { hovered } = event {
                 callback(owner, *hovered, cx);
             }
         })
@@ -92,7 +92,7 @@ impl TextArea {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::textarea::TextAreaEvent::FocusChanged { focused } = event {
+            if let gpui_luma::controls::textarea::TextAreaEvent::FocusChanged { focused } = event {
                 callback(owner, *focused, cx);
             }
         })
@@ -106,7 +106,7 @@ impl TextArea {
             look: None,
             variant: TextFieldVariant::default(),
             size: TextAreaSize::default(),
-            placeholder: xgpui_luma::prelude::UiText::from(""),
+            placeholder: gpui_luma::prelude::UiText::from(""),
             aria_label: None,
             direction: gpui::TextDirection::Auto,
             value: SharedString::default(),
@@ -115,10 +115,10 @@ impl TextArea {
             rows: 4,
             clean_on_escape: false,
             select_all_on_tab_focus: false,
-            max_clipboard_paste_bytes: Some(xgpui_luma::controls::text::DEFAULT_MAX_CLIPBOARD_PASTE_BYTES),
+            max_clipboard_paste_bytes: Some(gpui_luma::controls::text::DEFAULT_MAX_CLIPBOARD_PASTE_BYTES),
             resize_handle_icon: None,
             validator: None,
-            overrides: xgpui_luma::style::lss::Overrides::new(),
+            overrides: gpui_luma::style::lss::Overrides::new(),
             modifiers: Vec::new(),
         }
     }
@@ -152,13 +152,13 @@ impl TextArea {
     }
 
     /// Hint shown in an empty area. Localized messages resolve at render time.
-    pub fn placeholder(mut self, placeholder: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+    pub fn placeholder(mut self, placeholder: impl Into<gpui_luma::prelude::UiText>) -> Self {
         self.placeholder = placeholder.into();
         self
     }
 
     /// Accessible name, independent of the hint and the editable value.
-    pub fn aria_label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+    pub fn aria_label(mut self, label: impl Into<gpui_luma::prelude::UiText>) -> Self {
         self.aria_label = Some(label.into());
         self
     }
@@ -216,7 +216,7 @@ impl TextArea {
     }
 
     /// Style overrides for this control (#433): values set over its style, such as `padding_x` or `font_size`.
-    pub fn overrides(mut self, overrides: xgpui_luma::style::lss::Overrides) -> Self {
+    pub fn overrides(mut self, overrides: gpui_luma::style::lss::Overrides) -> Self {
         self.overrides = overrides;
         self
     }
@@ -229,7 +229,7 @@ impl TextArea {
         self
     }
 
-    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> Entity<xgpui_luma::controls::textarea::TextArea> {
+    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> Entity<gpui_luma::controls::textarea::TextArea> {
         let callbacks = std::mem::take(&mut self.callbacks);
         let control = {
             let look = self.resolve_look(cx);
@@ -246,7 +246,7 @@ impl TextArea {
     fn into_sdk_builder(self, look: Look) -> TextAreaBuilder {
         let look = look.with_size(self.size.control_size());
         let template = textarea_template(&look, self.variant);
-        let mut builder = xgpui_luma::controls::textarea::TextArea::new(self.id)
+        let mut builder = gpui_luma::controls::textarea::TextArea::new(self.id)
             .stylesheet(&look.stylesheet_snapshot())
             .template(template)
             .placeholder(self.placeholder)

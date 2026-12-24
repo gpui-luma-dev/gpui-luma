@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use gpui::{Context, Entity, Render, Subscription, Window, prelude::*};
-use xgpui_luma_color::color_field::ColorFieldEvent;
-use xgpui_luma::controls::slider::SliderEvent;
+use gpui_luma_color::color_field::ColorFieldEvent;
+use gpui_luma::controls::slider::SliderEvent;
 use crate::theme::Look;
 
 use crate::language::messages::*;
@@ -22,7 +22,7 @@ pub struct ColorSvTriangleControlExposition {
 
 impl ColorSvTriangleControlExposition {
     pub fn new(cx: &mut Context<Self>, look: Arc<Look>) -> Self {
-        xgpui_luma::theme::observe_theme_revision(cx, |this, cx| this.sync_look(this.look.clone(), cx)).detach();
+        gpui_luma::theme::observe_theme_revision(cx, |this, cx| this.sync_look(this.look.clone(), cx)).detach();
 
         let state = cx.new(|cx| SvTriangleDemo::new(look.clone(), cx));
 

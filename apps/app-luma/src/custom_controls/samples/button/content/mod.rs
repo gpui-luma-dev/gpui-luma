@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use gpui::{AnyElement, App, Context, IntoElement, ParentElement, RenderOnce, Styled, Window, div, px};
 use lucide_svg_static::Icon;
-use xgpui_luma::controls::button::{ButtonEvent, ButtonEventExt};
-use xgpui_luma::prelude::UiText;
-use xgpui_luma_l10n::L10nExt;
+use gpui_luma::controls::button::{ButtonEvent, ButtonEventExt};
+use gpui_luma::prelude::UiText;
+use gpui_luma_l10n::L10nExt;
 use crate::theme::Look;
 
 use crate::custom_controls::kit::type_scale::sample_header;
@@ -36,7 +36,7 @@ pub(crate) fn sample(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) 
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(xgpui_luma::infra::icon::lucide_icon(Icon::Check, model.foreground(), 16.))
+                    .child(gpui_luma::infra::icon::lucide_icon(Icon::Check, model.foreground(), 16.))
                     .child(language::label(msg_cc_button_layout))
                     .into_any_element()
             }),
@@ -59,7 +59,7 @@ pub(crate) fn sample(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) 
                         .flex()
                         .items_center()
                         .gap(px(8.))
-                        .child(xgpui_luma::infra::icon::lucide_icon(Icon::Check, model.foreground(), 16.))
+                        .child(gpui_luma::infra::icon::lucide_icon(Icon::Check, model.foreground(), 16.))
                         .child(Customized(count))
                         .into_any_element()
                 }),

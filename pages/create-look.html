@@ -21,8 +21,8 @@
 <div class="layout">
 <aside class="sidebar" data-site-sidebar aria-label="Documentation navigation"></aside>
 <main id="main"><div class="breadcrumb"><span>Luma</span><span aria-hidden="true">/</span><span>Create your own Look</span></div><h1>Create your own Look</h1><p class="intro">Start with one control. Reuse its SDK behavior.</p><section id="start"><h2>Start small</h2><p>To start with every control already wired, build on the <a href="look-sdk.html">SDK look</a>. A Look can also begin as an application helper. Keep your visual decisions together and return SDK control entities.</p><div class="codebox"><div class="codebar"><span>Local Look helper · integration snippet</span><button class="copy" aria-label="Copy Local Look helper · integration snippet">Copy</button></div><pre><code class="language-rust">use gpui::{prelude::*, Context, Entity, px};
-use xgpui_luma::controls::button::Button;
-use xgpui_luma::infra::presenter::HasPresenter;
+use gpui_luma::controls::button::Button;
+use gpui_luma::infra::presenter::HasPresenter;
 
 fn action_button&lt;M: &#x27;static&gt;(cx: &amp;mut Context&lt;M&gt;) -&gt; Entity&lt;Button&gt; {
     Button::new(&quot;action&quot;)
@@ -37,7 +37,7 @@ fn action_button&lt;M: &#x27;static&gt;(cx: &amp;mut Context&lt;M&gt;) -&gt; Ent
 </ul>
 <p>Clone the common baseline and configure only your differences:</p>
 <div class="codebox"><div class="codebar"><span>Rust · common token snapshot</span><button class="copy" aria-label="Copy common token snapshot">Copy</button></div><pre><code class="language-rust">use xgpui_color::GamutMapping;
-use xgpui_luma::theme::{ThemeMode, stylesheet::CommonStylesheet};
+use gpui_luma::theme::{ThemeMode, stylesheet::CommonStylesheet};
 
 fn custom_sheet() -&gt; Result&lt;CommonStylesheet, Box&lt;dyn std::error::Error&gt;&gt; {
     let sheet = CommonStylesheet::sdk_default().clone().with(|sheet| {
@@ -47,14 +47,14 @@ fn custom_sheet() -&gt; Result&lt;CommonStylesheet, Box&lt;dyn std::error::Error
     let _tokens = sheet.theme_tokens(ThemeMode::Light, GamutMapping::CssLocalMinde)?;
     Ok(sheet)
 }</code></pre></div>
-<p>Missing values inherit, while zero remains an explicit override. <code>[common.&lt;control&gt;]</code> geometry no longer changes Shadcn or Radix controls; restyle those in <code>.lss</code>. See the <a href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/docs/shared-stylesheet.md">stylesheet contract</a> for the sections still read.</p>
+<p>Missing values inherit, while zero remains an explicit override. <code>[common.&lt;control&gt;]</code> geometry no longer changes Shadcn or Radix controls; restyle those in <code>.lss</code>. See the <a href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/docs/shared-stylesheet.md">stylesheet contract</a> for the sections still read.</p>
 </section><section id="layer"><h2>Add a style layer and a token source</h2>
 <p>A Look’s styling is two things: <code>.lss</code> files compiled over the SDK’s, and a <code>TokenSource</code> for the values that come from Rust, such as a loaded theme. This one restyles the button and takes its accent color from Rust.</p>
 <div class="codebox"><div class="codebar"><span>Rust · a one-control Look</span><button class="copy" aria-label="Copy one-control Look">Copy</button></div><pre><code class="language-rust">use std::sync::Arc;
 use gpui::{Context, Entity};
-use xgpui_luma::controls::button::{Button, StyledButtonTemplate};
-use xgpui_luma::infra::presenter::HasPresenter;
-use xgpui_luma::style::lss::{
+use gpui_luma::controls::button::{Button, StyledButtonTemplate};
+use gpui_luma::infra::presenter::HasPresenter;
+use gpui_luma::style::lss::{
     Color, Diagnostics, Source, Stylesheet, Theme, TokenCx, TokenSource, Value,
 };
 
@@ -98,8 +98,8 @@ impl TokenSource for Brand {
 }
 
 fn acme_theme(mode: &amp;str) -&gt; Result&lt;Theme, Diagnostics&gt; {
-    let sheet = Stylesheet::builder(xgpui_luma::style::config())
-        .layer(&quot;sdk&quot;, xgpui_luma::style::sources())
+    let sheet = Stylesheet::builder(gpui_luma::style::config())
+        .layer(&quot;sdk&quot;, gpui_luma::style::sources())
         .layer(&quot;look&quot;, vec![Source::new(&quot;acme/button.lss&quot;, BUTTON)])
         .compile()?;
     Theme::bind(&amp;sheet, Arc::new(Brand), mode)
@@ -117,10 +117,10 @@ fn save_button&lt;M: &#x27;static&gt;(cx: &amp;mut Context&lt;M&gt;) -&gt; Resul
 <li><code>:=</code> replaces a property, including the SDK’s state rules for it, so restate the states you want. <code>=</code> would leave them in place.</li>
 <li>A Look with all its tokens in files needs no source of its own: pass <code>NoNativeTokens</code>.</li>
 <li>Compile errors come back as <code>Diagnostics</code> with the file and line. Compile once and reuse the stylesheet in real code.</li>
-<li>For your own attributes or states, extend the configuration with <code>xgpui_luma::style::config().extend()</code>.</li>
+<li>For your own attributes or states, extend the configuration with <code>gpui_luma::style::config().extend()</code>.</li>
 </ul>
 <p>Other controls take the same theme through a <code>StyleBinding</code> and a <code>Styled*</code> reader; see <a href="style-language.html">how Rust reads the files</a>.</p>
-</section><section id="grow"><h2>Grow it when needed</h2><p>For a worked example of creating a template and adding behavior functions where needed, see <a href="control-specialization.html">How to create a control specialization</a>.</p><p>For live light/dark switching, keep mode state in the application and give templates a provider instead of a fixed theme: <code>StyledButtonTemplate::live</code>, or <code>ThemeSource::Live</code> in a <code>StyleBinding</code>. <code>Theme::with_mode</code> returns the same stylesheet bound to another mode. Request an owner redraw and preserve control entities so selection, focus, and scroll state survive. Plot Viz demonstrates live switching with <a href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/apps/luma-plot-viz/src/theme/live.rs">application-local SDK theme adapters</a>; chart series colors live in independent named HSLA palettes.</p><p>As the Look grows, add a <code>.lss</code> file per control you restyle, then expose convenient builders. Replace a template only when the structure needs to change. Keep focus, activation, and events in the SDK.</p><p><a class="source-link" href="architecture.html#template">Template replacement example</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/look-shadcn/src/controls/button_builder.rs">A complete Look adapter</a></p></section><footer data-site-footer></footer></main>
+</section><section id="grow"><h2>Grow it when needed</h2><p>For a worked example of creating a template and adding behavior functions where needed, see <a href="control-specialization.html">How to create a control specialization</a>.</p><p>For live light/dark switching, keep mode state in the application and give templates a provider instead of a fixed theme: <code>StyledButtonTemplate::live</code>, or <code>ThemeSource::Live</code> in a <code>StyleBinding</code>. <code>Theme::with_mode</code> returns the same stylesheet bound to another mode. Request an owner redraw and preserve control entities so selection, focus, and scroll state survive. Plot Viz demonstrates live switching with <a href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/apps/luma-plot-viz/src/theme/live.rs">application-local SDK theme adapters</a>; chart series colors live in independent named HSLA palettes.</p><p>As the Look grows, add a <code>.lss</code> file per control you restyle, then expose convenient builders. Replace a template only when the structure needs to change. Keep focus, activation, and events in the SDK.</p><p><a class="source-link" href="architecture.html#template">Template replacement example</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/look-shadcn/src/controls/button_builder.rs">A complete Look adapter</a></p></section><footer data-site-footer></footer></main>
 <nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#start">Start small</a><a href="#baseline">Inherit the SDK baseline</a><a href="#layer">Add a style layer</a><a href="#grow">Grow it when needed</a></nav>
 </div>
 </body>

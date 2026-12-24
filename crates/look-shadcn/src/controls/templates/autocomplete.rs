@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use xgpui_luma::controls::autocomplete::AutocompleteTheme;
+use gpui_luma::controls::autocomplete::AutocompleteTheme;
 
 use crate::controls::autocomplete::autocomplete_style;
 use crate::look::ShadcnLook;
@@ -10,11 +10,11 @@ struct ShadcnAutocompleteTheme {
 }
 
 impl AutocompleteTheme for ShadcnAutocompleteTheme {
-    fn style(&self) -> xgpui_luma::style::StyleBinding {
+    fn style(&self) -> gpui_luma::style::StyleBinding {
         autocomplete_style(self.theme.mode_tokens().as_ref(), self.theme.size())
     }
 
-    fn menu(&self) -> xgpui_luma::style::StyleBinding {
+    fn menu(&self) -> gpui_luma::style::StyleBinding {
         self.theme.selector_items_panel_style(self.theme.size())
     }
 }

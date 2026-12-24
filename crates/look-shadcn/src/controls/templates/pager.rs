@@ -4,11 +4,11 @@
 use std::sync::Arc;
 
 use gpui::{FontWeight, prelude::*};
-use xgpui_luma::controls::button::ButtonTemplate;
-use xgpui_luma::controls::button_family::ButtonFamilyRole;
-use xgpui_luma::controls::pager::{PagerTemplate, PagerTheme, StyledPagerTheme, ThemedPagerTemplate};
-use xgpui_luma::style::PartRead;
-use xgpui_luma::style::lss::{Overrides, PartId, PartView, Prop};
+use gpui_luma::controls::button::ButtonTemplate;
+use gpui_luma::controls::button_family::ButtonFamilyRole;
+use gpui_luma::controls::pager::{PagerTemplate, PagerTheme, StyledPagerTheme, ThemedPagerTemplate};
+use gpui_luma::style::PartRead;
+use gpui_luma::style::lss::{Overrides, PartId, PartView, Prop};
 
 use crate::controls::button::ShadcnButtonStyle;
 use crate::look::ShadcnLook;
@@ -45,9 +45,9 @@ pub fn pager_template(theme: ShadcnLook) -> Arc<dyn PagerTemplate> {
 
 pub fn pager_theme(theme: ShadcnLook) -> Arc<dyn PagerTheme> {
     let style = theme.clone();
-    let binding = xgpui_luma::style::StyleBinding::new(
+    let binding = gpui_luma::style::StyleBinding::new(
         "pager",
-        xgpui_luma::style::ThemeSource::Live(Arc::new(move || style.style_theme())),
+        gpui_luma::style::ThemeSource::Live(Arc::new(move || style.style_theme())),
     );
     Arc::new(StyledPagerTheme::new(binding, Arc::new(move |pager: PartView<'_>| page_buttons(&theme, pager))))
 }

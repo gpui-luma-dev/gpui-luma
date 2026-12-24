@@ -42,11 +42,11 @@ publish = false
 [workspace.dependencies]
 fasteval = { version = "0.2.4", default-features = false }
 anyhow = "1"
-xgpui-luma = { version = "3.0.0", path = "crates/sdk" }
-xgpui-luma-color = { version = "3.0.0", path = "crates/luma-color" }
-xgpui-luma-look-shadcn = { version = "3.0.0", path = "crates/look-shadcn" }
-xgpui-luma-look-radix = { version = "3.0.0", path = "crates/look-radix" }
-xgpui-luma-plot = { version = "3.0.0", path = "crates/plot" }
+gpui-luma = { version = "3.0.0", path = "crates/sdk" }
+gpui-luma-color = { version = "3.0.0", path = "crates/luma-color" }
+gpui-luma-look-shadcn = { version = "3.0.0", path = "crates/look-shadcn" }
+gpui-luma-look-radix = { version = "3.0.0", path = "crates/look-radix" }
+gpui-luma-plot = { version = "3.0.0", path = "crates/plot" }
 luma-app-common = { path = "apps/common" }
 # Keep the GPUI crate family aligned with the validated upstream release.
 gpui = { package = "gpui-unofficial", version = "=2.3.0" }
@@ -78,7 +78,7 @@ codegen-units = 16
 debug = "limited"
 split-debuginfo = "unpacked"
 
-[profile.dev.package.xgpui-luma]
+[profile.dev.package.gpui-luma]
 opt-level = 2
 
 [profile.dev.package.app-luma]

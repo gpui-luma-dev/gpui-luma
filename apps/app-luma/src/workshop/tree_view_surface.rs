@@ -9,21 +9,21 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, Context, Entity, Hsla, SharedString, Subscription, Window, div, prelude::*, px};
-use xgpui_luma::controls::tree_view::{
+use gpui_luma::controls::tree_view::{
     StyledTreeView, ThemedTreeViewTemplate, TreeNode, TreeView, TreeViewBuilder, TreeViewEvent, TreeViewPalette,
     TreeViewScale, TreeViewTheme, TreeDropProposal, TreeDropPosition, TreeViewDragDrop, TreeViewSelectionMode,
 };
-use xgpui_luma::style::lss::Theme;
-use xgpui_luma::style::{StyleBinding, ThemeSource};
-use xgpui_luma::theme::{InteractionState, MetricTokens};
+use gpui_luma::style::lss::Theme;
+use gpui_luma::style::{StyleBinding, ThemeSource};
+use gpui_luma::theme::{InteractionState, MetricTokens};
 
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
 use crate::theme::{Look, ColorVizLookExt};
 use crate::lab_controls::{Choice, labels};
 use super::choice_labels::{messages};
-use xgpui_luma::prelude::Label;
-use xgpui_luma_l10n::{L10nExt, Localizer};
+use gpui_luma::prelude::Label;
+use gpui_luma_l10n::{L10nExt, Localizer};
 
 /// The `.lss` states a row reads, and `focused` for the keyboard outline.
 const STATES: [&str; 5] = ["hover", "pressed", "focused", "selected", "disabled"];
@@ -493,9 +493,9 @@ mod tests {
     /// A matrix cell's tree takes no input; its rows fade only when `:disabled` is picked (#397).
     #[test]
     fn cell_rows_fade_only_for_a_picked_disabled() {
-        let theme = xgpui_luma::style::default_theme();
+        let theme = gpui_luma::style::default_theme();
         let fade_lss =
-            xgpui_luma::style::lss::Source::new("fade.lss", "tree_view { part root { :disabled { opacity = 0.5 } } }");
+            gpui_luma::style::lss::Source::new("fade.lss", "tree_view { part root { :disabled { opacity = 0.5 } } }");
         let sheet = theme.stylesheet().with_source("app", fade_lss).expect("compiles");
         let theme = theme.with_stylesheet(&sheet).expect("binds");
         // The cell's own state: input off.

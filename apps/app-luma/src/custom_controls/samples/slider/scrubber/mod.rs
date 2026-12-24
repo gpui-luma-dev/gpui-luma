@@ -4,11 +4,11 @@ use std::sync::Arc;
 
 use gpui::{prelude::*, *};
 use lucide_svg_static::Icon;
-use xgpui_luma::infra::icon::lucide_icon;
+use gpui_luma::infra::icon::lucide_icon;
 use crate::theme::Look;
 
 use crate::language::{self, messages::*};
-use xgpui_luma_l10n::{L10nExt, LayoutDirection};
+use gpui_luma_l10n::{L10nExt, LayoutDirection};
 use crate::custom_controls::kit::type_scale::*;
 use crate::custom_controls::kit::{Body, CardSize, Gallery, Rung, Sample};
 use crate::theme::ColorVizLookExt;
@@ -28,7 +28,7 @@ fn body(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Body {
     let chrome = look.chrome();
     let (card_border, card_text) = (chrome.body_text, chrome.body_text);
     // The SDK builder, with the look-following template, so the slider can carry an accessible name.
-    let slider = xgpui_luma::controls::slider::new("custom-controls-scrubber")
+    let slider = gpui_luma::controls::slider::new("custom-controls-scrubber")
         .template(look.slider_template())
         .motion_defaults(look.motion_defaults().slider)
         .aria_label(language::text(msg_cc_scrubber_position))

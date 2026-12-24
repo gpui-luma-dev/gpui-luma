@@ -9,30 +9,30 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui::{AnyElement, AnyView, App, Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
-use xgpui_luma::{DockPanel, DockSide};
-use xgpui_luma::controls::dock_splitter::{
+use gpui_luma::{DockPanel, DockSide};
+use gpui_luma::controls::dock_splitter::{
     DockSplitter, DockSplitterBuilder, DockSplitterEvent, DockSplitterTheme, StyledDockSplitterTheme,
     ThemedDockSplitterTemplate,
 };
-use xgpui_luma::controls::resizable_panels::{
+use gpui_luma::controls::resizable_panels::{
     ResizablePanelSpec, ResizablePanels, ResizablePanelsBuilder, ResizablePanelsEvent, ResizablePanelsTheme,
     ResizeHandleMetrics, StyledResizablePanelsTheme, ResizeCollapseBehavior, ResizeCollapseDirection,
     ResizeCollapseMode,
 };
-use xgpui_luma::controls::split_view::{
+use gpui_luma::controls::split_view::{
     SplitView, SplitViewBuilder, SplitViewEvent, SplitViewPosition, SplitViewTheme, StyledSplitViewTheme,
 };
-use xgpui_luma::style::lss::Theme;
-use xgpui_luma::style::{StyleBinding, ThemeSource};
-use xgpui_luma::theme::ThemeTokens;
+use gpui_luma::style::lss::Theme;
+use gpui_luma::style::{StyleBinding, ThemeSource};
+use gpui_luma::theme::ThemeTokens;
 
 use super::surface_control::{OnSurfaceEvent, StateSet, SurfaceControl, SurfaceEvent};
 use super::surface_page::ControlSide;
 use crate::theme::Look;
 use crate::lab_controls::{Choice, labels};
 use super::choice_labels::{messages::*};
-use xgpui_luma_l10n::L10nExt;
-use xgpui_luma::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
+use gpui_luma_l10n::L10nExt;
+use gpui_luma::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
 
 /// A passive pane of content in the SDK's panel colors (layout contents, not interactive chrome).
 fn pane(label: impl Into<SharedString>) -> gpui::Div {
@@ -687,7 +687,7 @@ mod tests {
     fn dock_panel_preserves_sizes_and_focus_and_only_mirrors_the_library() {
         use gpui::Focusable;
         let mut app = TestAppContext::single();
-        app.update(xgpui_luma::focus::bind_default_focus_keys);
+        app.update(gpui_luma::focus::bind_default_focus_keys);
         let (page, cx) = open_surface(&mut app, "dock-panel");
         let [library, console] = cx.update(|_, cx| {
             let side = page.read(cx).side();
@@ -761,9 +761,9 @@ mod tests {
 
     #[test]
     fn resizable_panels_mirror_the_horizontal_split_and_restore_both_handles_in_place() {
-        use xgpui_luma::controls::resizable_panels::PanelHideMode;
+        use gpui_luma::controls::resizable_panels::PanelHideMode;
         let mut app = TestAppContext::single();
-        app.update(xgpui_luma::focus::bind_default_focus_keys);
+        app.update(gpui_luma::focus::bind_default_focus_keys);
         let (page, cx) = open_surface(&mut app, "resizable-panels");
         let [outer, stacked] = cx.update(|_, cx| {
             let side = page.read(cx).side();
@@ -875,7 +875,7 @@ mod tests {
     fn split_view_mirrors_live_keeps_focus_and_resizes_from_either_side() {
         use gpui::Focusable;
         let mut app = TestAppContext::single();
-        app.update(xgpui_luma::focus::bind_default_focus_keys);
+        app.update(gpui_luma::focus::bind_default_focus_keys);
         let (page, cx) = open_surface(&mut app, "split-view-unified");
         let (split, position) = cx.update(|_, cx| {
             let side = page.read(cx).side();

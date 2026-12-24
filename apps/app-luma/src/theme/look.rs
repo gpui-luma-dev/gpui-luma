@@ -7,9 +7,9 @@ use std::sync::{Arc, RwLock};
 use super::custom::{Colors, Customization};
 use super::profile::{Profile, Scale};
 use gpui::Hsla;
-use xgpui_luma::look::{SdkLook, SdkLookSource};
-use xgpui_luma::style::lss::{Color, FunctionSig, Source, Theme, TokenCx, TokenSource, Value};
-use xgpui_luma::theme::{MetricTokens, MotionDefaults, ThemeMode, ThemeTokens};
+use gpui_luma::look::{SdkLook, SdkLookSource};
+use gpui_luma::style::lss::{Color, FunctionSig, Source, Theme, TokenCx, TokenSource, Value};
+use gpui_luma::theme::{MetricTokens, MotionDefaults, ThemeMode, ThemeTokens};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum ScaleFamily {
@@ -250,7 +250,7 @@ impl Look {
         self.profile.metrics(self.tokens().metrics, self.ui_scale())
     }
 
-    pub(crate) fn typography(&self) -> xgpui_luma::theme::LumaTypography {
+    pub(crate) fn typography(&self) -> gpui_luma::theme::LumaTypography {
         self.profile.typography(&self.tokens().typography, self.ui_scale())
     }
 
@@ -291,34 +291,34 @@ impl Look {
 
     pub(crate) fn switch_template(
         &self,
-    ) -> Arc<dyn xgpui_luma::controls::button::ButtonTemplate<xgpui_luma::controls::switch::SwitchData>> {
+    ) -> Arc<dyn gpui_luma::controls::button::ButtonTemplate<gpui_luma::controls::switch::SwitchData>> {
         self.sdk().switch_template()
     }
 
     pub(crate) fn checkbox_template(
         &self,
-    ) -> Arc<dyn xgpui_luma::controls::button::ButtonTemplate<xgpui_luma::controls::checkbox::CheckboxData>> {
+    ) -> Arc<dyn gpui_luma::controls::button::ButtonTemplate<gpui_luma::controls::checkbox::CheckboxData>> {
         self.sdk().checkbox_template()
     }
 
-    pub(crate) fn tabs_template(&self) -> Arc<dyn xgpui_luma::controls::tabs::TabsTemplate> {
+    pub(crate) fn tabs_template(&self) -> Arc<dyn gpui_luma::controls::tabs::TabsTemplate> {
         self.sdk().tabs_template()
     }
 
-    pub(crate) fn button_template<D: Clone + 'static>(&self) -> xgpui_luma::controls::button::StyledButtonTemplate<D> {
+    pub(crate) fn button_template<D: Clone + 'static>(&self) -> gpui_luma::controls::button::StyledButtonTemplate<D> {
         self.sdk().button_template()
     }
 
-    pub(crate) fn button(&self, id: impl Into<gpui::SharedString>) -> xgpui_luma::controls::button::ButtonBuilder {
+    pub(crate) fn button(&self, id: impl Into<gpui::SharedString>) -> gpui_luma::controls::button::ButtonBuilder {
         self.sdk().button(id)
     }
 
     /// The SDK button drawn as a ghost: no fill, outline or shadow of its own. Rows paint hover and selection on top.
     pub(crate) fn ghost_button_template<D: Clone + 'static>(
         &self,
-    ) -> xgpui_luma::controls::button::StyledButtonTemplate<D> {
-        use xgpui_luma::style::lss::{Color, Overrides, PartId, Prop, Value};
-        let clear = xgpui_luma::style::lss_color(gpui::transparent_black());
+    ) -> gpui_luma::controls::button::StyledButtonTemplate<D> {
+        use gpui_luma::style::lss::{Color, Overrides, PartId, Prop, Value};
+        let clear = gpui_luma::style::lss_color(gpui::transparent_black());
         let root = PartId::ROOT;
         self.button_template::<D>().with_overrides(
             &Overrides::new()
@@ -328,48 +328,48 @@ impl Look {
         )
     }
 
-    pub(crate) fn slider_theme(&self) -> Arc<dyn xgpui_luma::controls::slider::SliderTheme> {
+    pub(crate) fn slider_theme(&self) -> Arc<dyn gpui_luma::controls::slider::SliderTheme> {
         self.sdk().slider_theme()
     }
 
-    pub(crate) fn slider_template(&self) -> Arc<dyn xgpui_luma::controls::slider::SliderTemplate> {
+    pub(crate) fn slider_template(&self) -> Arc<dyn gpui_luma::controls::slider::SliderTemplate> {
         self.sdk().slider_template()
     }
 
-    pub(crate) fn textfield_template(&self) -> Arc<dyn xgpui_luma::controls::textfield::TextFieldTemplate> {
+    pub(crate) fn textfield_template(&self) -> Arc<dyn gpui_luma::controls::textfield::TextFieldTemplate> {
         self.sdk().textfield_template()
     }
 
-    pub(crate) fn textarea_theme(&self) -> Arc<dyn xgpui_luma::controls::textarea::TextAreaTheme> {
+    pub(crate) fn textarea_theme(&self) -> Arc<dyn gpui_luma::controls::textarea::TextAreaTheme> {
         self.sdk().textarea_theme()
     }
 
-    pub(crate) fn selector_template<T>(&self) -> Arc<dyn xgpui_luma::controls::selector::SelectorTemplate<T>>
+    pub(crate) fn selector_template<T>(&self) -> Arc<dyn gpui_luma::controls::selector::SelectorTemplate<T>>
     where
-        T: xgpui_luma::controls::selector::SelectorItemLike + 'static,
+        T: gpui_luma::controls::selector::SelectorItemLike + 'static,
     {
         self.sdk().selector_template()
     }
 
-    pub(crate) fn accordion_template(&self) -> Arc<dyn xgpui_luma::controls::accordion::AccordionTemplate> {
+    pub(crate) fn accordion_template(&self) -> Arc<dyn gpui_luma::controls::accordion::AccordionTemplate> {
         self.sdk().accordion_template()
     }
 
-    pub(crate) fn listbox_template(&self) -> Arc<dyn xgpui_luma::controls::listbox::ListBoxTemplate> {
+    pub(crate) fn listbox_template(&self) -> Arc<dyn gpui_luma::controls::listbox::ListBoxTemplate> {
         self.sdk().listbox_template()
     }
 
-    pub(crate) fn tooltip_theme(&self) -> Arc<dyn xgpui_luma::controls::tooltip::TooltipTheme> {
+    pub(crate) fn tooltip_theme(&self) -> Arc<dyn gpui_luma::controls::tooltip::TooltipTheme> {
         self.sdk().tooltip_theme()
     }
 
-    pub(crate) fn sidebar_template(&self) -> Arc<dyn xgpui_luma::controls::sidebar::SidebarPanelTemplate> {
+    pub(crate) fn sidebar_template(&self) -> Arc<dyn gpui_luma::controls::sidebar::SidebarPanelTemplate> {
         self.sdk().sidebar_template()
     }
 
     pub(crate) fn resizable_panels_theme(
         &self,
-    ) -> Arc<dyn xgpui_luma::controls::resizable_panels::ResizablePanelsTheme> {
+    ) -> Arc<dyn gpui_luma::controls::resizable_panels::ResizablePanelsTheme> {
         self.sdk().resizable_panels_theme()
     }
 }

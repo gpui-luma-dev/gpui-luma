@@ -1,9 +1,9 @@
-//! Look-owned table builder. Spawn synthesizes the SDK [`xgpui_luma::controls::table::Table`].
+//! Look-owned table builder. Spawn synthesizes the SDK [`gpui_luma::controls::table::Table`].
 
 use std::sync::Arc;
 
 use gpui::{AnyElement, App, Context, Entity, IntoElement, ListAlignment, SharedString, Window};
-use xgpui_luma::controls::table::{
+use gpui_luma::controls::table::{
     TableSelectionMode, TableBuilder, TableColumn, TableControl, TableRowRenderModel, TableTemplate, TableTheme,
 };
 use crate::look::{ShadcnLook, resolve_look_from};
@@ -14,7 +14,7 @@ pub struct Table<T>
 where
     T: 'static,
 {
-    callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::table::TableEvent>,
+    callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::table::TableEvent>,
 
     look: Option<ShadcnLook>,
     builder: TableBuilder<T>,
@@ -32,14 +32,14 @@ where
         self
     }
 
-    xgpui_luma::forward_motion!(xgpui_luma::controls::table::TableMotion, builder builder);
+    gpui_luma::forward_motion!(gpui_luma::controls::table::TableMotion, builder builder);
 
     /// Append an owner-bound handler for every semantic event.
     /// Registrations append in order; released owners are skipped.
     pub fn on_event<M: 'static>(
         mut self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &xgpui_luma::controls::table::TableEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui_luma::controls::table::TableEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.callbacks = self.callbacks.on_event(cx, callback);
         self
@@ -49,7 +49,7 @@ where
     pub fn on_drag_drop<M: 'static>(
         self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &xgpui_luma::controls::table::TableRowDragEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui_luma::controls::table::TableRowDragEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_row_drag(cx, callback)
     }
@@ -61,7 +61,7 @@ where
         callback: impl Fn(&mut M, gpui::EntityId, &Vec<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let xgpui_luma::infra::drag_drop::DragDropEvent::DragStarted { source, item_keys: keys } = event {
+            if let gpui_luma::infra::drag_drop::DragDropEvent::DragStarted { source, item_keys: keys } = event {
                 callback(owner, *source, keys, cx);
             }
         })
@@ -74,7 +74,7 @@ where
         callback: impl Fn(&mut M, gpui::EntityId, gpui::EntityId, &Vec<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let xgpui_luma::infra::drag_drop::DragDropEvent::ItemsRemoved { source, target, item_keys: keys } = event
+            if let gpui_luma::infra::drag_drop::DragDropEvent::ItemsRemoved { source, target, item_keys: keys } = event
             {
                 callback(owner, *source, *target, keys, cx);
             }
@@ -95,7 +95,7 @@ where
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let xgpui_luma::infra::drag_drop::DragDropEvent::ItemsAdded { source, target, item_keys: keys, before } =
+            if let gpui_luma::infra::drag_drop::DragDropEvent::ItemsAdded { source, target, item_keys: keys, before } =
                 event
             {
                 callback(owner, *source, *target, keys, before, cx);
@@ -116,7 +116,7 @@ where
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let xgpui_luma::infra::drag_drop::DragDropEvent::ItemsReordered { target, item_keys: keys, before } =
+            if let gpui_luma::infra::drag_drop::DragDropEvent::ItemsReordered { target, item_keys: keys, before } =
                 event
             {
                 callback(owner, *target, keys, before, cx);
@@ -139,7 +139,7 @@ where
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let xgpui_luma::infra::drag_drop::DragDropEvent::Dropped {
+            if let gpui_luma::infra::drag_drop::DragDropEvent::Dropped {
                 source,
                 target,
                 item_keys: keys,
@@ -167,7 +167,7 @@ where
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let xgpui_luma::infra::drag_drop::DragDropEvent::DropRejected {
+            if let gpui_luma::infra::drag_drop::DragDropEvent::DropRejected {
                 source,
                 target,
                 item_keys: keys,
@@ -188,12 +188,12 @@ where
             &mut M,
             gpui::EntityId,
             &Vec<gpui::SharedString>,
-            xgpui_luma::infra::drag_drop::DragEndReason,
+            gpui_luma::infra::drag_drop::DragEndReason,
             &mut gpui::Context<M>,
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let xgpui_luma::infra::drag_drop::DragDropEvent::DragEnded { source, item_keys: keys, reason } = event {
+            if let gpui_luma::infra::drag_drop::DragDropEvent::DragEnded { source, item_keys: keys, reason } = event {
                 callback(owner, *source, keys, *reason, cx);
             }
         })
@@ -203,10 +203,10 @@ where
     pub fn on_row_drag<M: 'static>(
         self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &xgpui_luma::controls::table::TableRowDragEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui_luma::controls::table::TableRowDragEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::table::TableEvent::RowDrag(event) = event {
+            if let gpui_luma::controls::table::TableEvent::RowDrag(event) = event {
                 callback(owner, event, cx);
             }
         })
@@ -219,7 +219,7 @@ where
         callback: impl Fn(&mut M, &Vec<usize>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::table::TableEvent::SelectionChanged { selected_indices } = event {
+            if let gpui_luma::controls::table::TableEvent::SelectionChanged { selected_indices } = event {
                 callback(owner, selected_indices, cx);
             }
         })
@@ -232,7 +232,7 @@ where
         callback: impl Fn(&mut M, &Vec<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::table::TableEvent::SelectedKeysChanged { selected_keys } = event {
+            if let gpui_luma::controls::table::TableEvent::SelectedKeysChanged { selected_keys } = event {
                 callback(owner, selected_keys, cx);
             }
         })
@@ -245,7 +245,7 @@ where
         callback: impl Fn(&mut M, &Option<usize>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::table::TableEvent::ActiveItemChanged { index: active_index } = event {
+            if let gpui_luma::controls::table::TableEvent::ActiveItemChanged { index: active_index } = event {
                 callback(owner, active_index, cx);
             }
         })
@@ -258,7 +258,7 @@ where
         callback: impl Fn(&mut M, usize, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::table::TableEvent::PageChanged { page } = event {
+            if let gpui_luma::controls::table::TableEvent::PageChanged { page } = event {
                 callback(owner, *page, cx);
             }
         })
@@ -271,7 +271,7 @@ where
         callback: impl Fn(&mut M, usize, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::table::TableEvent::PageSizeChanged { page_size } = event {
+            if let gpui_luma::controls::table::TableEvent::PageSizeChanged { page_size } = event {
                 callback(owner, *page_size, cx);
             }
         })
@@ -284,7 +284,7 @@ where
         callback: impl Fn(&mut M, usize, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::table::TableEvent::ScrollChanged { top_index } = event {
+            if let gpui_luma::controls::table::TableEvent::ScrollChanged { top_index } = event {
                 callback(owner, *top_index, cx);
             }
         })
@@ -297,7 +297,7 @@ where
         callback: impl Fn(&mut M, usize, gpui::Point<gpui::Pixels>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::table::TableEvent::ItemContextRequested { index, position, .. } = event {
+            if let gpui_luma::controls::table::TableEvent::ItemContextRequested { index, position, .. } = event {
                 callback(owner, *index, *position, cx);
             }
         })
@@ -310,7 +310,7 @@ where
         callback: impl Fn(&mut M, usize, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::table::TableEvent::Activate { index, .. } = event {
+            if let gpui_luma::controls::table::TableEvent::Activate { index, .. } = event {
                 callback(owner, *index, cx);
             }
         })
@@ -323,7 +323,7 @@ where
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::table::TableEvent::FocusChanged { focused } = event {
+            if let gpui_luma::controls::table::TableEvent::FocusChanged { focused } = event {
                 callback(owner, *focused, cx);
             }
         })
@@ -336,7 +336,7 @@ where
         callback: impl Fn(&mut M, usize, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::table::TableEvent::ItemHoverChanged { index, hovered } = event {
+            if let gpui_luma::controls::table::TableEvent::ItemHoverChanged { index, hovered } = event {
                 callback(owner, *index, *hovered, cx);
             }
         })
@@ -347,7 +347,7 @@ where
             callbacks: Default::default(),
 
             look: None,
-            builder: xgpui_luma::controls::table::new_typed(id),
+            builder: gpui_luma::controls::table::new_typed(id),
             custom_template: false,
             custom_theme: false,
             size: ShadcnSize::Md,
@@ -417,24 +417,24 @@ where
 
     /// Override the SDK interaction policy.
     /// Override focus behavior independently of wheel routing.
-    pub fn pointer_focus_policy(mut self, policy: xgpui_luma::interaction::PointerFocusPolicy) -> Self {
+    pub fn pointer_focus_policy(mut self, policy: gpui_luma::interaction::PointerFocusPolicy) -> Self {
         self.builder = self.builder.pointer_focus_policy(policy);
         self
     }
 
-    pub fn wheel_scroll_policy(mut self, policy: xgpui_luma::interaction::WheelScrollPolicy) -> Self {
+    pub fn wheel_scroll_policy(mut self, policy: gpui_luma::interaction::WheelScrollPolicy) -> Self {
         self.builder = self.builder.wheel_scroll_policy(policy);
         self
     }
 
     /// Override the SDK interaction policy.
-    pub fn scroll_boundary_policy(mut self, policy: xgpui_luma::interaction::ScrollBoundaryPolicy) -> Self {
+    pub fn scroll_boundary_policy(mut self, policy: gpui_luma::interaction::ScrollBoundaryPolicy) -> Self {
         self.builder = self.builder.scroll_boundary_policy(policy);
         self
     }
 
     /// Override the SDK interaction policy.
-    pub fn wheel_focus_scope(mut self, policy: xgpui_luma::interaction::WheelFocusScope) -> Self {
+    pub fn wheel_focus_scope(mut self, policy: gpui_luma::interaction::WheelFocusScope) -> Self {
         self.builder = self.builder.wheel_focus_scope(policy);
         self
     }
@@ -485,13 +485,13 @@ where
     }
 
     /// Accessible name for the table, resolved in the current locale.
-    pub fn aria_label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+    pub fn aria_label(mut self, label: impl Into<gpui_luma::prelude::UiText>) -> Self {
         self.builder = self.builder.aria_label(label);
         self
     }
 
     /// Format a multi-row drag preview at drag start. Defaults to the count alone.
-    pub fn group_label<U: Into<xgpui_luma::prelude::UiText>>(
+    pub fn group_label<U: Into<gpui_luma::prelude::UiText>>(
         mut self,
         label: impl Fn(usize) -> U + Send + Sync + 'static,
     ) -> Self {
@@ -503,7 +503,7 @@ where
     pub fn row_label<F, S>(mut self, label: F) -> Self
     where
         F: Fn(&T) -> S + Send + Sync + 'static,
-        S: Into<xgpui_luma::prelude::Label>,
+        S: Into<gpui_luma::prelude::Label>,
     {
         self.builder = self.builder.row_label(label);
         self
@@ -591,7 +591,7 @@ mod tests {
 #[cfg(all(test, feature = "test-support"))]
 #[test]
 fn forwards_independent_wheel_policies_after_look_synthesis() {
-    use xgpui_luma::interaction::{WheelScrollPolicy, ScrollBoundaryPolicy, WheelFocusScope};
+    use gpui_luma::interaction::{WheelScrollPolicy, ScrollBoundaryPolicy, WheelFocusScope};
     let mut app = gpui::TestAppContext::single();
     let control = Table::<usize>::new("policy")
         .wheel_scroll_policy(WheelScrollPolicy::PassThrough)

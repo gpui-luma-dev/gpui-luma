@@ -1,8 +1,8 @@
 //! Radix table shell, header, row, and drag styling over the SDK table engine.
 use std::sync::Arc;
 use gpui::{App, AnyElement, SharedString, Stateful, Div, Window, Styled};
-use xgpui_luma::controls::table::*;
-use xgpui_luma::theme::MetricTokens;
+use gpui_luma::controls::table::*;
+use gpui_luma::theme::MetricTokens;
 use crate::Look;
 
 /// The Radix table: frame, header and rows from `.lss` (`style/table.lss`); the drag preview is the look's
@@ -12,16 +12,16 @@ struct TableThemeAdapter {
     styled: StyledTable,
 }
 impl TableTheme for TableThemeAdapter {
-    fn style(&self) -> xgpui_luma::style::StyleBinding {
+    fn style(&self) -> gpui_luma::style::StyleBinding {
         self.styled.binding()
     }
     fn metrics(&self) -> MetricTokens {
         self.look.metrics_for(self.look.size())
     }
-    fn drag_style(&self) -> Arc<xgpui_luma::style::lss::Resolved> {
+    fn drag_style(&self) -> Arc<gpui_luma::style::lss::Resolved> {
         crate::navigation::drag_style(&self.look, self.look.size())
     }
-    fn drag_geometry(&self) -> xgpui_luma::controls::table::TableGeometry {
+    fn drag_geometry(&self) -> gpui_luma::controls::table::TableGeometry {
         self.styled.drag_geometry()
     }
 }
@@ -45,7 +45,7 @@ impl TableTemplate for TableTemplateAdapter {
 /// Retains the supplied Look; notify affected controls and owners after changing it.
 pub fn table_theme(look: &Look) -> Arc<dyn TableTheme> {
     let size = look.size();
-    let binding = xgpui_luma::style::StyleBinding::new("table", crate::textfield::live_source(look));
+    let binding = gpui_luma::style::StyleBinding::new("table", crate::textfield::live_source(look));
     let binding = if size != crate::RadixSize::Two {
         binding.attr("size", size.key())
     } else {
@@ -62,8 +62,8 @@ pub fn table_template(look: &Look) -> Arc<dyn TableTemplate> {
 ///
 /// ```no_run
 /// use gpui::Context;
-/// use xgpui_luma::controls::table::TableLabel;
-/// use xgpui_luma_look_radix::{Look, table_builder, paging_table_builder};
+/// use gpui_luma::controls::table::TableLabel;
+/// use gpui_luma_look_radix::{Look, table_builder, paging_table_builder};
 /// fn tables<M: 'static>(look: &Look, cx: &mut Context<M>) {
 ///     let table = table_builder(look, "records").items([TableLabel::new("First")])
 ///         .extended().visible_rows(4).spawn(cx);
@@ -93,9 +93,9 @@ mod tests {
     use crate::control_group::assert_close;
     use super::*;
     use crate::{Accent, Gray};
-    use xgpui_luma::style::PartRead;
-    use xgpui_luma::style::lss::PartId;
-    use xgpui_luma::theme::{InteractionState, ThemeMode};
+    use gpui_luma::style::PartRead;
+    use gpui_luma::style::lss::PartId;
+    use gpui_luma::theme::{InteractionState, ThemeMode};
 
     /// The frame's resolved background in `theme`, enabled and unfocused.
     fn frame_background(theme: &Arc<dyn TableTheme>) -> gpui::Hsla {

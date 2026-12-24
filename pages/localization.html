@@ -26,14 +26,14 @@
 <p class="intro">Give a checkbox its label once. When the app changes language, the existing checkbox updates its title, description and placement while keeping its checked state.</p>
 
 <section id="setup"><h2>Connect the SDK</h2>
-<p>This example adds localization to an existing GPUI app next to a checkout named <code>xgpui-luma</code>. Adjust the paths for your project. The <code>sdk</code> feature lets builders accept Fluent messages and supplies reading direction. Optional <code>format-numbers</code> connects localized integer formatting for controls such as <a href="pager.html">Pager</a>.</p>
+<p>This example adds localization to an existing GPUI app next to a checkout named <code>gpui-luma</code>. Adjust the paths for your project. The <code>sdk</code> feature lets builders accept Fluent messages and supplies reading direction. Optional <code>format-numbers</code> connects localized integer formatting for controls such as <a href="pager.html">Pager</a>.</p>
 <div class="codebox"><div class="codebar"><span>Cargo.toml</span><button class="copy" aria-label="Copy Cargo.toml">Copy</button></div><pre><code class="language-toml">[dependencies]
-gpui = { package = "xgpui", version = "9" }
-xgpui-luma = { path = "../xgpui-luma/crates/sdk" }
-xgpui-luma-l10n = { path = "../xgpui-luma/crates/l10n", features = ["sdk", "format-numbers"] }
+gpui = { package = "gpui-unofficial", version = "=2.3.0" }
+gpui-luma = { path = "../gpui-luma/crates/sdk" }
+gpui-luma-l10n = { path = "../gpui-luma/crates/l10n", features = ["sdk", "format-numbers"] }
 
 [build-dependencies]
-xgpui-luma-l10n = { path = "../xgpui-luma/crates/l10n", default-features = false, features = ["build-support"] }</code></pre></div>
+gpui-luma-l10n = { path = "../gpui-luma/crates/l10n", default-features = false, features = ["build-support"] }</code></pre></div>
 </section>
 
 <section id="catalogs"><h2>Write the messages</h2>
@@ -44,7 +44,7 @@ xgpui-luma-l10n = { path = "../xgpui-luma/crates/l10n", default-features = false
     .description = تلقَّ التحديثات من مشاريعك.</code></pre></div>
 <p>The build script checks the Arabic catalog against English and generates Rust functions for messages and attributes. For example, <code>notifications.description</code> becomes <code>msg_notifications_description()</code>. Messages with arguments get parameters for those arguments.</p>
 <div class="codebox"><div class="codebar"><span>build.rs</span><button class="copy" aria-label="Copy build.rs">Copy</button></div><pre><code class="language-rust">use std::{env, fs, path::PathBuf};
-use xgpui_luma_l10n::build_support::Catalog;
+use gpui_luma_l10n::build_support::Catalog;
 
 fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
     println!("cargo:rerun-if-changed=locales");
@@ -63,8 +63,8 @@ fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
 <section id="install"><h2>Install once</h2>
 <p>Put these functions in <code>src/language.rs</code>, declare <code>mod language;</code> in your app, and call <code>language::install_messages(cx)?</code> at startup before building the controls.</p>
 <div class="codebox"><div class="codebar"><span>src/language.rs</span><button class="copy" aria-label="Copy src/language.rs">Copy</button></div><pre><code class="language-rust">use gpui::{App, Context};
-use xgpui_luma::{controls::checkbox, prelude::Label};
-use xgpui_luma_l10n::{self as l10n, Localizer};
+use gpui_luma::{controls::checkbox, prelude::Label};
+use gpui_luma_l10n::{self as l10n, Localizer};
 
 mod messages {
     include!(concat!(env!("OUT_DIR"), "/messages.rs"));
@@ -122,7 +122,7 @@ pub fn choose_language(tag: &amp;str, cx: &amp;mut App) -&gt; Result&lt;bool, l1
 
 <section id="try"><h2>Try it in app-luma</h2>
 <p>Run <code>just app-luma</code> and open Control Workshop → Checkbox. In Design mode choose <strong>Label + description</strong> and switch between English and <span lang="ar" dir="rtl">العربية</span>. Repeat with a fixed side, then select <strong>No label</strong> and check the accessible name.</p>
-<p>See the app’s <a href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/apps/app-luma/src/language.rs">language picker</a>, <a href="https://github.com/gpui-luma-dev/xgpui-luma/tree/main/apps/app-luma/locales">catalogs</a> and <a href="accessibility.html#test">screen reader checklist</a>.</p>
+<p>See the app’s <a href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/apps/app-luma/src/language.rs">language picker</a>, <a href="https://github.com/gpui-luma-dev/gpui-luma/tree/main/apps/app-luma/locales">catalogs</a> and <a href="accessibility.html#test">screen reader checklist</a>.</p>
 </section>
 <footer data-site-footer></footer></main>
 <nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#setup">Connect the SDK</a><a href="#catalogs">Write the messages</a><a href="#install">Install once</a><a href="#switch">Change language</a><a href="#placement">Choose a side</a><a href="#fallback">Fallback and values</a><a href="#try">Try it in app-luma</a></nav>

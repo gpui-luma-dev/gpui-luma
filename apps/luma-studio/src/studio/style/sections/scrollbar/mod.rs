@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use gpui::{AnyElement, App, Entity, FontWeight, IntoElement, SharedString, Window, div, prelude::*, px};
-use xgpui_luma::controls::scrollbar::{ScrollbarOrientation, ScrollbarRenderModel, ScrollbarStyle, ScrollbarTemplate};
-use xgpui_luma::controls::tabs::Tabs;
-use xgpui_luma::infra::value::ControlRange;
-use xgpui_luma_look_shadcn::ShadcnSize;
-use xgpui_luma_look_shadcn::ShadcnLook;
+use gpui_luma::controls::scrollbar::{ScrollbarOrientation, ScrollbarRenderModel, ScrollbarStyle, ScrollbarTemplate};
+use gpui_luma::controls::tabs::Tabs;
+use gpui_luma::infra::value::ControlRange;
+use gpui_luma_look_shadcn::ShadcnSize;
+use gpui_luma_look_shadcn::ShadcnLook;
 
 use crate::studio::style::shared::input_samples::{InputInteractionSample, input_interaction_samples};
 use crate::studio::style::shared::preview_handlers::input_scrollbar_handlers;
@@ -24,7 +24,7 @@ const SCROLLBAR_VERTICAL_COLUMN_WIDTH: f32 = 120.0;
 struct ScrollbarPreviewSample {
     id_suffix: &'static str,
     label: &'static str,
-    state: xgpui_luma::theme::InteractionState,
+    state: gpui_luma::theme::InteractionState,
     enabled: bool,
     length: Option<f32>,
     style: ScrollbarStyle,
@@ -103,7 +103,7 @@ fn render_input_scrollbar_style_table(
     template: &Arc<dyn ScrollbarTemplate>,
     group_label: &'static str,
     samples: &[InputInteractionSample],
-    chrome: &xgpui_luma::theme::LumaChrome,
+    chrome: &gpui_luma::theme::LumaChrome,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {

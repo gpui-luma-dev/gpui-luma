@@ -1,4 +1,4 @@
-//! Look-bound fluent factories for [`ToolbarItem`](xgpui_luma::controls::toolbar::ToolbarItem).
+//! Look-bound fluent factories for [`ToolbarItem`](gpui_luma::controls::toolbar::ToolbarItem).
 //!
 //! SDK toolbar items are lookless hosted wrappers. These helpers spawn Shadcn-styled child
 //! controls and return ready-to-use [`ToolbarItem`] values for declarative toolbar composition.
@@ -12,13 +12,13 @@ use gpui::SharedString;
 use gpui::div;
 use gpui::px;
 use gpui::prelude::*;
-use xgpui_luma::controls::button::ControlIcon;
-use xgpui_luma::infra::menu_item::MenuItem;
-use xgpui_luma::controls::selector::SelectorItem;
-use xgpui_luma::controls::toolbar::ToolbarItem;
-use xgpui_luma::controls::toolbar::ToolbarItemSource;
-use xgpui_luma::controls::toolbar::horizontal_arrow_policy;
-use xgpui_luma::focus::EscapeFocus;
+use gpui_luma::controls::button::ControlIcon;
+use gpui_luma::infra::menu_item::MenuItem;
+use gpui_luma::controls::selector::SelectorItem;
+use gpui_luma::controls::toolbar::ToolbarItem;
+use gpui_luma::controls::toolbar::ToolbarItemSource;
+use gpui_luma::controls::toolbar::horizontal_arrow_policy;
+use gpui_luma::focus::EscapeFocus;
 
 use crate::look::ShadcnLook;
 use crate::Button;
@@ -34,12 +34,12 @@ const DEFAULT_TOOLBAR_TEXTFIELD_WIDTH: f32 = 140.0;
 pub struct ToolbarTextFieldItemBuilder {
     look: ShadcnLook,
     id: SharedString,
-    placeholder: xgpui_luma::prelude::UiText,
+    placeholder: gpui_luma::prelude::UiText,
     width: Pixels,
 }
 
 impl ToolbarTextFieldItemBuilder {
-    pub fn placeholder(mut self, placeholder: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+    pub fn placeholder(mut self, placeholder: impl Into<gpui_luma::prelude::UiText>) -> Self {
         self.placeholder = placeholder.into();
         self
     }
@@ -96,7 +96,7 @@ pub trait ShadcnToolbarItemExt {
     fn toolbar_menu<M: 'static>(
         &self,
         id: impl Into<SharedString>,
-        label: impl Into<xgpui_luma::prelude::UiText>,
+        label: impl Into<gpui_luma::prelude::UiText>,
         icon: impl Into<ControlIcon>,
         items: impl IntoIterator<Item = MenuItem>,
         cx: &mut Context<M>,
@@ -106,7 +106,7 @@ pub trait ShadcnToolbarItemExt {
     fn toolbar_label_menu<M: 'static>(
         &self,
         id: impl Into<SharedString>,
-        label: impl Into<xgpui_luma::prelude::UiText>,
+        label: impl Into<gpui_luma::prelude::UiText>,
         items: impl IntoIterator<Item = MenuItem>,
         cx: &mut Context<M>,
     ) -> ToolbarItem;
@@ -115,7 +115,7 @@ pub trait ShadcnToolbarItemExt {
     fn toolbar_selector<M: 'static>(
         &self,
         id: impl Into<SharedString>,
-        label: impl Into<xgpui_luma::prelude::UiText>,
+        label: impl Into<gpui_luma::prelude::UiText>,
         items: impl IntoIterator<Item = SelectorItem>,
         selected_id: impl Into<SharedString>,
         cx: &mut Context<M>,
@@ -154,7 +154,7 @@ impl ShadcnToolbarItemExt for ShadcnLook {
     fn toolbar_menu<M: 'static>(
         &self,
         id: impl Into<SharedString>,
-        label: impl Into<xgpui_luma::prelude::UiText>,
+        label: impl Into<gpui_luma::prelude::UiText>,
         icon: impl Into<ControlIcon>,
         items: impl IntoIterator<Item = MenuItem>,
         cx: &mut Context<M>,
@@ -177,7 +177,7 @@ impl ShadcnToolbarItemExt for ShadcnLook {
     fn toolbar_label_menu<M: 'static>(
         &self,
         id: impl Into<SharedString>,
-        label: impl Into<xgpui_luma::prelude::UiText>,
+        label: impl Into<gpui_luma::prelude::UiText>,
         items: impl IntoIterator<Item = MenuItem>,
         cx: &mut Context<M>,
     ) -> ToolbarItem {
@@ -196,7 +196,7 @@ impl ShadcnToolbarItemExt for ShadcnLook {
     fn toolbar_selector<M: 'static>(
         &self,
         id: impl Into<SharedString>,
-        label: impl Into<xgpui_luma::prelude::UiText>,
+        label: impl Into<gpui_luma::prelude::UiText>,
         items: impl IntoIterator<Item = SelectorItem>,
         selected_id: impl Into<SharedString>,
         cx: &mut Context<M>,
@@ -217,7 +217,7 @@ impl ShadcnToolbarItemExt for ShadcnLook {
         ToolbarTextFieldItemBuilder {
             look: self.clone(),
             id: id.into(),
-            placeholder: xgpui_luma::prelude::UiText::from(""),
+            placeholder: gpui_luma::prelude::UiText::from(""),
             width: px(DEFAULT_TOOLBAR_TEXTFIELD_WIDTH),
         }
     }
@@ -245,7 +245,7 @@ impl ShadcnToolbarItemExt for Arc<ShadcnLook> {
     fn toolbar_menu<M: 'static>(
         &self,
         id: impl Into<SharedString>,
-        label: impl Into<xgpui_luma::prelude::UiText>,
+        label: impl Into<gpui_luma::prelude::UiText>,
         icon: impl Into<ControlIcon>,
         items: impl IntoIterator<Item = MenuItem>,
         cx: &mut Context<M>,
@@ -256,7 +256,7 @@ impl ShadcnToolbarItemExt for Arc<ShadcnLook> {
     fn toolbar_label_menu<M: 'static>(
         &self,
         id: impl Into<SharedString>,
-        label: impl Into<xgpui_luma::prelude::UiText>,
+        label: impl Into<gpui_luma::prelude::UiText>,
         items: impl IntoIterator<Item = MenuItem>,
         cx: &mut Context<M>,
     ) -> ToolbarItem {
@@ -266,7 +266,7 @@ impl ShadcnToolbarItemExt for Arc<ShadcnLook> {
     fn toolbar_selector<M: 'static>(
         &self,
         id: impl Into<SharedString>,
-        label: impl Into<xgpui_luma::prelude::UiText>,
+        label: impl Into<gpui_luma::prelude::UiText>,
         items: impl IntoIterator<Item = SelectorItem>,
         selected_id: impl Into<SharedString>,
         cx: &mut Context<M>,

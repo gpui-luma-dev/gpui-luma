@@ -170,9 +170,9 @@ impl ColorThumb {
 
     /// The rings from a control's `.lss` (#545): the `thumb` part's border and width (the outer ring) and the
     /// `thumb_inner` part's border.
-    pub(crate) fn ringed(self, style: &xgpui_luma::style::lss::Resolved) -> Self {
-        use xgpui_luma::style::PartRead;
-        use xgpui_luma::style::lss::PartId;
+    pub(crate) fn ringed(self, style: &gpui_luma::style::lss::Resolved) -> Self {
+        use gpui_luma::style::PartRead;
+        use gpui_luma::style::lss::PartId;
         let (outer, inner) = (style.part(PartId::new("thumb")), style.part(PartId::new("thumb_inner")));
         self.border_width(px(outer.number("border_width")))
             .border_outer_color(outer.color("border"))
@@ -310,10 +310,10 @@ pub(crate) fn styled_radial_thumb(
     center: (f32, f32),
     size: f32,
     color: Hsla,
-    style: &xgpui_luma::style::lss::Resolved,
+    style: &gpui_luma::style::lss::Resolved,
 ) -> gpui::Stateful<Div> {
-    use xgpui_luma::style::PartRead;
-    use xgpui_luma::style::lss::PartId;
+    use gpui_luma::style::PartRead;
+    use gpui_luma::style::lss::PartId;
     let half = size * 0.5;
     div()
         .id(id.clone())

@@ -2,8 +2,8 @@
 use std::sync::Arc;
 
 use gpui::{Context, IntoElement, ParentElement};
-use xgpui_luma::controls::control_group::ControlGroupItem;
-use xgpui_luma::controls::tabs::TabsItem;
+use gpui_luma::controls::control_group::ControlGroupItem;
+use gpui_luma::controls::tabs::TabsItem;
 
 use super::{row, sample};
 use crate::custom_controls::kit::{CardSize, Gallery, Sample};
@@ -49,7 +49,7 @@ pub(crate) fn toggle_multi(look: &Arc<Look>, index: usize, cx: &mut Context<Gall
 
 pub(crate) fn switch(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Sample {
     let switches = [(false, msg_cc_look_off as fn() -> _), (true, msg_cc_look_on)].map(|(on, label)| {
-        xgpui_luma::controls::switch::new(format!("look-switch-{on}"))
+        gpui_luma::controls::switch::new(format!("look-switch-{on}"))
             .template(look.switch_template())
             .with_data(on)
             .label(label())
@@ -64,7 +64,7 @@ pub(crate) fn switch(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) 
 
 pub(crate) fn checkbox(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Sample {
     let boxes = [false, true].map(|checked| {
-        xgpui_luma::controls::checkbox::new(format!("look-checkbox-{checked}"))
+        gpui_luma::controls::checkbox::new(format!("look-checkbox-{checked}"))
             .template(look.checkbox_template())
             .with_data(checked)
             .label(msg_cc_look_agree())
@@ -78,7 +78,7 @@ pub(crate) fn checkbox(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>
 }
 
 pub(crate) fn tabs(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Sample {
-    let tabs = xgpui_luma::controls::tabs::TabsBuilder::new("look-tabs")
+    let tabs = gpui_luma::controls::tabs::TabsBuilder::new("look-tabs")
         .template(look.tabs_template())
         .items([
             TabsItem::new("day").label(language::text(msg_cc_look_day)),

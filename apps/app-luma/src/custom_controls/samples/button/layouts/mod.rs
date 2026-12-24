@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use gpui::{Context, IntoElement, ParentElement, Styled, div};
 use lucide_svg_static::Icon;
-use xgpui_luma_l10n::L10nExt;
+use gpui_luma_l10n::L10nExt;
 use crate::theme::Look;
 
 use crate::custom_controls::kit::type_scale::sample_header;
@@ -17,7 +17,7 @@ use crate::language::{self, Named, messages::*};
 pub(crate) fn sample(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Sample {
     let icon_only = look
         .button("custom-controls-button-icon-only")
-        .role(xgpui_luma::controls::button_family::ButtonFamilyRole::Icon)
+        .role(gpui_luma::controls::button_family::ButtonFamilyRole::Icon)
         .icon(Icon::FaceGrinning)
         .spawn(cx)
         .named(language::text(msg_cc_button_emoji), cx);

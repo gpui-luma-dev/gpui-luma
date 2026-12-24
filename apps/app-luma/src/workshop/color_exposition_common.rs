@@ -2,7 +2,7 @@
 
 use crate::theme::{ColorVizLookExt, Look, TextSize, TypographyExt};
 use gpui::{FontWeight, Hsla, div, prelude::*, px};
-use xgpui_luma::infra::label::UiText;
+use gpui_luma::infra::label::UiText;
 
 pub(super) fn composition_inset_radius(look: &Look) -> f32 {
     look.radii().large
@@ -57,7 +57,7 @@ impl gpui::RenderOnce for Resolved {
     }
 }
 
-pub(super) fn channel_label(name: &'static str) -> xgpui_luma::infra::label::UiText {
+pub(super) fn channel_label(name: &'static str) -> gpui_luma::infra::label::UiText {
     use super::choice_labels::messages::*;
     match name {
         "hue" => msg_color_hue(),
@@ -78,7 +78,7 @@ pub(super) fn channel_label(name: &'static str) -> xgpui_luma::infra::label::UiT
     .into()
 }
 
-pub(super) fn channel_value(name: &str, max: f32, value: f32) -> xgpui_luma_l10n::Message<'static> {
+pub(super) fn channel_value(name: &str, max: f32, value: f32) -> gpui_luma_l10n::Message<'static> {
     use super::choice_labels::messages::*;
     match name {
         "hue" => msg_color_degrees(value.round()),
@@ -180,7 +180,7 @@ pub(super) fn color_readout(color: Hsla) -> gpui::AnyElement {
         .gap(px(10.))
         .child(
             div().w(px(READOUT_SWATCH_WIDTH)).child(
-                xgpui_luma_color::ColorSwatch::new(xgpui_luma::color::gpui_bridge::from_hsla(color))
+                gpui_luma_color::ColorSwatch::new(gpui_luma::color::gpui_bridge::from_hsla(color))
                     .checkerboard(true)
                     .height(px(24.)),
             ),
@@ -200,7 +200,7 @@ pub(super) fn hsl_text(color: Hsla) -> String {
 }
 
 /// Redraw a color slider, its thumb previews following its new colors.
-pub(super) fn refresh_color_slider(slider: &xgpui_luma::controls::slider::Slider, cx: &mut gpui::App) {
+pub(super) fn refresh_color_slider(slider: &gpui_luma::controls::slider::Slider, cx: &mut gpui::App) {
     slider.update(cx, |slider, cx| {
         slider.sync_domain_thumb_previews();
         cx.notify();
@@ -208,9 +208,9 @@ pub(super) fn refresh_color_slider(slider: &xgpui_luma::controls::slider::Slider
 }
 
 /// The id a single-choice toggle group's change picks.
-pub(super) fn picked_id(event: &xgpui_luma::controls::control_group::ControlGroupEvent) -> Option<&str> {
+pub(super) fn picked_id(event: &gpui_luma::controls::control_group::ControlGroupEvent) -> Option<&str> {
     match event {
-        xgpui_luma::controls::control_group::ControlGroupEvent::SelectionChanged { selected_ids, .. } => {
+        gpui_luma::controls::control_group::ControlGroupEvent::SelectionChanged { selected_ids, .. } => {
             selected_ids.first().map(|id| id.as_ref())
         }
         _ => None,

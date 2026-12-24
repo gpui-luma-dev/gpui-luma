@@ -5,9 +5,9 @@
 use std::sync::Arc;
 
 use gpui::{Context, Entity, IntoElement, ParentElement, Styled, div, px};
-use xgpui_luma::controls::button::{Button, ButtonEvent, ButtonEventExt};
-use xgpui_luma::prelude::UiText;
-use xgpui_luma_l10n::L10nExt;
+use gpui_luma::controls::button::{Button, ButtonEvent, ButtonEventExt};
+use gpui_luma::prelude::UiText;
+use gpui_luma_l10n::L10nExt;
 use crate::theme::Look;
 
 use crate::custom_controls::kit::type_scale::sample_header;
@@ -99,14 +99,14 @@ mod tests {
     use super::*;
     use crate::custom_controls::kit::PageSpec;
     use gpui::TestAppContext;
-    use xgpui_luma::controls::button::ButtonEvent;
+    use gpui_luma::controls::button::ButtonEvent;
 
     /// A click adds one to the button's own data, and activates the card the button is on.
     #[test]
     fn a_click_counts_and_activates_its_card() {
         let mut app = TestAppContext::single();
         app.update(|cx| {
-            xgpui_luma::init(cx).unwrap();
+            gpui_luma::init(cx).unwrap();
             crate::language::install_messages(cx).unwrap();
         });
         let look = crate::theme::default_look();

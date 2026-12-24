@@ -1,9 +1,9 @@
 //! Resolved-output baselines and customization boundaries for migrated families.
 // Some baselines read the compatibility Looks, which build from the resolved styles (#433).
-use xgpui_luma::style::PartRead;
+use gpui_luma::style::PartRead;
 use super::*;
-use xgpui_luma::theme::{StandardBoxScale, ThemeMode};
-use xgpui_luma::controls::{textfield::TextFieldState, textarea::TextAreaState, toolbar::ToolbarVariant};
+use gpui_luma::theme::{StandardBoxScale, ThemeMode};
+use gpui_luma::controls::{textfield::TextFieldState, textarea::TextAreaState, toolbar::ToolbarVariant};
 
 #[test]
 fn size_and_state_baselines_survive_shared_geometry_migration() {
@@ -31,7 +31,7 @@ fn size_and_state_baselines_survive_shared_geometry_migration() {
             (RadixSize::Three, 16.0, 22.0, 8.0),
         ] {
             let scale = StandardBoxScale::compute(&look.metrics_for(sdk), 2.0);
-            use xgpui_luma::style::PartRead;
+            use gpui_luma::style::PartRead;
             for bits in 0..16 {
                 let hovered = bits & 1 != 0;
                 let focused = bits & 2 != 0;
@@ -73,7 +73,7 @@ fn size_and_state_baselines_survive_shared_geometry_migration() {
                     assert_eq!(
                         {
                             let theme = progress_theme_with(&look.with_size(sdk), variant, Paint::accent());
-                            xgpui_luma::controls::progress::resolve_progress(&theme.style(), enabled)
+                            gpui_luma::controls::progress::resolve_progress(&theme.style(), enabled)
                                 .root()
                                 .number("track_height")
                         },
@@ -83,7 +83,7 @@ fn size_and_state_baselines_survive_shared_geometry_migration() {
             }
         }
         let menu =
-            xgpui_luma::controls::floating_menu::MenuStyle::resolve(&crate::popup_menu::floating_menu_binding_for(
+            gpui_luma::controls::floating_menu::MenuStyle::resolve(&crate::popup_menu::floating_menu_binding_for(
                 &look,
                 PopupMenuVariant::Solid,
                 Tone::Accent,
@@ -99,7 +99,7 @@ fn size_and_state_baselines_survive_shared_geometry_migration() {
             ),
             (180.0, 32.0 * 0.9, 9.0, 14.0)
         );
-        let tooltip = xgpui_luma::controls::tooltip::resolve_tooltip(&tooltip_theme(&look).style());
+        let tooltip = gpui_luma::controls::tooltip::resolve_tooltip(&tooltip_theme(&look).style());
         let tooltip = tooltip.root();
         let text = tooltip.typography(14.0, 20.0);
         assert_eq!(
@@ -128,7 +128,7 @@ fn live_edits_zero_and_local_overrides_keep_forks_isolated() {
     config
         .row_limits
         .0
-        .insert("pager".into(), xgpui_luma::theme::stylesheet::RowLimits { min: None, max: Some(57) });
+        .insert("pager".into(), gpui_luma::theme::stylesheet::RowLimits { min: None, max: Some(57) });
     fork.set_common_stylesheet(config.clone());
     assert_ne!(look.common_stylesheet(), config);
     let _scale = StandardBoxScale::compute(&fork.metrics(), 1.0);
@@ -147,7 +147,7 @@ fn live_edits_zero_and_local_overrides_keep_forks_isolated() {
 
 #[test]
 fn toggle_size_four_is_not_collapsed_into_sdk_lg() {
-    use xgpui_luma::style::lss::{AttrValue, ControlId, StyleKey, Value};
+    use gpui_luma::style::lss::{AttrValue, ControlId, StyleKey, Value};
     let look = Look::built_in();
     let config = crate::style::config();
     let key = StyleKey::new(ControlId::new("toggle"))
@@ -161,10 +161,10 @@ fn toggle_size_four_is_not_collapsed_into_sdk_lg() {
 
 #[test]
 fn slide_panel_uses_captured_common_visual_defaults() {
-    use xgpui_luma::controls::slide_panel::{SlidePanelSizeConfig, SlidePanelTopAnchor};
+    use gpui_luma::controls::slide_panel::{SlidePanelSizeConfig, SlidePanelTopAnchor};
     let look = Look::built_in().fork();
     let panel = look.slide_panel_state(SlidePanelTopAnchor::WindowEdge, SlidePanelSizeConfig::new(0.0, 0.0, 900.0));
-    assert_eq!(panel.geometry(), xgpui_luma::controls::slide_panel::SlidePanelGeometry::sdk());
+    assert_eq!(panel.geometry(), gpui_luma::controls::slide_panel::SlidePanelGeometry::sdk());
     // The drawer's resize handle is the look's, at its size, as in Resizable Panels (#360).
     assert_eq!(panel.resize_handle_metrics(), crate::resizable_panels_theme(&look).resize_handle_metrics());
 }

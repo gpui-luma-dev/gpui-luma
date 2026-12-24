@@ -3,8 +3,8 @@ use gpui::{
     AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement, LayoutId, Pixels,
     Window,
 };
-use xgpui_luma::theme::ThemeTokens;
-use xgpui_luma_color::style::{ColorControlTheme, active_color_control_theme, set_active_color_control_theme};
+use gpui_luma::theme::ThemeTokens;
+use gpui_luma_color::style::{ColorControlTheme, active_color_control_theme, set_active_color_control_theme};
 
 struct RestoreTheme(ColorControlTheme);
 impl Drop for RestoreTheme {
@@ -92,7 +92,7 @@ mod tests {
         set_active_color_control_theme(ambient);
         let tokens = ThemeTokens::default();
         let (edge_color, _) = with_sdk_defaults(|| {
-            xgpui_luma_color::color_arc::ColorArcBuilder::hue("isolated-arc", 90., 0.5, 0.5)
+            gpui_luma_color::color_arc::ColorArcBuilder::hue("isolated-arc", 90., 0.5, 0.5)
                 .track_context()
                 .edge()
         });

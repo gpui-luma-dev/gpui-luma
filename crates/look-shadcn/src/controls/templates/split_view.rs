@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use xgpui_luma::controls::split_view::{SplitViewTheme, StyledSplitViewTheme};
+use gpui_luma::controls::split_view::{SplitViewTheme, StyledSplitViewTheme};
 
 use crate::look::ShadcnLook;
 

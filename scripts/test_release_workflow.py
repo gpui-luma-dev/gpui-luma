@@ -21,7 +21,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
             root = Path(directory)
             (root / "dist").mkdir()
             (root / "dist/verification.md").write_text(
-                "| Crate | Version | Result |\n| `xgpui-luma` | 1.0.2 | published-verified |\n"
+                "| Crate | Version | Result |\n| `gpui-luma` | 1.0.2 | published-verified |\n"
             )
             mock = root / "gh"
             mock.write_text("#!/usr/bin/env python3\n" + textwrap.dedent('''\
@@ -59,7 +59,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("--draft=false", edit)
         self.assertIn("--verify-tag", edit)
         self.assertTrue(notes.startswith("Reviewed notes"))
-        self.assertIn("| `xgpui-luma` | 1.0.2 | published-verified |", notes)
+        self.assertIn("| `gpui-luma` | 1.0.2 | published-verified |", notes)
         self.assertFalse(any("--generate-notes" in call or call[:2] == ["release", "create"] for call in calls))
 
     def test_upload_failure_leaves_draft_unpublished(self):

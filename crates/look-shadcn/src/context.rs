@@ -1,10 +1,10 @@
 use std::cell::RefCell;
 
-use xgpui_luma_color::style::{
+use gpui_luma_color::style::{
     ColorControlTheme, active_color_control_theme, active_color_style_source, set_active_color_control_theme,
     set_active_color_style_source,
 };
-use xgpui_luma::theme::ThemeMode;
+use gpui_luma::theme::ThemeMode;
 
 use crate::look::ShadcnLook;
 
@@ -15,7 +15,7 @@ thread_local! {
 /// Syncs SDK color-control chrome (field/slider/ring borders) from the active shadcn look, and points the
 /// color controls' `.lss` (e.g. `color_ring`) at the look's live theme (#545).
 pub fn sync_color_control_theme(look: &ShadcnLook) {
-    use xgpui_luma::style::PartRead;
+    use gpui_luma::style::PartRead;
     let resolved = color_chrome_style(look).resolve();
     let chrome = resolved.root();
     set_active_color_control_theme(ColorControlTheme::new(
@@ -24,17 +24,17 @@ pub fn sync_color_control_theme(look: &ShadcnLook) {
         matches!(look.mode(), ThemeMode::Dark),
     ));
     let source = look.clone();
-    set_active_color_style_source(Some(xgpui_luma::style::ThemeSource::Live(std::sync::Arc::new(move || {
+    set_active_color_style_source(Some(gpui_luma::style::ThemeSource::Live(std::sync::Arc::new(move || {
         source.style_theme()
     }))));
 }
 
 /// The color controls' chrome `.lss` (`style/color_chrome.lss`) (#433).
-pub fn color_chrome_style(look: &ShadcnLook) -> xgpui_luma::controls::display::color_chrome::StyledColorChrome {
+pub fn color_chrome_style(look: &ShadcnLook) -> gpui_luma::controls::display::color_chrome::StyledColorChrome {
     let source = look.clone();
-    xgpui_luma::controls::display::color_chrome::StyledColorChrome::new(xgpui_luma::style::StyleBinding::new(
+    gpui_luma::controls::display::color_chrome::StyledColorChrome::new(gpui_luma::style::StyleBinding::new(
         "color_chrome",
-        xgpui_luma::style::ThemeSource::Live(std::sync::Arc::new(move || source.style_theme())),
+        gpui_luma::style::ThemeSource::Live(std::sync::Arc::new(move || source.style_theme())),
     ))
 }
 

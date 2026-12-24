@@ -22,12 +22,12 @@ use std::hash::Hash;
 #[cfg(all(test, feature = "test-support"))]
 use gpui::div;
 use gpui::{App, Context, Div, ElementId, Entity, Render, Stateful, Window, prelude::*, px};
-use xgpui_luma::controls::listbox::{
+use gpui_luma::controls::listbox::{
     ListBoxBuilder as SdkListBoxBuilder, ListBoxBinding, ListBoxControl, ListBoxFlow, ListBoxInput,
     ListBoxItemRenderModel, ListBoxLayout, ListBoxScrollHandle, ListBoxState, ListBoxVisibleItem,
     ListBoxVirtualization,
 };
-use xgpui_luma::infra::drag_drop::{DragDropEvent, DropProposal};
+use gpui_luma::infra::drag_drop::{DragDropEvent, DropProposal};
 use crate::look::{ShadcnLook, resolve_look_from};
 
 type Surface = Stateful<Div>;
@@ -45,7 +45,7 @@ pub struct ListBoxBuilder<'a, M: 'static, T, K> {
     builder: SdkListBoxBuilder<'a, M, T, K>,
 }
 impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<'a, M, T, K> {
-    xgpui_luma::forward_motion!(xgpui_luma::controls::listbox::ListBoxMotion, builder builder);
+    gpui_luma::forward_motion!(gpui_luma::controls::listbox::ListBoxMotion, builder builder);
 
     pub fn motion_enabled(mut self, enabled: bool) -> Self {
         self.builder = self.builder.motion_enabled(enabled);
@@ -86,7 +86,7 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
     }
 
     /// Reuse SDK-owned drop motion for raw/host-owned composition.
-    pub fn drop_layout_motion(mut self, motion: xgpui_luma::motion::DropLayoutMotion<K>) -> Self {
+    pub fn drop_layout_motion(mut self, motion: gpui_luma::motion::DropLayoutMotion<K>) -> Self {
         self.builder = self.builder.drop_layout_motion(motion);
         self
     }
@@ -116,7 +116,7 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
         self
     }
     /// Literal or localized accessible name of the list surface.
-    pub fn aria_label(mut self, label: impl Into<xgpui_luma::infra::label::UiText>) -> Self {
+    pub fn aria_label(mut self, label: impl Into<gpui_luma::infra::label::UiText>) -> Self {
         self.builder = self.builder.aria_label(label);
         self
     }
@@ -148,22 +148,22 @@ impl<'a, M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxBuilder<
     }
 
     /// Override focus behavior independently of wheel routing.
-    pub fn pointer_focus_policy(mut self, policy: xgpui_luma::interaction::PointerFocusPolicy) -> Self {
+    pub fn pointer_focus_policy(mut self, policy: gpui_luma::interaction::PointerFocusPolicy) -> Self {
         self.builder = self.builder.pointer_focus_policy(policy);
         self
     }
     /// Configure wheel eligibility without changing boundary behavior.
-    pub fn wheel_scroll_policy(mut self, policy: xgpui_luma::interaction::WheelScrollPolicy) -> Self {
+    pub fn wheel_scroll_policy(mut self, policy: gpui_luma::interaction::WheelScrollPolicy) -> Self {
         self.builder = self.builder.wheel_scroll_policy(policy);
         self
     }
     /// Override this retained list's interaction settings.
-    pub fn scroll_boundary_policy(mut self, policy: xgpui_luma::interaction::ScrollBoundaryPolicy) -> Self {
+    pub fn scroll_boundary_policy(mut self, policy: gpui_luma::interaction::ScrollBoundaryPolicy) -> Self {
         self.builder = self.builder.scroll_boundary_policy(policy);
         self
     }
     /// Override this retained list's interaction settings.
-    pub fn wheel_focus_scope(mut self, policy: xgpui_luma::interaction::WheelFocusScope) -> Self {
+    pub fn wheel_focus_scope(mut self, policy: gpui_luma::interaction::WheelFocusScope) -> Self {
         self.builder = self.builder.wheel_focus_scope(policy);
         self
     }
@@ -217,7 +217,7 @@ impl ShadcnLook {
 mod persistent_drag_tests {
     fn render_drag_list(
         side: usize,
-        list: &mut xgpui_luma::controls::listbox::ListBoxControl<DragHarness, u32, u32>,
+        list: &mut gpui_luma::controls::listbox::ListBoxControl<DragHarness, u32, u32>,
         window: &mut gpui::Window,
         cx: &mut gpui::Context<DragHarness>,
     ) -> gpui::Stateful<gpui::Div> {
@@ -231,7 +231,7 @@ mod persistent_drag_tests {
 
     #[test]
     fn retained_list_captures_typed_look_roles_once() {
-        use xgpui_luma::motion::{Transition, Easing};
+        use gpui_luma::motion::{Transition, Easing};
         use std::time::Duration;
         let make_look = |ms| {
             let source =

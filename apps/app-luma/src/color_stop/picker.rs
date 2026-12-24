@@ -1,6 +1,6 @@
 //! Compact SV + hue + alpha picker shown under the selected stop.
 //!
-//! Composed from the same `xgpui_luma_color` primitives as the Compositions →
+//! Composed from the same `gpui_luma_color` primitives as the Compositions →
 //! Color Picker example. Edits are emitted as [`InlineColorPickerEvent`];
 //! [`InlineColorPicker::set_color`] syncs from the host without emitting.
 //!
@@ -17,12 +17,12 @@ use gpui::{
     App, AppContext, Context, Entity, EventEmitter, IntoElement, Render, SharedString, Subscription, Window, div,
     prelude::*, px,
 };
-use xgpui_luma::color::ColorValue;
-use xgpui_luma::controls::slider::SliderControl;
-use xgpui_luma_color::color_field::{ColorFieldEvent, ColorFieldState};
-use xgpui_luma_color::color_slider::color_spec::Hsv;
-use xgpui_luma_color::color_slider::{AlphaDelegate, ColorSliderBuilder, ColorSliderDomainRenderer, primary_slider_value};
-use xgpui_luma_color::composition::ColorCompositionSync;
+use gpui_luma::color::ColorValue;
+use gpui_luma::controls::slider::SliderControl;
+use gpui_luma_color::color_field::{ColorFieldEvent, ColorFieldState};
+use gpui_luma_color::color_slider::color_spec::Hsv;
+use gpui_luma_color::color_slider::{AlphaDelegate, ColorSliderBuilder, ColorSliderDomainRenderer, primary_slider_value};
+use gpui_luma_color::composition::ColorCompositionSync;
 
 use crate::language::messages::*;
 use crate::language::text;

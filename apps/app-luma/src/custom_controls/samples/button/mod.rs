@@ -1,6 +1,6 @@
 //! The Button samples: one folder per sample, each with its body and the content it gives the button.
 use gpui::{AnyElement, Context, Entity, IntoElement, ParentElement, Styled, div, px};
-use xgpui_luma::controls::button::{Button, ButtonEvent, ButtonEventExt};
+use gpui_luma::controls::button::{Button, ButtonEvent, ButtonEventExt};
 
 use crate::custom_controls::kit::Gallery;
 
@@ -22,6 +22,6 @@ pub(super) fn activates<D: Clone + 'static>(button: &Entity<Button<D>>, index: u
 pub(super) fn icon(icon: lucide_svg_static::Icon, color: gpui::Hsla) -> AnyElement {
     div()
         .text_size(px(16.))
-        .child(xgpui_luma::infra::icon::lucide_icon(icon, color, 16.))
+        .child(gpui_luma::infra::icon::lucide_icon(icon, color, 16.))
         .into_any_element()
 }

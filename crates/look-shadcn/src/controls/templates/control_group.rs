@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use xgpui_luma::controls::control_group::{
+use gpui_luma::controls::control_group::{
     ControlGroupItemLike, ControlGroupTemplate, ControlGroupTheme, StyledControlGroupTheme,
     control_group_template_with_theme,
 };
@@ -12,9 +12,9 @@ use crate::look::ShadcnLook;
 pub fn control_group_theme(theme: ShadcnLook) -> Arc<dyn ControlGroupTheme> {
     let style = theme.clone();
     let metrics = theme.clone();
-    let binding = xgpui_luma::style::StyleBinding::new(
+    let binding = gpui_luma::style::StyleBinding::new(
         "control_group",
-        xgpui_luma::style::ThemeSource::Live(Arc::new(move || style.style_theme())),
+        gpui_luma::style::ThemeSource::Live(Arc::new(move || style.style_theme())),
     );
     let rows = super::button::styled_button_template::<()>(theme, crate::ShadcnButtonStyle::Ghost);
     Arc::new(StyledControlGroupTheme::new(

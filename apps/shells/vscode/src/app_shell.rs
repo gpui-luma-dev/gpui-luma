@@ -1,5 +1,5 @@
 use gpui::{App, AppContext, Bounds, WindowBounds, WindowOptions, px, size};
-use xgpui_luma::shell::TitleBar;
+use gpui_luma::shell::TitleBar;
 use luma_shell_common::ShellThemeChoice;
 
 use crate::app::VscodeShellApp;

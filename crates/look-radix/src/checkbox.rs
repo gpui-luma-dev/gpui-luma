@@ -6,8 +6,8 @@
 
 use std::sync::Arc;
 
-use xgpui_luma::controls::button::ButtonTemplate;
-use xgpui_luma::controls::checkbox::StyledCheckboxTemplate;
+use gpui_luma::controls::button::ButtonTemplate;
+use gpui_luma::controls::checkbox::StyledCheckboxTemplate;
 
 use crate::button::Paint;
 use crate::button_layout::Radius;
@@ -70,7 +70,7 @@ pub fn checkbox_template(
     look: &Look,
     variant: CheckboxVariant,
     paint: Paint,
-) -> Arc<dyn ButtonTemplate<xgpui_luma::controls::checkbox::CheckboxData>> {
+) -> Arc<dyn ButtonTemplate<gpui_luma::controls::checkbox::CheckboxData>> {
     let size = match look.size() {
         crate::RadixSize::One => CheckboxSize::One,
         crate::RadixSize::Two => CheckboxSize::Two,
@@ -86,7 +86,7 @@ pub fn checkbox_template_for(
     paint: Paint,
     size: CheckboxSize,
     radius: Radius,
-) -> Arc<dyn ButtonTemplate<xgpui_luma::controls::checkbox::CheckboxData>> {
+) -> Arc<dyn ButtonTemplate<gpui_luma::controls::checkbox::CheckboxData>> {
     Arc::new(styled_checkbox_template_for(look, variant, paint, size, radius))
 }
 

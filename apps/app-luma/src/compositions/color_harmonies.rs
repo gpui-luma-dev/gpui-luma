@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use gpui::{Context, Entity, Render, Subscription, Window, prelude::*};
-use xgpui_luma_color::color_field::ColorFieldEvent;
-use xgpui_luma::controls::slider::SliderEvent;
+use gpui_luma_color::color_field::ColorFieldEvent;
+use gpui_luma::controls::slider::SliderEvent;
 use crate::theme::Look;
 
 use crate::language::messages::*;
@@ -22,7 +22,7 @@ pub struct ColorHarmoniesControlExposition {
 
 impl ColorHarmoniesControlExposition {
     pub fn new(cx: &mut Context<Self>, look: Arc<Look>) -> Self {
-        xgpui_luma::theme::observe_theme_revision(cx, |this, cx| this.sync_look(this.look.clone(), cx)).detach();
+        gpui_luma::theme::observe_theme_revision(cx, |this, cx| this.sync_look(this.look.clone(), cx)).detach();
 
         let state = cx.new(|cx| ColorHarmoniesDemo::new(look.clone(), cx));
 
@@ -89,16 +89,16 @@ fn wire_harmonies_events(
 mod tests {
     use super::*;
     use gpui::{Focusable, TestAppContext, px};
-    use xgpui_luma_l10n::L10nExt;
+    use gpui_luma_l10n::L10nExt;
     use crate::language::messages::msg_harmony_combination;
 
     #[test]
     fn harmonies_wraps_the_caption_and_keeps_the_edited_color_on_language_change() {
         let mut app = TestAppContext::single();
         app.update(|cx| {
-            xgpui_luma::init(cx).unwrap();
+            gpui_luma::init(cx).unwrap();
             crate::language::install_messages(cx).unwrap();
-            xgpui_luma::key_handling::bind_default_control_keys(cx);
+            gpui_luma::key_handling::bind_default_control_keys(cx);
         });
         let (page, cx) = app.add_window_view(|window, cx| {
             window.activate_window();
@@ -120,7 +120,7 @@ mod tests {
             let swatch = cx.debug_bounds("harmony-base-swatch").unwrap();
             assert!(
                 row.top() - field.top()
-                    > px(xgpui_luma::theme::LumaTypography::default().text.caption.line_height * 2. - 1.),
+                    > px(gpui_luma::theme::LumaTypography::default().text.caption.line_height * 2. - 1.),
                 "{field:?} {row:?}"
             );
             assert_eq!(swatch.center().x > row.center().x, index == 1);

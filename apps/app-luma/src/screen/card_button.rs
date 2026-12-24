@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use gpui::{App, Context, Entity, InteractiveElement, IntoElement, Pixels, SharedString, Styled, prelude::FluentBuilder};
-use xgpui_luma::{controls::button::Button, prelude::HasPresenter};
+use gpui_luma::{controls::button::Button, prelude::HasPresenter};
 use crate::theme::Look;
 
 use super::card_surface;
@@ -36,11 +36,11 @@ pub(crate) fn card_button<M: 'static, E: IntoElement + 'static>(
     let paint_look = look.clone();
     let selector = id.to_string();
     // Selection and keyboard focus use the card fill, without an outer ring.
-    let template = xgpui_luma::controls::button::StyledButtonTemplate::<()>::sdk()
-        .with_overrides(&xgpui_luma::style::lss::Overrides::new().set(
-            xgpui_luma::style::lss::PartId::ROOT,
-            xgpui_luma::style::lss::Prop::<xgpui_luma::style::lss::Color>::new("border"),
-            xgpui_luma::style::lss_color(gpui::transparent_black()),
+    let template = gpui_luma::controls::button::StyledButtonTemplate::<()>::sdk()
+        .with_overrides(&gpui_luma::style::lss::Overrides::new().set(
+            gpui_luma::style::lss::PartId::ROOT,
+            gpui_luma::style::lss::Prop::<gpui_luma::style::lss::Color>::new("border"),
+            gpui_luma::style::lss_color(gpui::transparent_black()),
         ))
         .with_modifier(move |row, model| {
             let colors = paint_look.interaction_colors();

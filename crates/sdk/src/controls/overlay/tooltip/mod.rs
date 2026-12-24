@@ -33,7 +33,7 @@
 //!
 //! ```no_run
 //! use std::time::Duration;
-//! use xgpui_luma::prelude::*;
+//! use gpui_luma::prelude::*;
 //! let help = Tooltip::new("Save changes")
 //!     .shortcut("⌘S")
 //!     .delay(Duration::from_millis(300))
@@ -45,7 +45,7 @@
 //!
 //! ```no_run
 //! use gpui::{Context, Entity};
-//! use xgpui_luma::prelude::*;
+//! use gpui_luma::prelude::*;
 //!
 //! fn save<M: 'static>(cx: &mut Context<M>) -> Entity<Button> {
 //!     let button = Button::new("save").spawn(cx).help("Save changes", cx);

@@ -10,7 +10,7 @@
 //! | Item disabled | `muted-foreground`               |
 
 use crate::size::ShadcnSize;
-use xgpui_luma::theme::ThemeMode;
+use gpui_luma::theme::ThemeMode;
 
 use crate::mode::ShadcnModeTokens;
 
@@ -20,12 +20,10 @@ pub fn floating_menu_binding(
     mode: &ShadcnModeTokens,
     theme_mode: ThemeMode,
     size: ShadcnSize,
-) -> xgpui_luma::style::StyleBinding {
+) -> gpui_luma::style::StyleBinding {
     debug_assert_eq!(theme_mode, mode.theme_mode, "the tokens' own mode draws the menu");
-    let binding = xgpui_luma::style::StyleBinding::new(
-        "floating_menu",
-        xgpui_luma::style::ThemeSource::Fixed(mode.style_theme()),
-    );
+    let binding =
+        gpui_luma::style::StyleBinding::new("floating_menu", gpui_luma::style::ThemeSource::Fixed(mode.style_theme()));
     let binding = if size != ShadcnSize::Md {
         binding.attr("size", size.key())
     } else {
@@ -38,21 +36,21 @@ pub fn floating_menu_binding(
 mod tests {
 
     use std::collections::BTreeMap;
-    use xgpui_luma::theme::ThemeMode;
+    use gpui_luma::theme::ThemeMode;
 
     use crate::size::ShadcnSize;
 
     use crate::catalog::CssTokenMap;
     use crate::mode::ShadcnModeTokens;
     use super::floating_menu_binding;
-    use xgpui_luma::style::PartRead;
+    use gpui_luma::style::PartRead;
 
     fn floating_menu_look(
         mode: &ShadcnModeTokens,
-        theme_mode: xgpui_luma::theme::ThemeMode,
+        theme_mode: gpui_luma::theme::ThemeMode,
         size: ShadcnSize,
-    ) -> xgpui_luma::controls::floating_menu::MenuStyle {
-        xgpui_luma::controls::floating_menu::MenuStyle::resolve(&floating_menu_binding(mode, theme_mode, size))
+    ) -> gpui_luma::controls::floating_menu::MenuStyle {
+        gpui_luma::controls::floating_menu::MenuStyle::resolve(&floating_menu_binding(mode, theme_mode, size))
     }
 
     fn sample_catalog() -> CssTokenMap {
@@ -80,7 +78,7 @@ mod tests {
     #[test]
     fn floating_menu_resolves_stylesheet_shadow() {
         let mode = ShadcnModeTokens::from_catalog(sample_catalog(), ThemeMode::Light).expect("catalog");
-        let look = floating_menu_look(&mode, xgpui_luma::theme::ThemeMode::Light, ShadcnSize::Md);
+        let look = floating_menu_look(&mode, gpui_luma::theme::ThemeMode::Light, ShadcnSize::Md);
 
         assert!(!look.panel().box_shadow().is_empty());
     }
@@ -89,7 +87,7 @@ mod tests {
     fn floating_menu_uses_popover_surface_and_accent_item_hover() {
         let catalog = sample_catalog();
         let mode = ShadcnModeTokens::from_catalog(catalog.clone(), ThemeMode::Light).expect("catalog");
-        let look = floating_menu_look(&mode, xgpui_luma::theme::ThemeMode::Light, ShadcnSize::Md);
+        let look = floating_menu_look(&mode, gpui_luma::theme::ThemeMode::Light, ShadcnSize::Md);
 
         crate::assert_close(look.panel().color("background"), catalog.color("popover").expect("popover"));
         crate::assert_close(
@@ -106,9 +104,9 @@ mod tests {
     #[test]
     fn floating_menu_item_typography_scales_with_size() {
         let mode = ShadcnModeTokens::from_catalog(sample_catalog(), ThemeMode::Light).expect("catalog");
-        let sm = floating_menu_look(&mode, xgpui_luma::theme::ThemeMode::Light, ShadcnSize::Sm);
-        let md = floating_menu_look(&mode, xgpui_luma::theme::ThemeMode::Light, ShadcnSize::Md);
-        let lg = floating_menu_look(&mode, xgpui_luma::theme::ThemeMode::Light, ShadcnSize::Lg);
+        let sm = floating_menu_look(&mode, gpui_luma::theme::ThemeMode::Light, ShadcnSize::Sm);
+        let md = floating_menu_look(&mode, gpui_luma::theme::ThemeMode::Light, ShadcnSize::Md);
+        let lg = floating_menu_look(&mode, gpui_luma::theme::ThemeMode::Light, ShadcnSize::Lg);
 
         assert!((sm.item().typography(14.0, 20.0).size - 12.0).abs() < f32::EPSILON);
         assert!((md.item().typography(14.0, 20.0).size - 14.0).abs() < f32::EPSILON);

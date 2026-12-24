@@ -1,12 +1,12 @@
 use crate::language::{text, messages::*};
 use super::*;
 use gpui::TestAppContext;
-use xgpui_luma_l10n::{self as l10n, L10nExt};
+use gpui_luma_l10n::{self as l10n, L10nExt};
 
 fn open(app: &mut TestAppContext) -> (Entity<LumaApp>, &mut gpui::VisualTestContext) {
     app.update(|cx| {
-        xgpui_luma::init(cx).unwrap();
-        xgpui_luma::key_handling::bind_default_control_keys(cx);
+        gpui_luma::init(cx).unwrap();
+        gpui_luma::key_handling::bind_default_control_keys(cx);
         crate::language::install_messages(cx).unwrap();
     });
     let (view, cx) = app.add_window_view(|window, cx| {
@@ -117,7 +117,7 @@ fn sidebar_switches_pages_by_keyboard_and_follows_the_locale() {
 fn title_bar_buttons_are_centered() {
     let mut app = TestAppContext::single();
     let (_view, cx) = open(&mut app);
-    xgpui_luma::shell::assert_faces_centered_in_title_bar(
+    gpui_luma::shell::assert_faces_centered_in_title_bar(
         cx,
         &["shell-toggle-sidebar-face", "shell-language-face", "shell-theme-face"],
     );

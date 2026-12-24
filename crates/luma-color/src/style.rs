@@ -1,9 +1,9 @@
 use gpui::{AppContext, Hsla};
-use xgpui_luma::style::{StyleBinding, ThemeSource};
-use xgpui_luma::theme::ThemeTokens;
+use gpui_luma::style::{StyleBinding, ThemeSource};
+use gpui_luma::theme::ThemeTokens;
 use std::cell::RefCell;
 
-pub use xgpui_luma::infra::{ElementExt, StyledExt};
+pub use gpui_luma::infra::{ElementExt, StyledExt};
 
 thread_local! {
     static ACTIVE_COLOR_CONTROL_THEME: RefCell<Option<ColorControlTheme>> = const { RefCell::new(None) };

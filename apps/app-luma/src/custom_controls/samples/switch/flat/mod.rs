@@ -7,13 +7,13 @@
 use std::sync::Arc;
 
 use gpui::{prelude::*, *};
-use xgpui_luma::controls::button::ButtonTemplate;
-use xgpui_luma::controls::switch::{StyledSwitchTemplate, SwitchData};
-use xgpui_luma::style::lss::Source;
+use gpui_luma::controls::button::ButtonTemplate;
+use gpui_luma::controls::switch::{StyledSwitchTemplate, SwitchData};
+use gpui_luma::style::lss::Source;
 use crate::theme::Look;
 
 use crate::language::{self, messages::*};
-use xgpui_luma_l10n::L10nExt;
+use gpui_luma_l10n::L10nExt;
 use crate::custom_controls::kit::type_scale::*;
 use crate::custom_controls::kit::{CardSize, Gallery, Rung, Sample};
 
@@ -50,7 +50,7 @@ pub(crate) fn sample(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) 
         .attr("size", "3"),
     );
     let switches = [false, true].map(|on| {
-        let switch = xgpui_luma::controls::switch::new(format!("custom-controls-flat-{on}"))
+        let switch = gpui_luma::controls::switch::new(format!("custom-controls-flat-{on}"))
             .with_data(on)
             .aria_label(language::text(msg_cc_dark_mode))
             .on_value_changed(cx, move |this: &mut Gallery, _, cx| this.activate_index(index, cx))

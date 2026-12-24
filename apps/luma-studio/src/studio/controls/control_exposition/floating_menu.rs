@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use gpui::{App, ClickEvent, Context, Entity, Render, SharedString, Window, div, prelude::*, px};
-use xgpui_luma::controls::floating_menu::{FloatingMenuClickHandler, FloatingMenuHoverHandler, render_floating_menu};
-use xgpui_luma::infra::menu_item::MenuItem;
-use xgpui_luma::infra::state::MenuPath;
-use xgpui_luma_look_shadcn::prelude::*;
-use xgpui_luma_look_shadcn::ShadcnLook;
+use gpui_luma::controls::floating_menu::{FloatingMenuClickHandler, FloatingMenuHoverHandler, render_floating_menu};
+use gpui_luma::infra::menu_item::MenuItem;
+use gpui_luma::infra::state::MenuPath;
+use gpui_luma_look_shadcn::prelude::*;
+use gpui_luma_look_shadcn::ShadcnLook;
 use lucide_svg_static::Icon as LucideIcon;
 
 use crate::studio::controls::catalog::{ControlDocEntry, catalog_entry};
@@ -101,15 +101,15 @@ impl Render for FloatingMenuControlExposition {
 
 fn render_menu_sample(
     label: &'static str,
-    style: &xgpui_luma::style::StyleBinding,
+    style: &gpui_luma::style::StyleBinding,
     items: &[MenuItem],
     active_path: Option<MenuPath>,
 ) -> gpui::AnyElement {
     let id = SharedString::from(format!("controls-doc-floating-menu-{}", sample_id(label)));
     let root_count = items.len();
     let chrome = {
-        use xgpui_luma::style::PartRead;
-        xgpui_luma::controls::floating_menu::MenuStyle::resolve(style).panel().color("background")
+        use gpui_luma::style::PartRead;
+        gpui_luma::controls::floating_menu::MenuStyle::resolve(style).panel().color("background")
     };
 
     div()

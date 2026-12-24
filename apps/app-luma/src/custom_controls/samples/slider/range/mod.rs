@@ -4,13 +4,13 @@ mod template;
 use std::sync::Arc;
 
 use gpui::{prelude::*, *};
-use xgpui_luma::prelude::UiText;
-use xgpui_luma::controls::slider::SliderThumbPolicy;
+use gpui_luma::prelude::UiText;
+use gpui_luma::controls::slider::SliderThumbPolicy;
 use crate::theme::Look;
 use crate::theme::ScaleFamily;
 
 use crate::language::{self, messages::*};
-use xgpui_luma_l10n::{L10nExt, LayoutDirection};
+use gpui_luma_l10n::{L10nExt, LayoutDirection};
 use crate::custom_controls::kit::type_scale::*;
 use crate::custom_controls::kit::{Body, CardSize, Gallery, Rung, Sample};
 use crate::screen::TextRole;
@@ -26,7 +26,7 @@ fn body(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Body {
     let accent = look.resolve_step(ScaleFamily::Color, 9).hsla();
     let selection = template::Selection::default();
     selection.set(0.2, 0.8);
-    let slider = xgpui_luma::controls::slider::new("custom-controls-range")
+    let slider = gpui_luma::controls::slider::new("custom-controls-range")
         .template(look.slider_template())
         .thumb_policy(SliderThumbPolicy {
             min_count: 2,

@@ -21,13 +21,13 @@ use crate::mode::ShadcnModeTokens;
 /// `container_border`), and the large radius.
 pub fn sidebar_container_look(mode: &ShadcnModeTokens) -> SidebarContainerLook {
     let resolved =
-        xgpui_luma::style::StyleBinding::new("sidebar", xgpui_luma::style::ThemeSource::Fixed(mode.style_theme()))
+        gpui_luma::style::StyleBinding::new("sidebar", gpui_luma::style::ThemeSource::Fixed(mode.style_theme()))
             .resolve(&[], 1.0);
     let color = |name| {
         resolved
             .root()
             .value(name)
-            .and_then(xgpui_luma::style::lss::Value::as_color)
+            .and_then(gpui_luma::style::lss::Value::as_color)
             .map(gpui::Hsla::from)
             .unwrap_or_else(gpui::transparent_black)
     };

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use gpui::{AnyElement, App, Context, Entity, SharedString, Window};
-use xgpui_luma::controls::control_group::{
+use gpui_luma::controls::control_group::{
     ControlGroupBuilder, ControlGroupControl, ControlGroupItem, ControlGroupItemLike, ControlGroupItemRenderModel,
     ControlGroupItemVisualContext, MenuChoiceRowContentFn,
 };
@@ -26,7 +26,7 @@ pub struct MenuChoiceGroup<T = ControlGroupItem>
 where
     T: ControlGroupItemLike + 'static,
 {
-    callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::control_group::ControlGroupEvent>,
+    callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::control_group::ControlGroupEvent>,
 
     look: Option<ShadcnLook>,
     builder: ControlGroupBuilder<T>,
@@ -37,7 +37,7 @@ impl<T> MenuChoiceGroup<T>
 where
     T: ControlGroupItemLike + 'static,
 {
-    xgpui_luma::forward_motion!(xgpui_luma::controls::control_group::ControlGroupMotion, builder builder);
+    gpui_luma::forward_motion!(gpui_luma::controls::control_group::ControlGroupMotion, builder builder);
     pub fn motion_enabled(mut self, enabled: bool) -> Self {
         self.builder = self.builder.motion_enabled(enabled);
         self
@@ -48,7 +48,7 @@ where
     pub fn on_event<M: 'static>(
         mut self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &xgpui_luma::controls::control_group::ControlGroupEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui_luma::controls::control_group::ControlGroupEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.callbacks = self.callbacks.on_event(cx, callback);
         self
@@ -61,7 +61,7 @@ where
         callback: impl Fn(&mut M, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::control_group::ControlGroupEvent::Activate { item_id: activated_id } = event {
+            if let gpui_luma::controls::control_group::ControlGroupEvent::Activate { item_id: activated_id } = event {
                 callback(owner, activated_id, cx);
             }
         })
@@ -74,7 +74,7 @@ where
         callback: impl Fn(&mut M, &gpui::SharedString, bool, &Vec<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::control_group::ControlGroupEvent::SelectionChanged {
+            if let gpui_luma::controls::control_group::ControlGroupEvent::SelectionChanged {
                 item_id: changed_id,
                 selected,
                 selected_ids,
@@ -92,7 +92,7 @@ where
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::Bounds<gpui::Pixels>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::control_group::ControlGroupEvent::ItemBoundsChanged { item_id, bounds } = event
+            if let gpui_luma::controls::control_group::ControlGroupEvent::ItemBoundsChanged { item_id, bounds } = event
             {
                 callback(owner, item_id, bounds, cx);
             }
@@ -106,7 +106,7 @@ where
         callback: impl Fn(&mut M, &gpui::SharedString, gpui::Point<gpui::Pixels>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::control_group::ControlGroupEvent::ItemContextRequested { item_id, position } =
+            if let gpui_luma::controls::control_group::ControlGroupEvent::ItemContextRequested { item_id, position } =
                 event
             {
                 callback(owner, item_id, *position, cx);
@@ -121,7 +121,7 @@ where
         callback: impl Fn(&mut M, &gpui::SharedString, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::control_group::ControlGroupEvent::ItemHoverChanged { item_id, hovered } = event
+            if let gpui_luma::controls::control_group::ControlGroupEvent::ItemHoverChanged { item_id, hovered } = event
             {
                 callback(owner, item_id, *hovered, cx);
             }
@@ -135,7 +135,7 @@ where
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::control_group::ControlGroupEvent::FocusChanged { focused } = event {
+            if let gpui_luma::controls::control_group::ControlGroupEvent::FocusChanged { focused } = event {
                 callback(owner, *focused, cx);
             }
         })
@@ -148,7 +148,7 @@ where
         callback: impl Fn(&mut M, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::control_group::ControlGroupEvent::ActiveItemChanged { item_id } = event {
+            if let gpui_luma::controls::control_group::ControlGroupEvent::ActiveItemChanged { item_id } = event {
                 callback(owner, item_id, cx);
             }
         })
@@ -161,11 +161,8 @@ where
         callback: impl Fn(&mut M, &gpui::SharedString, bool, &Option<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::control_group::ControlGroupEvent::ItemPressedChanged {
-                item_id,
-                pressed,
-                key,
-            } = event
+            if let gpui_luma::controls::control_group::ControlGroupEvent::ItemPressedChanged { item_id, pressed, key } =
+                event
             {
                 callback(owner, item_id, *pressed, key, cx);
             }
@@ -176,7 +173,7 @@ where
         Self {
             callbacks: Default::default(),
             look: None,
-            builder: xgpui_luma::controls::control_group::new(id).active_descendant(),
+            builder: gpui_luma::controls::control_group::new(id).active_descendant(),
             menu_row: None,
         }
     }

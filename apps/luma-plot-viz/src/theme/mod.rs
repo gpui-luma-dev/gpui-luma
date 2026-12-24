@@ -7,10 +7,10 @@ pub(crate) use plot::SdkCartesianStyle;
 use std::sync::Arc;
 
 use gpui::{Styled, px};
-use xgpui_luma::controls::frame::FrameBuilder;
-use xgpui_luma::style::lss::{Overrides, PartId, Prop};
-use xgpui_luma::style::lss_color;
-use xgpui_luma::theme::{LumaChrome, LumaTextStyle, LumaTypography};
+use gpui_luma::controls::frame::FrameBuilder;
+use gpui_luma::style::lss::{Overrides, PartId, Prop};
+use gpui_luma::style::lss_color;
+use gpui_luma::theme::{LumaChrome, LumaTextStyle, LumaTypography};
 mod live;
 pub(crate) use live::AppTheme;
 

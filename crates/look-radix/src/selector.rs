@@ -2,11 +2,11 @@
 use std::sync::Arc;
 
 use gpui::{Context, Entity, SharedString};
-use xgpui_luma::controls::selector::{
+use gpui_luma::controls::selector::{
     SelectorBuilder, SelectorItem, SelectorItemLike, SelectorOpeningMode, SelectorPlacement, SelectorTemplate,
     SelectorTheme, StyledSelectorTheme, ThemedSelectorTemplate,
 };
-use xgpui_luma::controls::selector_list::default_selector_items_template;
+use gpui_luma::controls::selector_list::default_selector_items_template;
 
 use crate::{ButtonSize, Look, PopupMenuVariant, Tone};
 use crate::look::resolve_look;
@@ -38,7 +38,7 @@ pub fn selector_template<T: SelectorItemLike + 'static>(look: &Look) -> Arc<dyn 
 
 /// Radix selector builder. Opening and placement behavior are shared with the SDK.
 pub struct Selector<T: SelectorItemLike + 'static = SelectorItem> {
-    callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::selector::SelectorEvent>,
+    callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::selector::SelectorEvent>,
 
     look: Option<Look>,
     size: ButtonSize,
@@ -57,7 +57,7 @@ impl<T: SelectorItemLike + 'static> Selector<T> {
     pub fn on_event<M: 'static>(
         mut self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &xgpui_luma::controls::selector::SelectorEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui_luma::controls::selector::SelectorEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.callbacks = self.callbacks.on_event(cx, callback);
         self
@@ -70,7 +70,7 @@ impl<T: SelectorItemLike + 'static> Selector<T> {
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::selector::SelectorEvent::SelectionChanged { item_id, label } = event {
+            if let gpui_luma::controls::selector::SelectorEvent::SelectionChanged { item_id, label } = event {
                 callback(owner, item_id, label, cx);
             }
         })
@@ -83,7 +83,7 @@ impl<T: SelectorItemLike + 'static> Selector<T> {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::selector::SelectorEvent::HoverChanged { hovered } = event {
+            if let gpui_luma::controls::selector::SelectorEvent::HoverChanged { hovered } = event {
                 callback(owner, *hovered, cx);
             }
         })
@@ -96,7 +96,7 @@ impl<T: SelectorItemLike + 'static> Selector<T> {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::selector::SelectorEvent::FocusChanged { focused } = event {
+            if let gpui_luma::controls::selector::SelectorEvent::FocusChanged { focused } = event {
                 callback(owner, *focused, cx);
             }
         })
@@ -109,7 +109,7 @@ impl<T: SelectorItemLike + 'static> Selector<T> {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::selector::SelectorEvent::OpenChanged { open } = event {
+            if let gpui_luma::controls::selector::SelectorEvent::OpenChanged { open } = event {
                 callback(owner, *open, cx);
             }
         })
@@ -122,7 +122,7 @@ impl<T: SelectorItemLike + 'static> Selector<T> {
         callback: impl Fn(&mut M, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let xgpui_luma::controls::selector::SelectorEvent::Dismiss = event {
+            if let gpui_luma::controls::selector::SelectorEvent::Dismiss = event {
                 callback(owner, cx);
             }
         })
@@ -148,13 +148,13 @@ impl<T: SelectorItemLike + 'static> Selector<T> {
     }
 
     /// Name the selector independently of its selected value.
-    pub fn aria_label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+    pub fn aria_label(mut self, label: impl Into<gpui_luma::prelude::UiText>) -> Self {
         self.builder = self.builder.aria_label(label);
         self
     }
 
     /// Show a localized hint while the selector has no selection.
-    pub fn placeholder(mut self, text: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+    pub fn placeholder(mut self, text: impl Into<gpui_luma::prelude::UiText>) -> Self {
         self.builder = self.builder.placeholder(text);
         self
     }
@@ -189,7 +189,7 @@ impl<T: SelectorItemLike + 'static> Selector<T> {
         self
     }
 
-    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> Entity<xgpui_luma::controls::selector::Selector<T>> {
+    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> Entity<gpui_luma::controls::selector::Selector<T>> {
         let callbacks = std::mem::take(&mut self.callbacks);
         let control = {
             let look = resolve_look(self.look.as_ref(), cx.try_global::<Look>()).with_size(self.size.control_size());
@@ -205,9 +205,9 @@ mod lss_tests {
     use super::*;
     use crate::SemanticRole;
     use crate::control_group::assert_close;
-    use xgpui_luma::controls::selector::{SelectorTriggerStyle, SelectorVisualState, resolve_selector_trigger};
-    use xgpui_luma::style::PartRead;
-    use xgpui_luma::theme::InteractionState;
+    use gpui_luma::controls::selector::{SelectorTriggerStyle, SelectorVisualState, resolve_selector_trigger};
+    use gpui_luma::style::PartRead;
+    use gpui_luma::theme::InteractionState;
 
     #[test]
     fn trigger_matches_the_popup_menu_trigger() {

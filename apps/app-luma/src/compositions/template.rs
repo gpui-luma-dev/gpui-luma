@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use gpui::{App, Entity, Hsla, IntoElement, ParentElement, Styled, div, px};
-use xgpui_luma_l10n::{L10nExt, Message};
+use gpui_luma_l10n::{L10nExt, Message};
 use crate::theme::Look;
 
 use super::color_exposition_common::{format_compact_hsla, format_hex_color};

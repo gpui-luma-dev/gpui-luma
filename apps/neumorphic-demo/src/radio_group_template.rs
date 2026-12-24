@@ -2,12 +2,12 @@ use std::cell::Cell;
 use std::sync::{Arc, OnceLock};
 
 use gpui::{App, FontWeight, MouseButton, Stateful, Window, div, hsla, px, prelude::*};
-use xgpui_luma::controls::button_family::{ButtonFamilyRole};
-use xgpui_luma::infra::ElementExt;
-use xgpui_luma::controls::button::{ButtonRenderModel, ButtonTemplate, ButtonContentFace, button_content_context_painted};
-use xgpui_luma::theme::LumaTextStyle;
-use xgpui_luma::controls::control_group::{ControlGroupItemLike, ControlGroupRenderModel, ControlGroupTemplateHandlers};
-use xgpui_luma::controls::radio_group::RadioGroupTemplate;
+use gpui_luma::controls::button_family::{ButtonFamilyRole};
+use gpui_luma::infra::ElementExt;
+use gpui_luma::controls::button::{ButtonRenderModel, ButtonTemplate, ButtonContentFace, button_content_context_painted};
+use gpui_luma::theme::LumaTextStyle;
+use gpui_luma::controls::control_group::{ControlGroupItemLike, ControlGroupRenderModel, ControlGroupTemplateHandlers};
+use gpui_luma::controls::radio_group::RadioGroupTemplate;
 
 pub fn neumorphic_radio_group_template<T>() -> RadioGroupTemplate<T>
 where

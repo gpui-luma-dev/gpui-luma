@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use xgpui_luma::controls::textarea::{TextAreaTemplate, TextAreaTheme, ThemedTextAreaTemplate};
+use gpui_luma::controls::textarea::{TextAreaTemplate, TextAreaTheme, ThemedTextAreaTemplate};
 
 use crate::look::Look;
 use crate::textfield::TextFieldVariant;
@@ -51,7 +51,7 @@ pub fn textarea_theme(look: &Look) -> Arc<dyn TextAreaTheme> {
 /// The Radix textarea drawn from `.lss` (it extends the text field in `style/textfield.lss`).
 pub fn textarea_theme_with(look: &Look, variant: TextFieldVariant) -> Arc<dyn TextAreaTheme> {
     Arc::new(
-        xgpui_luma::controls::text::StyledTextAreaTheme::new(crate::textfield::live_source(look))
+        gpui_luma::controls::text::StyledTextAreaTheme::new(crate::textfield::live_source(look))
             .with(crate::textfield::text_input_binding(look, variant)),
     )
 }

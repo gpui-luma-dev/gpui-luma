@@ -2,7 +2,7 @@ use xgpui_color::{GamutMapping, RgbSpace};
 use std::ops::RangeInclusive;
 
 use gpui::Hsla;
-use xgpui_luma::color::{ColorValue, gpui_bridge};
+use gpui_luma::color::{ColorValue, gpui_bridge};
 
 use super::color_spec::{ColorChannel, ColorSpecification};
 

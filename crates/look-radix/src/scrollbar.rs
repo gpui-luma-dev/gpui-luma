@@ -1,8 +1,8 @@
 //! Radix scrollbar chrome for standalone and composed SDK scrolling controls.
 use std::sync::Arc;
 
-use xgpui_luma::controls::scrollbar::{ScrollbarTemplate, ScrollbarTheme, StyledScrollbarTheme, ThemedScrollbarTemplate};
-use xgpui_luma::theme::MetricTokens;
+use gpui_luma::controls::scrollbar::{ScrollbarTemplate, ScrollbarTheme, StyledScrollbarTheme, ThemedScrollbarTemplate};
+use gpui_luma::theme::MetricTokens;
 use crate::Look;
 
 struct ScrollbarThemeAdapter {
@@ -10,7 +10,7 @@ struct ScrollbarThemeAdapter {
     styled: StyledScrollbarTheme,
 }
 impl ScrollbarTheme for ScrollbarThemeAdapter {
-    fn style(&self) -> xgpui_luma::style::StyleBinding {
+    fn style(&self) -> gpui_luma::style::StyleBinding {
         self.styled.style()
     }
     fn metrics(&self) -> MetricTokens {
@@ -28,8 +28,8 @@ pub fn scrollbar_theme(look: &Look) -> Arc<dyn ScrollbarTheme> {
 /// Dragging, wheel routing, visibility, and auto-hide behavior remain in the SDK.
 ///
 /// ```
-/// use xgpui_luma::controls::scrollbar::ScrollbarBuilder;
-/// use xgpui_luma_look_radix::{Look, scrollbar_template};
+/// use gpui_luma::controls::scrollbar::ScrollbarBuilder;
+/// use gpui_luma_look_radix::{Look, scrollbar_template};
 /// let look = Look::built_in();
 /// let builder = ScrollbarBuilder::new("scrollbar").template(scrollbar_template(&look));
 /// ```
@@ -40,11 +40,11 @@ pub fn scrollbar_template(look: &Look) -> Arc<dyn ScrollbarTemplate> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xgpui_luma::controls::scrollbar::{ScrollbarOrientation, ScrollbarStyle, resolve_scrollbar, scrollbar_length};
-    use xgpui_luma::style::PartRead;
-    use xgpui_luma::theme::InteractionState;
+    use gpui_luma::controls::scrollbar::{ScrollbarOrientation, ScrollbarStyle, resolve_scrollbar, scrollbar_length};
+    use gpui_luma::style::PartRead;
+    use gpui_luma::theme::InteractionState;
     use crate::ScaleFamily;
-    use xgpui_luma::theme::ThemeMode;
+    use gpui_luma::theme::ThemeMode;
 
     #[test]
     fn states_sizes_orientations_and_modes_use_radix_colors() {
@@ -88,7 +88,7 @@ mod tests {
         assert_ne!(after.root().color("thumb"), before.root().color("thumb"));
         let original = resolve(&scrollbar_theme(&look));
         let length =
-            |resolved: &xgpui_luma::style::lss::Resolved| scrollbar_length(resolved, ScrollbarOrientation::Vertical);
+            |resolved: &gpui_luma::style::lss::Resolved| scrollbar_length(resolved, ScrollbarOrientation::Vertical);
         assert_eq!(length(&original), length(&before));
         assert_eq!(original.root().color("thumb"), before.root().color("thumb"));
         assert_eq!(original.root().color("background").a, 0.0);

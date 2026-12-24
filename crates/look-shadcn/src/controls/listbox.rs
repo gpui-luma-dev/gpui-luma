@@ -11,17 +11,17 @@
 //! | Disabled label | `muted-foreground` |
 
 use gpui::{Div, ElementId, Stateful};
-use xgpui_luma::controls::listbox::ListBoxItemState;
+use gpui_luma::controls::listbox::ListBoxItemState;
 
 impl crate::ShadcnLook {
     /// Styled, content-free row surface. Attach SDK `ListBoxBinding` for input;
     /// the host supplies arbitrary content and all layout dimensions.
     /// The listbox chrome from `.lss` (`style/listbox.lss`).
-    pub fn styled_listbox(&self) -> xgpui_luma::controls::listbox::StyledListBox {
+    pub fn styled_listbox(&self) -> gpui_luma::controls::listbox::StyledListBox {
         let look = self.clone();
-        xgpui_luma::controls::listbox::StyledListBox::new(xgpui_luma::style::StyleBinding::new(
+        gpui_luma::controls::listbox::StyledListBox::new(gpui_luma::style::StyleBinding::new(
             "listbox",
-            xgpui_luma::style::ThemeSource::Live(std::sync::Arc::new(move || look.style_theme())),
+            gpui_luma::style::ThemeSource::Live(std::sync::Arc::new(move || look.style_theme())),
         ))
     }
 

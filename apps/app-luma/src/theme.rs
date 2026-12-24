@@ -6,7 +6,7 @@ mod profile;
 use std::sync::Arc;
 
 use gpui::{Styled, px};
-use xgpui_luma::theme::{LumaChrome, LumaTextStyle, LumaTypography, ThemeMode};
+use gpui_luma::theme::{LumaChrome, LumaTextStyle, LumaTypography, ThemeMode};
 
 pub(crate) use custom::hex;
 pub(crate) use look::{Look, ScaleFamily};
@@ -37,7 +37,7 @@ pub(crate) trait ColorVizLookExt {
     fn chrome(&self) -> LumaChrome;
     fn interaction_colors(&self) -> InteractionColors;
     fn typography_scale(&self, size: TextSize) -> LumaTextStyle;
-    fn scrollbar_template(&self) -> Arc<dyn xgpui_luma::controls::scrollbar::ScrollbarTemplate>;
+    fn scrollbar_template(&self) -> Arc<dyn gpui_luma::controls::scrollbar::ScrollbarTemplate>;
 }
 
 /// Neutral state hierarchy, resolved from the shared custom palette.
@@ -48,7 +48,7 @@ pub(crate) struct InteractionColors {
     pub pressed: gpui::Hsla,
 }
 impl InteractionColors {
-    pub fn background(self, selected: bool, state: xgpui_luma::theme::InteractionState) -> Option<gpui::Hsla> {
+    pub fn background(self, selected: bool, state: gpui_luma::theme::InteractionState) -> Option<gpui::Hsla> {
         if state.disabled {
             None
         } else if state.pressed {
@@ -103,8 +103,8 @@ impl ColorVizLookExt for Look {
         }
     }
 
-    fn scrollbar_template(&self) -> Arc<dyn xgpui_luma::controls::scrollbar::ScrollbarTemplate> {
-        Arc::new(xgpui_luma::controls::scrollbar::ThemedScrollbarTemplate::new(Arc::new(ColorVizScrollbarTheme(
+    fn scrollbar_template(&self) -> Arc<dyn gpui_luma::controls::scrollbar::ScrollbarTemplate> {
+        Arc::new(gpui_luma::controls::scrollbar::ThemedScrollbarTemplate::new(Arc::new(ColorVizScrollbarTheme(
             self.clone(),
         ))))
     }
@@ -121,16 +121,16 @@ pub(crate) fn icon_button(
     look: &Look,
     id: impl Into<gpui::SharedString>,
     icon: lucide_svg_static::Icon,
-) -> xgpui_luma::controls::button::ButtonBuilder {
-    look.button(id).role(xgpui_luma::controls::button_family::ButtonFamilyRole::Icon).icon(icon)
+) -> gpui_luma::controls::button::ButtonBuilder {
+    look.button(id).role(gpui_luma::controls::button_family::ButtonFamilyRole::Icon).icon(icon)
 }
 
 struct ColorVizScrollbarTheme(Look);
-impl xgpui_luma::controls::scrollbar::ScrollbarTheme for ColorVizScrollbarTheme {
+impl gpui_luma::controls::scrollbar::ScrollbarTheme for ColorVizScrollbarTheme {
     /// The SDK scrollbar with a clear track and a gray thumb that darkens on hover and press (#433).
-    fn state_style(&self, state: xgpui_luma::theme::InteractionState) -> xgpui_luma::style::StyleBinding {
-        use xgpui_luma::style::lss::{Overrides, PartId, Prop};
-        use xgpui_luma::style::lss_color;
+    fn state_style(&self, state: gpui_luma::theme::InteractionState) -> gpui_luma::style::StyleBinding {
+        use gpui_luma::style::lss::{Overrides, PartId, Prop};
+        use gpui_luma::style::lss_color;
         let thumb = self
             .0
             .resolve_step(
@@ -153,7 +153,7 @@ impl xgpui_luma::controls::scrollbar::ScrollbarTheme for ColorVizScrollbarTheme 
             ),
         )
     }
-    fn metrics(&self) -> xgpui_luma::theme::MetricTokens {
+    fn metrics(&self) -> gpui_luma::theme::MetricTokens {
         self.0.metrics()
     }
 }

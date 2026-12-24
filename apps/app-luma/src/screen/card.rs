@@ -4,7 +4,7 @@ use gpui::{
     prelude::FluentBuilder,
 };
 use lucide_svg_static::Icon;
-use xgpui_luma::{hstack, infra::icon::lucide_icon, vstack};
+use gpui_luma::{hstack, infra::icon::lucide_icon, vstack};
 use crate::theme::Look;
 
 use crate::theme::ColorVizLookExt;

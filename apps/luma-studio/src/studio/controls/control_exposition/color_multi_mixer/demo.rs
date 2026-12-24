@@ -1,20 +1,20 @@
 //! Multi mixer composition — per-color-space channel mixers.
 
-use xgpui_luma::controls::slider::SliderEventExt;
+use gpui_luma::controls::slider::SliderEventExt;
 use std::sync::Arc;
 
 use gpui::{Context, Entity, FontWeight, Render, Window, div, prelude::*, px};
-use xgpui_luma_color::ColorSwatch;
-use xgpui_luma_color::color_slider::color_spec::{
+use gpui_luma_color::ColorSwatch;
+use gpui_luma_color::color_slider::color_spec::{
     ColorChannel, ColorSpecification, Hsl, Hsv, HueAlpha, Lab, Oklch, RgbaSpec, slider_step_for_channel,
 };
-use xgpui_luma_color::color_slider::{
+use gpui_luma_color::color_slider::{
     AlphaDelegate, ChannelDelegate, ColorSliderBuilder, ColorSliderDelegate, ColorSliderDomainRenderer, HueDelegate,
     primary_slider_value, refresh_color_slider, update_domain_delegate,
 };
-use xgpui_luma::controls::slider::{SliderControl, SliderEvent};
-use xgpui_luma::{wrappanel};
-use xgpui_luma_look_shadcn::{LumaTypographyExt, ShadcnLook, ShadcnTextRole, ShadcnTextSize};
+use gpui_luma::controls::slider::{SliderControl, SliderEvent};
+use gpui_luma::{wrappanel};
+use gpui_luma_look_shadcn::{LumaTypographyExt, ShadcnLook, ShadcnTextRole, ShadcnTextSize};
 
 use super::super::color_exposition_common::{
     detail_row, format_compact_hsla, format_hex_color, composition_inset_radius, render_field_card,

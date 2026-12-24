@@ -1,10 +1,10 @@
 //! Its own test binary: installing a look is process-wide.
 
-use xgpui_luma::controls::button::StyledButtonTemplate;
-use xgpui_luma::controls::button_family::ButtonFamilyRole;
-use xgpui_luma::look::SdkLook;
-use xgpui_luma::style::{PartRead, StyleBinding};
-use xgpui_luma::theme::{InteractionState, ThemeMode};
+use gpui_luma::controls::button::StyledButtonTemplate;
+use gpui_luma::controls::button_family::ButtonFamilyRole;
+use gpui_luma::look::SdkLook;
+use gpui_luma::style::{PartRead, StyleBinding};
+use gpui_luma::theme::{InteractionState, ThemeMode};
 
 /// What controls built without a template or theme draw with.
 #[test]

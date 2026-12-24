@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use xgpui_luma::controls::resizable_panels::{ResizablePanelsTheme, StyledResizablePanelsTheme};
+use gpui_luma::controls::resizable_panels::{ResizablePanelsTheme, StyledResizablePanelsTheme};
 
 use crate::look::ShadcnLook;
 

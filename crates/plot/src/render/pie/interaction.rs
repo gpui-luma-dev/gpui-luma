@@ -1,7 +1,7 @@
-use xgpui_luma::motion::{Transition, Easing};
+use gpui_luma::motion::{Transition, Easing};
 use std::{collections::HashMap, time::Duration};
 use gpui::{AnyElement, App, Bounds, Context, Pixels, Window, div, point, px, size, prelude::*};
-use xgpui_luma::{
+use gpui_luma::{
     motion::VisualTransition,
     infra::attachments::{AttachmentHost, AttachmentTarget, TooltipEntityExt},
     theme::InteractionState,

@@ -1,10 +1,10 @@
 use xgpui_color::GamutMapping;
 use gpui::Hsla;
 
-use xgpui_luma::theme::{InteractionLayer, ThemeMode};
+use gpui_luma::theme::{InteractionLayer, ThemeMode};
 
 use crate::catalog::CssTokenMap;
-use xgpui_luma::color::{ColorValue, gpui_bridge};
+use gpui_luma::color::{ColorValue, gpui_bridge};
 use crate::palette::ShadcnPalette;
 use crate::tokens::ShadcnToken;
 
@@ -188,7 +188,7 @@ fn all_layers() -> [InteractionLayer; 4] {
 mod tests {
     use std::collections::BTreeMap;
 
-    use xgpui_luma::theme::ThemeMode;
+    use gpui_luma::theme::ThemeMode;
 
     use crate::catalog::CssTokenMap;
     use crate::palette::ShadcnPalette;
@@ -196,7 +196,7 @@ mod tests {
     use super::{algorithmic_state_color, catalog_state_color, StateColorTable};
     use crate::tokens::ShadcnToken;
 
-    use xgpui_luma::theme::InteractionLayer;
+    use gpui_luma::theme::InteractionLayer;
 
     fn sample_catalog() -> CssTokenMap {
         CssTokenMap::from_map(BTreeMap::from([

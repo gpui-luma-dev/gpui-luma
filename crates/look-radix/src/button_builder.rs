@@ -1,14 +1,14 @@
-//! Look-owned button builder. Spawn synthesizes the SDK [`xgpui_luma::controls::button::Button`].
+//! Look-owned button builder. Spawn synthesizes the SDK [`gpui_luma::controls::button::Button`].
 
 use gpui::{App, Context, Div, Entity, SharedString, Stateful};
-use xgpui_luma::controls::button::{
+use gpui_luma::controls::button::{
     ButtonCallbacks, ButtonEvent, ButtonBuilder, ButtonContentContext, ButtonRenderModel, ButtonTemplateModifier,
     ControlIcon, ControlPresenter, HasPresenter,
 };
-use xgpui_luma::controls::button_family::ButtonFamilyRole;
+use gpui_luma::controls::button_family::ButtonFamilyRole;
 
 use crate::button::{Paint, ButtonVariant, button_cell_template};
-use xgpui_luma::controls::button::{ButtonTemplate, StyledButtonTemplate};
+use gpui_luma::controls::button::{ButtonTemplate, StyledButtonTemplate};
 use crate::button_layout::{ButtonSize, Radius};
 use crate::look::{Look, resolve_look};
 use crate::tone::Tone;
@@ -286,12 +286,12 @@ impl<D: Clone + 'static> Button<D> {
         self
     }
 
-    pub fn spawn<M: 'static>(self, cx: &mut Context<M>) -> Entity<xgpui_luma::controls::button::Button<D>> {
+    pub fn spawn<M: 'static>(self, cx: &mut Context<M>) -> Entity<gpui_luma::controls::button::Button<D>> {
         let look = self.resolve_look(cx);
         let theme = crate::tooltip::tooltip_theme(&look);
         let entity = self.into_sdk_builder(look).spawn(cx);
         entity.update(cx, |control, _| {
-            xgpui_luma::infra::attachments::AttachmentTarget::attachments_mut(control).set_tooltip_theme(theme);
+            gpui_luma::infra::attachments::AttachmentTarget::attachments_mut(control).set_tooltip_theme(theme);
         });
         entity
     }
@@ -303,7 +303,7 @@ impl<D: Clone + 'static> Button<D> {
     /// The cell's template: its variant, paint, size and radius, with an explicit icon size and face
     /// height over it.
     fn cell_template(&self, look: &Look) -> StyledButtonTemplate<D> {
-        use xgpui_luma::style::lss::{Overrides, PartId, Prop};
+        use gpui_luma::style::lss::{Overrides, PartId, Prop};
         let template = button_cell_template::<D>(look, self.variant, self.paint, self.size, self.radius);
         // The cell's own corner overrides (classic, page) stay; these are set over them.
         let mut overrides = Overrides::new();
@@ -323,7 +323,7 @@ impl<D: Clone + 'static> Button<D> {
     fn into_sdk_builder(self, look: Look) -> ButtonBuilder<D> {
         let look = look.with_size(self.size.control_size());
         let template: std::sync::Arc<dyn ButtonTemplate<D>> = std::sync::Arc::new(self.cell_template(&look));
-        let mut builder = xgpui_luma::controls::button::Button::new(self.id)
+        let mut builder = gpui_luma::controls::button::Button::new(self.id)
             .typed(self.data)
             .with_callbacks(self.callbacks)
             .template(template)
@@ -355,10 +355,10 @@ impl<D: 'static> HasPresenter<ButtonContentContext<D>> for Button<D> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xgpui_luma::style::PartRead;
+    use gpui_luma::style::PartRead;
     use crate::button_layout::button_box_for;
     use crate::look::resolve_look;
-    use xgpui_luma::controls::button::HasPresenter;
+    use gpui_luma::controls::button::HasPresenter;
     use crate::RadixSize;
 
     fn primary(look: &Look) -> gpui::Hsla {
@@ -375,10 +375,10 @@ mod tests {
             .role(ButtonFamilyRole::Icon)
             .icon_size(20.0)
             .typed(());
-        for mode in [xgpui_luma::theme::ThemeMode::Light, xgpui_luma::theme::ThemeMode::Dark] {
+        for mode in [gpui_luma::theme::ThemeMode::Light, gpui_luma::theme::ThemeMode::Dark] {
             look.set_mode(mode);
             for focused in [false, true] {
-                let state = xgpui_luma::theme::InteractionState { focused, ..Default::default() };
+                let state = gpui_luma::theme::InteractionState { focused, ..Default::default() };
                 let face = button.cell_template(&look).resolve_face(ButtonFamilyRole::Icon, state, 1.0);
                 let root = face.root();
                 assert_eq!(root.number("icon_size"), 20.0);
@@ -412,7 +412,7 @@ mod tests {
     fn explicit_look_wins_over_ambient() {
         let ambient = Look::built_in();
         let fork = ambient.fork();
-        fork.set_accent_seed(xgpui_luma::color::gpui_bridge::from_hsla(gpui::hsla(0.05, 0.9, 0.5, 1.0)))
+        fork.set_accent_seed(gpui_luma::color::gpui_bridge::from_hsla(gpui::hsla(0.05, 0.9, 0.5, 1.0)))
             .unwrap();
         let resolved = resolve_look(Some(&fork), Some(&ambient));
         assert_eq!(primary(&resolved), primary(&fork));
@@ -423,7 +423,7 @@ mod tests {
     fn ambient_is_used_when_look_is_omitted() {
         let ambient = Look::built_in().fork();
         ambient
-            .set_accent_seed(xgpui_luma::color::gpui_bridge::from_hsla(gpui::hsla(0.12, 0.8, 0.4, 1.0)))
+            .set_accent_seed(gpui_luma::color::gpui_bridge::from_hsla(gpui::hsla(0.12, 0.8, 0.4, 1.0)))
             .unwrap();
         let resolved = resolve_look(None, Some(&ambient));
         assert_eq!(primary(&resolved), primary(&ambient));
@@ -500,7 +500,7 @@ mod callback_tests {
     use super::*;
     use gpui::{AppContext, TestAppContext};
     struct Owner {
-        button: Entity<xgpui_luma::controls::button::Button<u32>>,
+        button: Entity<gpui_luma::controls::button::Button<u32>>,
         log: Vec<String>,
     }
 

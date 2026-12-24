@@ -5,9 +5,9 @@
 use std::sync::Arc;
 
 use gpui::{AnyElement, App, Context, Entity, Render, SharedString, Subscription, Window, div, prelude::*, px};
-use xgpui_luma::color::ColorValue;
-use xgpui_luma::infra::ElementExt;
-use xgpui_luma_l10n::{L10nExt, Message};
+use gpui_luma::color::ColorValue;
+use gpui_luma::infra::ElementExt;
+use gpui_luma_l10n::{L10nExt, Message};
 
 use crate::color_stop::template::{detail_label, editor_panel, label};
 use crate::color_stop::{
@@ -37,7 +37,7 @@ pub struct ColorStopListExposition {
 
 impl ColorStopListExposition {
     pub fn new(cx: &mut Context<Self>, look: Arc<Look>) -> Self {
-        xgpui_luma::theme::observe_theme_revision(cx, |this, cx| this.sync_look(this.look.clone(), cx)).detach();
+        gpui_luma::theme::observe_theme_revision(cx, |this, cx| this.sync_look(this.look.clone(), cx)).detach();
 
         let srgb = |r: u8, g: u8, b: u8| ColorValue::srgb(r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0);
         let gradient = ColorStopListBuilder::new("composition-color-stops-gradient")
@@ -228,7 +228,7 @@ mod tests {
     fn swatch_in_color_stop_list_keeps_the_editor_open_when_language_changes() {
         let mut app = TestAppContext::single();
         app.update(|cx| {
-            xgpui_luma::init(cx).expect("initialize SDK");
+            gpui_luma::init(cx).expect("initialize SDK");
             crate::language::install_messages(cx).unwrap();
         });
         let (page, cx) = app.add_window_view(|window, cx| {

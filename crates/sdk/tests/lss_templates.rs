@@ -4,7 +4,7 @@
 mod lss_common;
 
 use lss_common::*;
-use xgpui_luma::style::lss::{
+use gpui_luma::style::lss::{
     AttrId, AttrValue, Color, ControlId, Motion, Overrides, PartId, Prop, StateId, StateSet, StyleKey, Theme,
     ValueSource, props,
 };

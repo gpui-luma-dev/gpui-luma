@@ -1,20 +1,20 @@
 //! Resizable panels control exposition — horizontal, vertical, and controlled splits.
 
-use xgpui_luma::controls::resizable_panels::ResizablePanelsEventExt;
+use gpui_luma::controls::resizable_panels::ResizablePanelsEventExt;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{AnyElement, Context, Entity, Render, Subscription, Window, div, prelude::*, px, transparent_black};
-use xgpui_luma::controls::button::ButtonEventExt;
-use xgpui_luma::controls::button::{Button, HasPresenter};
-use xgpui_luma::controls::resizable_panels::{
+use gpui_luma::controls::button::ButtonEventExt;
+use gpui_luma::controls::button::{Button, HasPresenter};
+use gpui_luma::controls::resizable_panels::{
     ResizablePanelSpec, ResizablePanels, ResizablePanelsEvent, ResizablePanelsOrientation,
 };
-use xgpui_luma::resizable_panels;
-use xgpui_luma_look_shadcn::prelude::*;
-use xgpui_luma_look_shadcn as shadcn;
-use xgpui_luma_look_shadcn::{LumaTypographyExt, ShadcnLook, ShadcnTextSize};
+use gpui_luma::resizable_panels;
+use gpui_luma_look_shadcn::prelude::*;
+use gpui_luma_look_shadcn as shadcn;
+use gpui_luma_look_shadcn::{LumaTypographyExt, ShadcnLook, ShadcnTextSize};
 
 use crate::studio::controls::catalog::{ControlDocEntry, catalog_entry};
 use super::event_stream::ControlEventStream;
@@ -180,7 +180,7 @@ impl ResizablePanelsControlExposition {
 
         // A Look's Shadcn size selects its resize handle size.
         let horizontal = look
-            .with_size(xgpui_luma_look_shadcn::ShadcnSize::Md)
+            .with_size(gpui_luma_look_shadcn::ShadcnSize::Md)
             .resizable_panels("controls-doc-resizable-horizontal")
             .orientation(ResizablePanelsOrientation::Horizontal)
             .size(px(DEMO_WIDTH), px(DEMO_HEIGHT))
@@ -204,7 +204,7 @@ impl ResizablePanelsControlExposition {
 
         let vertical = resizable_panels! {
             cx,
-            theme = look.with_size(xgpui_luma_look_shadcn::ShadcnSize::Sm).resizable_panels_theme(),
+            theme = look.with_size(gpui_luma_look_shadcn::ShadcnSize::Sm).resizable_panels_theme(),
             id: "controls-doc-resizable-vertical",
             layout: Vertical,
             size: (px(DEMO_WIDTH), px(DEMO_HEIGHT)),
@@ -231,7 +231,7 @@ impl ResizablePanelsControlExposition {
 
         let controlled = resizable_panels! {
             cx,
-            theme = look.with_size(xgpui_luma_look_shadcn::ShadcnSize::Lg).resizable_panels_theme(),
+            theme = look.with_size(gpui_luma_look_shadcn::ShadcnSize::Lg).resizable_panels_theme(),
             id: "controls-doc-resizable-controlled",
             layout: Horizontal,
             show_handle: true,
@@ -288,7 +288,7 @@ impl ResizablePanelsControlExposition {
 
         let animated_panels = resizable_panels! {
             cx,
-            theme = look.with_size(xgpui_luma_look_shadcn::ShadcnSize::Sm).resizable_panels_theme(),
+            theme = look.with_size(gpui_luma_look_shadcn::ShadcnSize::Sm).resizable_panels_theme(),
             id: "controls-doc-resizable-animated",
             layout: Horizontal,
             show_handle: true,
@@ -308,7 +308,7 @@ impl ResizablePanelsControlExposition {
         };
 
         let instant_panels = look
-            .with_size(xgpui_luma_look_shadcn::ShadcnSize::Sm)
+            .with_size(gpui_luma_look_shadcn::ShadcnSize::Sm)
             .resizable_panels("controls-doc-resizable-instant")
             .orientation(ResizablePanelsOrientation::Horizontal)
             .motion_enabled(false)
@@ -444,7 +444,7 @@ impl ResizablePanelsControlExposition {
                     pane.animated_panels.update(cx, |panels, cx| {
                         panels.toggle_panel_hidden(
                             0,
-                            xgpui_luma::controls::resizable_panels::PanelHideMode::Completely,
+                            gpui_luma::controls::resizable_panels::PanelHideMode::Completely,
                             cx,
                         );
                     });
@@ -475,7 +475,7 @@ impl ResizablePanelsControlExposition {
                     pane.instant_panels.update(cx, |panels, cx| {
                         panels.toggle_panel_hidden(
                             0,
-                            xgpui_luma::controls::resizable_panels::PanelHideMode::Completely,
+                            gpui_luma::controls::resizable_panels::PanelHideMode::Completely,
                             cx,
                         );
                     });

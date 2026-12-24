@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use gpui::{Bounds, Corners, Hsla, Pixels, RenderImage, Window, fill, point, px, size};
-use xgpui_luma::theme::ThemeMode;
+use gpui_luma::theme::ThemeMode;
 use crate::theme::Look;
 use crate::theme::ScaleFamily;
 

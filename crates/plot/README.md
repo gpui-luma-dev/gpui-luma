@@ -1,26 +1,26 @@
-# xgpui-luma-plot
+# gpui-luma-plot
 
-Source repository: [gpui-luma-dev/xgpui-luma](https://github.com/gpui-luma-dev/xgpui-luma).
+Source repository: [gpui-luma-dev/gpui-luma](https://github.com/gpui-luma-dev/gpui-luma).
 
-Native charts for **xgpui**, built with XGPUI-Luma. Separates data, plot specifications,
+Native charts for **GPUI**, built with GPUI-Luma. Separates data, plot specifications,
 presentation, and views. Supports Cartesian line, area, and bar charts,
 pie and donut charts, radar charts, and radial charts.
 
-Built on [xgpui](https://xgpui.dev/) and the [XGPUI-Luma SDK](https://github.com/gpui-luma-dev/xgpui-luma/tree/main/crates/sdk).
+Built on [gpui-unofficial](https://docs.rs/gpui-unofficial/2.3.0/gpui/) and the [GPUI-Luma SDK](https://github.com/gpui-luma-dev/gpui-luma/tree/main/crates/sdk).
 
 ## Installation
 
 ```sh
-cargo add xgpui-luma@1.0.1 xgpui-luma-plot@1.0.1
-cargo add xgpui@3.1.0 --rename gpui
+cargo add gpui-luma@3.0 gpui-luma-plot@3.0
+cargo add gpui-unofficial@=2.3.0 --rename gpui
 ```
 
-Rust imports use `xgpui_luma_plot`.
+Rust imports use `gpui_luma_plot`.
 
 ## Usage
 
 ```rust,no_run
-use xgpui_luma_plot::{CartesianChartBuilder, Dataset, DatasetError, LineLayer, Sample, Series};
+use gpui_luma_plot::{CartesianChartBuilder, Dataset, DatasetError, LineLayer, Sample, Series};
 
 fn chart() -> Result<(), DatasetError> {
     let data = Dataset::new().with_series(Series::new(
@@ -35,12 +35,12 @@ fn chart() -> Result<(), DatasetError> {
 }
 ```
 
-See the [Plot Viz examples](https://github.com/gpui-luma-dev/xgpui-luma/tree/main/apps/luma-plot-viz) for styling,
+See the [Plot Viz examples](https://github.com/gpui-luma-dev/gpui-luma/tree/main/apps/luma-plot-viz) for styling,
 interaction, and chart families.
 
 ## Build
 
-From the repository root, run `cargo check -p xgpui-luma-plot`.
+From the repository root, run `cargo check -p gpui-luma-plot`.
 
 ## License
 

@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
 use gpui::{AnyElement, App, Entity, IntoElement, SharedString, Window, div, prelude::*, px};
-use xgpui_luma_look_shadcn::ShadcnSize;
-use xgpui_luma::controls::button::{ButtonContentContext, ButtonRenderModel};
-use xgpui_luma::controls::checkbox::CheckboxData;
-use xgpui_luma::controls::radio_button::RadioButtonData;
-use xgpui_luma::controls::switch::SwitchData;
-use xgpui_luma::controls::tabs::Tabs;
-use xgpui_luma::theme::InteractionState;
-use xgpui_luma_look_shadcn::{ButtonRadiusPreset, ShadcnButtonStyle, ShadcnLook};
+use gpui_luma_look_shadcn::ShadcnSize;
+use gpui_luma::controls::button::{ButtonContentContext, ButtonRenderModel};
+use gpui_luma::controls::checkbox::CheckboxData;
+use gpui_luma::controls::radio_button::RadioButtonData;
+use gpui_luma::controls::switch::SwitchData;
+use gpui_luma::controls::tabs::Tabs;
+use gpui_luma::theme::InteractionState;
+use gpui_luma_look_shadcn::{ButtonRadiusPreset, ShadcnButtonStyle, ShadcnLook};
 
 use crate::studio::style::shared::button_matrix::{
     BUTTON_SIZES, BUTTON_TABLE_RADIUS_COLUMN_WIDTH, BUTTON_TABLE_SIZE_HEADER_HEIGHT,
@@ -39,26 +39,26 @@ impl ChoiceTemplateControl {
 
     pub(crate) fn radio_content(
         self,
-    ) -> xgpui_luma::controls::button::ControlPresenter<ButtonContentContext<RadioButtonData>> {
+    ) -> gpui_luma::controls::button::ControlPresenter<ButtonContentContext<RadioButtonData>> {
         Arc::new(move |_, _| div().into_any_element())
     }
 
     pub(crate) fn checkbox_content(
         self,
-    ) -> xgpui_luma::controls::button::ControlPresenter<ButtonContentContext<CheckboxData>> {
+    ) -> gpui_luma::controls::button::ControlPresenter<ButtonContentContext<CheckboxData>> {
         Arc::new(move |_, _| div().into_any_element())
     }
 
     pub(crate) fn switch_content(
         self,
-    ) -> xgpui_luma::controls::button::ControlPresenter<ButtonContentContext<SwitchData>> {
+    ) -> gpui_luma::controls::button::ControlPresenter<ButtonContentContext<SwitchData>> {
         Arc::new(move |_, _| div().into_any_element())
     }
 
-    pub(crate) fn role(self) -> xgpui_luma::controls::button_family::ButtonFamilyRole {
+    pub(crate) fn role(self) -> gpui_luma::controls::button_family::ButtonFamilyRole {
         match self {
-            Self::Checkbox | Self::Radio => xgpui_luma::controls::button_family::ButtonFamilyRole::Icon,
-            Self::Switch => xgpui_luma::controls::button_family::ButtonFamilyRole::Text,
+            Self::Checkbox | Self::Radio => gpui_luma::controls::button_family::ButtonFamilyRole::Icon,
+            Self::Switch => gpui_luma::controls::button_family::ButtonFamilyRole::Text,
         }
     }
 }

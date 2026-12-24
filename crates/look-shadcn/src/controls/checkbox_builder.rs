@@ -1,24 +1,24 @@
-//! Look-owned checkbox builder. Spawn synthesizes the SDK [`xgpui_luma::controls::checkbox::Checkbox`].
+//! Look-owned checkbox builder. Spawn synthesizes the SDK [`gpui_luma::controls::checkbox::Checkbox`].
 
-use xgpui_luma::controls::checkbox::{CheckboxCallbacks, CheckboxEvent};
+use gpui_luma::controls::checkbox::{CheckboxCallbacks, CheckboxEvent};
 use gpui::{App, Context, SharedString};
-use xgpui_luma::controls::button::{ButtonContentContext, ControlPresenter, HasPresenter};
-use xgpui_luma::controls::checkbox::{CheckboxBuilder, CheckboxData};
-use xgpui_luma::infra::icon::SelectionStatusIcons;
+use gpui_luma::controls::button::{ButtonContentContext, ControlPresenter, HasPresenter};
+use gpui_luma::controls::checkbox::{CheckboxBuilder, CheckboxData};
+use gpui_luma::infra::icon::SelectionStatusIcons;
 use super::button::ShadcnButtonStyle;
 use crate::look::{ShadcnLook, resolve_look_from};
 use crate::size::ShadcnSize;
 
 /// Builder in the guise of a checkbox: Shadcn axes plus SDK options, until `.spawn(cx)`.
 pub struct Checkbox {
-    transition: Option<xgpui_luma::motion::Transition>,
+    transition: Option<gpui_luma::motion::Transition>,
     callbacks: CheckboxCallbacks,
     id: SharedString,
     look: Option<ShadcnLook>,
     style: ShadcnButtonStyle,
     size: ShadcnSize,
     checked: bool,
-    aria_label: Option<xgpui_luma::prelude::UiText>,
+    aria_label: Option<gpui_luma::prelude::UiText>,
     enabled: bool,
     tab_stop: bool,
     compact: bool,
@@ -102,7 +102,7 @@ impl Checkbox {
     }
 
     /// Animate check changes with `transition` instead of the look's `.lss` `transition`.
-    pub fn transition(mut self, transition: xgpui_luma::motion::Transition) -> Self {
+    pub fn transition(mut self, transition: gpui_luma::motion::Transition) -> Self {
         self.transition = Some(transition);
         self
     }
@@ -155,7 +155,7 @@ impl Checkbox {
     }
 
     /// Name the choice independently of its visible content.
-    pub fn aria_label(mut self, name: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+    pub fn aria_label(mut self, name: impl Into<gpui_luma::prelude::UiText>) -> Self {
         self.aria_label = Some(name.into());
         self
     }
@@ -195,9 +195,9 @@ impl Checkbox {
         self
     }
 
-    pub fn spawn<M: 'static>(self, cx: &mut Context<M>) -> xgpui_luma::controls::checkbox::Checkbox {
+    pub fn spawn<M: 'static>(self, cx: &mut Context<M>) -> gpui_luma::controls::checkbox::Checkbox {
         let look = self.resolve_look(cx);
-        use xgpui_luma::infra::attachments::TooltipEntityExt;
+        use gpui_luma::infra::attachments::TooltipEntityExt;
         let theme = crate::tooltip_theme(&look);
         self.into_sdk_builder(look).spawn(cx).with_tooltip_theme(theme, cx)
     }
@@ -209,7 +209,7 @@ impl Checkbox {
     fn into_sdk_builder(self, look: ShadcnLook) -> CheckboxBuilder {
         let look = look.with_size(self.size);
         let template = look.checkbox_template(self.style);
-        let mut builder = xgpui_luma::controls::checkbox::new(self.id)
+        let mut builder = gpui_luma::controls::checkbox::new(self.id)
             .template(template)
             .with_data(self.checked)
             .enabled(self.enabled)
@@ -251,7 +251,7 @@ impl HasPresenter<ButtonContentContext<CheckboxData>> for Checkbox {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xgpui_luma::controls::button::HasPresenter;
+    use gpui_luma::controls::button::HasPresenter;
 
     #[test]
     fn with_data_keeps_shadcn_axes() {
@@ -279,7 +279,7 @@ mod callback_tests {
     use super::*;
     use gpui::{AppContext, TestAppContext};
     struct Owner {
-        control: xgpui_luma::controls::checkbox::Checkbox,
+        control: gpui_luma::controls::checkbox::Checkbox,
         log: Vec<bool>,
     }
     #[test]

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use gpui::{Hsla, SharedString, AnyElement, BoxShadow, Div, IntoElement, div, prelude::*, px};
 #[cfg(test)]
-use xgpui_luma::theme::ThemeMode;
+use gpui_luma::theme::ThemeMode;
 use crate::Look;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -101,7 +101,7 @@ impl Card {
     }
     /// Adjust resolved appearance locally; later calls replace the previous override.
     /// ```
-    /// use xgpui_luma_look_radix::{Card, Look};
+    /// use gpui_luma_look_radix::{Card, Look};
     /// let card = Card::new(&Look::built_in()).style_override(|style| {
     ///     style.padding = 20.0;
     ///     style.radius = 10.0;
@@ -121,7 +121,7 @@ impl ParentElement for Card {
 impl Card {
     /// Resolve the `.lss` card (`style/card.lss`) for this variant and size, then apply the local override.
     pub fn resolve_style(&self) -> CardStyle {
-        let binding = xgpui_luma::style::StyleBinding::new("card", crate::textfield::live_source(&self.look));
+        let binding = gpui_luma::style::StyleBinding::new("card", crate::textfield::live_source(&self.look));
         let binding = match self.variant {
             CardVariant::Surface => binding,
             CardVariant::Classic => binding.variant("classic"),
@@ -132,8 +132,8 @@ impl Card {
         } else {
             binding
         };
-        use xgpui_luma::style::PartRead;
-        let resolved = xgpui_luma::controls::card::StyledCard::new(binding).resolve();
+        use gpui_luma::style::PartRead;
+        let resolved = gpui_luma::controls::card::StyledCard::new(binding).resolve();
         let card = resolved.root();
         let mut style = CardStyle {
             padding: card.number("padding_x"),

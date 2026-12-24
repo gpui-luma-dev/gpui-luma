@@ -23,8 +23,8 @@
 <main id="main"><div class="breadcrumb"><span>SDK</span><span aria-hidden="true">/</span><a href="colors.html">Color controls</a></div><h1>Color Arc</h1><p class="intro">Edit a color channel on a partial circular track.</p>
 <section id="preview"><h2>Try it</h2><p>Drag the hue arc to update the preview and committed hue. This preview runs the exact code sample below.</p><div class="live-example live-example--tall"><iframe data-luma-example src="examples/embed.html?id=color-arc-basic" title="Live Color Arc code sample" loading="lazy"></iframe></div><p class="small"><a href="examples/embed.html?id=color-arc-basic" target="_blank" rel="noopener">Open example separately ↗</a></p></section>
 <section id="use"><h2>Basic use</h2><div class="codebox"><div class="codebar"><span>Hue arc with preview and commit</span><button class="copy" aria-label="Copy Hue arc with preview and commit">Copy</button></div><pre><code class="language-rust" data-live-example="color-arc-basic">use gpui::{Context, Entity, Render, Window, div, prelude::*, px};
-use xgpui_luma::controls::slider::{SliderControl, SliderEventExt};
-use xgpui_luma_color::color_arc::ColorArcBuilder;
+use gpui_luma::controls::slider::{SliderControl, SliderEventExt};
+use gpui_luma_color::color_arc::ColorArcBuilder;
 
 struct Example {
     control: Entity&lt;SliderControl&gt;,
@@ -76,10 +76,10 @@ impl Render for Example {
 <div class="event-table"><table>
 <thead><tr><th>Style</th><th>Parts</th><th>Files</th></tr></thead>
 <tbody>
-<tr><td><code>color_arc</code></td><td><code>root</code>, <code>edge</code>, <code>track</code>, <code>thumb</code>, <code>thumb_inner</code></td><td><a href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/sdk/src/controls/display/color_arc.lss">SDK</a> · <a href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/look-shadcn/src/style/color_arc.lss">Shadcn</a></td></tr>
+<tr><td><code>color_arc</code></td><td><code>root</code>, <code>edge</code>, <code>track</code>, <code>thumb</code>, <code>thumb_inner</code></td><td><a href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/sdk/src/controls/display/color_arc.lss">SDK</a> · <a href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/look-shadcn/src/style/color_arc.lss">Shadcn</a></td></tr>
 </tbody></table></div>
 </section>
-<section id="source"><h2>Source</h2><p><a class="source-link" href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/luma-color/src/color_arc/mod.rs">Implementation</a> · <a href="colors.html">Color controls</a></p></section>
+<section id="source"><h2>Source</h2><p><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/luma-color/src/color_arc/mod.rs">Implementation</a> · <a href="colors.html">Color controls</a></p></section>
 <footer data-site-footer></footer></main>
 <nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#preview">Try it</a><a href="#use">Basic use</a><a href="#options">Channels and appearance</a><a href="#events">Events</a><a href="#keyboard">Keyboard and synchronization</a><a href="#style-files">Style files</a><a href="#source">Source</a></nav>
 </div>

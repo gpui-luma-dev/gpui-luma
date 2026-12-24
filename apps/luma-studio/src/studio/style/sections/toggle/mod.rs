@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
 use gpui::{AnyElement, App, Entity, IntoElement, SharedString, Window, div, prelude::*, px};
-use xgpui_luma::controls::button_family::ButtonFamilyRole;
-use xgpui_luma_look_shadcn::ShadcnSize;
-use xgpui_luma::controls::button::{ButtonContentContext, ButtonRenderModel, ButtonTemplate};
-use xgpui_luma::controls::toggle::ToggleData;
-use xgpui_luma::controls::tabs::Tabs;
-use xgpui_luma::theme::InteractionState;
-use xgpui_luma_look_shadcn::{ButtonRadiusPreset, ShadcnButtonStyle, ShadcnLook};
+use gpui_luma::controls::button_family::ButtonFamilyRole;
+use gpui_luma_look_shadcn::ShadcnSize;
+use gpui_luma::controls::button::{ButtonContentContext, ButtonRenderModel, ButtonTemplate};
+use gpui_luma::controls::toggle::ToggleData;
+use gpui_luma::controls::tabs::Tabs;
+use gpui_luma::theme::InteractionState;
+use gpui_luma_look_shadcn::{ButtonRadiusPreset, ShadcnButtonStyle, ShadcnLook};
 use lucide_svg_static::Icon as LucideIcon;
 
 use crate::studio::style::shared::button_matrix::{
@@ -241,7 +241,7 @@ fn render_toggle_size_radius_cell(
         radius_label_id(radius),
         if icon_only { "icon" } else { "text" }
     ));
-    let content: xgpui_luma::controls::button::ControlPresenter<ButtonContentContext<ToggleData>> = if icon_only {
+    let content: gpui_luma::controls::button::ControlPresenter<ButtonContentContext<ToggleData>> = if icon_only {
         Arc::new(move |model, _| render_lucide_icon(LucideIcon::Heart, model.foreground(), model.icon_size()))
     } else {
         let label = SharedString::from("Toggle");
@@ -297,7 +297,7 @@ fn render_toggle_state_sample(
         if icon_only { "icon" } else { "text" },
         sample.id
     ));
-    let content: xgpui_luma::controls::button::ControlPresenter<ButtonContentContext<ToggleData>> = if icon_only {
+    let content: gpui_luma::controls::button::ControlPresenter<ButtonContentContext<ToggleData>> = if icon_only {
         Arc::new(move |model, _| round_icon_glyph(model, selected))
     } else {
         let label = SharedString::from("Toggle");
