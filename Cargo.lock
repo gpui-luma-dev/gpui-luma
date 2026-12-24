@@ -7839,6 +7839,7 @@ dependencies = [
  "xgpui-curve",
  "xgpui-gamut",
  "xgpui-gpu-interop",
+ "xgpui-linux",
  "xgpui-luma",
  "xgpui-luma-color",
  "xgpui-luma-l10n",

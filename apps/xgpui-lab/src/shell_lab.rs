@@ -563,7 +563,7 @@ impl Render for ShellPage {
                     .section_panel(self.cursors.panel(&self.look, window, cx)),
                 LabScreen::section_panel,
             )
-            .note("xgpui styles map to the platform's nearest cursor; Windows has no native grab, copy or context-menu cursors, so those fall back. Native tiles load the cursor straight from AppKit or Win32 and show when one is unavailable on this OS version.");
+            .note("xgpui styles map to the platform's nearest cursor; Windows has no native grab, copy or context-menu cursors, so those fall back. Native tiles show which cursors are available in this session.");
         }
         let desktop = self.active_page == "Desktop Preferences";
         let title = if desktop { "Desktop Preferences" } else { "Shell Lab" };
@@ -659,6 +659,8 @@ mod tests {
             ]
         } else if cfg!(target_os = "windows") {
             &["cursor-tile-IDC_ARROW", "cursor-tile-Pen"]
+        } else if cfg!(target_os = "linux") {
+            &["cursor-tile-Default pointer", "cursor-tile-Row divider", "cursor-tile-Zoom out"]
         } else {
             &[]
         };
