@@ -1195,6 +1195,32 @@ lab-paragraphalignment-lays-out-each-paragraph-at-its-start = ParagraphAlignment
 lab-paragraphs = Paragraphs
 lab-paragraphspan-overrides-the-language-or-font-size-of = ParagraphSpan overrides the language or font size of a run inside one paragraph, which still wraps, selects and copies as one.
 lab-parameters = Parameters
+lab-parley-auto-ltr = Auto or LTR
+lab-parley-auto-rtl = Auto or RTL
+lab-parley-fixed-ltr = Fixed LTR
+lab-parley-fixed-rtl = Fixed RTL
+lab-parley-plain-direction = Plain text direction
+lab-parley-select-copy = Select and copy
+lab-parley-select-native = Run with --text-system=parley to select plain text and change its base direction.
+lab-parley-select-hint = Drag from 32 back into the Hebrew text and copy. The shortened price copies only the visible ends.
+lab-parley-middle-ellipsis = Middle ellipsis
+lab-parley-base-direction = Base direction
+lab-parley-direction-hint = Change plain text across the app. The reference stays left to right. Leaving this page restores Auto.
+lab-parley-explicit-ltr = Explicit LTR
+lab-parley-overflow = Overflow wrapping
+lab-parley-overflow-hint = The same German label has 199 px beside a value. Compare its measured box and row count.
+lab-parley-anywhere = Anywhere
+lab-parley-break-word = BreakWord
+lab-parley-provider-wrap = Parley keeps the word intact in Normal. Anywhere and BreakWord split it. Run with --text-system=native to compare.
+lab-parley-native-wrap = Native text breaks the word in all three modes. Run with --text-system=parley to compare.
+lab-parley-ime-first = Field A
+lab-parley-ime-second = Field B
+lab-parley-ime-start = Start composing here
+lab-parley-ime-transfer = Click here and type
+lab-parley-ime-clear = Clear fields
+lab-parley-ime-marked = Marked text
+lab-parley-ime-committed = Committed text
+lab-parley-ime-hint = On a U.S. Mac keyboard, press Option-E in A, click B and type e. B should contain e without an accent. With a Japanese IME, start a phrase in A, click B before committing and type a. The phrase should stay in A.
 lab-parley-benchmarks = Parley benchmarks
 lab-parley-glyph-atlas-capture = Parley glyph atlas capture
 lab-parley-paragraphs = Parley paragraphs

@@ -84,6 +84,9 @@ pub struct ParagraphApiPage {
     look: Arc<Look>,
     tooltip_buttons: Vec<gpui::Entity<xgpui_luma::controls::button::Button>>,
     typeset_active: bool,
+    plain_direction: crate::lab_controls::Choice,
+    #[cfg(all(test, feature = "test-support"))]
+    selection_layouts: Option<[gpui::TextLayout; 2]>,
     sample: usize,
     direction: usize,
     width: usize,
@@ -179,6 +182,9 @@ impl ParagraphApiPage {
         let typeset_active = typeset_installed(cx);
         let tooltip_buttons = examples::tooltip_buttons(&look, cx);
         Self {
+            plain_direction: provider::choice(&look, cx),
+            #[cfg(all(test, feature = "test-support"))]
+            selection_layouts: None,
             look,
             tooltip_buttons,
             typeset_active,
@@ -437,11 +443,16 @@ impl Render for ParagraphApiPage {
                 ]
             }
         };
-        page.panels(
-            PanelShell::new("Measurements / live").child(properties(&self.look, readout)),
-            PanelShell::new("Plain GPUI text").child(self.plain_text()),
-        )
-        .section_panel(PanelShell::new("End truncation").child(examples::truncation(&self.look)))
+        page = page
+            .panels(
+                PanelShell::new("Measurements / live").child(properties(&self.look, readout)),
+                PanelShell::new("Plain GPUI text").child(self.plain_text()),
+            )
+            .section_panel(self.selection_panel());
+        if self.typeset_active {
+            page = page.section_panel(self.direction_panel());
+        }
+        page.section_panel(PanelShell::new("End truncation").child(examples::truncation(&self.look)))
         .section_panel(PanelShell::new("Wrapped RTL: plain GPUI / typeset()").child(examples::wrapped(
             &self.look,
             self.typeset_active,
@@ -542,6 +553,7 @@ mod tests {
 }
 
 mod examples;
+mod provider;
 
 #[cfg(all(test, feature = "test-support"))]
 mod rtl_checks;
