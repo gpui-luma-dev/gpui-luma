@@ -6,10 +6,11 @@ use super::control::PagerControl;
 use super::template::{PagerTemplate, ThemedPagerTemplate, default_pager_template, template_with_modifier};
 use super::theme::PagerTheme;
 use crate::infra::icon::IconSource;
+use crate::infra::label::{IntegerFormatter, UiText};
 
 pub type PagerInfoSlot =
     Arc<dyn for<'a> Fn(&PagerRenderModel<'a>, &mut Window, &mut App) -> AnyElement + Send + Sync + 'static>;
-pub type PagerPageIndicatorFormatter = Arc<dyn Fn(usize, usize) -> SharedString + Send + Sync + 'static>;
+pub type PagerPageIndicatorFormatter = Arc<dyn Fn(usize, usize) -> UiText + Send + Sync + 'static>;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum PagerStyle {
@@ -38,13 +39,18 @@ pub enum PagerPageItem {
 
 #[derive(Clone)]
 pub struct PagerTemplateParameters {
-    pub page_indicator_formatter: PagerPageIndicatorFormatter,
-    pub page_size_label: Option<SharedString>,
+    /// One-based current page and display page count.
+    pub page_indicator_formatter: Option<PagerPageIndicatorFormatter>,
+    /// Accessible name for the navigation group.
+    pub aria_label: Option<UiText>,
+    /// Keep accessible navigation names when showing only icons.
+    pub show_navigation_labels: bool,
+    pub page_size_label: Option<UiText>,
     pub page_size_trigger_width: f32,
-    pub first_label: Option<SharedString>,
-    pub previous_label: Option<SharedString>,
-    pub next_label: Option<SharedString>,
-    pub last_label: Option<SharedString>,
+    pub first_label: Option<UiText>,
+    pub previous_label: Option<UiText>,
+    pub next_label: Option<UiText>,
+    pub last_label: Option<UiText>,
     pub show_first_last: bool,
     pub numeric_slot_count: usize,
 }
@@ -52,13 +58,11 @@ pub struct PagerTemplateParameters {
 impl Default for PagerTemplateParameters {
     fn default() -> Self {
         Self {
-            page_indicator_formatter: Arc::new(|current_page, page_count| {
-                SharedString::from(format!("Page {current_page} of {page_count}"))
-            }),
+            page_indicator_formatter: None,
+            aria_label: None,
+            show_navigation_labels: true,
             page_size_label: None,
-            page_size_trigger_width: crate::theme::stylesheet::CommonStylesheet::sdk_default()
-                .shared_geometry()
-                .page_size_trigger_width,
+            page_size_trigger_width: crate::theme::stylesheet::SharedGeometry::sdk().page_size_trigger_width,
             first_label: None,
             previous_label: None,
             next_label: None,
@@ -70,20 +74,41 @@ impl Default for PagerTemplateParameters {
 }
 
 impl PagerTemplateParameters {
-    pub fn page_indicator_formatter<F>(mut self, formatter: F) -> Self
-    where
-        F: Fn(usize, usize) -> SharedString + Send + Sync + 'static,
-    {
-        self.page_indicator_formatter = Arc::new(formatter);
+    /// Format the one-based page and total in the active locale. Omit to hide the indicator.
+    pub fn page_indicator<U: Into<UiText>>(
+        mut self,
+        formatter: impl Fn(usize, usize) -> U + Send + Sync + 'static,
+    ) -> Self {
+        self.page_indicator_formatter = Some(Arc::new(move |page, total| formatter(page, total).into()));
         self
     }
 
-    pub fn page_size_label(mut self, label: impl Into<SharedString>) -> Self {
+    /// A literal formatter retained for existing callers.
+    pub fn page_indicator_formatter<F>(self, formatter: F) -> Self
+    where
+        F: Fn(usize, usize) -> SharedString + Send + Sync + 'static,
+    {
+        self.page_indicator(formatter)
+    }
+
+    /// Name the navigation group for assistive technology.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.aria_label = Some(label.into());
+        self
+    }
+
+    /// Hide visible navigation text while retaining the names on icon buttons.
+    pub fn show_navigation_labels(mut self, show: bool) -> Self {
+        self.show_navigation_labels = show;
+        self
+    }
+
+    pub fn page_size_label(mut self, label: impl Into<UiText>) -> Self {
         self.page_size_label = Some(label.into());
         self
     }
 
-    pub fn page_size_label_opt(mut self, label: Option<impl Into<SharedString>>) -> Self {
+    pub fn page_size_label_opt(mut self, label: Option<impl Into<UiText>>) -> Self {
         self.page_size_label = label.map(Into::into);
         self
     }
@@ -93,22 +118,22 @@ impl PagerTemplateParameters {
         self
     }
 
-    pub fn first_label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn first_label(mut self, label: impl Into<UiText>) -> Self {
         self.first_label = Some(label.into());
         self
     }
 
-    pub fn previous_label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn previous_label(mut self, label: impl Into<UiText>) -> Self {
         self.previous_label = Some(label.into());
         self
     }
 
-    pub fn next_label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn next_label(mut self, label: impl Into<UiText>) -> Self {
         self.next_label = Some(label.into());
         self
     }
 
-    pub fn last_label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn last_label(mut self, label: impl Into<UiText>) -> Self {
         self.last_label = Some(label.into());
         self
     }
@@ -131,9 +156,10 @@ pub struct PagerModel {
     pub(crate) page_count: usize,
     pub(crate) page_size: usize,
     pub(crate) page_size_options: Vec<usize>,
+    pub(crate) dismiss: crate::infra::popup_dismiss::PopupDismiss,
     pub(crate) enabled: bool,
     pub(crate) style: PagerStyle,
-    pub(crate) info_text: Option<SharedString>,
+    pub(crate) info_text: Option<UiText>,
     pub(crate) info_slot: Option<PagerInfoSlot>,
     pub(crate) template_parameters: PagerTemplateParameters,
     pub(crate) numeric_slot_count_explicit: bool,
@@ -162,6 +188,12 @@ impl Default for PagerIcons {
     }
 }
 impl PagerIcons {
+    /// Mirror horizontal icon pairs. Page-size indicators remain vertical.
+    pub fn mirror(&mut self) {
+        std::mem::swap(&mut self.first, &mut self.last);
+        std::mem::swap(&mut self.previous, &mut self.next);
+    }
+
     /// Resolve default icon roles before applying explicit consumer icon overrides.
     pub fn from_stylesheet(sheet: &crate::theme::stylesheet::CommonStylesheet) -> Self {
         use crate::theme::stylesheet::IconRole;
@@ -184,6 +216,10 @@ pub struct PagerRenderModel<'a> {
     pub page_size: usize,
     pub page_size_options: &'a [usize],
     pub page_size_open: bool,
+    /// Highlighted option index while browsing sizes, independent of the committed size.
+    pub page_size_active: Option<usize>,
+    /// The navigation group has keyboard-visible focus.
+    pub focus_visible: bool,
     pub enabled: bool,
     pub style: PagerStyle,
     pub info_text: Option<&'a SharedString>,
@@ -205,12 +241,26 @@ impl PagerRenderModel<'_> {
         self.page_count.max(1)
     }
 
-    pub fn page_indicator(&self) -> SharedString {
-        (self.template_parameters.page_indicator_formatter)(self.display_current_page(), self.display_page_count())
+    /// Resolve the optional page message in the current locale.
+    pub fn page_indicator(&self, cx: &App) -> Option<SharedString> {
+        self.page_message(self.display_current_page(), cx)
     }
 
-    pub fn page_size_label(&self) -> Option<&SharedString> {
-        self.template_parameters.page_size_label.as_ref()
+    /// Name a zero-based page target, including a numeric gap jump.
+    pub fn target_name(&self, page: usize, cx: &App) -> SharedString {
+        let number = page.saturating_add(1).min(self.display_page_count());
+        self.page_message(number, cx).unwrap_or_else(|| IntegerFormatter::format(number, cx))
+    }
+
+    fn page_message(&self, number: usize, cx: &App) -> Option<SharedString> {
+        self.template_parameters
+            .page_indicator_formatter
+            .as_ref()
+            .map(|format| format(number, self.display_page_count()).resolve(cx))
+    }
+
+    pub fn page_size_label(&self, cx: &App) -> Option<SharedString> {
+        self.template_parameters.page_size_label.as_ref().map(|label| label.resolve(cx))
     }
 
     pub fn page_size_trigger_width(&self) -> f32 {
@@ -218,24 +268,24 @@ impl PagerRenderModel<'_> {
         if width.is_finite() && width > 0.0 {
             width
         } else {
-            crate::theme::stylesheet::CommonStylesheet::sdk_default().shared_geometry().page_size_trigger_width
+            crate::theme::stylesheet::SharedGeometry::sdk().page_size_trigger_width
         }
     }
 
-    pub fn first_label(&self) -> Option<&SharedString> {
-        self.template_parameters.first_label.as_ref()
+    pub fn first_label(&self, cx: &App) -> Option<SharedString> {
+        self.template_parameters.first_label.as_ref().map(|label| label.resolve(cx))
     }
 
-    pub fn previous_label(&self) -> Option<&SharedString> {
-        self.template_parameters.previous_label.as_ref()
+    pub fn previous_label(&self, cx: &App) -> Option<SharedString> {
+        self.template_parameters.previous_label.as_ref().map(|label| label.resolve(cx))
     }
 
-    pub fn next_label(&self) -> Option<&SharedString> {
-        self.template_parameters.next_label.as_ref()
+    pub fn next_label(&self, cx: &App) -> Option<SharedString> {
+        self.template_parameters.next_label.as_ref().map(|label| label.resolve(cx))
     }
 
-    pub fn last_label(&self) -> Option<&SharedString> {
-        self.template_parameters.last_label.as_ref()
+    pub fn last_label(&self, cx: &App) -> Option<SharedString> {
+        self.template_parameters.last_label.as_ref().map(|label| label.resolve(cx))
     }
 
     pub fn show_first_last(&self) -> bool {
@@ -312,19 +362,6 @@ impl PagerBuilder {
         })
     }
 
-    /// Handle `PagerEvent::EnabledChanged` through the existing event stream.
-    pub fn on_enabled_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::pager::PagerEvent::EnabledChanged { enabled } = event {
-                callback(owner, *enabled, cx);
-            }
-        })
-    }
-
     pub fn new(id: impl Into<SharedString>) -> Self {
         Self {
             callbacks: Default::default(),
@@ -335,6 +372,7 @@ impl PagerBuilder {
                 page_count: 0,
                 page_size: 10,
                 page_size_options: vec![10, 25],
+                dismiss: crate::infra::popup_dismiss::PopupDismiss::LIGHT,
                 enabled: true,
                 style: PagerStyle::MinimalEdge,
                 info_text: None,
@@ -365,6 +403,12 @@ impl PagerBuilder {
         self
     }
 
+    /// The size picker dismisses on outside click, Escape or focus loss by default.
+    pub fn dismiss(mut self, dismiss: crate::infra::popup_dismiss::PopupDismiss) -> Self {
+        self.model.dismiss = dismiss;
+        self
+    }
+
     pub fn page_size_options(mut self, page_size_options: impl IntoIterator<Item = usize>) -> Self {
         self.model.page_size_options = page_size_options.into_iter().map(|size| size.max(1)).collect();
         self
@@ -382,7 +426,7 @@ impl PagerBuilder {
         }
         if !self.model.page_size_trigger_width_explicit {
             self.model.template_parameters.page_size_trigger_width =
-                stylesheet.shared_geometry().page_size_trigger_width;
+                crate::theme::stylesheet::SharedGeometry::sdk().page_size_trigger_width;
         }
         if !self.model.icons_explicit {
             self.model.icons = PagerIcons::from_stylesheet(stylesheet);
@@ -401,12 +445,12 @@ impl PagerBuilder {
         self
     }
 
-    pub fn info_text(mut self, info_text: impl Into<SharedString>) -> Self {
+    pub fn info_text(mut self, info_text: impl Into<UiText>) -> Self {
         self.model.info_text = Some(info_text.into());
         self
     }
 
-    pub fn info_text_opt(mut self, info_text: Option<impl Into<SharedString>>) -> Self {
+    pub fn info_text_opt(mut self, info_text: Option<impl Into<UiText>>) -> Self {
         self.model.info_text = info_text.map(Into::into);
         self
     }
@@ -423,20 +467,41 @@ impl PagerBuilder {
         self
     }
 
-    pub fn page_indicator_formatter<F>(mut self, formatter: F) -> Self
-    where
-        F: Fn(usize, usize) -> SharedString + Send + Sync + 'static,
-    {
-        self.model.template_parameters.page_indicator_formatter = Arc::new(formatter);
+    /// Format the one-based page and total in the active locale. Omit to hide the indicator.
+    pub fn page_indicator<U: Into<UiText>>(
+        mut self,
+        formatter: impl Fn(usize, usize) -> U + Send + Sync + 'static,
+    ) -> Self {
+        self.model.template_parameters = self.model.template_parameters.page_indicator(formatter);
         self
     }
 
-    pub fn page_size_label(mut self, label: impl Into<SharedString>) -> Self {
+    /// A literal formatter retained for existing callers.
+    pub fn page_indicator_formatter<F>(self, formatter: F) -> Self
+    where
+        F: Fn(usize, usize) -> SharedString + Send + Sync + 'static,
+    {
+        self.page_indicator(formatter)
+    }
+
+    /// Name the navigation group for assistive technology.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.model.template_parameters.aria_label = Some(label.into());
+        self
+    }
+
+    /// Hide visible navigation text while retaining the names on icon buttons.
+    pub fn show_navigation_labels(mut self, show: bool) -> Self {
+        self.model.template_parameters.show_navigation_labels = show;
+        self
+    }
+
+    pub fn page_size_label(mut self, label: impl Into<UiText>) -> Self {
         self.model.template_parameters.page_size_label = Some(label.into());
         self
     }
 
-    pub fn page_size_label_opt(mut self, label: Option<impl Into<SharedString>>) -> Self {
+    pub fn page_size_label_opt(mut self, label: Option<impl Into<UiText>>) -> Self {
         self.model.template_parameters.page_size_label = label.map(Into::into);
         self
     }
@@ -447,22 +512,22 @@ impl PagerBuilder {
         self
     }
 
-    pub fn first_label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn first_label(mut self, label: impl Into<UiText>) -> Self {
         self.model.template_parameters.first_label = Some(label.into());
         self
     }
 
-    pub fn previous_label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn previous_label(mut self, label: impl Into<UiText>) -> Self {
         self.model.template_parameters.previous_label = Some(label.into());
         self
     }
 
-    pub fn next_label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn next_label(mut self, label: impl Into<UiText>) -> Self {
         self.model.template_parameters.next_label = Some(label.into());
         self
     }
 
-    pub fn last_label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn last_label(mut self, label: impl Into<UiText>) -> Self {
         self.model.template_parameters.last_label = Some(label.into());
         self
     }
@@ -526,6 +591,8 @@ mod tests {
             page_size: 25,
             page_size_options: &[],
             page_size_open: false,
+            page_size_active: None,
+            focus_visible: false,
             enabled: true,
             style: super::PagerStyle::Minimal,
             info_text: None,
@@ -534,7 +601,16 @@ mod tests {
             icons: &PagerIcons::default(),
         };
 
-        assert_eq!(model.page_indicator(), SharedString::from("3/12"));
+        gpui::TestAppContext::single().read(|cx| {
+            assert_eq!(model.page_indicator(cx).as_deref(), Some("3/12"));
+            assert_eq!(model.target_name(5, cx).as_ref(), "6/12");
+            let params = PagerTemplateParameters::default().page_indicator(|page, total| {
+                crate::prelude::UiText::localized(move |_| format!("الصفحة {page} من {total}").into())
+            });
+            let localized = PagerRenderModel { template_parameters: &params, ..model };
+            assert_eq!(localized.page_indicator(cx).as_deref(), Some("الصفحة 3 من 12"));
+            assert_eq!(localized.target_name(5, cx).as_ref(), "الصفحة 6 من 12");
+        });
     }
 
     #[test]
@@ -552,6 +628,8 @@ mod tests {
             page_size: 10,
             page_size_options: &[],
             page_size_open: false,
+            page_size_active: None,
+            focus_visible: false,
             enabled: true,
             style: super::PagerStyle::MinimalEdge,
             info_text: None,
@@ -560,10 +638,14 @@ mod tests {
             icons: &PagerIcons::default(),
         };
 
-        assert_eq!(model.first_label(), Some(&SharedString::from("First")));
-        assert_eq!(model.previous_label(), Some(&SharedString::from("Back")));
-        assert_eq!(model.next_label(), Some(&SharedString::from("Next")));
-        assert_eq!(model.last_label(), Some(&SharedString::from("Last")));
+        gpui::TestAppContext::single().read(|cx| {
+            assert_eq!(model.first_label(cx).as_deref(), Some("First"));
+            assert_eq!(model.previous_label(cx).as_deref(), Some("Back"));
+            assert_eq!(model.next_label(cx).as_deref(), Some("Next"));
+            assert_eq!(model.last_label(cx).as_deref(), Some("Last"));
+            assert!(model.page_indicator(cx).is_none());
+            assert_eq!(model.target_name(1, cx).as_ref(), "2");
+        });
     }
 
     #[test]
@@ -577,6 +659,8 @@ mod tests {
             page_size: 10,
             page_size_options: &[],
             page_size_open: false,
+            page_size_active: None,
+            focus_visible: false,
             enabled: true,
             style: super::PagerStyle::Numeric,
             info_text: None,
@@ -603,6 +687,20 @@ mod tests {
 #[cfg(test)]
 mod icon_precedence_tests {
     use super::*;
+    #[test]
+    fn rtl_mirrors_horizontal_icon_pairs_only() {
+        let icons = PagerIcons::default();
+        let mut rtl = icons.clone();
+        rtl.mirror();
+        assert_eq!(rtl.first, icons.last);
+        assert_eq!(rtl.previous, icons.next);
+        assert_eq!(rtl.next, icons.previous);
+        assert_eq!(rtl.last, icons.first);
+        assert_eq!(rtl.gap, icons.gap);
+        assert_eq!(rtl.page_size_open, icons.page_size_open);
+        assert_eq!(rtl.page_size_closed, icons.page_size_closed);
+    }
+
     #[test]
     fn explicit_icons_win_before_and_after_stylesheet_capture() {
         let sheet =

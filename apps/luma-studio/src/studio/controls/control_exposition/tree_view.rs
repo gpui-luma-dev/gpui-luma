@@ -1,29 +1,23 @@
 //! Tree view control exposition — virtualized file tree with an integrated scrollbar.
 
-use gpui_luma::controls::tree_view::TreeViewEventExt;
+use xgpui_luma::controls::tree_view::TreeViewEventExt;
 use std::sync::Arc;
 
 use gpui::{Context, Entity, IntoElement, Render, SharedString, Window, div, prelude::*, px};
-use gpui_luma::controls::button::ButtonEventExt;
-use gpui_luma::controls::button::Button;
-use gpui_luma::controls::ScrollbarVisibility;
-use gpui_luma::infra::presenter::HasPresenter;
-use gpui_luma::controls::tree_view::{TreeNode, TreeView, TreeViewEvent, TreeViewSelectionMode};
-use gpui_luma_look_shadcn::prelude::*;
-use gpui_luma_look_shadcn as shadcn;
-use gpui_luma_look_shadcn::ShadcnLook;
+use xgpui_luma::controls::button::ButtonEventExt;
+use xgpui_luma::controls::button::Button;
+use xgpui_luma::controls::ScrollbarVisibility;
+use xgpui_luma::infra::presenter::HasPresenter;
+use xgpui_luma::controls::tree_view::{TreeNode, TreeView, TreeViewEvent, TreeViewSelectionMode};
+use xgpui_luma_look_shadcn::prelude::*;
+use xgpui_luma_look_shadcn as shadcn;
+use xgpui_luma_look_shadcn::ShadcnLook;
 use lucide_svg_static::Icon as LucideIcon;
 
 use crate::studio::controls::catalog::{ControlDocEntry, catalog_entry};
-use super::collection_theme_inspectors::TreeViewThemeInspector;
 use super::event_stream::ControlEventStream;
-use super::exposition_inspector::{spawn_viewport_inspector, sync_viewport_inspector, ViewportInspectorPane};
-use super::inspector_split::InspectorSplitShell;
 use super::model::{ControlExpositionLayout};
 use super::template::render_control_exposition_card;
-use super::inspector::{
-    TreeViewInspectorAdapter, TREE_VIEW_INSPECTOR_SPEC, tree_view_motion_report, tree_view_motion_source,
-};
 
 const TREE_DEPTH: usize = 5;
 
@@ -37,8 +31,6 @@ pub struct TreeViewControlExposition {
     look: Arc<ShadcnLook>,
     entry: ControlDocEntry,
     left_pane: Entity<TreeViewExpositionLeftPane>,
-    theme_inspector: Entity<TreeViewThemeInspector>,
-    inspector_split: Entity<InspectorSplitShell>,
 }
 
 struct TreeViewExpositionLeftPane {
@@ -182,7 +174,7 @@ impl TreeViewControlExposition {
                     .secondary()
                     .label(label)
                     .spawn(cx)
-                    .on_click(cx, move |pane: &mut TreeViewExpositionLeftPane, cx| {
+                    .on_activate(cx, move |pane: &mut TreeViewExpositionLeftPane, cx| {
                         pane.tree.update(cx, |tree, cx| tree.set_scrollbar_visibility(visibility, cx));
                         pane.scrollbar_visibility = visibility;
                         cx.notify();
@@ -203,43 +195,6 @@ impl TreeViewControlExposition {
                 scrollbar_visibility: ScrollbarVisibility::AutoHide,
             }
         });
-        let ViewportInspectorPane { theme_inspector, inspector_split } = spawn_viewport_inspector(
-            cx,
-            look.clone(),
-            "controls-doc-tree-view-pane",
-            {
-                let left_pane = left_pane.clone();
-                move || left_pane.clone().into_any_element()
-            },
-            &TREE_VIEW_INSPECTOR_SPEC,
-            TreeViewInspectorAdapter::shared(),
-        );
-        theme_inspector.update(cx, |inspector, cx| {
-            let (state_updates, workspaces, positioning, selection, scale, file_tree) = {
-                let pane = left_pane.read(cx);
-                (
-                    pane.state_updates.clone(),
-                    pane.workspaces.clone(),
-                    pane.positioning.clone(),
-                    pane.selection.clone(),
-                    pane.scale.clone(),
-                    pane.tree.clone(),
-                )
-            };
-            let workspace_trees = workspaces.read(cx).trees();
-            inspector.set_motion_report(
-                tree_view_motion_report([
-                    ("File tree", tree_view_motion_source(file_tree)),
-                    ("State-preserving updates", tree_view_motion_source(state_updates.read(cx).tree())),
-                    ("Workspace left", tree_view_motion_source(workspace_trees[0].clone())),
-                    ("Workspace right", tree_view_motion_source(workspace_trees[1].clone())),
-                    ("Positioning", tree_view_motion_source(positioning.read(cx).tree())),
-                    ("Selection and ranges", tree_view_motion_source(selection.read(cx).tree())),
-                    ("Large tree", tree_view_motion_source(scale.read(cx).tree())),
-                ]),
-                cx,
-            );
-        });
 
         tree.clone().on_event(cx, {
             let event_stream = event_stream.downgrade();
@@ -253,7 +208,7 @@ impl TreeViewControlExposition {
             }
         });
 
-        Self { look, entry, left_pane, theme_inspector, inspector_split }
+        Self { look, entry, left_pane }
     }
 
     pub fn entry(&self) -> ControlDocEntry {
@@ -264,18 +219,9 @@ impl TreeViewControlExposition {
         true
     }
 
-    pub fn request_layout_refresh(&mut self, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.request_layout_refresh(cx));
-    }
-
-    pub fn set_viewport_size(&mut self, size: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.set_viewport_size(size, cx));
-    }
-
     pub fn sync_look(&mut self, look: Arc<ShadcnLook>, cx: &mut Context<Self>) {
         self.look = look.clone();
         self.left_pane.update(cx, |pane, cx| pane.sync_look(look.clone(), cx));
-        sync_viewport_inspector(look, &self.theme_inspector, &self.inspector_split, cx);
         cx.notify();
     }
 }
@@ -288,27 +234,27 @@ impl Render for TreeViewControlExposition {
                 .size_full()
                 .min_h(px(0.0))
                 .min_w(px(0.0))
-                .child(self.inspector_split.clone())
+                .child(self.left_pane.clone())
         })
     }
 }
 
 fn format_tree_view_event(event: &TreeViewEvent<SharedString>) -> Option<String> {
     match event {
-        TreeViewEvent::NodeExpanded { node_id, .. } => {
-            Some(format!("TreeViewEvent::NodeExpanded {{ node_id: \"{node_id}\" }}"))
+        TreeViewEvent::ExpandedChanged { item_id: node_id, expanded: true, .. } => {
+            Some(format!("TreeViewEvent::ExpandedChanged {{ item_id: \"{node_id}\", expanded: true }}"))
         }
-        TreeViewEvent::NodeCollapsed { node_id, .. } => {
-            Some(format!("TreeViewEvent::NodeCollapsed {{ node_id: \"{node_id}\" }}"))
+        TreeViewEvent::ExpandedChanged { item_id: node_id, expanded: false, .. } => {
+            Some(format!("TreeViewEvent::ExpandedChanged {{ item_id: \"{node_id}\", expanded: false }}"))
         }
         TreeViewEvent::SelectionChanged { selected_ids } => {
             let mut ids: Vec<_> = selected_ids.iter().map(|id| id.as_ref()).collect();
             ids.sort_unstable();
             Some(format!("TreeViewEvent::SelectionChanged {{ selected_ids: {ids:?} }}"))
         }
-        TreeViewEvent::ActiveNodeChanged { node_id } => Some(match node_id {
-            Some(id) => format!("TreeViewEvent::ActiveNodeChanged {{ node_id: \"{id}\" }}"),
-            None => "TreeViewEvent::ActiveNodeChanged { node_id: None }".to_string(),
+        TreeViewEvent::ActiveItemChanged { item_id: node_id } => Some(match node_id {
+            Some(id) => format!("TreeViewEvent::ActiveItemChanged {{ item_id: \"{id}\" }}"),
+            None => "TreeViewEvent::ActiveItemChanged { item_id: None }".to_string(),
         }),
         TreeViewEvent::FocusChanged { focused } => {
             Some(format!("TreeViewEvent::FocusChanged {{ focused: {focused} }}"))
@@ -316,10 +262,10 @@ fn format_tree_view_event(event: &TreeViewEvent<SharedString>) -> Option<String>
         TreeViewEvent::ScrollChanged { top_index } => {
             Some(format!("TreeViewEvent::ScrollChanged {{ top_index: {top_index} }}"))
         }
-        TreeViewEvent::RowHoverChanged { node_id, index, hovered } => Some(format!(
-            "TreeViewEvent::RowHoverChanged {{ node_id: {node_id:?}, index: {index}, hovered: {hovered} }}"
+        TreeViewEvent::ItemHoverChanged { item_id: node_id, index, hovered } => Some(format!(
+            "TreeViewEvent::ItemHoverChanged {{ item_id: {node_id:?}, index: {index}, hovered: {hovered} }}"
         )),
-        _ => None,
+        other => Some(format!("{other:?}")),
     }
 }
 

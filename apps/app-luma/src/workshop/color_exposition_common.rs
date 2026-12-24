@@ -1,0 +1,218 @@
+//! Shared layout and readout helpers for color control expositions.
+
+use crate::theme::{ColorVizLookExt, Look, TextSize, TypographyExt};
+use gpui::{FontWeight, Hsla, div, prelude::*, px};
+use xgpui_luma::infra::label::UiText;
+
+pub(super) fn composition_inset_radius(look: &Look) -> f32 {
+    look.radii().large
+}
+
+pub(super) fn detail_row(look: &Look, label: impl Into<UiText>, value: impl Into<UiText>) -> gpui::AnyElement {
+    detail_row_sized(look, label, value, TextSize::Xs)
+}
+
+pub(super) fn detail_row_sized(
+    look: &Look,
+    label: impl Into<UiText>,
+    value: impl Into<UiText>,
+    text_size: TextSize,
+) -> gpui::AnyElement {
+    let chrome = look.chrome();
+    let text_style = look.typography_scale(text_size);
+
+    div()
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(px(12.0))
+        .child(
+            div()
+                .flex_shrink_0()
+                .typography_style(text_style)
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(chrome.muted_text)
+                .whitespace_nowrap()
+                .child(Resolved(label.into())),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .typography_style(text_style)
+                .text_color(chrome.body_text)
+                .whitespace_nowrap()
+                .child(Resolved(value.into())),
+        )
+        .into_any_element()
+}
+
+/// Text resolved when it renders, so it follows the locale.
+#[derive(IntoElement)]
+struct Resolved(UiText);
+
+impl gpui::RenderOnce for Resolved {
+    fn render(self, _: &mut gpui::Window, cx: &mut gpui::App) -> impl IntoElement {
+        self.0.resolve(cx)
+    }
+}
+
+pub(super) fn channel_label(name: &'static str) -> xgpui_luma::infra::label::UiText {
+    use super::choice_labels::messages::*;
+    match name {
+        "hue" => msg_color_hue(),
+        "saturation" => msg_color_saturation(),
+        "lightness" => msg_color_lightness(),
+        "value" => msg_color_value(),
+        "red" => msg_color_red(),
+        "green" => msg_color_green(),
+        "blue" => msg_color_blue(),
+        "chroma" => msg_color_chroma(),
+        "alpha" => msg_color_alpha(),
+        "gradient" => msg_color_gradient(),
+        "stops" => msg_color_stops(),
+        "a" => return "a*".into(),
+        "b" => return "b*".into(),
+        other => return other.into(),
+    }
+    .into()
+}
+
+pub(super) fn channel_value(name: &str, max: f32, value: f32) -> xgpui_luma_l10n::Message<'static> {
+    use super::choice_labels::messages::*;
+    match name {
+        "hue" => msg_color_degrees(value.round()),
+        "saturation" | "lightness" | "value" | "alpha" | "gradient" | "stops" if max == 1. => {
+            msg_slider_percent((value * 100.).round())
+        }
+        _ => msg_color_number((f64::from(value) * 100.).round() / 100.),
+    }
+}
+
+pub(super) fn control_label(look: &Look, label: impl gpui::IntoElement) -> gpui::AnyElement {
+    control_label_sized(look, label, TextSize::Xs)
+}
+
+pub(super) fn control_label_sized(look: &Look, label: impl gpui::IntoElement, text_size: TextSize) -> gpui::AnyElement {
+    div()
+        .flex_shrink_0()
+        .typography_style(look.typography_scale(text_size))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(look.chrome().muted_text)
+        .whitespace_nowrap()
+        .child(label)
+        .into_any_element()
+}
+
+pub(super) fn format_compact_hsla(color: Hsla) -> String {
+    format!(
+        "hsla({} {}% {}% / {})",
+        rounded_channel(color.h * 360.0),
+        rounded_channel(color.s * 100.0),
+        rounded_channel(color.l * 100.0),
+        compact_alpha(color.a)
+    )
+}
+
+pub(super) fn format_hex_color(color: Hsla) -> String {
+    let (r, g, b) = hsla_to_rgb8(color);
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
+fn rounded_channel(value: f32) -> i32 {
+    value.round() as i32
+}
+
+fn compact_alpha(alpha: f32) -> String {
+    let rounded = (alpha * 100.0).round() / 100.0;
+    if (rounded - rounded.round()).abs() < f32::EPSILON {
+        format!("{}", rounded.round() as i32)
+    } else {
+        format!("{rounded:.2}")
+    }
+}
+
+fn hsla_to_rgb8(color: Hsla) -> (u8, u8, u8) {
+    let h = color.h.fract() * 6.0;
+    let s = color.s.clamp(0.0, 1.0);
+    let l = color.l.clamp(0.0, 1.0);
+
+    if s <= f32::EPSILON {
+        let gray = (l * 255.0).round() as u8;
+        return (gray, gray, gray);
+    }
+
+    let q = if l < 0.5 { l * (1.0 + s) } else { l + s - l * s };
+    let p = 2.0 * l - q;
+    let r = hue_to_channel(p, q, h + 2.0);
+    let g = hue_to_channel(p, q, h);
+    let b = hue_to_channel(p, q, h - 2.0);
+    ((r * 255.0).round() as u8, (g * 255.0).round() as u8, (b * 255.0).round() as u8)
+}
+
+fn hue_to_channel(p: f32, q: f32, t: f32) -> f32 {
+    let mut t = t;
+    if t < 0.0 {
+        t += 6.0;
+    }
+    if t >= 6.0 {
+        t -= 6.0;
+    }
+    if t < 1.0 {
+        p + (q - p) * t
+    } else if t < 3.0 {
+        q
+    } else if t < 4.0 {
+        p + (q - p) * (4.0 - t)
+    } else {
+        p
+    }
+}
+
+/// The readout swatch's width on a design surface page.
+const READOUT_SWATCH_WIDTH: f32 = 48.;
+
+/// A design surface page's color readout (#545): a swatch of `color` and its HSL.
+pub(super) fn color_readout(color: Hsla) -> gpui::AnyElement {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .child(
+            div().w(px(READOUT_SWATCH_WIDTH)).child(
+                xgpui_luma_color::ColorSwatch::new(xgpui_luma::color::gpui_bridge::from_hsla(color))
+                    .checkerboard(true)
+                    .height(px(24.)),
+            ),
+        )
+        .child(div().font_family(super::pane_type::MONO).child(hsl_text(color)))
+        .into_any_element()
+}
+
+/// `color` as `hsl(210°, 100%, 50%)`, with its alpha when translucent (`hsl(210°, 100%, 50% / 40%)`).
+pub(super) fn hsl_text(color: Hsla) -> String {
+    let alpha = if color.a < 1. {
+        format!(" / {:.0}%", color.a * 100.)
+    } else {
+        String::new()
+    };
+    format!("hsl({:.0}°, {:.0}%, {:.0}%{alpha})", color.h * 360., color.s * 100., color.l * 100.)
+}
+
+/// Redraw a color slider, its thumb previews following its new colors.
+pub(super) fn refresh_color_slider(slider: &xgpui_luma::controls::slider::Slider, cx: &mut gpui::App) {
+    slider.update(cx, |slider, cx| {
+        slider.sync_domain_thumb_previews();
+        cx.notify();
+    });
+}
+
+/// The id a single-choice toggle group's change picks.
+pub(super) fn picked_id(event: &xgpui_luma::controls::control_group::ControlGroupEvent) -> Option<&str> {
+    match event {
+        xgpui_luma::controls::control_group::ControlGroupEvent::SelectionChanged { selected_ids, .. } => {
+            selected_ids.first().map(|id| id.as_ref())
+        }
+        _ => None,
+    }
+}

@@ -1,6 +1,9 @@
 //! Persistent ListBox drag/drop configuration and host-owned transactions.
 use std::{hash::Hash, rc::Rc};
-use gpui::{App, Context, Div, EntityId, SharedString, Stateful, WeakEntity, Window, div, prelude::*};
+use gpui::{App, Context, Div, EntityId, SharedString, Stateful, WeakEntity, Window, div, prelude::*, px};
+use std::sync::Arc;
+use crate::style::PartRead;
+use crate::style::lss::Resolved;
 use crate::infra::drag_drop::{DragDropEvent, DropProposal, KeyedDrag, bind_drag_source};
 use super::{ListBoxAxis, ListBoxEvent, ListBoxScrollHandle};
 
@@ -122,34 +125,41 @@ fn deliver_batch<K: Clone + 'static>(events: Vec<DragDropEvent<WeakEntity<ListBo
                 }
             }
             let mapped = match event {
-                DragDropEvent::DragStarted { source, keys } => {
-                    DragDropEvent::DragStarted { source: source.entity_id(), keys }
+                DragDropEvent::DragStarted { source, item_keys: keys } => {
+                    DragDropEvent::DragStarted { source: source.entity_id(), item_keys: keys }
                 }
-                DragDropEvent::ItemsRemoved { source, target, keys } => {
-                    DragDropEvent::ItemsRemoved { source: source.entity_id(), target: target.entity_id(), keys }
-                }
-                DragDropEvent::ItemsAdded { source, target, keys, before } => {
-                    DragDropEvent::ItemsAdded { source: source.entity_id(), target: target.entity_id(), keys, before }
-                }
-                DragDropEvent::ItemsReordered { target, keys, before } => {
-                    DragDropEvent::ItemsReordered { target: target.entity_id(), keys, before }
-                }
-                DragDropEvent::Dropped { source, target, keys, before, changed } => DragDropEvent::Dropped {
+                DragDropEvent::ItemsRemoved { source, target, item_keys: keys } => DragDropEvent::ItemsRemoved {
                     source: source.entity_id(),
                     target: target.entity_id(),
-                    keys,
+                    item_keys: keys,
+                },
+                DragDropEvent::ItemsAdded { source, target, item_keys: keys, before } => DragDropEvent::ItemsAdded {
+                    source: source.entity_id(),
+                    target: target.entity_id(),
+                    item_keys: keys,
+                    before,
+                },
+                DragDropEvent::ItemsReordered { target, item_keys: keys, before } => {
+                    DragDropEvent::ItemsReordered { target: target.entity_id(), item_keys: keys, before }
+                }
+                DragDropEvent::Dropped { source, target, item_keys: keys, before, changed } => DragDropEvent::Dropped {
+                    source: source.entity_id(),
+                    target: target.entity_id(),
+                    item_keys: keys,
                     before,
                     changed,
                 },
-                DragDropEvent::DropRejected { source, target, keys, before, error } => DragDropEvent::DropRejected {
-                    source: source.entity_id(),
-                    target: target.entity_id(),
-                    keys,
-                    before,
-                    error,
-                },
-                DragDropEvent::DragEnded { source, keys, reason } => {
-                    DragDropEvent::DragEnded { source: source.entity_id(), keys, reason }
+                DragDropEvent::DropRejected { source, target, item_keys: keys, before, error } => {
+                    DragDropEvent::DropRejected {
+                        source: source.entity_id(),
+                        target: target.entity_id(),
+                        item_keys: keys,
+                        before,
+                        error,
+                    }
+                }
+                DragDropEvent::DragEnded { source, item_keys: keys, reason } => {
+                    DragDropEvent::DragEnded { source: source.entity_id(), item_keys: keys, reason }
                 }
             };
             let _ = recipient.update(cx, |_, cx| cx.emit(ListBoxEvent::DragDrop(mapped)));
@@ -163,13 +173,22 @@ fn deliver_batch<K: Clone + 'static>(events: Vec<DragDropEvent<WeakEntity<ListBo
 pub struct ListBoxDragDropBinding<M: 'static, K: 'static> {
     pub(super) source: WeakEntity<ListBoxEventSource<K>>,
     pub(super) config: ListBoxDragDrop<M, K>,
+    pub(super) preview_style: Option<Arc<Resolved>>,
 }
 impl<M: 'static, K: 'static> Clone for ListBoxDragDropBinding<M, K> {
     fn clone(&self) -> Self {
-        Self { source: self.source.clone(), config: self.config.clone() }
+        Self { source: self.source.clone(), config: self.config.clone(), preview_style: self.preview_style.clone() }
     }
 }
 impl<M: 'static, K: Clone + Eq + Hash + 'static> ListBoxDragDropBinding<M, K> {
+    /// Paint the floating drag label with a look's tooltip chrome (the tooltip's resolved style: background,
+    /// foreground, padding, radius, typography, shadow). Without a style the
+    /// preview is a bare label that inherits nothing and may be unreadable.
+    pub fn preview_style(mut self, style: Arc<Resolved>) -> Self {
+        self.preview_style = Some(style);
+        self
+    }
+
     pub fn bind_row(
         &self,
         surface: Stateful<Div>,
@@ -180,14 +199,42 @@ impl<M: 'static, K: Clone + Eq + Hash + 'static> ListBoxDragDropBinding<M, K> {
         let Some(drag) = keys.and_then(|keys| KeyedDrag::new(self.config.scope, self.source.clone(), keys)) else {
             return surface;
         };
+        let style = self.preview_style.clone();
         bind_drag_source(
             surface.cursor_grab(),
             drag,
-            move |_, _, _, cx| cx.new(|_| Preview(label.clone())),
+            move |_, _, _, cx| cx.new(|_| Preview { label: label.clone(), style: style.clone() }),
             cx,
             |_, event, cx| deliver_batch(vec![event], cx),
         )
     }
+    pub(super) fn move_items(
+        &self,
+        owner: &mut M,
+        keys: Vec<K>,
+        before: Option<K>,
+        window: &mut Window,
+        cx: &mut Context<M>,
+    ) {
+        let scope = self.config.scope;
+        let Some(drag) = ListDrag::new(scope, self.source.clone(), keys) else {
+            return;
+        };
+        let Some(event) = drag.start() else { return };
+        deliver_batch(vec![event], cx);
+        if let Some(inner) = drag.propose(scope, self.source.clone(), before) {
+            let proposal = ListBoxDropProposal { inner };
+            if let Err(error) = proposal.validate() {
+                proposal.rejected(error, cx);
+                return;
+            }
+            (self.config.on_drop)(owner, proposal.clone(), window, cx);
+            if proposal.is_active() {
+                proposal.rejected("owner did not accept the drop", cx);
+            }
+        }
+    }
+
     pub fn bind_target(&self, surface: Stateful<Div>, before: Option<K>, cx: &Context<M>) -> Stateful<Div> {
         let scope = self.config.scope;
         let target = self.source.clone();
@@ -231,9 +278,27 @@ impl<M: 'static, K: Clone + Eq + Hash + 'static> ListBoxDragDropBinding<M, K> {
     }
 }
 
-struct Preview(SharedString);
+struct Preview {
+    label: SharedString,
+    style: Option<Arc<Resolved>>,
+}
 impl gpui::Render for Preview {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().child(self.0.clone())
+        let preview = div().child(self.label.clone());
+        let Some(style) = &self.style else {
+            return preview;
+        };
+        let root = style.root();
+        let typography = root.typography(14.0, 20.0);
+        preview
+            .max_w(px(root.number("max_width")))
+            .px(px(root.number("padding_x")))
+            .py(px(root.number("padding_y")))
+            .rounded(px(root.number("radius")))
+            .shadow(root.box_shadow())
+            .bg(root.color("background"))
+            .text_color(root.color("foreground"))
+            .text_size(px(typography.size))
+            .line_height(px(typography.line_height))
     }
 }

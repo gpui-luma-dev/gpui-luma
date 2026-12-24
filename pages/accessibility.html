@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Name SDK controls, preserve accessible actions in custom templates and test keyboard behavior in both reading directions.">
+<title>Accessibility · Luma SDK</title>
+<script src="theme-init.js"></script>
+<link rel="stylesheet" href="site.css">
+<!-- Prism 1.30.0: local core and Rust/TOML grammars; MIT license in vendor/prism/LICENSE. -->
+<script src="vendor/prism/prism-core.min.js" data-manual defer></script>
+<script src="vendor/prism/prism-rust.min.js" defer></script>
+<script src="vendor/prism/prism-toml.min.js" defer></script>
+<script src="navigation.js" defer></script>
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header data-site-header></header>
+<div data-site-mobile-nav></div>
+<div class="layout">
+<aside class="sidebar" data-site-sidebar aria-label="Documentation navigation"></aside>
+<main id="main">
+<div class="breadcrumb"><span>Luma</span><span aria-hidden="true">/</span><span>Accessibility</span></div>
+<h1>Accessibility</h1>
+<p class="intro">A screen reader needs a stable name, the current state or value, and a way to operate the control. The SDK exposes these through GPUI and AccessKit. Your app supplies the words.</p>
+
+<section id="names"><h2>Names and descriptions</h2>
+<p>An SDK checkbox with a visible title uses it as the accessible name. A supporting line becomes its description. To show only the box, omit <code>.label()</code> and supply <code>.aria_label()</code>. The control ID stays internal.</p>
+<div class="codebox"><div class="codebar"><span>Two checkbox variants</span><button class="copy" aria-label="Copy Two checkbox variants">Copy</button></div><pre><code class="language-rust">use gpui::Context;
+use xgpui_luma::{controls::checkbox, prelude::Label};
+
+fn compact&lt;T: 'static&gt;(cx: &amp;mut Context&lt;T&gt;) -&gt; checkbox::Checkbox {
+    checkbox::new("notify-compact")
+        .aria_label("Enable notifications")
+        .spawn(cx)
+}
+
+fn expanded&lt;T: 'static&gt;(cx: &amp;mut Context&lt;T&gt;) -&gt; checkbox::Checkbox {
+    checkbox::new("notify-expanded")
+        .label(Label::new("Enable notifications")
+            .description("Receive updates from your projects."))
+        .spawn(cx)
+}</code></pre></div>
+<p>Use <a href="localization.html#switch">localized messages</a> in place of these literals to update both channels at runtime. An explicit <code>.aria_label()</code> takes precedence over a visible title. Keep the visible wording in the accessible name so voice commands remain predictable.</p>
+<p>Give an <a href="icon-button.html">icon button</a> an action name such as “Open file”. A <a href="tooltip.html">tooltip</a> supplies help. On buttons and button-backed choices, distinct tooltip help follows the label description. Identical help is included once.</p>
+</section>
+
+<section id="options"><h2>Names, hints and values</h2>
+<p>The name answers “What am I changing?” The placeholder prompts a choice. The selected value answers “What did I choose?” All three can use different messages.</p>
+<div class="codebox"><div class="codebar"><span>Selector with a described option</span><button class="copy" aria-label="Copy Selector with a described option">Copy</button></div><pre><code class="language-rust">use xgpui_luma::controls::selector::{Selector, SelectorItem};
+
+fn quality&lt;T: 'static&gt;(cx: &amp;mut Context&lt;T&gt;) -&gt; gpui::Entity&lt;Selector&gt; {
+    Selector::new("quality")
+        .aria_label("Image quality")
+        .placeholder("Choose a quality")
+        .items([
+            SelectorItem::new("standard").label("Standard"),
+            SelectorItem::new("high").label(Label::new("High")
+                .description("Use more data for sharper images.")),
+        ])
+        .spawn(cx)
+}</code></pre></div>
+<p>Open the selector and highlight High. The option exposes its title, description, position and selection state. The trigger keeps its previous value until you commit. After selection it shows High, and the control is still called Image quality. Save <code>high</code> in application state so the selection survives translation.</p>
+<p>Name each <a href="split-button.html">Split Button</a> face by its action. For <a href="pager.html">Pager</a>, supply the navigation labels even when the buttons display only icons. Name the page-size picker separately.</p>
+</section>
+
+<section id="keyboard"><h2>Keyboard checks</h2>
+<p>Use the SDK key bindings in your host. Run these checks with focus on the control in Test mode. When you change a decoration’s physical side in LSS, the language still determines the forward key.</p>
+<div class="event-table"><table>
+<thead><tr><th scope="col">Control</th><th scope="col">Action</th><th scope="col">Expected result</th></tr></thead>
+<tbody>
+<tr><th scope="row"><a href="checkbox.html">Checkbox</a></th><td>Focus and press Space.</td><td>The checked state changes once. The name stays the same.</td></tr>
+<tr><th scope="row"><a href="popup-menu.html">Popup Menu</a></th><td>Focus a submenu parent. Press Right in LTR or Left in RTL.</td><td>The submenu opens. The opposite key returns to its parent. The keys still follow the language if the popup flips to fit.</td></tr>
+<tr><th scope="row"><a href="context-menu.html">Context Menu</a></th><td>Press Shift+F10 or the Menu key on the target.</td><td>The popup opens by the target’s start edge and highlights the first enabled row.</td></tr>
+<tr><th scope="row"><a href="tree-view.html">Tree View</a></th><td>Press the forward arrow on a branch, then use the opposite arrow.</td><td>Right opens in LTR and Left opens in RTL. The reverse key collapses or moves to the parent.</td></tr>
+<tr><th scope="row"><a href="tabs.html">Tabs</a> and <a href="listbox.html">ListBox</a></th><td>With reordering enabled, press Alt+Shift and an arrow along the list.</td><td>The item moves one position in the requested physical direction if the drop policy permits it.</td></tr>
+<tr><th scope="row"><a href="table.html">Table</a></th><td>Tab to a resizable column divider. Press Left or Right.</td><td>The divider moves in the physical direction of the key. The preceding column reports its logical width.</td></tr>
+<tr><th scope="row"><a href="textarea.html">Text Area</a></th><td>With resizing enabled, Tab to the resize grip and press Up or Down.</td><td>Up removes one row and Down adds one. The grip exposes the current row count and its limits.</td></tr>
+</tbody></table></div>
+<p>For a <a href="slider.html">Slider</a>, verify that the value and limits belong to the focused thumb. Check both RTL and reversal. A <a href="color-ring.html">Color Ring</a> keeps its angular geometry in either direction.</p>
+</section>
+
+<section id="editing"><h2>Text editing</h2>
+<p>Give a <a href="textfield.html">Text Field</a> or Text Area a name that still makes sense after the placeholder disappears. A language change updates the hint and name while preserving user input.</p>
+<p>Both SDK and Parley editors expose selection ranges, word starts and text direction. When the layout is measured, character bounds follow wrapping and scrolling. Try selecting across <bdi>Order 42 — مرحبا — café</bdi> and replacing the selection. Use a bidi-capable text backend such as Parley for full mixed-script editing.</p>
+</section>
+
+<section id="templates"><h2>Custom templates</h2>
+<ul>
+<li>Keep the existing focusable root and forward the control’s supplied handlers. Drawing a new visual face alone does not connect its actions.</li>
+<li>Use the resolved title and description for item semantics. For fully custom content, supply the accessible name explicitly. A custom popup that replaces the whole list must expose its own options and active item.</li>
+<li>Bind actions to stable item IDs. Verify a partially clipped row still activates the intended item after filtering or reordering. Disabled items must stay inactive.</li>
+<li>Use the provided editor element inside the text viewport so hit testing, text selection and the input method share the painted bounds.</li>
+</ul>
+</section>
+
+<section id="test"><h2>Screen reader checklist</h2>
+<p>Run <code>just app-luma</code> and open <a href="xgpui-lab.html#language">Control Workshop</a>. On macOS, Command+F5 toggles VoiceOver. Check the native app with a screen reader as well as using the keyboard.</p>
+<ol>
+<li>In Checkbox, try all three content modes. Listen for the localized name, checked state and any supporting text. A box without visible text should still have a name.</li>
+<li>In Selector, move the highlight, cancel, then choose a different item. Verify the announced option and committed value separately.</li>
+<li>In Pager, move through page sizes before committing. Verify the highlighted size is announced while the previous size remains selected.</li>
+<li>In Text Area, navigate by word on a wrapped line. Repeat in both editors and switch languages without clearing the text.</li>
+</ol>
+<p>Exact phrasing and the order of announcements vary by platform and screen reader settings. Check the available information and the result of each action.</p>
+</section>
+<footer data-site-footer></footer></main>
+<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#names">Names and descriptions</a><a href="#options">Names, hints and values</a><a href="#keyboard">Keyboard checks</a><a href="#editing">Text editing</a><a href="#templates">Custom templates</a><a href="#test">Screen reader checklist</a></nav>
+</div>
+</body>
+</html>

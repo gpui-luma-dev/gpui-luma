@@ -43,6 +43,18 @@ where
         self.group.update(cx, |group, cx| group.set_motion_enabled(enabled, cx));
         cx.notify();
     }
+    /// Draw each row in the state `map` gives it, from its id and the state input gives it (`selected` is the checked
+    /// row), or as input gives it (`None`). Only the look changes; selection, input and events follow the real state
+    /// (#397).
+    pub fn set_item_state_override(
+        &mut self,
+        map: Option<crate::infra::state::ItemStateOverride<SharedString>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.group.update(cx, |group, cx| group.set_item_state_override(map, cx));
+        cx.notify();
+    }
+
     pub fn inner_group(&self) -> Entity<ControlGroupControl<T>> {
         self.group.clone()
     }
@@ -102,17 +114,33 @@ where
         cx: &mut Context<Self>,
     ) {
         match event {
-            ControlGroupEvent::Change { selected_ids, .. } => {
-                cx.emit(RadioGroupEvent::Change { value: selected_ids.first().cloned() });
+            ControlGroupEvent::SelectionChanged { selected_ids, .. } => {
+                cx.emit(RadioGroupEvent::SelectionChanged {
+                    item_id: selected_ids.first().cloned(),
+                    selected_ids: selected_ids.clone(),
+                });
             }
-            ControlGroupEvent::Activate { activated_id } => {
-                cx.emit(RadioGroupEvent::Activate { value: activated_id.clone() });
+            ControlGroupEvent::Activate { item_id: activated_id } => {
+                cx.emit(RadioGroupEvent::Activate { item_id: activated_id.clone() });
             }
             ControlGroupEvent::FocusChanged { focused } => {
                 cx.emit(RadioGroupEvent::FocusChanged { focused: *focused });
             }
-            ControlGroupEvent::ItemFocused { item_id } => {
-                cx.emit(RadioGroupEvent::ItemFocused { item_id: item_id.clone() });
+            ControlGroupEvent::ActiveItemChanged { item_id } => {
+                cx.emit(RadioGroupEvent::ActiveItemChanged { item_id: item_id.clone() });
+            }
+            ControlGroupEvent::ItemContextRequested { item_id, position } => {
+                cx.emit(RadioGroupEvent::ItemContextRequested { item_id: item_id.clone(), position: *position });
+            }
+            ControlGroupEvent::ItemHoverChanged { item_id, hovered } => {
+                cx.emit(RadioGroupEvent::ItemHoverChanged { item_id: item_id.clone(), hovered: *hovered });
+            }
+            ControlGroupEvent::ItemPressedChanged { item_id, pressed, key } => {
+                cx.emit(RadioGroupEvent::ItemPressedChanged {
+                    item_id: item_id.clone(),
+                    pressed: *pressed,
+                    key: key.clone(),
+                });
             }
             ControlGroupEvent::ItemBoundsChanged { .. } => {}
         }

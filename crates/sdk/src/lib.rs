@@ -1,7 +1,7 @@
-//! GPUI-Luma controls, layouts, themes, and shared look contracts.
+//! XGPUI-Luma controls, layouts, themes, and shared look contracts.
 //!
-//! Pick a look crate in your app: `gpui-luma-look-shadcn` or
-//! `gpui-luma-look-radix`.
+//! Pick a look crate in your app: `xgpui-luma-look-shadcn` or
+//! `xgpui-luma-look-radix`.
 
 #[macro_use]
 pub mod macros;
@@ -15,8 +15,10 @@ pub mod interaction;
 pub mod init;
 pub mod key_handling;
 pub mod layouts;
+pub mod look;
 pub mod shell;
 pub mod theme;
+pub mod style;
 pub mod prelude;
 
 pub use motion::{
@@ -25,7 +27,7 @@ pub use motion::{
 };
 pub use init::init;
 pub use theme::provenance::*;
-pub use layouts::{DockPanel, GridLayout, GridTrack, LayerStack, WideMiddle, WideMiddleLayout, spawn_wide_middle};
+pub use layouts::{DockPanel, DockSide, GridLayout, GridTrack, LayerStack, WideMiddle, WideMiddleLayout, spawn_wide_middle};
 
 #[cfg(all(test, feature = "test-support"))]
 mod interaction_tests;

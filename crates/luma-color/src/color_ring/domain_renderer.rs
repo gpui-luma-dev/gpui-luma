@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use gpui::{Bounds, Hsla, Image, Pixels, Window, px, size};
 
-use gpui_luma::controls::slider::{DomainTrackRenderer, SliderOrientation};
+use xgpui_luma::controls::slider::{DomainTrackRenderer, SliderOrientation};
 
 use crate::domain_renderer::LockedDomain;
 use super::track_context::ColorRingTrackContext;
@@ -23,6 +23,16 @@ impl ColorRingDomainRenderer {
 
     pub fn set_context(&self, context: ColorRingTrackContext) {
         self.inner.set_context(context);
+    }
+
+    /// Takes the dial, ring thickness and thumb size from `resolved` (what the template's `.lss` gave), keeping
+    /// the rest of the context.
+    pub fn set_geometry(&self, resolved: &ColorRingTrackContext) {
+        self.inner.with_context_mut(|context| {
+            context.dial_size = resolved.dial_size;
+            context.ring_thickness = resolved.ring_thickness;
+            context.thumb_size = resolved.thumb_size;
+        });
     }
 
     pub fn set_delegate(&self, delegate: Arc<dyn ColorRingTrackDelegate>) {

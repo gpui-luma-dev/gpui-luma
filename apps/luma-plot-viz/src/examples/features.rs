@@ -1,14 +1,13 @@
 //! Focused host examples for viewport actions, annotations, log scales and legends.
-use gpui_luma::controls::button;
-use gpui_luma::prelude::HasPresenter;
+use xgpui_luma::controls::button;
 use gpui::{App, Context, Entity, Render, Window, IntoElement, div, px, prelude::*};
-use gpui_luma::controls::button::ButtonEventExt;
-use gpui_luma::{
+use xgpui_luma::controls::button::ButtonEventExt;
+use xgpui_luma::{
     vstack, hstack,
     controls::button::{Button},
 };
 use crate::theme::AppTheme;
-use gpui_luma_plot::*;
+use xgpui_luma_plot::*;
 use crate::theme::{self, TypographyExt};
 pub(crate) struct Features {
     data: Dataset,
@@ -51,12 +50,10 @@ impl Features {
             .enumerate()
             {
                 let button = button::Button::new(id)
-                    .template(std::sync::Arc::new(button::DefaultButtonTemplate::new(std::sync::Arc::new(
-                        look.clone(),
-                    ))))
+                    .template(look.button_template())
                     .label(label)
                     .spawn(cx)
-                    .on_click(cx, move |this: &mut Self, cx| {
+                    .on_activate(cx, move |this: &mut Self, cx| {
                         let change = match index {
                             0 => this.viewport.zoom_at(1.5, 0.5, 0.5),
                             1 => this.viewport.zoom_at(1.0 / 1.5, 0.5, 0.5),
@@ -169,7 +166,7 @@ crate::examples::motion::entrance!(Features);
 
 #[cfg(test)]
 mod tests {
-    use gpui_luma::controls::button::ButtonEvent;
+    use xgpui_luma::controls::button::ButtonEvent;
     use super::*;
     #[gpui::test]
     fn sdk_zoom_and_reset_preserve_dataset_and_annotations_draw(cx: &mut gpui::TestAppContext) {
@@ -184,7 +181,7 @@ mod tests {
         let (host, cx) = cx.add_window_view(|_, cx| Host { feature: Features::spawn(&AppTheme::new(), cx).unwrap() });
         let feature = host.read_with(cx, |host, _| host.feature.clone());
         feature.update(cx, |f, cx| {
-            f.buttons[0].update(cx, |_, cx| cx.emit(ButtonEvent::Click));
+            f.buttons[0].update(cx, |_, cx| cx.emit(ButtonEvent::Activate));
         });
         feature.read_with(cx, |f, _| {
             assert!(f.viewport.x().end() - f.viewport.x().start() < 60.0);
@@ -194,7 +191,7 @@ mod tests {
             window.draw(cx).clear(cx);
         });
         feature.update(cx, |f, cx| {
-            f.buttons[4].update(cx, |_, cx| cx.emit(ButtonEvent::Click));
+            f.buttons[4].update(cx, |_, cx| cx.emit(ButtonEvent::Activate));
         });
         feature.read_with(cx, |f, _| assert_eq!(f.viewport.x(), 20.0..=80.0));
     }

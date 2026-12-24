@@ -1,28 +1,29 @@
 //! Look-owned toolbar composition, including its icon-button recipe.
 
 use gpui::{Context, SharedString};
-use gpui_luma::controls::button::ControlIcon;
-use gpui_luma::controls::button_family::ButtonFamilyRole;
-use gpui_luma::controls::toolbar::{ToolbarBuilder, ToolbarItem};
-use gpui_luma::theme::ControlSize;
+use xgpui_luma::controls::button::ControlIcon;
+use xgpui_luma::controls::button_family::ButtonFamilyRole;
+use xgpui_luma::controls::toolbar::{ToolbarBuilder, ToolbarItem};
+use crate::RadixSize;
 
 use crate::{Button, ButtonSize, Look, ToolbarStyle, toolbar_template_with};
 
 enum Item {
-    Command { id: SharedString, label: SharedString, icon: ControlIcon },
+    Command { id: SharedString, label: xgpui_luma::prelude::Label, icon: ControlIcon },
     Hosted(ToolbarItem),
 }
 
 /// Radix toolbar with compact, neutral icon buttons and a static outline.
 /// Command IDs, labels, icons, and hosted controls are supplied by the application.
 pub struct Toolbar {
-    callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::toolbar::ToolbarEvent>,
+    callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::toolbar::ToolbarEvent>,
 
     id: SharedString,
+    aria_label: Option<xgpui_luma::prelude::UiText>,
     look: Option<Look>,
     items: Vec<Item>,
     style: Option<ToolbarStyle>,
-    size: ControlSize,
+    size: RadixSize,
     command_size: ButtonSize,
     icon_size: f32,
 }
@@ -33,37 +34,56 @@ impl Toolbar {
     pub fn on_event<M: 'static>(
         mut self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &gpui_luma::controls::toolbar::ToolbarEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &xgpui_luma::controls::toolbar::ToolbarEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.callbacks = self.callbacks.on_event(cx, callback);
         self
     }
 
-    /// Handle `ToolbarEvent::Click` through the existing event stream.
-    pub fn on_click<M: 'static>(
+    /// Handle `ToolbarEvent::Activate` through the existing event stream.
+    pub fn on_activate<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::toolbar::ToolbarEvent::Click { id } = event {
+            if let xgpui_luma::controls::toolbar::ToolbarEvent::Activate { item_id: id } = event {
                 callback(owner, id, cx);
             }
         })
     }
 
-    /// Handle `ToolbarEvent::Change` through the existing event stream.
-    pub fn on_value_changed<M: 'static>(
+    /// Handle `ToolbarEvent::ItemValueChanged` through the existing event stream.
+    pub fn on_item_value_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &gpui::SharedString, &gpui_luma::controls::toolbar::ToolbarValue, &mut gpui::Context<M>)
+        callback: impl Fn(&mut M, &gpui::SharedString, &xgpui_luma::controls::toolbar::ToolbarValue, &mut gpui::Context<M>)
         + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::toolbar::ToolbarEvent::Change { id, value } = event {
+            if let xgpui_luma::controls::toolbar::ToolbarEvent::ItemValueChanged { item_id: id, value } = event {
                 callback(owner, id, value, cx);
             }
         })
+    }
+
+    /// Handle focus entering or leaving the toolbar.
+    pub fn on_focus_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let xgpui_luma::controls::toolbar::ToolbarEvent::FocusChanged { focused } = event {
+                callback(owner, *focused, cx);
+            }
+        })
+    }
+
+    /// Name the toolbar for assistive technology.
+    pub fn aria_label(mut self, name: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.aria_label = Some(name.into());
+        self
     }
 
     pub fn new(id: impl Into<SharedString>) -> Self {
@@ -71,10 +91,11 @@ impl Toolbar {
             callbacks: Default::default(),
 
             id: id.into(),
+            aria_label: None,
             look: None,
             items: Vec::new(),
             style: None,
-            size: ControlSize::Sm,
+            size: RadixSize::One,
             command_size: ButtonSize::One,
             icon_size: 16.0,
         }
@@ -92,7 +113,7 @@ impl Toolbar {
     }
 
     /// SDK shell size, including the reference height for separators.
-    pub fn size(mut self, size: ControlSize) -> Self {
+    pub fn size(mut self, size: RadixSize) -> Self {
         self.size = size;
         self
     }
@@ -115,7 +136,7 @@ impl Toolbar {
     pub fn command(
         mut self,
         id: impl Into<SharedString>,
-        label: impl Into<SharedString>,
+        label: impl Into<xgpui_luma::prelude::Label>,
         icon: impl Into<ControlIcon>,
     ) -> Self {
         self.items.push(Item::Command { id: id.into(), label: label.into(), icon: icon.into() });
@@ -132,7 +153,7 @@ impl Toolbar {
         self.item(ToolbarItem::separator(id))
     }
 
-    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> gpui_luma::controls::toolbar::Toolbar {
+    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> xgpui_luma::controls::toolbar::Toolbar {
         let callbacks = std::mem::take(&mut self.callbacks);
         let control = {
             let look = crate::look::resolve_look(self.look.as_ref(), cx.try_global::<Look>());
@@ -156,12 +177,15 @@ impl Toolbar {
                     }
                 })
                 .collect::<Vec<_>>();
-            ToolbarBuilder::new(self.id)
+            let mut builder = ToolbarBuilder::new(self.id);
+            if let Some(name) = self.aria_label {
+                builder = builder.aria_label(name);
+            }
+            builder
                 .template(match self.style {
-                    Some(style) => toolbar_template_with(&look, style),
-                    None => crate::toolbar_template(&look),
+                    Some(style) => toolbar_template_with(&look.with_size(self.size), style),
+                    None => crate::toolbar_template(&look.with_size(self.size)),
                 })
-                .size(self.size)
                 .items(items)
                 .spawn(cx)
         };

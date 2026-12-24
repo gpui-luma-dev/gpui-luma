@@ -1,7 +1,7 @@
 use crate::interaction::{ScrollInteraction, WheelScrollPolicy, ScrollBoundaryPolicy, WheelFocusScope};
 use std::sync::Arc;
 
-use gpui::{App, AppContext, Entity, IntoElement, ParentElement, SharedString, Styled};
+use gpui::{App, AppContext, Entity, IntoElement, SharedString};
 
 use super::control::SelectionPanelControl;
 use super::item_template::{
@@ -10,19 +10,25 @@ use super::item_template::{
 };
 use super::template::{SelectionPanelRenderModel, template_with_modifier};
 use crate::infra::icon::IconSource;
+use crate::infra::label::{Label, ResolvedLabel, UiText};
 use crate::infra::icon::SelectionStatusIcons;
 use crate::controls::scrollbar::{ScrollbarTemplate, default_scrollbar_template};
 use crate::controls::scroll_container::{ScrollbarAutoHideActivate, ScrollbarVisibility};
 
 use super::template::{SelectionPanelTemplate, default_selection_panel_template};
-use super::theme::{SelectionPanelLook, default_selection_panel_look};
-use crate::theme::{ControlSize, ThemeTokens};
 
 pub trait SelectionPanelItemLike {
+    /// Stable key unique within this panel, independent of the displayed label.
     fn id(&self) -> &SharedString;
 
+    /// Plain display text. Custom items without a label default to empty text.
     fn label(&self) -> &SharedString {
-        self.id()
+        &super::super::EMPTY_LABEL
+    }
+
+    /// Resolve display content for the current locale. Plain custom items use their existing label.
+    fn resolve_label(&self, cx: &App) -> ResolvedLabel {
+        Label::new(self.label().clone()).resolve(cx)
     }
 
     fn is_enabled(&self) -> bool {
@@ -40,20 +46,21 @@ pub trait SelectionPanelItemLike {
 
 #[derive(Clone, Debug)]
 pub struct SelectionPanelItem {
-    pub(crate) id: SharedString,
-    pub(crate) label: SharedString,
+    id: SharedString,
+    label: Label,
     pub(crate) icon: Option<IconSource>,
     pub(crate) enabled: bool,
     pub(crate) selected: bool,
 }
 
 impl SelectionPanelItem {
+    /// Create an unlabeled item. Use `label` to supply display text independently of its stable ID.
     pub fn new(id: impl Into<SharedString>) -> Self {
-        let id = id.into();
-        Self { label: id.clone(), id, icon: None, enabled: true, selected: false }
+        Self { id: id.into(), label: Label::new(""), icon: None, enabled: true, selected: false }
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    /// A literal or localized title with an optional description for the panel row.
+    pub fn label(mut self, label: impl Into<Label>) -> Self {
         self.label = label.into();
         self
     }
@@ -73,8 +80,15 @@ impl SelectionPanelItem {
         self
     }
 
+    /// Literal title, or empty for localized messages. Use [`SelectionPanelItemLike::resolve_label`] for display.
     pub fn label_text(&self) -> &SharedString {
-        &self.label
+        self.label.literal_title().unwrap_or(&super::super::EMPTY_LABEL)
+    }
+
+    /// Literal supporting text, when supplied directly.
+    /// Use `SelectionPanelItemLike::resolve_label` for localized source items.
+    pub fn description_text(&self) -> Option<&SharedString> {
+        self.label.literal_description()
     }
 }
 
@@ -84,7 +98,11 @@ impl SelectionPanelItemLike for SelectionPanelItem {
     }
 
     fn label(&self) -> &SharedString {
-        &self.label
+        self.label_text()
+    }
+
+    fn resolve_label(&self, cx: &App) -> ResolvedLabel {
+        self.label.resolve(cx)
     }
 
     fn is_enabled(&self) -> bool {
@@ -111,8 +129,6 @@ impl SelectionPanelPath {
     }
 }
 
-pub type SelectionPanelLookProvider = Arc<dyn Fn(ControlSize) -> SelectionPanelLook + Send + Sync + 'static>;
-
 /// Role selects the default hover behavior, not wheel eligibility or focus ownership.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum SelectionPanelRole {
@@ -134,6 +150,7 @@ where
 {
     pub(crate) id: SharedString,
     pub(crate) panel_id: SharedString,
+    pub(crate) aria_label: Option<UiText>,
     pub(crate) items: Vec<T>,
     pub(crate) visible_indices: Vec<usize>,
     pub(crate) selected_source_index: Option<usize>,
@@ -153,11 +170,10 @@ where
     pub(crate) max_visible_rows_explicit: bool,
     pub(crate) min_visible_rows: usize,
     pub(crate) max_visible_rows: usize,
-    pub(crate) size: ControlSize,
     pub(crate) item_template: Option<SelectionPanelItemTemplate<T>>,
     pub(crate) template: Arc<dyn SelectionPanelTemplate<T>>,
     pub(crate) scrollbar_template: Arc<dyn ScrollbarTemplate>,
-    pub(crate) look_provider: SelectionPanelLookProvider,
+    pub(crate) menu: crate::controls::popup_menu::MenuSource,
 }
 
 pub struct SelectionPanelBuilder<T = SelectionPanelItem>
@@ -185,27 +201,27 @@ where
         self
     }
 
-    /// Handle `SelectionPanelEvent::HoverChanged` through the existing event stream.
-    pub fn on_hover_changed<M: 'static>(
+    /// Handle `SelectionPanelEvent::HoveredItemChanged` through the existing event stream.
+    pub fn on_hovered_item_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &Option<usize>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::selection_panel::SelectionPanelEvent::HoverChanged { visible_index } = event {
+            if let crate::controls::selection_panel::SelectionPanelEvent::HoveredItemChanged { visible_index } = event {
                 callback(owner, visible_index, cx);
             }
         })
     }
 
-    /// Handle `SelectionPanelEvent::ActivateRow` through the existing event stream.
-    pub fn on_activate_row<M: 'static>(
+    /// Handle `SelectionPanelEvent::Activate` through the existing event stream.
+    pub fn on_activate<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, usize, usize, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::selection_panel::SelectionPanelEvent::ActivateRow {
+            if let crate::controls::selection_panel::SelectionPanelEvent::Activate {
                 source_index,
                 visible_index,
                 item_id,
@@ -216,14 +232,14 @@ where
         })
     }
 
-    /// Handle `SelectionPanelEvent::ActiveIndexChanged` through the existing event stream.
-    pub fn on_active_index_changed<M: 'static>(
+    /// Handle `SelectionPanelEvent::ActiveItemChanged` through the existing event stream.
+    pub fn on_active_item_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &Option<usize>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::selection_panel::SelectionPanelEvent::ActiveIndexChanged { visible_index } = event {
+            if let crate::controls::selection_panel::SelectionPanelEvent::ActiveItemChanged { visible_index } = event {
                 callback(owner, visible_index, cx);
             }
         })
@@ -238,19 +254,6 @@ where
         self.on_event(cx, move |owner, event, cx| {
             if let crate::controls::selection_panel::SelectionPanelEvent::FocusChanged { focused } = event {
                 callback(owner, *focused, cx);
-            }
-        })
-    }
-
-    /// Handle `SelectionPanelEvent::OpenChanged` through the existing event stream.
-    pub fn on_open_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::selection_panel::SelectionPanelEvent::OpenChanged { open } = event {
-                callback(owner, *open, cx);
             }
         })
     }
@@ -271,6 +274,12 @@ where
     /// Override hover-to-active independently of role and scrolling.
     pub fn hover_activation_policy(mut self, policy: HoverActivationPolicy) -> Self {
         self.model.hover_activation = Some(policy);
+        self
+    }
+
+    /// Give the listbox a literal or localized accessible name independent of its selection.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(label.into());
         self
     }
 
@@ -408,11 +417,6 @@ where
         self.max_visible_rows(max_visible_rows)
     }
 
-    pub fn size(mut self, size: ControlSize) -> Self {
-        self.model.size = size;
-        self
-    }
-
     pub fn item_template(mut self, item_template: SelectionPanelItemTemplate<T>) -> Self {
         self.model.item_template = Some(item_template);
         self
@@ -434,11 +438,7 @@ where
             + Sync
             + 'static,
     {
-        let base = self.model.item_template.take().unwrap_or_else(|| {
-            make_selection_panel_item_template(|item: &SelectionPanelItemRenderModel<'_, T>, _cx| {
-                gpui::div().min_w(gpui::px(0.0)).truncate().child(item.item.label().clone())
-            })
-        });
+        let base = self.model.item_template.take().unwrap_or_else(super::item_template::default_item_template);
         self.model.item_template = Some(item_template_with_modifier(base, modifier));
         self
     }
@@ -464,8 +464,9 @@ where
         self
     }
 
-    pub fn look_provider(mut self, provider: SelectionPanelLookProvider) -> Self {
-        self.model.look_provider = provider;
+    /// Where the panel's style comes from: a `selection_panel` binding, read each time it is drawn (#433).
+    pub fn menu(mut self, menu: crate::controls::popup_menu::MenuSource) -> Self {
+        self.model.menu = menu;
         self
     }
 
@@ -489,6 +490,7 @@ where
 
     SelectionPanelModel {
         panel_id: format!("{}-panel", id).into(),
+        aria_label: None,
         id,
         items: Vec::new(),
         visible_indices: Vec::new(),
@@ -515,11 +517,10 @@ where
             .row_limits
             .resolve("selection_panel")
             .1,
-        size: ControlSize::Md,
         item_template: None,
         template: default_selection_panel_template(),
         scrollbar_template: default_scrollbar_template(),
-        look_provider: Arc::new(|size| default_selection_panel_look(&ThemeTokens::default(), size)),
+        menu: Arc::new(|| crate::style::StyleBinding::sdk("selection_panel")),
     }
 }
 

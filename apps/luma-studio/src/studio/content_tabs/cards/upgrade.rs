@@ -2,21 +2,22 @@ use std::cell::Cell;
 use std::sync::Arc;
 
 use gpui::{Context, Entity, FontWeight, Render, SharedString, Window, div, prelude::*, px, transparent_black};
-use gpui_luma::controls::button_family::{ButtonFamilyRole, ButtonSize};
-use gpui_luma::controls::checkbox::{Checkbox, CheckboxEvent};
-use gpui_luma::controls::button::{Button, ButtonRenderModel, ButtonTemplate};
-use gpui_luma::controls::control_group::{ControlGroupItemElementTemplate, ControlGroupItemRenderModel};
-use gpui_luma::infra::presenter::HasPresenter;
-use gpui_luma::controls::radio_button::{RadioButtonData, ThemedRadioButtonTemplate};
-use gpui_luma::controls::radio_group::{RadioGroup, RadioGroupItemLike, horizontal as horizontal_radio_group};
-use gpui_luma::controls::textarea::TextArea;
-use gpui_luma::controls::textfield::TextField;
-use gpui_luma::theme::{InteractionLayer, LumaTextStyle};
-use gpui_luma_look_shadcn::ShadcnToken;
-use gpui_luma_look_shadcn as shadcn;
-use gpui_luma::{declare_form, form_field, hstack, vstack};
-use gpui_luma_look_shadcn::prelude::*;
-use gpui_luma_look_shadcn::{ShadcnLook, ShadcnTextSize};
+use xgpui_luma::controls::button_family::ButtonFamilyRole;
+use xgpui_luma_look_shadcn::ShadcnSize;
+use xgpui_luma::controls::checkbox::{Checkbox, CheckboxEvent};
+use xgpui_luma::controls::button::{Button, ButtonRenderModel, ButtonTemplate};
+use xgpui_luma::controls::control_group::{ControlGroupItemElementTemplate, ControlGroupItemRenderModel};
+use xgpui_luma::infra::presenter::HasPresenter;
+use xgpui_luma::controls::radio_button::RadioButtonData;
+use xgpui_luma::controls::radio_group::{RadioGroup, RadioGroupItemLike, horizontal as horizontal_radio_group};
+use xgpui_luma::controls::textarea::TextArea;
+use xgpui_luma::controls::textfield::TextField;
+use xgpui_luma::theme::{InteractionLayer, LumaTextStyle};
+use xgpui_luma_look_shadcn::ShadcnToken;
+use xgpui_luma_look_shadcn as shadcn;
+use xgpui_luma::{declare_form, form_field, hstack, vstack};
+use xgpui_luma_look_shadcn::prelude::*;
+use xgpui_luma_look_shadcn::{ShadcnLook, ShadcnTextSize};
 
 use super::common::titled_card;
 
@@ -84,7 +85,7 @@ declare_form! {
                 .with_data(true)
                 .content(|_, _| div().child("I agree to the terms and conditions").into_any_element())
                 => CheckboxEvent |this, event, cx| {
-                    if let CheckboxEvent::Change { checked } = event {
+                    if let CheckboxEvent::ValueChanged { checked } = event {
                         this.terms_accepted = *checked;
                         cx.notify();
                     }
@@ -93,7 +94,7 @@ declare_form! {
                 .with_data(false)
                 .content(|_, _| div().child("Allow us to send you emails").into_any_element())
                 => CheckboxEvent |this, event, cx| {
-                    if let CheckboxEvent::Change { checked } = event {
+                    if let CheckboxEvent::ValueChanged { checked } = event {
                         this.email_opt_in = *checked;
                         cx.notify();
                     }
@@ -193,7 +194,8 @@ fn plan_items() -> [PlanOptionItem; 2] {
 
 fn plan_radio_indicator_template(look: Arc<ShadcnLook>) -> Arc<dyn ButtonTemplate<RadioButtonData>> {
     Arc::new(
-        ThemedRadioButtonTemplate::new(look.radio_button_theme())
+        look.with_size(xgpui_luma_look_shadcn::ShadcnSize::Sm)
+            .styled_radio_button_template(xgpui_luma_look_shadcn::ShadcnButtonStyle::Primary)
             .with_modifier(|element, _| element.min_h(px(0.0)).px(px(0.0)).py(px(0.0))),
     )
 }
@@ -219,13 +221,11 @@ fn plan_option_item_element_template(look: Arc<ShadcnLook>) -> ControlGroupItemE
             data: RadioButtonData::new(item.selected),
             content: Arc::new(|_, _| div().into_any_element()),
             role: ButtonFamilyRole::Icon,
-            size: ButtonSize::Sm,
             state: interaction,
             round: false,
             radius_override: Cell::new(None),
             elevation: false,
             compact: true,
-            look: None,
             ..Default::default()
         };
 

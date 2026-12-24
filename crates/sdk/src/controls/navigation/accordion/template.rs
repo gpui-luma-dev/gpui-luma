@@ -1,3 +1,5 @@
+use crate::infra::template::RootModifiers;
+use crate::infra::template::{ModifiedTemplate, RenderModel};
 use std::sync::{Arc, OnceLock};
 
 use gpui::{AnyElement, App, ClickEvent, Div, MouseDownEvent, MouseUpEvent, Stateful, Window, div, px, prelude::*};
@@ -5,6 +7,7 @@ use lucide_svg_static::Icon as LucideIcon;
 
 use super::{AccordionRenderModel, AccordionTheme, default_accordion_theme};
 use crate::infra::icon::render_disclosure_icon;
+use crate::infra::popup_placement::LayoutDirection;
 
 pub type AccordionHoverHandler = Box<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
 pub type AccordionMouseDownHandler = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>;
@@ -32,8 +35,8 @@ pub trait AccordionTemplate: Send + Sync {
     }
 
     /// Appearance used by SDK native handles and previews.
-    fn resolve_drag(&self, size: crate::theme::ControlSize) -> crate::infra::drag_drop::DragDropLook {
-        default_accordion_theme().resolve_drag(size)
+    fn drag_style(&self) -> Arc<crate::style::lss::Resolved> {
+        default_accordion_theme().drag_style()
     }
 
     fn render(
@@ -45,14 +48,18 @@ pub trait AccordionTemplate: Send + Sync {
     ) -> Stateful<Div>;
 }
 
+impl RenderModel for dyn AccordionTemplate {
+    type Model<'a> = AccordionRenderModel<'a>;
+}
+
 pub struct ThemedAccordionTemplate {
     theme: Arc<dyn AccordionTheme>,
-    modifiers: Vec<AccordionTemplateModifier>,
+    modifiers: RootModifiers<dyn AccordionTemplate>,
 }
 
 impl ThemedAccordionTemplate {
     pub fn new(theme: Arc<dyn AccordionTheme>) -> Self {
-        Self { theme, modifiers: Vec::new() }
+        Self { theme, modifiers: RootModifiers::default() }
     }
 
     pub fn with_modifier<F>(mut self, modifier: F) -> Self
@@ -62,49 +69,15 @@ impl ThemedAccordionTemplate {
         self.modifiers.push(Box::new(modifier));
         self
     }
-
-    fn apply_modifiers(&self, mut root: Stateful<Div>, model: &AccordionRenderModel<'_>) -> Stateful<Div> {
-        for modifier in &self.modifiers {
-            root = modifier(root, model);
-        }
-        root
-    }
 }
 
-struct ModifiedAccordionTemplate {
-    base: Arc<dyn AccordionTemplate>,
-    modifiers: Vec<AccordionTemplateModifier>,
-}
-
-impl ModifiedAccordionTemplate {
-    fn new(base: Arc<dyn AccordionTemplate>) -> Self {
-        Self { base, modifiers: Vec::new() }
-    }
-
-    fn with_modifier(mut self, modifier: AccordionTemplateModifier) -> Self {
-        self.modifiers.push(modifier);
-        self
-    }
-
-    fn apply_modifiers(&self, mut root: Stateful<Div>, model: &AccordionRenderModel<'_>) -> Stateful<Div> {
-        for modifier in &self.modifiers {
-            root = modifier(root, model);
-        }
-        root
-    }
-
-    fn into_arc(self) -> Arc<dyn AccordionTemplate> {
-        Arc::new(self)
-    }
-}
-
-impl AccordionTemplate for ModifiedAccordionTemplate {
+impl AccordionTemplate for ModifiedTemplate<dyn AccordionTemplate> {
     fn drag_tooltip_theme(&self) -> Arc<dyn crate::controls::tooltip::TooltipTheme> {
         self.base.drag_tooltip_theme()
     }
 
-    fn resolve_drag(&self, size: crate::theme::ControlSize) -> crate::infra::drag_drop::DragDropLook {
-        self.base.resolve_drag(size)
+    fn drag_style(&self) -> Arc<crate::style::lss::Resolved> {
+        self.base.drag_style()
     }
 
     fn render(
@@ -115,7 +88,7 @@ impl AccordionTemplate for ModifiedAccordionTemplate {
         cx: &mut App,
     ) -> Stateful<Div> {
         let root = self.base.render(model, handlers, window, cx);
-        self.apply_modifiers(root, model)
+        self.apply(root, model)
     }
 }
 
@@ -132,7 +105,7 @@ pub(super) fn modified_accordion_template<F>(
 where
     F: Fn(Stateful<Div>, &AccordionRenderModel<'_>) -> Stateful<Div> + Send + Sync + 'static,
 {
-    ModifiedAccordionTemplate::new(template).with_modifier(Box::new(modifier)).into_arc()
+    Arc::new(ModifiedTemplate::new(template, Box::new(modifier)))
 }
 
 impl AccordionTemplate for ThemedAccordionTemplate {
@@ -140,8 +113,8 @@ impl AccordionTemplate for ThemedAccordionTemplate {
         self.theme.drag_tooltip_theme()
     }
 
-    fn resolve_drag(&self, size: crate::theme::ControlSize) -> crate::infra::drag_drop::DragDropLook {
-        self.theme.resolve_drag(size)
+    fn drag_style(&self) -> Arc<crate::style::lss::Resolved> {
+        self.theme.drag_style()
     }
 
     fn render(
@@ -152,7 +125,7 @@ impl AccordionTemplate for ThemedAccordionTemplate {
         cx: &mut App,
     ) -> Stateful<Div> {
         let scale_factor = window.scale_factor();
-        let scale = self.theme.resolve_scale(model.size, scale_factor);
+        let scale = self.theme.resolve_scale(scale_factor);
 
         let AccordionTemplateHandlers {
             drag,
@@ -197,15 +170,19 @@ impl AccordionTemplate for ThemedAccordionTemplate {
             let height_report = content_height_reports.next();
 
             let content_visible = item.expanded || item.progress > 0.0;
-            let trigger_palette = self.theme.resolve_trigger(item.state.interaction_state(), model.size);
+            let trigger_palette = self.theme.resolve_trigger(item.state.interaction_state());
             let content_palette = self.theme.resolve_content(content_visible);
             let trigger_min_height = model.trigger_min_height.unwrap_or(scale.trigger_height);
             let trigger_padding_y = model.trigger_padding_y.unwrap_or(scale.padding_y);
 
+            let label = item.trigger.resolve_label(cx);
+            let rtl = label.direction == LayoutDirection::RightToLeft;
+            let name = item.trigger.accessible_name(&label, cx);
             let handle = handles.next().flatten();
             let mut trigger = div()
                 .id("trigger")
                 .flex()
+                .when(rtl, |row| row.flex_row_reverse())
                 .items_center()
                 .justify_between()
                 .w_full()
@@ -220,6 +197,10 @@ impl AccordionTemplate for ThemedAccordionTemplate {
                 .font_weight(trigger_palette.typography.weight)
                 .cursor_pointer();
 
+            let locked_open =
+                item.expanded && model.selection_mode == super::AccordionSelectionMode::Single && !model.collapsible;
+            trigger =
+                trigger_accessibility(trigger, item, &name, label.description.as_ref(), locked_open, click_handler);
             if let Some(background) = trigger_palette.background {
                 trigger = trigger.bg(background);
             }
@@ -228,20 +209,25 @@ impl AccordionTemplate for ThemedAccordionTemplate {
                 trigger = trigger
                     .on_hover(hover_handler)
                     .on_mouse_down(gpui::MouseButton::Left, down_handler)
-                    .on_mouse_up(gpui::MouseButton::Left, up_handler)
-                    .on_click(click_handler);
-            } else {
-                trigger = trigger.opacity(scale.disabled_opacity);
+                    .on_mouse_up(gpui::MouseButton::Left, up_handler);
             }
+            // The fade follows the drawn state, which a state override can change; input follows `enabled`.
+            trigger = crate::style::fade(trigger, trigger_palette.opacity);
 
             let trigger_content = match &item.trigger.custom_element {
                 Some(renderer) => renderer(window, cx),
                 None => {
-                    let mut row = div().flex().items_center().gap(px(scale.inner_gap));
+                    let mut row = div()
+                        .flex()
+                        .min_w(px(0.))
+                        .items_center()
+                        .gap(px(scale.inner_gap))
+                        .when(rtl, |row| row.flex_row_reverse());
                     if let Some(icon) = item.trigger.icon {
                         row = row.child(render_icon(icon, trigger_palette.icon_color, scale.icon_size));
                     }
-                    row = row.child(item.trigger.label.clone().unwrap_or_default());
+                    let detail = div().font_weight(gpui::FontWeight::NORMAL).text_color(content_palette.foreground);
+                    row = row.child(label.aligned_block(detail, 0., rtl, cx));
                     row.into_any_element()
                 }
             };
@@ -258,6 +244,8 @@ impl AccordionTemplate for ThemedAccordionTemplate {
                     .child(
                         div()
                             .flex()
+                            .min_w(px(0.))
+                            .when(rtl, |row| row.flex_row_reverse())
                             .items_center()
                             .gap(px(scale.inner_gap))
                             .child(
@@ -310,6 +298,7 @@ impl AccordionTemplate for ThemedAccordionTemplate {
 
                 let mut inner = div()
                     .id("content")
+                    .when(item.expanded, |panel| panel_accessibility(panel, &name))
                     .w_full()
                     .px(px(scale.padding_x))
                     .pt(px(content_padding_top))
@@ -320,11 +309,7 @@ impl AccordionTemplate for ThemedAccordionTemplate {
                     inner = inner.bg(background);
                 }
 
-                if let Some(renderer) = &item.content.element {
-                    inner = inner.child(renderer(window, cx));
-                }
-
-                Some(clip.child(inner))
+                Some(clip.child(inner.child(item.content.render(window, cx))))
             } else {
                 None
             };
@@ -334,7 +319,7 @@ impl AccordionTemplate for ThemedAccordionTemplate {
 
             if model.item_dividers && index + 1 < model.items.len() {
                 item_container = item_container
-                    .border_b(px(self.theme.metrics().border_width.default))
+                    .border_b(px(self.theme.metrics().border_width))
                     .border_color(trigger_palette.border_color);
             }
 
@@ -361,13 +346,38 @@ impl AccordionTemplate for ThemedAccordionTemplate {
         if let Some(motion) = motion {
             root = motion.end_surface(root);
         }
-        self.apply_modifiers(root, model)
+        self.modifiers.apply(root, model)
     }
+}
+
+fn panel_accessibility(panel: Stateful<Div>, name: &gpui::SharedString) -> Stateful<Div> {
+    panel.role(gpui::Role::Region).when(!name.is_empty(), |panel| panel.aria_label(name.clone()))
+}
+
+fn trigger_accessibility(
+    trigger: Stateful<Div>,
+    item: &super::AccordionItemRenderModel<'_>,
+    name: &gpui::SharedString,
+    description: Option<&gpui::SharedString>,
+    locked_open: bool,
+    click: AccordionClickHandler,
+) -> Stateful<Div> {
+    trigger
+        .when(item.enabled && !locked_open, |button| button.on_click(click))
+        .role(gpui::Role::Button)
+        .aria_expanded(item.expanded)
+        .when(item.state.active, |button| button.aria_active_descendant())
+        .when(!name.is_empty(), |button| button.aria_label(name.clone()))
+        .when_some(description, |button, text| button.aria_description(text.clone()))
+        .when(!item.enabled || locked_open, |button| {
+            button.a11y_synthetic_children(|tree| tree.parent_node().set_disabled())
+        })
 }
 
 fn render_icon(icon: LucideIcon, color: gpui::Hsla, size: f32) -> AnyElement {
     div()
         .size(px(size))
+        .flex_none()
         .flex()
         .items_center()
         .justify_center()
@@ -376,4 +386,61 @@ fn render_icon(icon: LucideIcon, color: gpui::Hsla, size: f32) -> AnyElement {
         .text_color(color)
         .child(crate::infra::icon::lucide_icon(icon, color, size))
         .into_any_element()
+}
+
+#[cfg(all(test, feature = "test-support"))]
+#[test]
+fn localized_trigger_panel_and_preview_use_display_text_without_exposing_ids() {
+    use super::{AccordionContent, AccordionItemRenderModel, AccordionTrigger};
+    use crate::infra::label::{Label, UiText};
+    use gpui::{Element, Role, TestAppContext, accesskit::Node};
+
+    let app = TestAppContext::single();
+    app.update(|cx| {
+        let title = UiText::localized(|_| "الشحن".into());
+        let trigger = AccordionTrigger::new(Label::new(title).description("التوصيل"));
+        let custom = || AccordionTrigger::custom(|_, _| div().into_any_element());
+        let named = custom().aria_label("الضمان");
+        let unnamed = custom();
+        for (trigger, expected, description) in
+            [(&trigger, Some("الشحن"), Some("التوصيل")), (&named, Some("الضمان"), None), (&unnamed, None, None)]
+        {
+            let label = trigger.resolve_label(cx);
+            let name = trigger.accessible_name(&label, cx);
+            assert_eq!(trigger.drag_label(cx).as_ref(), expected.unwrap_or_default());
+            let panel = panel_accessibility(div().id("panel"), &name);
+            assert_eq!(panel.a11y_role(), Some(Role::Region));
+            let mut node = Node::new(Role::Region);
+            panel.write_a11y_info(&mut node);
+            assert_eq!(node.label(), expected);
+
+            for expanded in [false, true] {
+                let item = AccordionItemRenderModel {
+                    id: &"private-id".into(),
+                    trigger,
+                    content: &AccordionContent::text(""),
+                    expanded,
+                    progress: if expanded { 1. } else { 0. },
+                    content_height_px: 0.,
+                    enabled: true,
+                    state: Default::default(),
+                };
+                let button = trigger_accessibility(
+                    div().id("trigger"),
+                    &item,
+                    &name,
+                    label.description.as_ref(),
+                    expanded,
+                    Box::new(|_, _, _| {}),
+                );
+                assert_eq!(button.a11y_role(), Some(Role::Button));
+                let mut node = Node::new(Role::Button);
+                button.write_a11y_info(&mut node);
+                assert_eq!(node.label(), expected);
+                assert_eq!(node.description(), description);
+                assert_eq!(node.is_expanded(), Some(expanded));
+                assert_eq!(node.supports_action(gpui::AccessibleAction::Click), !expanded);
+            }
+        }
+    });
 }

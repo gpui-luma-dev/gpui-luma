@@ -1,23 +1,24 @@
-//! Look-owned radio builder. Spawn synthesizes the SDK [`gpui_luma::controls::radio_button::RadioButton`].
+//! Look-owned radio builder. Spawn synthesizes the SDK [`xgpui_luma::controls::radio_button::RadioButton`].
 
 use gpui::{App, Context, SharedString};
-use gpui_luma::controls::button::{ButtonContentContext, ControlPresenter, HasPresenter};
-use gpui_luma::controls::button_family::ButtonFamilyRole;
-use gpui_luma::controls::radio_button::{RadioButtonBuilder, RadioButtonData};
+use xgpui_luma::controls::button::{ButtonContentContext, ControlPresenter, HasPresenter};
+use xgpui_luma::controls::button_family::ButtonFamilyRole;
+use xgpui_luma::controls::radio_button::{RadioButtonBuilder, RadioButtonData};
 use super::button::ShadcnButtonStyle;
 use crate::look::{ShadcnLook, resolve_look_from};
 use crate::size::ShadcnSize;
 
 /// Builder in the guise of a radio: Shadcn axes plus SDK options, until `.spawn(cx)`.
 pub struct Radio {
-    motion: gpui_luma::motion::MotionOverrides<gpui_luma::controls::radio_button::RadioMotion>,
-    callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::radio_button::RadioButtonEvent>,
+    transition: Option<xgpui_luma::motion::Transition>,
+    callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::radio_button::RadioButtonEvent>,
 
     id: SharedString,
     look: Option<ShadcnLook>,
     style: ShadcnButtonStyle,
     size: ShadcnSize,
     selected: bool,
+    aria_label: Option<xgpui_luma::prelude::UiText>,
     enabled: bool,
     tab_stop: bool,
     compact: bool,
@@ -33,20 +34,20 @@ impl Radio {
     pub fn on_event<M: 'static>(
         mut self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &gpui_luma::controls::radio_button::RadioButtonEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &xgpui_luma::controls::radio_button::RadioButtonEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.callbacks = self.callbacks.on_event(cx, callback);
         self
     }
 
-    /// Handle `RadioButtonEvent::Change` through the existing event stream.
+    /// Handle `RadioButtonEvent::ValueChanged` through the existing event stream.
     pub fn on_value_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::radio_button::RadioButtonEvent::Change { selected } = event {
+            if let xgpui_luma::controls::radio_button::RadioButtonEvent::ValueChanged { selected } = event {
                 callback(owner, *selected, cx);
             }
         })
@@ -59,21 +60,8 @@ impl Radio {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::radio_button::RadioButtonEvent::FocusChanged { focused } = event {
+            if let xgpui_luma::controls::radio_button::RadioButtonEvent::FocusChanged { focused } = event {
                 callback(owner, *focused, cx);
-            }
-        })
-    }
-
-    /// Handle `RadioButtonEvent::EnabledChanged` through the existing event stream.
-    pub fn on_enabled_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::radio_button::RadioButtonEvent::EnabledChanged { enabled } = event {
-                callback(owner, *enabled, cx);
             }
         })
     }
@@ -85,8 +73,21 @@ impl Radio {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::radio_button::RadioButtonEvent::HoverChanged { hovered } = event {
+            if let xgpui_luma::controls::radio_button::RadioButtonEvent::HoverChanged { hovered } = event {
                 callback(owner, *hovered, cx);
+            }
+        })
+    }
+
+    /// Handle presses: down or up, and the key (`None` for the mouse).
+    pub fn on_pressed_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, bool, &Option<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let xgpui_luma::controls::radio_button::RadioButtonEvent::PressedChanged { pressed, key } = event {
+                callback(owner, *pressed, key, cx);
             }
         })
     }
@@ -97,10 +98,11 @@ impl Radio {
 
             id: id.into(),
             look: None,
-            motion: Default::default(),
+            transition: None,
             style: ShadcnButtonStyle::Primary,
             size: ShadcnSize::Md,
             selected: false,
+            aria_label: None,
             enabled: true,
             tab_stop: true,
             compact: false,
@@ -111,7 +113,11 @@ impl Radio {
         }
     }
 
-    gpui_luma::forward_motion!(gpui_luma::controls::radio_button::RadioMotion, edits motion);
+    /// Animate selection changes with `transition` instead of the look's `.lss` `transition`.
+    pub fn transition(mut self, transition: xgpui_luma::motion::Transition) -> Self {
+        self.transition = Some(transition);
+        self
+    }
 
     /// Bind a look. Draft / fork paths must call this; ambient Global is not enough.
     pub fn look(mut self, look: &ShadcnLook) -> Self {
@@ -160,6 +166,12 @@ impl Radio {
         self.with_data(selected)
     }
 
+    /// Name the choice independently of its visible content.
+    pub fn aria_label(mut self, name: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.aria_label = Some(name.into());
+        self
+    }
+
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self
@@ -190,11 +202,11 @@ impl Radio {
         self
     }
 
-    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> gpui_luma::controls::radio_button::RadioButton {
+    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> xgpui_luma::controls::radio_button::RadioButton {
         let callbacks = std::mem::take(&mut self.callbacks);
         let control = {
             let look = self.resolve_look(cx);
-            use gpui_luma::infra::attachments::TooltipEntityExt;
+            use xgpui_luma::infra::attachments::TooltipEntityExt;
             let theme = crate::tooltip_theme(&look);
             self.into_sdk_builder(look).spawn(cx).with_tooltip_theme(theme, cx)
         };
@@ -207,18 +219,22 @@ impl Radio {
     }
 
     fn into_sdk_builder(self, look: ShadcnLook) -> RadioButtonBuilder {
+        let look = look.with_size(self.size);
         let template = look.radio_button_template(self.style);
-        let mut builder = gpui_luma::controls::radio_button::new(self.id)
-            .motion_defaults(look.motion_defaults().radio)
-            .with_motion_overrides(self.motion)
+        let mut builder = xgpui_luma::controls::radio_button::new(self.id)
             .template(template)
-            .size(self.size.control_size())
             .with_data(self.selected)
             .enabled(self.enabled)
             .tab_stop(self.tab_stop)
             .motion_enabled(self.motion_enabled);
         if let Some(role) = self.role {
             builder = builder.role(role);
+        }
+        if let Some(name) = self.aria_label {
+            builder = builder.aria_label(name);
+        }
+        if let Some(transition) = self.transition {
+            builder = builder.transition(transition);
         }
         if self.compact {
             builder = builder.compact();
@@ -242,7 +258,7 @@ impl HasPresenter<ButtonContentContext<RadioButtonData>> for Radio {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui_luma::controls::button::HasPresenter;
+    use xgpui_luma::controls::button::HasPresenter;
 
     #[test]
     fn with_data_keeps_shadcn_axes() {

@@ -19,13 +19,14 @@ fn quit(_: &Quit, cx: &mut App) {
 }
 
 fn main() {
-    let app = gpui_platform::application().with_assets(Assets);
+    let app = luma_app_parley::application().with_assets(Assets);
 
     app.run(|cx| {
+        luma_app_parley::install(cx);
         cx.on_action(quit);
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
         cx.set_menus([Menu::new("Neumorphic Demo").items([MenuItem::action("Quit", Quit)])]);
-        if let Err(error) = gpui_luma::init(cx).map(|_| app_shell::open(cx)) {
+        if let Err(error) = xgpui_luma::init(cx).and_then(|_| app_shell::open(cx)) {
             eprintln!("failed to open neumorphic demo: {error:?}");
         }
     });

@@ -1,72 +1,49 @@
 //! Radix accordion trigger, content, and drag styling over the SDK template.
 use std::sync::Arc;
 use gpui::SharedString;
-use gpui_luma::controls::accordion::*;
-use gpui_luma::theme::{ControlSize, InteractionLayer, InteractionState, MetricTokens};
-use crate::{Look, ScaleFamily, SemanticRole};
+use xgpui_luma::controls::accordion::*;
+use xgpui_luma::theme::{InteractionState, MetricTokens};
+use crate::Look;
+/// The Radix accordion: trigger, content and layout from `.lss` (`style/accordion.lss`); the drag preview,
+/// handle icon and tooltip from the look.
 struct AccordionThemeAdapter {
     look: Look,
+    styled: StyledAccordion,
 }
 impl AccordionTheme for AccordionThemeAdapter {
-    fn resolve_trigger(&self, state: InteractionState, size: ControlSize) -> AccordionPalette {
-        let mut palette =
-            DefaultAccordionTheme::new(crate::navigation::geometry_tokens(&self.look)).resolve_trigger(state, size);
-        palette.background = match state.layer() {
-            InteractionLayer::Hovered => Some(self.look.resolve_step(ScaleFamily::Gray, 3).hsla()),
-            InteractionLayer::Pressed => Some(self.look.resolve_step(ScaleFamily::Gray, 4).hsla()),
-            _ => None,
-        };
-        palette.foreground = self
-            .look
-            .resolve_role(if state.disabled {
-                SemanticRole::MutedForeground
-            } else {
-                SemanticRole::Foreground
-            })
-            .hsla();
-        palette.icon_color = palette.foreground;
-        palette.chevron_color = self.look.resolve_role(SemanticRole::MutedForeground).hsla();
-        palette.border_color = self
-            .look
-            .resolve_role(if state.focused && !state.disabled {
-                SemanticRole::Focus
-            } else {
-                SemanticRole::Border
-            })
-            .hsla();
-        palette.font_family = crate::typography::font_family(&self.look);
-        palette
+    fn resolve_trigger(&self, state: InteractionState) -> AccordionPalette {
+        self.styled.trigger(state)
     }
     fn resolve_content(&self, _: bool) -> AccordionContentPalette {
-        AccordionContentPalette {
-            background: None,
-            foreground: self.look.resolve_role(SemanticRole::Foreground).hsla(),
-        }
+        self.styled.content()
     }
     fn metrics(&self) -> MetricTokens {
-        self.look.metrics()
+        self.look.metrics_for(self.look.size())
     }
-    fn resolve_scale(&self, size: ControlSize, scale_factor: f32) -> AccordionScale {
-        AccordionScale::compute_with_stylesheet(
-            size,
-            &self.look.metrics(),
-            scale_factor,
-            &self.look.common_stylesheet(),
-        )
+    fn resolve_scale(&self, scale_factor: f32) -> AccordionScale {
+        self.styled.scale(scale_factor)
     }
-    fn drag_handle_icon(&self) -> gpui_luma::infra::icon::IconSource {
-        self.look.common_stylesheet().icons.resolve(gpui_luma::theme::stylesheet::IconRole::DragHandle)
+    fn drag_handle_icon(&self) -> xgpui_luma::infra::icon::IconSource {
+        self.look.common_stylesheet().icons.resolve(xgpui_luma::theme::stylesheet::IconRole::DragHandle)
     }
-    fn drag_tooltip_theme(&self) -> Arc<dyn gpui_luma::controls::tooltip::TooltipTheme> {
+    fn drag_tooltip_theme(&self) -> Arc<dyn xgpui_luma::controls::tooltip::TooltipTheme> {
         crate::tooltip_theme(&self.look)
     }
-    fn resolve_drag(&self, size: ControlSize) -> gpui_luma::infra::drag_drop::DragDropLook {
-        crate::navigation::drag_look(&self.look, size)
+    fn drag_style(&self) -> Arc<xgpui_luma::style::lss::Resolved> {
+        let size = self.look.size();
+        crate::navigation::drag_style(&self.look, size)
     }
 }
 /// Retains the supplied Look and resolves palette, geometry, and drag chrome on render.
 pub fn accordion_theme(look: &Look) -> Arc<dyn AccordionTheme> {
-    Arc::new(AccordionThemeAdapter { look: look.clone() })
+    let size = look.size();
+    let binding = xgpui_luma::style::StyleBinding::new("accordion", crate::textfield::live_source(look));
+    let binding = if size != crate::RadixSize::Two {
+        binding.attr("size", size.key())
+    } else {
+        binding
+    };
+    Arc::new(AccordionThemeAdapter { look: look.clone(), styled: StyledAccordion::new(binding) })
 }
 /// SDK accordion template with Radix trigger/content styling.
 pub fn accordion_template(look: &Look) -> Arc<dyn AccordionTemplate> {
@@ -75,7 +52,7 @@ pub fn accordion_template(look: &Look) -> Arc<dyn AccordionTemplate> {
 /// Themed SDK builder retaining expansion, focus, reordering, and callback APIs.
 pub fn accordion_builder(look: &Look, id: impl Into<SharedString>) -> AccordionBuilder {
     AccordionBuilder::new(id)
-        .stylesheet(&look.common_stylesheet())
+        .stylesheet(&look.stylesheet_snapshot())
         .motion_defaults(look.motion_defaults().accordion)
         .template(accordion_template(look))
 }

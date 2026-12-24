@@ -1,20 +1,20 @@
 //! Selection and range input in Controls → TreeView.
-use gpui_luma::controls::tree_view::TreeViewEventExt;
-use gpui_luma::controls::textfield::TextFieldEventExt;
-use gpui_luma::controls::selector::SelectorEventExt;
-use gpui_luma::controls::checkbox::CheckboxEventExt;
+use xgpui_luma::controls::tree_view::TreeViewEventExt;
+use xgpui_luma::controls::textfield::TextFieldEventExt;
+use xgpui_luma::controls::selector::SelectorEventExt;
+use xgpui_luma::controls::checkbox::CheckboxEventExt;
 use std::sync::Arc;
 use gpui::{Context, Entity, Render, Subscription, Window, div, prelude::*, px};
-use gpui_luma::controls::button::ButtonEventExt;
-use gpui_luma::controls::{
+use xgpui_luma::controls::button::ButtonEventExt;
+use xgpui_luma::controls::{
     button::{Button},
     checkbox::{Checkbox},
     selector::{Selector, SelectorEvent, SelectorItem},
     textfield::{TextField, TextFieldEvent},
     tree_view::{TreeNode, TreeView, TreeViewEvent, TreeViewSelectionMode, TreeViewSelectionPolicy},
 };
-use gpui_luma::infra::presenter::HasPresenter;
-use gpui_luma_look_shadcn::{self as shadcn, ShadcnLook, prelude::*};
+use xgpui_luma::infra::presenter::HasPresenter;
+use xgpui_luma_look_shadcn::{self as shadcn, ShadcnLook, prelude::*};
 use super::ControlEventStream;
 
 pub(super) struct Selection {
@@ -31,10 +31,6 @@ pub(super) struct Selection {
     _subscriptions: Vec<Subscription>,
 }
 impl Selection {
-    pub(super) fn tree(&self) -> TreeView<()> {
-        self.tree.clone()
-    }
-
     pub(super) fn new(look: Arc<ShadcnLook>, cx: &mut Context<Self>) -> Self {
         let leaf = |id, label| TreeNode::new(id, label, ());
         let tree = shadcn::TreeView::new("tree-selection")
@@ -112,14 +108,10 @@ impl Selection {
                             }
                         ))
                     }
-                    TreeViewEvent::ActiveNodeChanged { node_id } => {
+                    TreeViewEvent::ActiveItemChanged { item_id: node_id } => {
                         Some(format!("Active: {}", node_id.as_deref().unwrap_or("none")))
                     }
-                    TreeViewEvent::NodeActivated { node_id, .. } => Some(format!("Activated: {node_id}")),
-                    TreeViewEvent::SelectionPolicyChanged { policy } => Some(format!(
-                        "Policy: {:?}; unselect {}; follow {}",
-                        policy.mode, policy.toggle_off, policy.selection_follows_active
-                    )),
+                    TreeViewEvent::Activate { item_id: node_id, .. } => Some(format!("Activated: {node_id}")),
                     _ => None,
                 };
                 if let Some(line) = line {
@@ -128,7 +120,7 @@ impl Selection {
                 cx.notify();
             });
             mode.clone().on_event(cx, |this: &mut Self, event, cx| {
-                if let SelectorEvent::Change { item_id, .. } = event {
+                if let SelectorEvent::SelectionChanged { item_id, .. } = event {
                     this.change_policy(cx, |policy| {
                         policy.mode = match item_id.as_ref() {
                             "single" => TreeViewSelectionMode::Single,
@@ -140,7 +132,7 @@ impl Selection {
                 }
             });
             sort.clone().on_event(cx, |this: &mut Self, event, cx| {
-                if let SelectorEvent::Change { item_id, .. } = event {
+                if let SelectorEvent::SelectionChanged { item_id, .. } = event {
                     this.tree.update(cx, |tree, cx| match item_id.as_ref() {
                         "az" => tree.set_sort(|a, b| a.label.cmp(&b.label), cx),
                         "za" => tree.set_sort(|a, b| b.label.cmp(&a.label), cx),
@@ -150,7 +142,7 @@ impl Selection {
                 }
             });
             search.clone().on_event(cx, |this: &mut Self, event, cx| {
-                if let TextFieldEvent::Change { value } = event {
+                if let TextFieldEvent::ValueChanged { value } = event {
                     let query = value.trim().to_lowercase();
                     this.tree.update(cx, |tree, cx| {
                         if query.is_empty() {
@@ -179,7 +171,7 @@ impl Selection {
                     .label(label)
                     .with_template_modifier(move |root, _| root.debug_selector(move || format!("tree-selection-{id}")))
                     .spawn(cx)
-                    .on_click(cx, move |this: &mut Self, cx| {
+                    .on_activate(cx, move |this: &mut Self, cx| {
                         this.tree.update(cx, |tree, cx| {
                             if id == "all" {
                                 tree.select_all(cx);
@@ -287,7 +279,7 @@ impl Render for Selection {
 
 #[cfg(all(test, feature = "test-support"))]
 mod tests {
-    use gpui_luma::controls::checkbox::CheckboxEvent;
+    use xgpui_luma::controls::checkbox::CheckboxEvent;
     use super::*;
     use gpui::{Modifiers, TestAppContext};
     #[test]
@@ -295,7 +287,7 @@ mod tests {
         let mut app = TestAppContext::single();
         let (view, cx) = app.add_window_view(|window, cx| {
             window.activate_window();
-            gpui_luma::key_handling::bind_default_control_keys(cx);
+            xgpui_luma::key_handling::bind_default_control_keys(cx);
             Selection::new(Arc::new(ShadcnLook::built_in()), cx)
         });
         cx.run_until_parked();
@@ -312,7 +304,7 @@ mod tests {
             view.read(app)
                 .search
                 .clone()
-                .update(app, |_, cx| cx.emit(TextFieldEvent::Change { value: "Photo".into() }))
+                .update(app, |_, cx| cx.emit(TextFieldEvent::ValueChanged { value: "Photo".into() }))
         });
         cx.run_until_parked();
         assert!(cx.debug_bounds("tree-selection/node/guide").is_none());
@@ -328,14 +320,14 @@ mod tests {
         cx.update(|_, app| assert!(tree.read(app).selected_ids().is_empty()));
         cx.update(|_, app| {
             view.read(app).mode.clone().update(app, |_, cx| {
-                cx.emit(SelectorEvent::Change { item_id: "single".into(), label: "Single".into() })
+                cx.emit(SelectorEvent::SelectionChanged { item_id: "single".into(), label: "Single".into() })
             })
         });
         cx.update(|_, app| {
             view.read(app)
                 .toggle_off
                 .clone()
-                .update(app, |_, cx| cx.emit(CheckboxEvent::Change { checked: true }))
+                .update(app, |_, cx| cx.emit(CheckboxEvent::ValueChanged { checked: true }))
         });
         cx.run_until_parked();
         cx.update(|_, app| {

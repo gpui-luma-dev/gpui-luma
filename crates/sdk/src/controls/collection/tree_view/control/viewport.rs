@@ -54,17 +54,17 @@ impl<T: Clone + Send + Sync + 'static> TreeViewControl<T> {
 
     pub(super) fn handle_scrollbar(&mut self, event: &ScrollbarEvent, cx: &mut Context<Self>) {
         match event {
-            ScrollbarEvent::Change { value } if self.model.enabled => {
+            ScrollbarEvent::ValueChanged { value } if self.model.enabled => {
                 self.cancel_position();
                 self.list_state.set_offset_from_scrollbar(point(px(0.0), px(-*value)));
                 cx.notify();
             }
-            ScrollbarEvent::DragStart => {
+            ScrollbarEvent::DragStarted => {
                 self.cancel_position();
                 self.list_state.scrollbar_drag_started();
                 self.wake_scrollbar(cx);
             }
-            ScrollbarEvent::DragEnd { .. } => {
+            ScrollbarEvent::DragEnded { .. } => {
                 self.list_state.scrollbar_drag_ended();
                 self.wake_scrollbar(cx);
                 cx.notify();
@@ -173,13 +173,14 @@ impl<T: Clone + Send + Sync + 'static> TreeViewControl<T> {
         div()
             .size_full()
             .flex()
+            .when(is_rtl(cx), |root| root.flex_row_reverse())
             .min_h(px(0.0))
             .child(body)
             .when(reserve_gutter, |root| {
                 root.when_some(self.scrollbar.clone(), |root, scrollbar| {
                     root.child(
                         div()
-                            .w(px(self.model.template.resolve_scale(self.model.size, 1.0).scrollbar_width))
+                            .w(px(self.model.template.resolve_scale(1.0).scrollbar_width))
                             .h_full()
                             .flex_shrink_0()
                             .when(show_scrollbar, |gutter| {

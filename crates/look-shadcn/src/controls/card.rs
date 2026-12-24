@@ -1,8 +1,5 @@
 //! Shadcn card surface: a look-layer styled container, not an SDK control.
 
-use crate::stylesheet::config::FloatingMenuSurfaceElevationRule;
-use serde::Deserialize;
-
 use std::sync::Arc;
 
 use gpui::AnyElement;
@@ -21,123 +18,58 @@ use gpui::Window;
 use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
-use gpui_luma::theme::ControlSize;
-use gpui_luma::theme::LumaTextStyle;
-use gpui_luma::theme::observe_theme_revision;
+use crate::size::ShadcnSize;
+use xgpui_luma::controls::card;
+use xgpui_luma::infra::label::{ReadingDirection, UiText};
+use xgpui_luma::infra::popup_placement::LayoutDirection;
+use xgpui_luma::style::lss::Resolved;
+use xgpui_luma::theme::LumaTextStyle;
+use xgpui_luma::theme::observe_theme_revision;
 
 use crate::look::ShadcnLook;
-use crate::look_context::LookContext;
-use crate::size::ShadcnSize;
-use crate::provenance::ColorSource;
-use crate::provenance::LookResolver;
-use crate::provenance::ResolvedColor;
-use crate::shadow::parse_shadow_token;
-use crate::stylesheet::StylesheetConfig;
-use crate::stylesheet::find_card_color_rule;
-use crate::stylesheet::find_card_elevation_rule;
-use crate::stylesheet::resolve_card_color_rule;
-use crate::stylesheet::resolve_stylesheet_shadow_token;
-use crate::tokens::ShadcnFont;
-use crate::tokens::ShadcnTextRole;
-use crate::tokens::ShadcnTextSize;
 
-#[derive(Clone, Debug)]
-pub struct CardColorTable {
-    pub background: ResolvedColor,
-    pub foreground: ResolvedColor,
-    pub muted_foreground: ResolvedColor,
-    pub border: ResolvedColor,
-}
-
-impl CardColorTable {
-    pub fn fallback() -> Self {
-        Self {
-            background: ResolvedColor { value: gpui::hsla(0.0, 0.0, 0.0, 0.0), source: ColorSource::Transparent },
-            foreground: ResolvedColor::fallback_foreground(),
-            muted_foreground: ResolvedColor::fallback_foreground(),
-            border: ResolvedColor::fallback_foreground(),
-        }
-    }
-}
-
-pub fn resolve_card_colors(theme: &ShadcnLook) -> anyhow::Result<CardColorTable> {
-    resolve_card_colors_with_stylesheet(theme, theme.mode_tokens().stylesheet())
-}
-
-pub fn resolve_card_colors_with_stylesheet(
-    theme: &ShadcnLook,
-    stylesheet: &crate::stylesheet::StylesheetConfig,
-) -> anyhow::Result<CardColorTable> {
-    let tokens = theme.mode_tokens();
-    let ctx = LookContext::new(tokens.as_ref(), theme.mode(), Default::default());
-    let resolver = LookResolver::new(ctx.catalog(), ctx.theme_mode, "card").with_stylesheet(stylesheet);
-    let rule = find_card_color_rule(stylesheet).ok_or_else(|| anyhow::anyhow!("no card color rule configured"))?;
-    let colors = resolve_card_color_rule(&resolver, rule)?;
-    Ok(CardColorTable {
-        background: colors.background,
-        foreground: colors.foreground,
-        muted_foreground: colors.muted_foreground,
-        border: colors.border,
-    })
-}
-
-#[derive(Clone, Debug)]
-pub struct CardLook {
+struct CardLook {
+    style: Arc<Resolved>,
     pub background: Hsla,
     pub border: Hsla,
-    pub title_color: Hsla,
-    pub description_color: Hsla,
     pub body_color: Hsla,
     pub shadow: Vec<BoxShadow>,
     pub radius: f32,
     pub padding: f32,
     pub section_gap: f32,
-    pub header_gap: f32,
     pub body_gap: f32,
-    pub title: LumaTextStyle,
-    pub description: LumaTextStyle,
     pub body: LumaTextStyle,
     pub font_family: SharedString,
 }
 
-pub fn card_look(theme: &ShadcnLook, size: ControlSize) -> CardLook {
-    let tokens = theme.mode_tokens();
-    let colors = resolve_card_colors(theme).unwrap_or_else(|_| CardColorTable::fallback());
-    let geometry = crate::tables::metrics::resolve_card_metrics(theme, size);
-    let typography = &tokens.typography;
-    let shadow = card_elevation_shadow(&tokens.catalog, theme.mode_tokens().stylesheet());
-
+/// The card from `.lss` (`style/card.lss`) at `size`.
+fn card_look(theme: &ShadcnLook, size: ShadcnSize, direction: LayoutDirection) -> CardLook {
+    let look = theme.clone();
+    let binding = xgpui_luma::style::StyleBinding::new(
+        "card",
+        xgpui_luma::style::ThemeSource::Live(Arc::new(move || look.style_theme())),
+    );
+    let binding = if size != ShadcnSize::Md {
+        binding.attr("size", size.key())
+    } else {
+        binding
+    };
+    use xgpui_luma::style::PartRead;
+    let resolved = card::StyledCard::new(binding.reading_direction(direction)).resolve();
+    let card = resolved.root();
     CardLook {
-        background: colors.background.hsla(),
-        border: colors.border.hsla(),
-        title_color: colors.foreground.hsla(),
-        description_color: colors.muted_foreground.hsla(),
-        body_color: colors.foreground.hsla(),
-        shadow,
-        radius: geometry.radius.value_px,
-        padding: geometry.padding.value_px,
-        section_gap: geometry.section_gap.value_px,
-        header_gap: geometry.header_gap.value_px,
-        body_gap: geometry.body_gap.value_px,
-        title: match size {
-            ControlSize::Sm => typography.text.label,
-            ControlSize::Md => theme.typography_role(ShadcnTextRole::H4),
-            ControlSize::Lg => theme.typography_scale(ShadcnTextSize::Xl),
-        },
-        description: typography.text.caption,
-        body: typography.text.body,
-        font_family: theme.font(ShadcnFont::Sans),
+        background: card.color("background"),
+        border: card.color("border"),
+        body_color: card.color("foreground"),
+        shadow: card.box_shadow(),
+        radius: card.number("radius"),
+        padding: card.number("padding_x"),
+        section_gap: card.number("section_gap"),
+        body_gap: card.number("body_gap"),
+        body: card.typography(14.0, 20.0),
+        font_family: card.font_family_name(),
+        style: resolved,
     }
-}
-
-fn card_elevation_shadow(catalog: &crate::catalog::CssTokenMap, stylesheet: &StylesheetConfig) -> Vec<BoxShadow> {
-    let Some(rule) = find_card_elevation_rule(stylesheet) else {
-        return Vec::new();
-    };
-    let Some(token) = resolve_stylesheet_shadow_token(&rule.shadow) else {
-        return Vec::new();
-    };
-    parse_shadow_token(catalog, &token).unwrap_or_default()
 }
 
 pub type CardElementRenderer = Arc<dyn Fn(&mut Window, &mut App) -> AnyElement + Send + Sync>;
@@ -146,8 +78,8 @@ pub type CardElementRenderer = Arc<dyn Fn(&mut Window, &mut App) -> AnyElement +
 struct ShadcnCardConfig {
     id: SharedString,
     size: ShadcnSize,
-    title: Option<SharedString>,
-    description: Option<SharedString>,
+    title: Option<UiText>,
+    description: Option<UiText>,
     header: Option<CardElementRenderer>,
     body: Vec<CardElementRenderer>,
     footer: Option<CardElementRenderer>,
@@ -196,12 +128,14 @@ impl Card {
         self
     }
 
-    pub fn title(mut self, title: impl Into<SharedString>) -> Self {
+    /// Set the default header’s literal or localized title. A custom header takes precedence.
+    pub fn title(mut self, title: impl Into<UiText>) -> Self {
         self.config.title = Some(title.into());
         self
     }
 
-    pub fn description(mut self, description: impl Into<SharedString>) -> Self {
+    /// Set the default header’s literal or localized description. A custom header takes precedence.
+    pub fn description(mut self, description: impl Into<UiText>) -> Self {
         self.config.description = Some(description.into());
         self
     }
@@ -286,7 +220,7 @@ impl Render for ShadcnCard {
 }
 
 fn render_card(look: &ShadcnLook, config: &ShadcnCardConfig, window: &mut Window, cx: &mut App) -> Stateful<Div> {
-    let card_look = card_look(look, config.size.control_size());
+    let card_look = card_look(look, config.size, ReadingDirection::of(cx));
 
     let mut root = div()
         .id(config.id.clone())
@@ -317,32 +251,8 @@ fn render_card(look: &ShadcnLook, config: &ShadcnCardConfig, window: &mut Window
 
     if let Some(header) = &config.header {
         root = root.child(header(window, cx));
-    } else if config.title.is_some() || config.description.is_some() {
-        let mut header = div().w_full().flex().flex_col().gap(px(card_look.header_gap));
-
-        if let Some(title) = &config.title {
-            header = header.child(
-                div()
-                    .text_size(px(card_look.title.size))
-                    .line_height(px(card_look.title.line_height))
-                    .font_weight(card_look.title.weight)
-                    .text_color(card_look.title_color)
-                    .child(title.clone()),
-            );
-        }
-
-        if let Some(description) = &config.description {
-            header = header.child(
-                div()
-                    .text_size(px(card_look.description.size))
-                    .line_height(px(card_look.description.line_height))
-                    .font_weight(card_look.description.weight)
-                    .text_color(card_look.description_color)
-                    .child(description.clone()),
-            );
-        }
-
-        root = root.child(header);
+    } else {
+        root = root.children(card::header(&card_look.style, config.title.clone(), config.description.clone()));
     }
 
     if !config.body.is_empty() {
@@ -360,15 +270,7 @@ fn render_card(look: &ShadcnLook, config: &ShadcnCardConfig, window: &mut Window
     }
 
     if let Some(footer) = &config.footer {
-        root = root.child(
-            div()
-                .w_full()
-                .flex()
-                .items_center()
-                .justify_end()
-                .text_color(card_look.body_color)
-                .child(footer(window, cx)),
-        );
+        root = root.child(card::footer(&card_look.style, footer(window, cx)));
     }
 
     root
@@ -380,12 +282,13 @@ fn renderer_from_element(element: impl IntoElement + Clone + Send + Sync + 'stat
 
 #[cfg(test)]
 mod tests {
-    use gpui_luma::theme::ControlSize;
+    use crate::size::ShadcnSize;
 
     use crate::look::ShadcnLook;
     use crate::tokens::ShadcnToken;
 
-    use super::card_look;
+    use super::{LayoutDirection, card_look};
+    use xgpui_luma::style::{PartRead, lss::PartId};
 
     fn sample_look() -> ShadcnLook {
         ShadcnLook::from_css_str(
@@ -431,115 +334,82 @@ mod tests {
         .expect("look")
     }
 
+    #[cfg(feature = "test-support")]
+    #[test]
+    fn retained_header_updates_and_custom_slots_keep_their_contents() {
+        use super::{Card, ReadingDirection, ShadcnCard, UiText};
+        use gpui::{Context, Entity, Render, TestAppContext, Window, div, prelude::*, px};
+
+        struct Host(Entity<ShadcnCard>, ShadcnLook);
+        impl Render for Host {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let custom = Card::new("custom")
+                    .look(&self.1)
+                    .title(UiText::localized(|_| panic!("custom header replaces the default")))
+                    .header(|_, _| div().debug_selector(|| "custom-header".into()).child("Custom").into_any_element())
+                    .render(window, cx);
+                div().w(px(300.)).child(self.0.clone()).child(custom)
+            }
+        }
+        let mut app = TestAppContext::single();
+        let (_, cx) = app.add_window_view(|_, cx| {
+            let look = sample_look();
+            let title = UiText::localized(|cx| match ReadingDirection::of(cx) {
+                LayoutDirection::LeftToRight => "Delivery".into(),
+                LayoutDirection::RightToLeft => "تفضيلات\nالتوصيل".into(),
+            });
+            let card = Card::new("shipping")
+                .look(&look)
+                .title(title)
+                .description("Details")
+                .child_render(|_, _| div().debug_selector(|| "custom-body".into()).child("Body").into_any_element())
+                .footer(|_, _| {
+                    div()
+                        .debug_selector(|| "custom-footer".into())
+                        .w(px(80.))
+                        .flex()
+                        .child(div().debug_selector(|| "first".into()).size(px(10.)))
+                        .child(div().debug_selector(|| "second".into()).size(px(10.)))
+                        .into_any_element()
+                })
+                .spawn(cx);
+            Host(card, look)
+        });
+        cx.run_until_parked();
+        let height = cx.debug_bounds("card-title").unwrap().size.height;
+        let body = cx.debug_bounds("custom-body").unwrap();
+        for rtl in [false, true] {
+            if rtl {
+                cx.update(|_, cx| {
+                    cx.set_global(LayoutDirection::RightToLeft);
+                    cx.refresh_windows();
+                });
+                cx.run_until_parked();
+            }
+            assert!(cx.debug_bounds("custom-header").is_some());
+            assert_eq!(cx.debug_bounds("card-title").unwrap().size.height > height, rtl);
+            assert_eq!(cx.debug_bounds("custom-body").unwrap().left(), body.left());
+            let footer = cx.debug_bounds("custom-footer").unwrap();
+            assert_eq!(footer.center().x < body.center().x, rtl);
+            assert!(cx.debug_bounds("first").unwrap().left() < cx.debug_bounds("second").unwrap().left());
+        }
+    }
+
     #[test]
     fn card_resolves_stylesheet_shadow() {
-        let look = card_look(&sample_look(), ControlSize::Md);
+        let look = card_look(&sample_look(), ShadcnSize::Md, LayoutDirection::LeftToRight);
         assert!(!look.shadow.is_empty());
     }
 
     #[test]
     fn card_uses_card_tokens() {
         let shadcn = sample_look();
-        let look = card_look(&shadcn, ControlSize::Md);
+        let look = card_look(&shadcn, ShadcnSize::Md, LayoutDirection::LeftToRight);
 
-        assert_eq!(look.background, shadcn.color(ShadcnToken::Card));
-        assert_eq!(look.title_color, shadcn.color(ShadcnToken::CardForeground));
+        crate::assert_close(look.background, shadcn.color(ShadcnToken::Card));
+        crate::assert_close(
+            look.style.part(PartId::new("title")).color("foreground"),
+            shadcn.color(ShadcnToken::CardForeground),
+        );
     }
-}
-
-#[derive(Debug, Deserialize, Clone, Default, PartialEq)]
-pub struct CardStylesheet {
-    #[serde(default)]
-    pub elevation_rules: Vec<FloatingMenuSurfaceElevationRule>,
-    #[serde(default)]
-    pub color_rule: Option<CardColorRule>,
-}
-
-impl CardStylesheet {
-    /// Native bundled card surface.
-    pub fn native_default() -> Self {
-        Self {
-            elevation_rules: vec![FloatingMenuSurfaceElevationRule { shadow: "shadow-xs".into() }],
-            color_rule: Some(CardColorRule {
-                background: "card".into(),
-                foreground: "card-foreground".into(),
-                muted_foreground: "muted-foreground".into(),
-                border: "border".into(),
-            }),
-        }
-    }
-
-    pub fn elevation_rule(&self) -> Option<&FloatingMenuSurfaceElevationRule> {
-        self.elevation_rules.first()
-    }
-
-    pub fn color_rule(&self) -> Option<&CardColorRule> {
-        self.color_rule.as_ref()
-    }
-}
-
-#[derive(Debug, Deserialize, Clone, PartialEq)]
-pub struct CardColorRule {
-    pub background: String,
-    pub foreground: String,
-    pub muted_foreground: String,
-    pub border: String,
-}
-
-#[derive(Clone, Debug)]
-pub struct CardMetricTable {
-    pub padding: crate::ResolvedMetric,
-    pub section_gap: crate::ResolvedMetric,
-    pub header_gap: crate::ResolvedMetric,
-    pub body_gap: crate::ResolvedMetric,
-    pub radius: crate::ResolvedMetric,
-}
-
-pub fn resolve_card_metrics(look: &crate::ShadcnLook, size: gpui_luma::theme::ControlSize) -> CardMetricTable {
-    let theme_mode = look.mode();
-    let mode = look.mode_tokens();
-    let ctx = crate::LookContext::new(mode.as_ref(), theme_mode, Default::default());
-    let metrics = ctx.metrics();
-    let catalog = ctx.catalog();
-    let base_gap = metrics.gap(size);
-
-    let mut table = CardMetricTable {
-        padding: crate::tables::metrics::helpers::spacing_control_metric(
-            catalog,
-            size,
-            crate::catalog::SpacingField::PaddingX,
-            metrics.padding_x(size),
-        ),
-        section_gap: crate::tables::metrics::helpers::spacing_control_metric(
-            catalog,
-            size,
-            crate::catalog::SpacingField::Gap,
-            base_gap,
-        ),
-        header_gap: crate::tables::metrics::helpers::derived_metric(
-            "card header gap = max(gap / 2, 2px)",
-            (base_gap * 0.5).max(2.0),
-        ),
-        body_gap: crate::tables::metrics::helpers::spacing_control_metric(
-            catalog,
-            size,
-            crate::catalog::SpacingField::Gap,
-            base_gap,
-        ),
-        radius: crate::tables::metrics::helpers::radius_metric(catalog, size, look.radius(crate::ShadcnRadius::Lg)),
-    };
-    let geometry = mode.stylesheet().common.card.inspect_geometry(
-        crate::tables::metrics::helpers::control_size_key(size),
-        gpui_luma::theme::stylesheet::CardGeometry {
-            padding: table.padding.value_px,
-            section_gap: table.section_gap.value_px,
-            header_gap: table.header_gap.value_px,
-            body_gap: table.body_gap.value_px,
-        },
-    );
-    table.padding = crate::tables::metrics::helpers::prefer_shared_metric(geometry.padding, table.padding);
-    table.section_gap = crate::tables::metrics::helpers::prefer_shared_metric(geometry.section_gap, table.section_gap);
-    table.header_gap = crate::tables::metrics::helpers::prefer_shared_metric(geometry.header_gap, table.header_gap);
-    table.body_gap = crate::tables::metrics::helpers::prefer_shared_metric(geometry.body_gap, table.body_gap);
-    table
 }

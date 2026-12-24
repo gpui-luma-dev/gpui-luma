@@ -6,17 +6,14 @@ license = "Apache-2.0"
 publish = false
 
 [dependencies]
+luma-app-parley = { path = "../../parley" }
 anyhow = { workspace = true }
 gpui = { workspace = true }
-gpui-luma.workspace = true
+xgpui-luma.workspace = true
 lucide-svg-static.workspace = true
 gpui_platform = { workspace = true }
-gpui-luma-look-shadcn.workspace = true
+xgpui-luma-look-shadcn.workspace = true
 luma-shell-common = { path = "../common" }
-
-[target.'cfg(target_os = "macos")'.dependencies]
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSResponder", "NSView", "NSVisualEffectView"] }
-raw-window-handle = { version = "0.6.2", features = ["std"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = { version = "0.18" }

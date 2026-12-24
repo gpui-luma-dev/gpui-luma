@@ -1,24 +1,24 @@
 use gpui::{
-    ClickEvent, Context, DragMoveEvent, EventEmitter, IntoElement, MouseDownEvent, MouseUpEvent, Pixels, Render,
-    SharedString, Window, div, prelude::*, px,
+    App, ClickEvent, Context, FocusHandle, Focusable, DragMoveEvent, EventEmitter, IntoElement, MouseDownEvent,
+    MouseUpEvent, Pixels, Render, SharedString, Window, div, prelude::*, px,
 };
 
 use super::{
     model::{PaneRender, SplitViewModel, clamp_sidebar_width, effective_sidebar_width},
     template::SplitViewTemplateHandlers,
-    SplitViewBuilder, SplitViewRenderModel,
+    SplitViewBuilder, SplitViewRenderModel, SplitViewPosition,
 };
-use crate::motion::{VisualTransition};
+use crate::motion::VisualTransition;
+use std::rc::Rc;
 
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum SplitViewEvent {
-    ResizeStart,
+    ResizeStarted,
     SidebarWidthChanged { width: Pixels },
-    ResizeEnd { width: Pixels },
+    ResizeEnded { width: Pixels },
     CollapsedChanged { collapsed: bool },
     SeparatorHoverChanged { hovered: bool },
-    EnabledChanged { enabled: bool },
 }
 
 #[derive(Clone, Debug)]
@@ -38,14 +38,20 @@ impl Render for SplitViewSeparatorDrag {
     }
 }
 
+struct ResizeSession {
+    right: bool,
+    start_x: Pixels,
+    start_width: Pixels,
+    moved: bool,
+}
+
 pub struct SplitView {
     model: SplitViewModel,
     separator_hovered: bool,
-    dragging_separator: bool,
-    drag_moved: bool,
+    separator_focus: FocusHandle,
+    available_width: Option<Pixels>,
+    drag: Option<ResizeSession>,
     suppress_next_separator_click: bool,
-    drag_start_axis_px: f32,
-    drag_start_width: Pixels,
     transition: VisualTransition,
 }
 
@@ -61,7 +67,7 @@ impl SplitView {
 
     crate::motion_snapshot!(super::SplitViewMotion, model.motion);
 
-    pub(crate) fn from_builder(builder: SplitViewBuilder, _cx: &mut Context<Self>) -> Self {
+    pub(crate) fn from_builder(builder: SplitViewBuilder, cx: &mut Context<Self>) -> Self {
         let mut builder = builder;
         builder.model.motion.freeze();
         let motion = builder.model.motion.profile().clone();
@@ -70,21 +76,44 @@ impl SplitView {
         Self {
             model: builder.model,
             separator_hovered: false,
-            dragging_separator: false,
-            drag_moved: false,
+            separator_focus: cx.focus_handle().tab_stop(true),
+            available_width: None,
+            drag: None,
             suppress_next_separator_click: false,
-            drag_start_axis_px: 0.0,
-            drag_start_width: px(0.0),
             transition: VisualTransition::with_transition(initial_progress, definition),
         }
     }
 
+    /// Configured placement, before resolving the current reading direction.
+    pub fn sidebar_position(&self) -> SplitViewPosition {
+        self.model.sidebar_position
+    }
+
+    /// Change the side in place, preserving the expanded width and collapse state.
+    pub fn set_sidebar_position(&mut self, position: SplitViewPosition, cx: &mut Context<Self>) {
+        if self.model.sidebar_position != position {
+            self.model.sidebar_position = position;
+            self.cancel_mirrored_drag(cx);
+            cx.notify();
+        }
+    }
+
+    /// Preferred expanded width, retained when the parent temporarily shrinks.
     pub fn sidebar_width(&self) -> Pixels {
         self.model.sidebar_width
     }
 
     pub fn effective_sidebar_width(&self) -> Pixels {
+        let (_, max) = self.width_limits();
         effective_sidebar_width(self.model.collapsed, self.model.sidebar_width, self.model.sidebar_collapsed_width)
+            .min(max)
+    }
+
+    fn width_limits(&self) -> (Pixels, Pixels) {
+        let max = self
+            .available_width
+            .map_or(self.model.sidebar_max_width, |width| width.min(self.model.sidebar_max_width));
+        (self.model.sidebar_min_width.min(max), max)
     }
 
     pub fn collapsed(&self) -> bool {
@@ -124,27 +153,40 @@ impl SplitView {
     }
 
     pub fn set_panes(&mut self, sidebar: PaneRender, content: PaneRender, cx: &mut Context<Self>) {
-        self.model.sidebar = sidebar;
-        self.model.content = content;
+        self.model.sidebar = Rc::new(move |_| sidebar());
+        self.model.content = Rc::new(move |_| content());
         cx.notify();
     }
 
+    /// Set the width. Silent, like every setter: events report what the user or a command did.
     pub fn set_sidebar_width(&mut self, width: Pixels, cx: &mut Context<Self>) {
+        self.change_sidebar_width(width, false, cx);
+    }
+
+    fn change_sidebar_width(&mut self, width: Pixels, emit: bool, cx: &mut Context<Self>) {
         let width = clamp_sidebar_width(width, self.model.sidebar_min_width, self.model.sidebar_max_width);
         if (self.model.sidebar_width.as_f32() - width.as_f32()).abs() <= f32::EPSILON {
             return;
         }
 
         self.model.sidebar_width = width;
-        cx.emit(SplitViewEvent::SidebarWidthChanged { width });
+        if emit {
+            cx.emit(SplitViewEvent::SidebarWidthChanged { width });
+        }
         cx.notify();
     }
 
+    /// Collapse or expand. Silent; [`Self::toggle_collapsed`] reports.
     pub fn set_collapsed(&mut self, collapsed: bool, cx: &mut Context<Self>) {
+        self.change_collapsed(collapsed, false, cx);
+    }
+
+    fn change_collapsed(&mut self, collapsed: bool, emit: bool, cx: &mut Context<Self>) {
         if self.model.collapsed == collapsed {
             return;
         }
 
+        self.finish_drag(false, cx);
         self.model.collapsed = collapsed;
         if self.model.motion_enabled {
             self.transition.set_target(if collapsed { 0.0 } else { 1.0 });
@@ -152,15 +194,15 @@ impl SplitView {
             self.transition.snap_to(if collapsed { 0.0 } else { 1.0 });
         }
         self.separator_hovered = false;
-        self.dragging_separator = false;
-        self.drag_moved = false;
         self.suppress_next_separator_click = false;
-        cx.emit(SplitViewEvent::CollapsedChanged { collapsed });
+        if emit {
+            cx.emit(SplitViewEvent::CollapsedChanged { collapsed });
+        }
         cx.notify();
     }
 
     pub fn toggle_collapsed(&mut self, cx: &mut Context<Self>) {
-        self.set_collapsed(!self.model.collapsed, cx);
+        self.change_collapsed(!self.model.collapsed, true, cx);
     }
 
     pub fn motion_enabled(&self) -> bool {
@@ -189,29 +231,31 @@ impl SplitView {
 
         self.model.enabled = enabled;
         if !enabled {
-            if self.dragging_separator && self.drag_moved {
-                cx.emit(SplitViewEvent::ResizeEnd { width: self.model.sidebar_width });
-            }
+            self.finish_drag(false, cx);
             if self.separator_hovered {
                 cx.emit(SplitViewEvent::SeparatorHoverChanged { hovered: false });
             }
             self.separator_hovered = false;
-            self.dragging_separator = false;
-            self.drag_moved = false;
             self.suppress_next_separator_click = false;
         }
-        cx.emit(SplitViewEvent::EnabledChanged { enabled });
         cx.notify();
     }
 
-    fn render_model(&self) -> SplitViewRenderModel<'_> {
+    fn render_model(&self, cx: &App) -> SplitViewRenderModel<'_> {
+        let (min, max) = self.width_limits();
+        // Give flex layout the preferred width so it can recover immediately when the parent grows.
+        let width = self.model.sidebar_width;
+        let collapsed_width = self.model.sidebar_collapsed_width.min(max);
         SplitViewRenderModel {
+            sidebar_on_right: self.model.sidebar_position.is_right(cx),
+            sidebar_min_width: min,
+            sidebar_max_width: max,
+            separator_focus: Some(&self.separator_focus),
+            separator_aria_label: self.model.separator_aria_label.as_ref().map(|label| label.resolve(cx)),
             id: &self.model.id,
             sidebar_width: self.model.sidebar_width,
             sidebar_collapsed_width: self.model.sidebar_collapsed_width,
-            effective_sidebar_width: self
-                .transition
-                .interpolate_pixels(self.model.sidebar_collapsed_width, self.model.sidebar_width),
+            effective_sidebar_width: self.transition.interpolate_pixels(collapsed_width, width),
             collapsed: self.model.collapsed,
             resizable: self.model.resizable,
             enabled: self.model.enabled,
@@ -225,6 +269,13 @@ impl SplitView {
 
     fn template_handlers(&self, cx: &mut Context<Self>) -> SplitViewTemplateHandlers {
         SplitViewTemplateHandlers {
+            available_width: Rc::new(cx.listener(|view, width: &Pixels, window, _| {
+                if view.available_width != Some(*width) {
+                    view.available_width = Some(*width);
+                    window.request_animation_frame();
+                }
+            })),
+            separator_resize: Rc::new(cx.listener(Self::handle_separator_resize)),
             separator_hover: Box::new(cx.listener(Self::handle_separator_hover)),
             separator_mouse_down: Box::new(cx.listener(Self::handle_separator_mouse_down)),
             separator_click: Box::new(cx.listener(Self::handle_separator_click)),
@@ -244,31 +295,52 @@ impl SplitView {
         cx.notify();
     }
 
-    fn handle_separator_mouse_down(&mut self, event: &MouseDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        if !self.model.enabled || !self.model.resizable || self.model.collapsed {
-            return;
-        }
-
-        self.dragging_separator = true;
-        self.drag_moved = false;
-        self.suppress_next_separator_click = false;
-        self.drag_start_axis_px = event.position.x.as_f32();
-        self.drag_start_width = self.model.sidebar_width;
-        cx.notify();
-    }
-
-    fn handle_separator_click(&mut self, _event: &ClickEvent, _window: &mut Window, cx: &mut Context<Self>) {
+    fn handle_separator_mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if !self.model.enabled {
             return;
         }
+        self.separator_focus.focus(window, cx);
+        self.suppress_next_separator_click = false;
+        if self.model.resizable && !self.model.collapsed {
+            self.drag = Some(ResizeSession {
+                right: self.model.sidebar_position.is_right(cx),
+                start_x: event.position.x,
+                start_width: self.effective_sidebar_width(),
+                moved: false,
+            });
+        }
+        cx.notify();
+    }
 
-        if self.suppress_next_separator_click {
-            self.suppress_next_separator_click = false;
-            self.drag_moved = false;
+    fn handle_separator_click(&mut self, event: &ClickEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        if !self.model.enabled {
             return;
         }
-
+        if std::mem::take(&mut self.suppress_next_separator_click) && matches!(event, ClickEvent::Mouse(_)) {
+            return;
+        }
         self.toggle_collapsed(cx);
+    }
+
+    // A keyboard or accessibility command is a single completed resize.
+    fn handle_separator_resize(&mut self, width: &Pixels, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.model.enabled || !self.model.resizable || self.model.collapsed || self.drag.is_some() {
+            return;
+        }
+        let (min, max) = self.width_limits();
+        let width = clamp_sidebar_width(*width, min, max);
+        if width == self.effective_sidebar_width() {
+            return;
+        }
+        cx.emit(SplitViewEvent::ResizeStarted);
+        self.change_sidebar_width(width, true, cx);
+        cx.emit(SplitViewEvent::ResizeEnded { width: self.model.sidebar_width });
+    }
+
+    fn cancel_mirrored_drag(&mut self, cx: &mut Context<Self>) {
+        if self.drag.as_ref().is_some_and(|drag| drag.right != self.model.sidebar_position.is_right(cx)) {
+            self.finish_drag(true, cx);
+        }
     }
 
     fn handle_drag_move(
@@ -277,48 +349,52 @@ impl SplitView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if event.drag(cx).id != self.model.id || !self.dragging_separator {
+        if event.drag(cx).id != self.model.id {
             return;
         }
-
-        let delta = event.event.position.x.as_f32() - self.drag_start_axis_px;
-        if !self.drag_moved && delta.abs() < Self::DRAG_CLICK_SUPPRESS_THRESHOLD_PX {
+        self.cancel_mirrored_drag(cx);
+        let (min, max) = self.width_limits();
+        let Some(drag) = &mut self.drag else {
             return;
+        };
+        let delta = event.event.position.x - drag.start_x;
+        if !drag.moved {
+            if delta.abs() < px(Self::DRAG_CLICK_SUPPRESS_THRESHOLD_PX) {
+                return;
+            }
+            drag.moved = true;
+            cx.emit(SplitViewEvent::ResizeStarted);
         }
-
-        if !self.drag_moved {
-            self.drag_moved = true;
-            cx.emit(SplitViewEvent::ResizeStart);
-        }
-
-        self.set_sidebar_width(self.drag_start_width + px(delta), cx);
+        let width = if drag.right {
+            drag.start_width - delta
+        } else {
+            drag.start_width + delta
+        };
+        self.change_sidebar_width(clamp_sidebar_width(width, min, max), true, cx);
     }
 
-    fn handle_mouse_up(&mut self, _event: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        if !self.dragging_separator {
-            return;
-        }
-
-        self.dragging_separator = false;
-        if self.drag_moved {
-            self.suppress_next_separator_click = true;
-            cx.emit(SplitViewEvent::ResizeEnd { width: self.model.sidebar_width });
+    fn finish_drag(&mut self, suppress_click: bool, cx: &mut Context<Self>) {
+        if let Some(drag) = self.drag.take()
+            && drag.moved
+        {
+            self.suppress_next_separator_click = suppress_click;
+            cx.emit(SplitViewEvent::ResizeEnded { width: self.model.sidebar_width });
             cx.notify();
         }
     }
 
-    fn handle_mouse_up_out(&mut self, _event: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        if !self.dragging_separator {
-            return;
-        }
+    fn handle_mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.finish_drag(true, cx);
+    }
 
-        self.dragging_separator = false;
-        self.suppress_next_separator_click = false;
-        if self.drag_moved {
-            self.drag_moved = false;
-            cx.emit(SplitViewEvent::ResizeEnd { width: self.model.sidebar_width });
-            cx.notify();
-        }
+    fn handle_mouse_up_out(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.finish_drag(false, cx);
+    }
+}
+
+impl Focusable for SplitView {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.separator_focus.clone()
     }
 }
 
@@ -330,15 +406,138 @@ impl Render for SplitView {
         if was_animating || self.transition.is_animating() {
             cx.notify();
         }
-        let sidebar = (self.model.sidebar)();
-        let content = (self.model.content)();
+        self.cancel_mirrored_drag(cx);
+        let sidebar = (self.model.sidebar)(cx);
+        let content = (self.model.content)(cx);
         let template = self.model.template.clone();
-        let model = self.render_model();
+        let model = self.render_model(cx);
         let handlers = self.template_handlers(cx);
 
         div()
             .size_full()
             .child(template.render(&model, sidebar, content, handlers, window, cx))
             .into_any_element()
+    }
+}
+
+#[cfg(all(test, feature = "test-support"))]
+mod tests {
+    use super::*;
+    use super::super::template::accessible_separator;
+    use crate::infra::label::UiText;
+    use crate::infra::popup_placement::{set_layout_direction, layout_direction, LayoutDirection::*};
+    use gpui::{
+        TestAppContext, Element,
+        accesskit::{Action, Node, Orientation},
+    };
+
+    fn info(split: &SplitView, cx: &mut Context<SplitView>) -> Node {
+        let element = accessible_separator(
+            div().id("separator"),
+            &split.render_model(cx),
+            split.template_handlers(cx).separator_resize,
+        );
+        let mut node = Node::new(element.a11y_role().unwrap());
+        element.write_a11y_info(&mut node);
+        node
+    }
+
+    #[test]
+    fn separator_resolves_name_and_range_and_only_advertises_available_actions() {
+        let mut app = TestAppContext::single();
+        let (view, cx) = app.add_window_view(|_, cx| {
+            SplitView::from_builder(
+                SplitView::new("internal-id")
+                    .motion_enabled(false)
+                    .sidebar_min_width(px(100.))
+                    .sidebar_max_width(px(400.))
+                    .sidebar_width(px(240.))
+                    .sidebar_collapsed_width(px(40.))
+                    .separator_aria_label(UiText::localized(|cx| match layout_direction(cx) {
+                        LeftToRight => "Projects".into(),
+                        RightToLeft => "المشاريع".into(),
+                    })),
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        for (dir, name) in [(LeftToRight, "Projects"), (RightToLeft, "المشاريع")] {
+            view.update(cx, |split, cx| {
+                set_layout_direction(dir, cx);
+                let node = info(split, cx);
+                assert_eq!(node.role(), gpui::Role::Splitter);
+                assert_eq!(node.orientation(), Some(Orientation::Vertical));
+                assert_eq!(node.label(), Some(name));
+                assert_eq!(node.is_expanded(), Some(true));
+                assert_eq!(node.numeric_value(), Some(240.));
+                assert_eq!(node.min_numeric_value(), Some(100.));
+                assert_eq!(node.max_numeric_value(), Some(400.));
+                assert_eq!(node.numeric_value_step(), Some(10.));
+                for action in [Action::Focus, Action::Increment, Action::Decrement, Action::SetValue] {
+                    assert!(node.supports_action(action));
+                }
+                split.set_collapsed(true, cx);
+            });
+            cx.run_until_parked();
+            let divider = cx.debug_bounds("split-view-separator").unwrap();
+            let width = cx.update(|window, _| window.viewport_size().width);
+            assert_eq!(
+                if dir == LeftToRight {
+                    divider.left()
+                } else {
+                    width - divider.right()
+                },
+                px(40.)
+            );
+            view.update(cx, |split, cx| {
+                let node = info(split, cx);
+                assert_eq!(node.is_expanded(), Some(false));
+                assert_eq!(node.numeric_value(), Some(40.));
+                assert!(!node.supports_action(Action::SetValue));
+                assert!(node.supports_action(Action::Focus));
+                split.set_collapsed(false, cx);
+            });
+        }
+        view.update(cx, |split, cx| {
+            split.set_enabled(false, cx);
+            let node = info(split, cx);
+            assert!(!node.supports_action(Action::Focus));
+            assert!(!node.supports_action(Action::Increment));
+        });
+    }
+
+    #[test]
+    fn narrow_parent_limits_the_divider_without_overwriting_the_user_width() {
+        struct Host {
+            split: gpui::Entity<SplitView>,
+            width: Pixels,
+        }
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().w(self.width).h(px(100.)).child(self.split.clone())
+            }
+        }
+        let mut app = TestAppContext::single();
+        let (host, cx) = app.add_window_view(|_, cx| Host {
+            split: SplitView::new("private-id").sidebar_width(px(300.)).spawn(cx),
+            width: px(180.),
+        });
+        cx.run_until_parked();
+        let split = cx.update(|_, cx| host.read(cx).split.clone());
+        let divider = cx.debug_bounds("split-view-separator").unwrap();
+        assert_eq!(divider.right(), px(180.));
+        split.update(cx, |split, cx| {
+            assert_eq!(split.sidebar_width(), px(300.));
+            assert_eq!(split.effective_sidebar_width(), divider.left());
+            let node = info(split, cx);
+            assert_eq!(node.label(), None);
+            assert_eq!(node.numeric_value(), node.max_numeric_value());
+        });
+        host.update(cx, |host, cx| {
+            host.width = px(600.);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert_eq!(cx.debug_bounds("split-view-separator").unwrap().left(), px(300.));
     }
 }

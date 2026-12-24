@@ -1,31 +1,23 @@
 //! Color slider control exposition — gallery-aligned hue/saturation/alpha, gradients, and channels.
 
-use gpui_luma::controls::slider::SliderEventExt;
-use gpui_luma::color::gpui_bridge::from_hsla;
+use xgpui_luma::controls::slider::SliderEventExt;
+use xgpui_luma::color::gpui_bridge::from_hsla;
 use std::sync::Arc;
 
 use gpui::{Context, Entity, FontWeight, Hsla, Render, Subscription, Window, div, prelude::*, px};
-use gpui_luma_color::ColorSwatch;
-use gpui_luma_color::color_slider::color_spec::{Hsl, RgbaSpec};
-use gpui_luma_color::color_slider::{
+use xgpui_luma_color::ColorSwatch;
+use xgpui_luma_color::color_slider::color_spec::{Hsl, RgbaSpec};
+use xgpui_luma_color::color_slider::{
     AlphaDelegate, ChannelDelegate, ColorInterpolation, ColorSliderBuilder, ColorSliderDomainRenderer,
     ColorSpecification, refresh_color_slider, update_domain_delegate,
 };
-use gpui_luma::controls::slider::{SliderControl, SliderEvent};
-use gpui_luma::theme::ControlSize;
-use gpui_luma_look_shadcn::prelude::*;
-use gpui_luma_look_shadcn::{LumaTypographyExt, ShadcnLook, ShadcnTextRole, ShadcnTextSize};
+use xgpui_luma::controls::slider::{SliderControl, SliderEvent};
+use xgpui_luma_look_shadcn::prelude::*;
+use xgpui_luma_look_shadcn::{LumaTypographyExt, ShadcnLook, ShadcnTextRole, ShadcnTextSize};
 
 use crate::studio::controls::catalog::{ControlDocEntry, catalog_entry};
-use super::color_chrome_exposition::{
-    color_chrome_set_viewport_size, spawn_color_chrome_viewport, sync_color_chrome_viewport, ColorChromeViewportPane,
-};
-use super::color_chrome_inspector::ColorChromeInspector;
 use super::color_exposition_common::slider_labeled_row;
 use super::event_stream::ControlEventStream;
-use super::inspector::color_chrome::COLOR_SLIDER_CHROME_PROFILES;
-use super::inspector::slider_motion_report;
-use super::inspector_split::InspectorSplitShell;
 use super::model::{ControlExpositionLayout};
 use super::template::render_control_exposition_card;
 
@@ -36,8 +28,6 @@ pub struct ColorSliderControlExposition {
     look: Arc<ShadcnLook>,
     entry: ControlDocEntry,
     left_pane: Entity<ColorSliderExpositionLeftPane>,
-    chrome_inspector: Entity<ColorChromeInspector>,
-    inspector_split: Entity<InspectorSplitShell>,
 }
 
 struct ColorSliderExpositionLeftPane {
@@ -189,19 +179,22 @@ impl ColorSliderControlExposition {
         let hsl = Hsl { h: 210.0, s: 0.72, l: 0.52, a: 0.85 };
 
         let hue_slider = ColorSliderBuilder::hue("controls-doc-color-slider-hue", hsl.h)
-            .size(ControlSize::Sm)
+            .track_thickness(14.0)
+            .thumb_small()
             .thumb_medium()
             .spawn(cx);
         let saturation_builder =
             ColorSliderBuilder::channel("controls-doc-color-slider-saturation", hsl.s, hsl, Hsl::SATURATION)
                 .expect("HSL saturation delegate should be valid")
-                .size(ControlSize::Sm)
+                .track_thickness(14.0)
+                .thumb_small()
                 .thumb_medium()
                 .edge_to_edge();
         let saturation_domain = saturation_builder.domain_renderer();
         let saturation_slider = saturation_builder.spawn(cx);
         let alpha_builder = ColorSliderBuilder::alpha("controls-doc-color-slider-alpha", hsl.a, hsl)
-            .size(ControlSize::Sm)
+            .track_thickness(14.0)
+            .thumb_small()
             .thumb_medium()
             .edge_to_edge();
         let alpha_domain = alpha_builder.domain_renderer();
@@ -212,7 +205,7 @@ impl ColorSliderControlExposition {
         let gradient_rgb = ColorSliderBuilder::gradient(
             "controls-doc-color-slider-gradient-rgb",
             0.5,
-            vec![red, blue].into_iter().map(gpui_luma::color::gpui_bridge::from_hsla).collect(),
+            vec![red, blue].into_iter().map(xgpui_luma::color::gpui_bridge::from_hsla).collect(),
         )
         .expect("valid demo gradient colors")
         .interpolation(ColorInterpolation::Rgb)
@@ -220,7 +213,7 @@ impl ColorSliderControlExposition {
         let gradient_hsl = ColorSliderBuilder::gradient(
             "controls-doc-color-slider-gradient-hsl",
             0.5,
-            vec![red, blue].into_iter().map(gpui_luma::color::gpui_bridge::from_hsla).collect(),
+            vec![red, blue].into_iter().map(xgpui_luma::color::gpui_bridge::from_hsla).collect(),
         )
         .expect("valid demo gradient colors")
         .interpolation(ColorInterpolation::Hsl)
@@ -228,7 +221,7 @@ impl ColorSliderControlExposition {
         let gradient_lab = ColorSliderBuilder::gradient(
             "controls-doc-color-slider-gradient-lab",
             0.5,
-            vec![red, blue].into_iter().map(gpui_luma::color::gpui_bridge::from_hsla).collect(),
+            vec![red, blue].into_iter().map(xgpui_luma::color::gpui_bridge::from_hsla).collect(),
         )
         .expect("valid demo gradient colors")
         .interpolation(ColorInterpolation::Lab)
@@ -309,34 +302,7 @@ impl ColorSliderControlExposition {
             }
         });
 
-        let ColorChromeViewportPane { chrome_inspector, inspector_split } = spawn_color_chrome_viewport(
-            cx,
-            look.clone(),
-            "controls-doc-color-slider-pane",
-            "controls-doc-color-slider-chrome",
-            COLOR_SLIDER_CHROME_PROFILES,
-            {
-                let left_pane = left_pane.clone();
-                move || left_pane.clone().into_any_element()
-            },
-        );
-        chrome_inspector.update(cx, |inspector, cx| {
-            let pane = left_pane.read(cx);
-            let samples = [
-                ("Hue", pane.hue_slider.clone()),
-                ("Saturation", pane.saturation_slider.clone()),
-                ("Alpha", pane.alpha_slider.clone()),
-                ("RGB", pane.gradient_rgb.clone()),
-                ("HSL", pane.gradient_hsl.clone()),
-                ("Lab", pane.gradient_lab.clone()),
-                ("Red", pane.red_slider.clone()),
-                ("Green", pane.green_slider.clone()),
-                ("Blue", pane.blue_slider.clone()),
-            ];
-            inspector.set_motion_report(slider_motion_report(samples), cx);
-        });
-
-        Self { look, entry, left_pane, chrome_inspector, inspector_split }
+        Self { look, entry, left_pane }
     }
 
     pub fn entry(&self) -> ControlDocEntry {
@@ -347,18 +313,9 @@ impl ColorSliderControlExposition {
         true
     }
 
-    pub fn request_layout_refresh(&mut self, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.request_layout_refresh(cx));
-    }
-
-    pub fn set_viewport_size(&mut self, size: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) {
-        color_chrome_set_viewport_size(&self.inspector_split, size, cx);
-    }
-
     pub fn sync_look(&mut self, look: Arc<ShadcnLook>, cx: &mut Context<Self>) {
         self.look = look.clone();
         self.left_pane.update(cx, |pane, cx| pane.sync_look(look.clone(), cx));
-        sync_color_chrome_viewport(look, &self.chrome_inspector, &self.inspector_split, cx);
         cx.notify();
     }
 }
@@ -371,7 +328,7 @@ impl Render for ColorSliderControlExposition {
                 .size_full()
                 .min_h(px(0.0))
                 .min_w(px(0.0))
-                .child(self.inspector_split.clone())
+                .child(self.left_pane.clone())
         })
     }
 }
@@ -399,23 +356,20 @@ fn subscribe_slider(
 
 fn slider_release_or_change_value(event: &SliderEvent) -> Option<f32> {
     match event {
-        SliderEvent::Change { value, .. } | SliderEvent::Release { value, .. } => Some(*value),
+        SliderEvent::ValueChanged { value, .. } | SliderEvent::Commit { value, .. } => Some(*value),
         _ => None,
     }
 }
 
 fn format_slider_event(source: &str, event: &SliderEvent) -> Option<String> {
     match event {
-        SliderEvent::Change { value, .. } => Some(format!("SliderEvent::Change - {source} ({value:.3})")),
-        SliderEvent::Release { value, .. } => Some(format!("SliderEvent::Release - {source} ({value:.3})")),
-        SliderEvent::DragStart { .. } => Some(format!("SliderEvent::DragStart - {source}")),
-        SliderEvent::DragEnd { value, .. } => Some(format!("SliderEvent::DragEnd - {source} ({value:.3})")),
+        SliderEvent::ValueChanged { value, .. } => Some(format!("SliderEvent::ValueChanged - {source} ({value:.3})")),
+        SliderEvent::Commit { value, .. } => Some(format!("SliderEvent::Commit - {source} ({value:.3})")),
+        SliderEvent::DragStarted { .. } => Some(format!("SliderEvent::DragStarted - {source}")),
+        SliderEvent::DragEnded { .. } => Some(format!("SliderEvent::DragEnded - {source}")),
         SliderEvent::FocusChanged { focused } => Some(format!("SliderEvent::FocusChanged {{ focused: {focused} }}")),
         SliderEvent::HoverChanged { hovered } => Some(format!("SliderEvent::HoverChanged {{ hovered: {hovered} }}")),
-        SliderEvent::EnabledChanged { enabled } => {
-            Some(format!("SliderEvent::EnabledChanged {{ enabled: {enabled} }}"))
-        }
-        _ => None,
+        other => Some(format!("{other:?}")),
     }
 }
 

@@ -4,18 +4,17 @@
 //! - **Template Preview** — variants × interaction states (incl. invalid)
 //! - **Colors** — accents × variants
 //! - **All Sizes** — Sm / Md / Lg per variant
+use xgpui_luma::style::PartRead;
+use xgpui_luma_look_radix::RadixSize;
 
 use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Entity, FontWeight, Hsla, IntoElement, SharedString, TextRun, Window, div, font, prelude::*, px,
 };
-use gpui_luma::controls::tabs::Tabs;
-use gpui_luma::controls::textfield::{
-    TextFieldLook, TextFieldRenderModel, TextFieldState, TextFieldTemplate, TextFieldTheme,
-};
-use gpui_luma::theme::{ControlSize, StandardBoxScale};
-use gpui_luma_look_radix::{Accent, Gray, Look, LookControlExt, TextFieldVariant, ScaleFamily, textfield_theme_with};
+use xgpui_luma::controls::tabs::Tabs;
+use xgpui_luma::controls::textfield::{TextFieldRenderModel, TextFieldState, TextFieldTemplate, TextFieldTheme};
+use xgpui_luma_look_radix::{Accent, Gray, Look, LookControlExt, TextFieldVariant, ScaleFamily, textfield_theme_with};
 
 use super::matrix_grid::{
     COL_GAP, centered, column_header, empty_corner, equal_data_columns, fixed_grid, preview_tabbed, row_label,
@@ -129,7 +128,7 @@ pub fn tabbed(
 }
 
 pub fn sizes_matrix(look: &Arc<Look>, fg: Hsla, muted: Hsla, window: &mut Window, cx: &mut App) -> AnyElement {
-    let sizes = [(ControlSize::Sm, "Sm"), (ControlSize::Md, "Md"), (ControlSize::Lg, "Lg")];
+    let sizes = [(RadixSize::One, "Sm"), (RadixSize::Two, "Md"), (RadixSize::Three, "Lg")];
     let mut grid =
         fixed_grid(equal_data_columns(ROW_LABEL_WIDTH, SIZE_COLUMN_WIDTH, sizes.len()), SIZE_COL_GAP, SIZE_ROW_GAP);
 
@@ -141,9 +140,11 @@ pub fn sizes_matrix(look: &Arc<Look>, fg: Hsla, muted: Hsla, window: &mut Window
     for (row, def) in RADIX_VARIANTS.iter().enumerate() {
         let row = row + 1;
         grid = grid.child(row_label(def.label, fg), row, 0);
-        let template = look.textfield_template(def.variant);
-        let theme = textfield_theme_with(look, def.variant);
         for (col, (size, _)) in sizes.iter().enumerate() {
+            // Each size column renders with a Look sized to that column.
+            let sized_look = look.with_size(*size);
+            let template = sized_look.textfield_template(def.variant);
+            let theme = textfield_theme_with(&sized_look, def.variant);
             let sample = FieldSample {
                 id: "size",
                 label: "Size",
@@ -151,11 +152,8 @@ pub fn sizes_matrix(look: &Arc<Look>, fg: Hsla, muted: Hsla, window: &mut Window
                 state: TextFieldState::default(),
                 enabled: true,
             };
-            grid = grid.child(
-                centered(render_field(&template, theme.clone(), sample, def.id, *size, window, cx)),
-                row,
-                col + 1,
-            );
+            grid =
+                grid.child(centered(render_field(&template, theme, sample, def.id, *size, window, cx)), row, col + 1);
         }
     }
 
@@ -195,7 +193,7 @@ pub fn colors_matrix(base_look: &Arc<Look>, fg: Hsla, muted: Hsla, window: &mut 
                     theme,
                     sample,
                     &format!("colors-{accent_id}-{}", def.id),
-                    ControlSize::Md,
+                    RadixSize::Two,
                     window,
                     cx,
                 )),
@@ -239,7 +237,7 @@ pub fn matrix(
                     .iter()
                     .copied()
                     .map(|sample| {
-                        centered(render_field(&template, theme.clone(), sample, def.id, ControlSize::Md, window, cx))
+                        centered(render_field(&template, theme.clone(), sample, def.id, RadixSize::Two, window, cx))
                     })
                     .collect(),
             }
@@ -283,21 +281,20 @@ fn render_field(
     theme: Arc<dyn TextFieldTheme>,
     sample: FieldSample,
     variant_id: &str,
-    size: ControlSize,
+    size: RadixSize,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
     let id = SharedString::from(format!("style-guide-textfield-{variant_id}-{}-{}", sample.id, size_id(size)));
     let placeholder = SharedString::from("Placeholder");
     let value = SharedString::from(SAMPLE_TEXT);
-    let look = field_look(&theme, sample.state, sample.enabled, size, window);
-    let character_offsets = character_offsets(value.as_ref(), theme, sample.state, sample.enabled, size, window);
+    let style = field_style(&theme, sample.state, sample.enabled, window);
+    let character_offsets = character_offsets(value.as_ref(), theme, sample.state, sample.enabled, window);
     let model = TextFieldRenderModel {
         id: &id,
         placeholder: &placeholder,
         value: &value,
         prefix_icon: None,
-        size,
         enabled: sample.enabled,
         full_width: true,
         state: sample.state,
@@ -305,7 +302,7 @@ fn render_field(
         caret_visible: sample.state.focused && sample.enabled,
         horizontal_scroll: 0.0,
         character_offsets,
-        look,
+        style,
     };
 
     div()
@@ -317,15 +314,13 @@ fn render_field(
         .into_any_element()
 }
 
-fn field_look(
+fn field_style(
     theme: &Arc<dyn TextFieldTheme>,
     state: TextFieldState,
     enabled: bool,
-    size: ControlSize,
-    window: &Window,
-) -> TextFieldLook {
-    let scale = StandardBoxScale::compute(size, &theme.metrics(), window.scale_factor());
-    theme.resolve_look(state, enabled, size, &scale)
+    _window: &Window,
+) -> Arc<xgpui_luma::style::lss::Resolved> {
+    theme.resolve_style(state, enabled)
 }
 
 fn character_offsets(
@@ -333,26 +328,26 @@ fn character_offsets(
     theme: Arc<dyn TextFieldTheme>,
     state: TextFieldState,
     enabled: bool,
-    size: ControlSize,
     window: &mut Window,
 ) -> Vec<f32> {
-    let look = field_look(&theme, state, enabled, size, window);
+    let style = field_style(&theme, state, enabled, window);
+    let root = style.root();
+    let typography = root.typography(14.0, 20.0);
     let run = TextRun {
         len: value.len(),
         font: {
             let mut font = font(".SystemUIFont");
-            font.weight = look.typography.weight;
+            font.weight = typography.weight;
             font
         },
-        color: look.foreground,
+        color: root.color("foreground"),
         background_color: None,
         underline: None,
         strikethrough: None,
     };
-    let line =
-        window
-            .text_system()
-            .shape_line(SharedString::from(value.to_owned()), px(look.typography.size), &[run], None);
+    let line = window
+        .text_system()
+        .shape_line(SharedString::from(value.to_owned()), px(typography.size), &[run], None);
     let chars = value.chars().count();
     let mut offsets = Vec::with_capacity(chars + 1);
     for char_offset in 0..=chars {
@@ -362,11 +357,11 @@ fn character_offsets(
     offsets
 }
 
-fn size_id(size: ControlSize) -> &'static str {
+fn size_id(size: RadixSize) -> &'static str {
     match size {
-        ControlSize::Sm => "sm",
-        ControlSize::Md => "md",
-        ControlSize::Lg => "lg",
+        RadixSize::One => "sm",
+        RadixSize::Two => "md",
+        RadixSize::Three => "lg",
     }
 }
 
@@ -374,12 +369,14 @@ fn size_id(size: ControlSize) -> &'static str {
 pub(super) fn selection_field(
     look: &Look,
     id: &SharedString,
-    size: ControlSize,
+    size: RadixSize,
     state: TextFieldState,
     enabled: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    let sized_look = look.with_size(size);
+    let look = &sized_look;
     let theme = textfield_theme_with(look, TextFieldVariant::Surface);
     let value = SharedString::from("Option one");
     let placeholder = SharedString::from("Choose an option");
@@ -388,15 +385,14 @@ pub(super) fn selection_field(
         placeholder: &placeholder,
         value: &value,
         prefix_icon: None,
-        size,
         enabled,
         full_width: true,
         state,
         marked_range: None,
         caret_visible: state.focused && enabled,
         horizontal_scroll: 0.0,
-        character_offsets: character_offsets(&value, theme.clone(), state, enabled, size, window),
-        look: field_look(&theme, state, enabled, size, window),
+        character_offsets: character_offsets(&value, theme.clone(), state, enabled, window),
+        style: field_style(&theme, state, enabled, window),
     };
     look.textfield_template(TextFieldVariant::Surface)
         .render(&model, preview_handlers::textfield_handlers(), window, cx)

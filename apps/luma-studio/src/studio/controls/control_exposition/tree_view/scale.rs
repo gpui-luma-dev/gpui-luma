@@ -1,5 +1,5 @@
 //! Manual scale diagnostics; all interactive chrome uses SDK controls.
-use gpui_luma::controls::tree_view::TreeViewEventExt;
+use xgpui_luma::controls::tree_view::TreeViewEventExt;
 use std::{
     collections::HashSet,
     sync::{Arc, Mutex},
@@ -7,16 +7,16 @@ use std::{
 use gpui::{
     AnyElement, App, Context, Div, Entity, Render, SharedString, Stateful, Subscription, Window, div, prelude::*, px,
 };
-use gpui_luma::controls::button::ButtonEventExt;
-use gpui_luma::controls::{
+use xgpui_luma::controls::button::ButtonEventExt;
+use xgpui_luma::controls::{
     button::{Button},
     tree_view::{
         FlatTreeNode, TreeNode, TreeView, TreeViewEvent, TreeViewRenderModel, TreeViewTemplate,
         TreeViewTemplateHandlers,
     },
 };
-use gpui_luma::infra::presenter::HasPresenter;
-use gpui_luma_look_shadcn::{self as shadcn, ShadcnLook, prelude::*};
+use xgpui_luma::infra::presenter::HasPresenter;
+use xgpui_luma_look_shadcn::{self as shadcn, ShadcnLook, prelude::*};
 use super::ControlEventStream;
 
 #[derive(Default)]
@@ -62,10 +62,6 @@ pub(super) struct Scale {
     _subscriptions: Vec<Subscription>,
 }
 impl Scale {
-    pub(super) fn tree(&self) -> TreeView<()> {
-        self.tree.clone()
-    }
-
     pub(super) fn new(look: Arc<ShadcnLook>, cx: &mut Context<Self>) -> Self {
         let counts = Arc::new(Mutex::new(Counts::default()));
         let tree = shadcn::TreeView::new("tree-scale")
@@ -86,15 +82,10 @@ impl Scale {
         });
         let subscriptions = {
             tree.clone().on_event(cx, |this: &mut Self, event, cx| {
-                if matches!(
-                    event,
-                    TreeViewEvent::NodeExpanded { .. }
-                        | TreeViewEvent::NodeCollapsed { .. }
-                        | TreeViewEvent::SelectionChanged { .. }
-                ) {
+                if matches!(event, TreeViewEvent::ExpandedChanged { .. } | TreeViewEvent::SelectionChanged { .. }) {
                     cx.notify();
                 }
-                if let TreeViewEvent::NodeCollapsed { node_id, .. } = event {
+                if let TreeViewEvent::ExpandedChanged { item_id: node_id, expanded: false, .. } = event {
                     this.log(format!("Closed: {node_id}"), cx);
                 }
             });
@@ -120,7 +111,7 @@ impl Scale {
                 .label(label)
                 .with_template_modifier(move |root, _| root.debug_selector(move || format!("tree-scale-{id}")))
                 .spawn(cx)
-                .on_click(cx, move |this: &mut Self, cx| {
+                .on_activate(cx, move |this: &mut Self, cx| {
                     this.act(id, cx);
                 });
             (id, button)

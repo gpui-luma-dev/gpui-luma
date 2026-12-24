@@ -5,17 +5,14 @@ mod template;
 pub(crate) mod theme;
 
 pub use control::{TextFieldDrag, TextFieldEvent};
-pub use model::{TextFieldLookOverride, TextFieldBuilder, TextFieldModel, TextFieldRenderModel, Validator};
+pub use model::{TextFieldBuilder, TextFieldModel, TextFieldRenderModel, Validator};
 pub use state::TextFieldState;
 pub use template::{
     TextFieldClickHandler, TextFieldHoverHandler, TextFieldKeyDownHandler, TextFieldMouseDownHandler,
     TextFieldMouseMoveHandler, TextFieldMouseUpHandler, TextFieldTemplate, TextFieldTemplateHandlers,
     TextFieldDragMoveHandler, ThemedTextFieldTemplate, default_textfield_template,
 };
-pub use theme::{
-    DefaultTextFieldTheme, TextFieldLook, TextFieldPalette, TextFieldTheme, apply_control_size_typography,
-    compose_textfield_look, default_textfield_theme,
-};
+pub use theme::{TextFieldPalette, TextFieldTheme, apply_control_typography, default_textfield_theme};
 
 use gpui::{Entity, SharedString};
 

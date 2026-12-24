@@ -6,12 +6,13 @@ license = "Apache-2.0"
 publish = false
 
 [dependencies]
+luma-app-parley = { path = "../../parley" }
 anyhow = { workspace = true }
 gpui = { workspace = true }
-gpui-luma.workspace = true
+xgpui-luma.workspace = true
 lucide-svg-static.workspace = true
 gpui_platform = { workspace = true }
-gpui-luma-look-shadcn.workspace = true
+xgpui-luma-look-shadcn.workspace = true
 luma-shell-common = { path = "../common" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -19,6 +20,7 @@ gtk = { version = "0.18" }
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
+xgpui-luma = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

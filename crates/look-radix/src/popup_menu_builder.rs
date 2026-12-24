@@ -1,23 +1,23 @@
-//! Look-owned popup-menu builder. Spawn synthesizes the SDK [`gpui_luma::controls::popup_menu::PopupMenu`].
+//! Look-owned popup-menu builder. Spawn synthesizes the SDK [`xgpui_luma::controls::popup_menu::PopupMenu`].
 
 use gpui::{App, Context, Div, Entity, SharedString, Stateful};
-use gpui_luma::controls::button::ControlIcon;
-use gpui_luma::controls::popup_menu::{
+use xgpui_luma::controls::button::ControlIcon;
+use xgpui_luma::controls::popup_menu::{
     PopupMenuBuilder, PopupMenuPlacement, PopupMenuRenderModel, PopupMenuTemplateModifier, PopupMenuTriggerModel,
     PopupMenuTriggerStyle,
 };
-use gpui_luma::infra::icon::DisclosureIcons;
-use gpui_luma::infra::menu_item::MenuItem;
-use gpui_luma::infra::presenter::{ControlPresenter, HasPresenter};
+use xgpui_luma::infra::icon::DisclosureIcons;
+use xgpui_luma::infra::menu_item::MenuItem;
+use xgpui_luma::infra::presenter::{ControlPresenter, HasPresenter};
 
 use crate::button_layout::ButtonSize;
 use crate::look::{Look, resolve_look};
-use crate::popup_menu::{PopupMenuVariant, popup_menu_template};
+use crate::popup_menu::{PopupMenuVariant};
 use crate::tone::Tone;
 
 enum TriggerFace {
     Default,
-    Label(SharedString),
+    Label(xgpui_luma::prelude::UiText),
     Icon(ControlIcon),
     Content(ControlPresenter<PopupMenuTriggerModel>),
 }
@@ -25,8 +25,8 @@ enum TriggerFace {
 /// Builder in the guise of a popup menu: Radix axes plus SDK options, until `.spawn(cx)`.
 pub struct PopupMenu {
     motion_enabled: bool,
-    motion: gpui_luma::motion::MotionOverrides<gpui_luma::controls::popup_menu::PopupMenuMotion>,
-    callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::popup_menu::PopupMenuEvent>,
+    motion: xgpui_luma::motion::MotionOverrides<xgpui_luma::controls::popup_menu::PopupMenuMotion>,
+    callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::popup_menu::PopupMenuEvent>,
 
     id: SharedString,
     look: Option<Look>,
@@ -45,6 +45,7 @@ pub struct PopupMenu {
     end_icon: Option<ControlIcon>,
     disclosure_icons: Option<DisclosureIcons>,
     face: TriggerFace,
+    aria_label: Option<xgpui_luma::prelude::UiText>,
     modifiers: Vec<PopupMenuTemplateModifier>,
 }
 
@@ -54,20 +55,20 @@ impl PopupMenu {
     pub fn on_event<M: 'static>(
         mut self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &gpui_luma::controls::popup_menu::PopupMenuEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &xgpui_luma::controls::popup_menu::PopupMenuEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.callbacks = self.callbacks.on_event(cx, callback);
         self
     }
 
-    /// Handle `PopupMenuEvent::ActionClick` through the existing event stream.
-    pub fn on_action_click<M: 'static>(
+    /// Handle `PopupMenuEvent::Activate` through the existing event stream.
+    pub fn on_activate<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::popup_menu::PopupMenuEvent::ActionClick = event {
+            if let xgpui_luma::controls::popup_menu::PopupMenuEvent::Activate = event {
                 callback(owner, cx);
             }
         })
@@ -80,7 +81,7 @@ impl PopupMenu {
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::popup_menu::PopupMenuEvent::Select { item_id, label } = event {
+            if let xgpui_luma::controls::popup_menu::PopupMenuEvent::Select { item_id, label } = event {
                 callback(owner, item_id, label, cx);
             }
         })
@@ -93,7 +94,7 @@ impl PopupMenu {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::popup_menu::PopupMenuEvent::OpenChanged { open } = event {
+            if let xgpui_luma::controls::popup_menu::PopupMenuEvent::OpenChanged { open } = event {
                 callback(owner, *open, cx);
             }
         })
@@ -106,7 +107,7 @@ impl PopupMenu {
         callback: impl Fn(&mut M, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::popup_menu::PopupMenuEvent::Dismiss = event {
+            if let xgpui_luma::controls::popup_menu::PopupMenuEvent::Dismiss = event {
                 callback(owner, cx);
             }
         })
@@ -119,7 +120,7 @@ impl PopupMenu {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::popup_menu::PopupMenuEvent::FocusChanged { focused } = event {
+            if let xgpui_luma::controls::popup_menu::PopupMenuEvent::FocusChanged { focused } = event {
                 callback(owner, *focused, cx);
             }
         })
@@ -132,21 +133,8 @@ impl PopupMenu {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::popup_menu::PopupMenuEvent::HoverChanged { hovered } = event {
+            if let xgpui_luma::controls::popup_menu::PopupMenuEvent::HoverChanged { hovered } = event {
                 callback(owner, *hovered, cx);
-            }
-        })
-    }
-
-    /// Handle `PopupMenuEvent::EnabledChanged` through the existing event stream.
-    pub fn on_enabled_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::popup_menu::PopupMenuEvent::EnabledChanged { enabled } = event {
-                callback(owner, *enabled, cx);
             }
         })
     }
@@ -174,11 +162,12 @@ impl PopupMenu {
             end_icon: None,
             disclosure_icons: None,
             face: TriggerFace::Default,
+            aria_label: None,
             modifiers: Vec::new(),
         }
     }
 
-    gpui_luma::forward_motion!(gpui_luma::controls::popup_menu::PopupMenuMotion, edits motion);
+    xgpui_luma::forward_motion!(xgpui_luma::controls::popup_menu::PopupMenuMotion, edits motion);
     pub fn motion_enabled(mut self, enabled: bool) -> Self {
         self.motion_enabled = enabled;
         self
@@ -223,8 +212,14 @@ impl PopupMenu {
         self
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
         self.face = TriggerFace::Label(label.into());
+        self
+    }
+
+    /// Name an icon-only or custom menu trigger.
+    pub fn aria_label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.aria_label = Some(label.into());
         self
     }
 
@@ -312,7 +307,7 @@ impl PopupMenu {
         self
     }
 
-    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> Entity<gpui_luma::controls::popup_menu::PopupMenu> {
+    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> Entity<xgpui_luma::controls::popup_menu::PopupMenu> {
         let callbacks = std::mem::take(&mut self.callbacks);
         let control = {
             let look = self.resolve_look(cx);
@@ -327,15 +322,19 @@ impl PopupMenu {
     }
 
     fn into_sdk_builder(self, look: Look) -> PopupMenuBuilder {
-        let template = popup_menu_template(&look, self.variant, self.tone);
-        let mut builder = gpui_luma::controls::popup_menu::PopupMenu::new(self.id)
-            .stylesheet(&look.common_stylesheet())
+        let look = look.with_size(self.size.control_size());
+        let template = crate::popup_menu::popup_menu_template_with_menu_size(
+            &look,
+            self.variant,
+            self.tone,
+            self.menu_size.control_size(),
+        );
+        let mut builder = xgpui_luma::controls::popup_menu::PopupMenu::new(self.id)
+            .stylesheet(&look.stylesheet_snapshot())
             .motion_defaults(look.motion_defaults().popup_menu)
             .with_motion_overrides(self.motion)
             .motion_enabled(self.motion_enabled)
             .template(template)
-            .size(self.size.control_size())
-            .menu_size(self.menu_size.control_size())
             .items(self.items)
             .enabled(self.enabled)
             .tab_stop(self.tab_stop)
@@ -353,6 +352,9 @@ impl PopupMenu {
         }
         if let Some(icons) = self.disclosure_icons {
             builder = builder.disclosure_icons(icons);
+        }
+        if let Some(name) = self.aria_label {
+            builder = builder.aria_label(name);
         }
         match self.face {
             TriggerFace::Default => {}
@@ -376,12 +378,12 @@ impl HasPresenter<PopupMenuTriggerModel> for PopupMenu {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui_luma::theme::ControlSize;
+    use crate::RadixSize;
 
     #[test]
     fn size_maps_to_sdk_control_size() {
-        assert_eq!(PopupMenu::new("s").size(ButtonSize::One).size.control_size(), ControlSize::Sm);
-        assert_eq!(PopupMenu::new("s").size(ButtonSize::Two).size.control_size(), ControlSize::Md);
+        assert_eq!(PopupMenu::new("s").size(ButtonSize::One).size.control_size(), RadixSize::One);
+        assert_eq!(PopupMenu::new("s").size(ButtonSize::Two).size.control_size(), RadixSize::Two);
     }
 
     #[test]

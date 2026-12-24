@@ -1,4 +1,6 @@
 use std::sync::Arc;
+use std::ops::RangeInclusive;
+use crate::{DockSide, infra::label::UiText};
 
 use gpui::{App, AppContext, Entity, FocusHandle, Pixels, SharedString, Window};
 
@@ -14,7 +16,24 @@ pub enum SplitterOrientation {
 
 pub type DockSplitterResizeHandler = Box<dyn Fn(&f32, &mut Window, &mut App) + 'static>;
 
+/// Snapshot of the app-owned pane size and its limits, in pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DockPaneSize {
+    pub side: DockSide,
+    pub size: Pixels,
+    pub min: Pixels,
+    pub max: Pixels,
+}
+
+impl DockPaneSize {
+    pub(super) fn clamp(self, size: Pixels) -> Pixels {
+        size.max(self.min).min(self.max)
+    }
+}
+
 pub struct DockSplitterModel {
+    pub(crate) aria_label: Option<UiText>,
+    pub(crate) pane: Option<DockPaneSize>,
     pub(crate) id: SharedString,
     pub(crate) orientation: SplitterOrientation,
     pub(crate) enabled: bool,
@@ -26,6 +45,11 @@ pub struct DockSplitterModel {
 }
 
 pub struct DockSplitterRenderModel<'a> {
+    /// Accessible name resolved in the current language.
+    pub aria_label: Option<SharedString>,
+    /// Present when the owner supplies a pane and its size limits.
+    pub pane: Option<DockPaneSize>,
+    pub keyboard_step: f32,
     pub id: &'a SharedString,
     pub orientation: SplitterOrientation,
     pub enabled: bool,
@@ -53,40 +77,40 @@ impl DockSplitterBuilder {
         self
     }
 
-    /// Handle `DockSplitterEvent::ResizeStart` through the existing event stream.
-    pub fn on_resize_start<M: 'static>(
+    /// Handle `DockSplitterEvent::ResizeStarted` through the existing event stream.
+    pub fn on_resize_started<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::dock_splitter::DockSplitterEvent::ResizeStart = event {
+            if let crate::controls::dock_splitter::DockSplitterEvent::ResizeStarted = event {
                 callback(owner, cx);
             }
         })
     }
 
-    /// Handle `DockSplitterEvent::Resize` through the existing event stream.
-    pub fn on_resize_delta<M: 'static>(
+    /// Handle `DockSplitterEvent::Resized` through the existing event stream.
+    pub fn on_resized<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, f32, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::dock_splitter::DockSplitterEvent::Resize { total_delta } = event {
+            if let crate::controls::dock_splitter::DockSplitterEvent::Resized { total_delta } = event {
                 callback(owner, *total_delta, cx);
             }
         })
     }
 
-    /// Handle `DockSplitterEvent::ResizeEnd` through the existing event stream.
-    pub fn on_resize_end<M: 'static>(
+    /// Handle `DockSplitterEvent::ResizeEnded` through the existing event stream.
+    pub fn on_resize_ended<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::dock_splitter::DockSplitterEvent::ResizeEnd = event {
+            if let crate::controls::dock_splitter::DockSplitterEvent::ResizeEnded = event {
                 callback(owner, cx);
             }
         })
@@ -118,24 +142,13 @@ impl DockSplitterBuilder {
         })
     }
 
-    /// Handle `DockSplitterEvent::EnabledChanged` through the existing event stream.
-    pub fn on_enabled_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::dock_splitter::DockSplitterEvent::EnabledChanged { enabled } = event {
-                callback(owner, *enabled, cx);
-            }
-        })
-    }
-
     pub fn new(id: impl Into<SharedString>, orientation: SplitterOrientation) -> Self {
         Self {
             callbacks: Default::default(),
 
             model: DockSplitterModel {
+                aria_label: None,
+                pane: None,
                 id: id.into(),
                 orientation,
                 enabled: true,
@@ -146,6 +159,26 @@ impl DockSplitterBuilder {
                 theme: default_dock_splitter_theme(),
             },
         }
+    }
+
+    /// A divider for an app-owned pane. Its side determines the divider orientation.
+    /// Keep the size current with [`DockSplitter::set_pane_size`].
+    pub fn for_pane(id: impl Into<SharedString>, side: DockSide, size: Pixels, limits: RangeInclusive<Pixels>) -> Self {
+        let orientation = match side {
+            DockSide::Top | DockSide::Bottom => SplitterOrientation::Horizontal,
+            _ => SplitterOrientation::Vertical,
+        };
+        let min = (*limits.start()).max(gpui::px(0.));
+        let max = (*limits.end()).max(min);
+        let mut builder = Self::new(id, orientation);
+        builder.model.pane = Some(DockPaneSize { side, size: size.max(min).min(max), min, max });
+        builder
+    }
+
+    /// Name the divider using a literal or a localized message.
+    pub fn aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(name.into());
+        self
     }
 
     pub fn enabled(mut self, enabled: bool) -> Self {

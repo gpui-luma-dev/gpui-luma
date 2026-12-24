@@ -1,20 +1,21 @@
-//! Look-owned popup-menu builder. Spawn synthesizes the SDK [`gpui_luma::controls::popup_menu::PopupMenu`].
+//! Look-owned popup-menu builder. Spawn synthesizes the SDK [`xgpui_luma::controls::popup_menu::PopupMenu`].
 
 use gpui::{App, Context, Div, Entity, SharedString, Stateful};
-use gpui_luma::controls::button::ControlIcon;
-use gpui_luma::controls::popup_menu::{
+use xgpui_luma::controls::button::ControlIcon;
+use xgpui_luma::controls::popup_menu::{
     PopupMenuBuilder, PopupMenuPlacement, PopupMenuRenderModel, PopupMenuTemplateModifier, PopupMenuTriggerModel,
     PopupMenuTriggerStyle,
 };
-use gpui_luma::infra::icon::DisclosureIcons;
-use gpui_luma::infra::menu_item::MenuItem;
-use gpui_luma::infra::presenter::{ControlPresenter, HasPresenter};
+use xgpui_luma::infra::icon::DisclosureIcons;
+use xgpui_luma::prelude::UiText;
+use xgpui_luma::infra::menu_item::MenuItem;
+use xgpui_luma::infra::presenter::{ControlPresenter, HasPresenter};
 use crate::look::{ShadcnLook, resolve_look_from};
 use crate::size::ShadcnSize;
 
 enum TriggerFace {
     Default,
-    Label(SharedString),
+    Label(UiText),
     Icon(ControlIcon),
     Content(ControlPresenter<PopupMenuTriggerModel>),
 }
@@ -22,8 +23,8 @@ enum TriggerFace {
 /// Builder in the guise of a popup menu: Shadcn axes plus SDK options, until `.spawn(cx)`.
 pub struct PopupMenu {
     motion_enabled: bool,
-    motion: gpui_luma::motion::MotionOverrides<gpui_luma::controls::popup_menu::PopupMenuMotion>,
-    callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::popup_menu::PopupMenuEvent>,
+    motion: xgpui_luma::motion::MotionOverrides<xgpui_luma::controls::popup_menu::PopupMenuMotion>,
+    callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::popup_menu::PopupMenuEvent>,
 
     id: SharedString,
     look: Option<ShadcnLook>,
@@ -40,6 +41,7 @@ pub struct PopupMenu {
     end_icon: Option<ControlIcon>,
     disclosure_icons: Option<DisclosureIcons>,
     face: TriggerFace,
+    aria_label: Option<UiText>,
     modifiers: Vec<PopupMenuTemplateModifier>,
 }
 
@@ -49,20 +51,20 @@ impl PopupMenu {
     pub fn on_event<M: 'static>(
         mut self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &gpui_luma::controls::popup_menu::PopupMenuEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &xgpui_luma::controls::popup_menu::PopupMenuEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.callbacks = self.callbacks.on_event(cx, callback);
         self
     }
 
-    /// Handle `PopupMenuEvent::ActionClick` through the existing event stream.
-    pub fn on_action_click<M: 'static>(
+    /// Handle `PopupMenuEvent::Activate` through the existing event stream.
+    pub fn on_activate<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::popup_menu::PopupMenuEvent::ActionClick = event {
+            if let xgpui_luma::controls::popup_menu::PopupMenuEvent::Activate = event {
                 callback(owner, cx);
             }
         })
@@ -75,7 +77,7 @@ impl PopupMenu {
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::popup_menu::PopupMenuEvent::Select { item_id, label } = event {
+            if let xgpui_luma::controls::popup_menu::PopupMenuEvent::Select { item_id, label } = event {
                 callback(owner, item_id, label, cx);
             }
         })
@@ -88,7 +90,7 @@ impl PopupMenu {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::popup_menu::PopupMenuEvent::OpenChanged { open } = event {
+            if let xgpui_luma::controls::popup_menu::PopupMenuEvent::OpenChanged { open } = event {
                 callback(owner, *open, cx);
             }
         })
@@ -101,7 +103,7 @@ impl PopupMenu {
         callback: impl Fn(&mut M, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::popup_menu::PopupMenuEvent::Dismiss = event {
+            if let xgpui_luma::controls::popup_menu::PopupMenuEvent::Dismiss = event {
                 callback(owner, cx);
             }
         })
@@ -114,7 +116,7 @@ impl PopupMenu {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::popup_menu::PopupMenuEvent::FocusChanged { focused } = event {
+            if let xgpui_luma::controls::popup_menu::PopupMenuEvent::FocusChanged { focused } = event {
                 callback(owner, *focused, cx);
             }
         })
@@ -127,21 +129,8 @@ impl PopupMenu {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::popup_menu::PopupMenuEvent::HoverChanged { hovered } = event {
+            if let xgpui_luma::controls::popup_menu::PopupMenuEvent::HoverChanged { hovered } = event {
                 callback(owner, *hovered, cx);
-            }
-        })
-    }
-
-    /// Handle `PopupMenuEvent::EnabledChanged` through the existing event stream.
-    pub fn on_enabled_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::popup_menu::PopupMenuEvent::EnabledChanged { enabled } = event {
-                callback(owner, *enabled, cx);
             }
         })
     }
@@ -167,11 +156,12 @@ impl PopupMenu {
             end_icon: None,
             disclosure_icons: None,
             face: TriggerFace::Default,
+            aria_label: None,
             modifiers: Vec::new(),
         }
     }
 
-    gpui_luma::forward_motion!(gpui_luma::controls::popup_menu::PopupMenuMotion, edits motion);
+    xgpui_luma::forward_motion!(xgpui_luma::controls::popup_menu::PopupMenuMotion, edits motion);
     pub fn motion_enabled(mut self, enabled: bool) -> Self {
         self.motion_enabled = enabled;
         self
@@ -193,8 +183,14 @@ impl PopupMenu {
         self
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn label(mut self, label: impl Into<UiText>) -> Self {
         self.face = TriggerFace::Label(label.into());
+        self
+    }
+
+    /// Name an icon-only or custom menu trigger.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.aria_label = Some(label.into());
         self
     }
 
@@ -282,11 +278,11 @@ impl PopupMenu {
         self
     }
 
-    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> Entity<gpui_luma::controls::popup_menu::PopupMenu> {
+    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> Entity<xgpui_luma::controls::popup_menu::PopupMenu> {
         let callbacks = std::mem::take(&mut self.callbacks);
         let control = {
             let look = self.resolve_look(cx);
-            use gpui_luma::infra::attachments::TooltipEntityExt;
+            use xgpui_luma::infra::attachments::TooltipEntityExt;
             let theme = crate::tooltip_theme(&look);
             self.into_sdk_builder(look).spawn(cx).with_tooltip_theme(theme, cx)
         };
@@ -299,14 +295,13 @@ impl PopupMenu {
     }
 
     pub(crate) fn into_sdk_builder(self, look: ShadcnLook) -> PopupMenuBuilder {
-        let template = look.popup_menu_template();
-        let mut builder = gpui_luma::controls::popup_menu::PopupMenu::new(self.id)
+        let look = look.with_size(self.size);
+        let template = super::templates::popup_menu_template_with_menu_size(look.clone(), self.menu_size);
+        let mut builder = xgpui_luma::controls::popup_menu::PopupMenu::new(self.id)
             .motion_defaults(look.motion_defaults().popup_menu)
             .with_motion_overrides(self.motion)
             .motion_enabled(self.motion_enabled)
             .template(template)
-            .size(self.size.control_size())
-            .menu_size(self.menu_size.control_size())
             .items(self.items)
             .enabled(self.enabled)
             .tab_stop(self.tab_stop)
@@ -325,6 +320,9 @@ impl PopupMenu {
         builder = builder.disclosure_icons(DisclosureIcons::menu_from_stylesheet(&look.stylesheet().common));
         if let Some(icons) = self.disclosure_icons {
             builder = builder.disclosure_icons(icons);
+        }
+        if let Some(name) = self.aria_label {
+            builder = builder.aria_label(name);
         }
         match self.face {
             TriggerFace::Default => {}
@@ -347,10 +345,14 @@ impl HasPresenter<PopupMenuTriggerModel> for PopupMenu {
 
 /// Look-owned builder for the retained SDK SplitButton specialization.
 pub struct SplitButton {
-    callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::split_button::SplitButtonEvent>,
+    callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::split_button::SplitButtonEvent>,
 
     inner: PopupMenu,
     primary_enabled: bool,
+    invalid: bool,
+    menu_label: Option<UiText>,
+    description: Option<UiText>,
+    primary_disabled_description: Option<UiText>,
     modifiers: Vec<PopupMenuTemplateModifier>,
 }
 
@@ -360,20 +362,20 @@ impl SplitButton {
     pub fn on_event<M: 'static>(
         mut self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &gpui_luma::controls::split_button::SplitButtonEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &xgpui_luma::controls::split_button::SplitButtonEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.callbacks = self.callbacks.on_event(cx, callback);
         self
     }
 
-    /// Handle `SplitButtonEvent::ActionClick` through the existing event stream.
-    pub fn on_action_click<M: 'static>(
+    /// Handle `SplitButtonEvent::Activate` through the existing event stream.
+    pub fn on_activate<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::split_button::SplitButtonEvent::ActionClick = event {
+            if let xgpui_luma::controls::split_button::SplitButtonEvent::Activate = event {
                 callback(owner, cx);
             }
         })
@@ -386,7 +388,7 @@ impl SplitButton {
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::split_button::SplitButtonEvent::Select { item_id, label } = event {
+            if let xgpui_luma::controls::split_button::SplitButtonEvent::Select { item_id, label } = event {
                 callback(owner, item_id, label, cx);
             }
         })
@@ -399,7 +401,7 @@ impl SplitButton {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::split_button::SplitButtonEvent::OpenChanged { open } = event {
+            if let xgpui_luma::controls::split_button::SplitButtonEvent::OpenChanged { open } = event {
                 callback(owner, *open, cx);
             }
         })
@@ -412,7 +414,7 @@ impl SplitButton {
         callback: impl Fn(&mut M, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::split_button::SplitButtonEvent::Dismiss = event {
+            if let xgpui_luma::controls::split_button::SplitButtonEvent::Dismiss = event {
                 callback(owner, cx);
             }
         })
@@ -425,7 +427,7 @@ impl SplitButton {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::split_button::SplitButtonEvent::FocusChanged { focused } = event {
+            if let xgpui_luma::controls::split_button::SplitButtonEvent::FocusChanged { focused } = event {
                 callback(owner, *focused, cx);
             }
         })
@@ -438,21 +440,8 @@ impl SplitButton {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::split_button::SplitButtonEvent::HoverChanged { hovered } = event {
+            if let xgpui_luma::controls::split_button::SplitButtonEvent::HoverChanged { hovered } = event {
                 callback(owner, *hovered, cx);
-            }
-        })
-    }
-
-    /// Handle `SplitButtonEvent::EnabledChanged` through the existing event stream.
-    pub fn on_enabled_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::split_button::SplitButtonEvent::EnabledChanged { enabled } = event {
-                callback(owner, *enabled, cx);
             }
         })
     }
@@ -462,6 +451,10 @@ impl SplitButton {
             callbacks: Default::default(),
             inner: PopupMenu::new(id),
             primary_enabled: true,
+            invalid: false,
+            menu_label: None,
+            description: None,
+            primary_disabled_description: None,
             modifiers: Vec::new(),
         }
     }
@@ -481,8 +474,38 @@ impl SplitButton {
         self
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn label(mut self, label: impl Into<UiText>) -> Self {
         self.inner = self.inner.label(label);
+        self
+    }
+
+    /// Accessible name for the primary button and its group.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.inner = self.inner.aria_label(label);
+        self
+    }
+
+    /// Distinct accessible name for the menu button.
+    pub fn menu_aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.menu_label = Some(label.into());
+        self
+    }
+
+    /// Help for the group when both actions are available.
+    pub fn aria_description(mut self, description: impl Into<UiText>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// Help for the disabled primary action when the menu remains available.
+    pub fn primary_disabled_description(mut self, description: impl Into<UiText>) -> Self {
+        self.primary_disabled_description = Some(description.into());
+        self
+    }
+
+    /// Mark both faces as invalid.
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
         self
     }
 
@@ -575,20 +598,30 @@ impl SplitButton {
         self
     }
 
-    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> Entity<gpui_luma::controls::split_button::SplitButton> {
+    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> Entity<xgpui_luma::controls::split_button::SplitButton> {
         let callbacks = std::mem::take(&mut self.callbacks);
         let look = self.inner.resolve_look(cx);
         let tooltip_theme = crate::tooltip_theme(&look);
         let template = look.split_button_template();
-        let mut builder = gpui_luma::controls::split_button::SplitButtonBuilder::from_popup_builder(
+        let mut builder = xgpui_luma::controls::split_button::SplitButtonBuilder::from_popup_builder(
             self.inner.into_sdk_builder(look),
         )
         .primary_enabled(self.primary_enabled)
+        .invalid(self.invalid)
         .template(template);
+        if let Some(label) = self.menu_label {
+            builder = builder.menu_aria_label(label);
+        }
+        if let Some(description) = self.description {
+            builder = builder.aria_description(description);
+        }
+        if let Some(description) = self.primary_disabled_description {
+            builder = builder.primary_disabled_description(description);
+        }
         for modifier in self.modifiers {
             builder = builder.with_template_modifier(move |root, model| modifier(root, model));
         }
-        use gpui_luma::infra::attachments::TooltipEntityExt;
+        use xgpui_luma::infra::attachments::TooltipEntityExt;
         let control = builder.spawn(cx).with_tooltip_theme(tooltip_theme, cx);
         callbacks.bind(&control, cx);
         control
@@ -629,7 +662,7 @@ mod tests {
 mod split_integration_tests {
     use super::*;
     use gpui::{Focusable, Render, TestAppContext, Window, div, prelude::*};
-    use gpui_luma::controls::split_button::SplitButton as SdkSplitButton;
+    use xgpui_luma::controls::split_button::SplitButton as SdkSplitButton;
     use std::sync::{Arc, Mutex};
 
     struct Preview {
@@ -650,45 +683,52 @@ mod split_integration_tests {
         let capture = snapshots.clone();
         let (preview, cx) = app.add_window_view(|window, cx| {
             window.activate_window();
-            gpui_luma::key_handling::bind_default_control_keys(cx);
+            xgpui_luma::key_handling::bind_default_control_keys(cx);
             let control = SplitButton::new("look-split")
                 .look(&ShadcnLook::built_in())
                 .ghost()
                 .size(ShadcnSize::Sm)
                 .menu_size(ShadcnSize::Lg)
-                .label("Save")
+                .label(UiText::localized(|_| "Save".into()))
+                .aria_label(UiText::localized(|_| "حفظ".into()))
+                .menu_aria_label("Options")
+                .aria_description("Help")
+                .primary_disabled_description("Unavailable")
+                .invalid(true)
                 .primary_enabled(false)
                 .full_width(true)
                 .items([MenuItem::new("alternate")])
                 .with_template_modifier(move |root, model| {
+                    assert_eq!(model.label.as_ref(), "Save");
+                    let names = &model.split_accessibility;
+                    assert_eq!(names.primary_label.as_deref(), Some("حفظ"));
+                    assert_eq!(names.menu_label.as_deref(), Some("Options"));
+                    assert_eq!(names.description.as_deref(), Some("Help"));
+                    assert_eq!(names.primary_disabled_description.as_deref(), Some("Unavailable"));
+                    assert!(model.split_state.primary.invalid && model.split_state.disclosure.invalid);
                     capture.lock().unwrap().push((
                         model.split,
                         model.split_state.primary.disabled,
                         model.split_state.disclosure.disabled,
                         model.trigger_style,
-                        model.trigger_size,
-                        model.menu_size,
                         model.full_width,
                     ));
                     root
                 })
                 .on_select(cx, |owner: &mut Preview, _, _, _| owner.selected += 1)
-                .on_action_click(cx, |owner, _| owner.activated += 1)
+                .on_activate(cx, |owner, _| owner.activated += 1)
                 .spawn(cx);
             control.read(cx).focus_handle(cx).focus(window, cx);
             Preview { control, selected: 0, activated: 0 }
         });
         cx.run_until_parked();
-        assert!(snapshots.lock().unwrap().iter().all(|snapshot| *snapshot
-            == (
-                true,
-                true,
-                false,
-                PopupMenuTriggerStyle::Ghost,
-                gpui_luma::theme::ControlSize::Sm,
-                gpui_luma::theme::ControlSize::Lg,
-                true
-            )));
+        assert!(
+            snapshots
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|snapshot| *snapshot == (true, true, false, PopupMenuTriggerStyle::Ghost, true))
+        );
         assert!(!snapshots.lock().unwrap().is_empty());
         cx.simulate_keystrokes("enter space down enter");
         cx.update(|_, app| {

@@ -1,6 +1,9 @@
 mod behavior;
 mod control;
 mod model;
+mod styled;
+pub use styled::{StyledAutocompleteTheme};
+pub use styled::status_typography;
 mod template;
 mod text_selection;
 pub(crate) mod theme;
@@ -14,7 +17,7 @@ pub use template::{
     AutocompleteTemplateModifier, DefaultAutocompleteItemsTemplate, DefaultAutocompleteTemplate,
     default_autocomplete_items_template, default_autocomplete_template,
 };
-pub use theme::{AutocompleteLook, AutocompleteTheme, DefaultAutocompleteTheme, default_autocomplete_theme};
+pub use theme::{AutocompleteTheme, default_autocomplete_theme};
 
 mod callback;
 pub use callback::AutocompleteEventExt;

@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Use Fluent messages, live language changes and directional LSS with SDK controls.">
+<title>Localization · Luma SDK</title>
+<script src="theme-init.js"></script>
+<link rel="stylesheet" href="site.css">
+<!-- Prism 1.30.0: local core and Rust/TOML grammars; MIT license in vendor/prism/LICENSE. -->
+<script src="vendor/prism/prism-core.min.js" data-manual defer></script>
+<script src="vendor/prism/prism-rust.min.js" defer></script>
+<script src="vendor/prism/prism-toml.min.js" defer></script>
+<script src="navigation.js" defer></script>
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header data-site-header></header>
+<div data-site-mobile-nav></div>
+<div class="layout">
+<aside class="sidebar" data-site-sidebar aria-label="Documentation navigation"></aside>
+<main id="main">
+<div class="breadcrumb"><span>Luma</span><span aria-hidden="true">/</span><span>Localization</span></div>
+<h1>Localization</h1>
+<p class="intro">Give a checkbox its label once. When the app changes language, the existing checkbox updates its title, description and placement while keeping its checked state.</p>
+
+<section id="setup"><h2>Connect the SDK</h2>
+<p>This example adds localization to an existing GPUI app next to a checkout named <code>xgpui-luma</code>. Adjust the paths for your project. The <code>sdk</code> feature lets builders accept Fluent messages and supplies reading direction. Optional <code>format-numbers</code> connects localized integer formatting for controls such as <a href="pager.html">Pager</a>.</p>
+<div class="codebox"><div class="codebar"><span>Cargo.toml</span><button class="copy" aria-label="Copy Cargo.toml">Copy</button></div><pre><code class="language-toml">[dependencies]
+gpui = { package = "xgpui", version = "9" }
+xgpui-luma = { path = "../xgpui-luma/crates/sdk" }
+xgpui-luma-l10n = { path = "../xgpui-luma/crates/l10n", features = ["sdk", "format-numbers"] }
+
+[build-dependencies]
+xgpui-luma-l10n = { path = "../xgpui-luma/crates/l10n", default-features = false, features = ["build-support"] }</code></pre></div>
+</section>
+
+<section id="catalogs"><h2>Write the messages</h2>
+<p>Keep the same message ID and attribute names in each file. The app owns the wording. A translator can change the supporting text independently of the title.</p>
+<div class="codebox"><div class="codebar"><span>locales/en.ftl</span><button class="copy" aria-label="Copy locales/en.ftl">Copy</button></div><pre><code>notifications = Enable notifications
+    .description = Receive updates from your projects.</code></pre></div>
+<div class="codebox"><div class="codebar"><span>locales/ar.ftl</span><button class="copy" aria-label="Copy locales/ar.ftl">Copy</button></div><pre><code>notifications = تفعيل الإشعارات
+    .description = تلقَّ التحديثات من مشاريعك.</code></pre></div>
+<p>The build script checks the Arabic catalog against English and generates Rust functions for messages and attributes. For example, <code>notifications.description</code> becomes <code>msg_notifications_description()</code>. Messages with arguments get parameters for those arguments.</p>
+<div class="codebox"><div class="codebar"><span>build.rs</span><button class="copy" aria-label="Copy build.rs">Copy</button></div><pre><code class="language-rust">use std::{env, fs, path::PathBuf};
+use xgpui_luma_l10n::build_support::Catalog;
+
+fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
+    println!("cargo:rerun-if-changed=locales");
+    let en = Catalog::from_sources([("en.ftl", include_str!("locales/en.ftl"))])?;
+    let ar = Catalog::from_sources([("ar.ftl", include_str!("locales/ar.ftl"))])?;
+    let issues = en.compare(&amp;ar);
+    if !issues.is_empty() {
+        return Err(format!("Check the Arabic catalog {issues:?}").into());
+    }
+    let out = PathBuf::from(env::var("OUT_DIR")?);
+    fs::write(out.join("messages.rs"), en.generate_rust()?)?;
+    Ok(())
+}</code></pre></div>
+</section>
+
+<section id="install"><h2>Install once</h2>
+<p>Put these functions in <code>src/language.rs</code>, declare <code>mod language;</code> in your app, and call <code>language::install_messages(cx)?</code> at startup before building the controls.</p>
+<div class="codebox"><div class="codebar"><span>src/language.rs</span><button class="copy" aria-label="Copy src/language.rs">Copy</button></div><pre><code class="language-rust">use gpui::{App, Context};
+use xgpui_luma::{controls::checkbox, prelude::Label};
+use xgpui_luma_l10n::{self as l10n, Localizer};
+
+mod messages {
+    include!(concat!(env!("OUT_DIR"), "/messages.rs"));
+}
+use messages::*;
+
+pub fn install_messages(cx: &amp;mut App) -&gt; Result&lt;(), l10n::Error&gt; {
+    let en: l10n::Locale = "en".parse()?;
+    let ar = "ar".parse()?;
+    let mut localizer = Localizer::new(en.clone());
+    localizer.add_resource(&amp;en, include_str!("../locales/en.ftl"))?;
+    localizer.add_resource(&amp;ar, include_str!("../locales/ar.ftl"))?;
+    l10n::install(localizer, cx)
+}</code></pre></div>
+</section>
+
+<section id="switch"><h2>Change language</h2>
+<p>Retain the result of <code>notifications(cx)</code> on the owning view. For a title alone, use <code>.label(msg_notifications())</code>. Adding a description gives the same checkbox a second visible line and an <a href="accessibility.html#names">accessible description</a>.</p>
+<div class="codebox"><div class="codebar"><span>src/language.rs · continued</span><button class="copy" aria-label="Copy src/language.rs · continued">Copy</button></div><pre><code class="language-rust">pub fn notifications&lt;T: 'static&gt;(cx: &amp;mut Context&lt;T&gt;) -&gt; checkbox::Checkbox {
+    checkbox::new("notifications")
+        .label(Label::new(msg_notifications())
+            .description(msg_notifications_description()))
+        .spawn(cx)
+}
+
+pub fn choose_language(tag: &amp;str, cx: &amp;mut App) -&gt; Result&lt;bool, l10n::Error&gt; {
+    Ok(l10n::set_locale(tag.parse()?, cx))
+}</code></pre></div>
+<p>For Radix or Shadcn checkboxes, use the SDK builder with the Look’s template when you want a retained title and description. The wrappers’ <code>HasPresenter::label</code> helper accepts string content. The <a href="checkbox.html#use">Radix example</a> shows the template call.</p>
+<p>Call <code>choose_language("ar", cx)?</code> from the language picker and <code>choose_language("en", cx)?</code> to switch back. A malformed tag returns an error. A valid tag returns <code>false</code> if the app has no installed localizer. Otherwise the helper refreshes all windows.</p>
+<div class="callout"><p><strong>Keep the message until render.</strong> A <code>UiText</code> can hold a literal, a generated message or a resolver. Passing <code>cx.tr("notifications")</code> to a retained builder stores the translation at that moment. Pass the message itself for live updates. With another provider, use <code>UiText::localized</code> to look up the text on each render.</p></div>
+</section>
+
+<section id="placement"><h2>Choose a side</h2>
+<p>The active locale supplies a reading direction. The template reads a physical side from <a href="style-language.html#direction">LSS</a>. The SDK checkbox uses the following default.</p>
+<div class="codebox"><div class="codebar"><span>checkbox.lss</span><button class="copy" aria-label="Copy checkbox.lss">Copy</button></div><pre><code>checkbox {
+    label_position: inline_position = { ltr: right, rtl: left }
+}</code></pre></div>
+<div class="event-table"><table>
+<thead><tr><th scope="col">LSS value</th><th scope="col">English (LTR)</th><th scope="col">Arabic (RTL)</th></tr></thead>
+<tbody>
+<tr><th scope="row"><code>{ ltr: right, rtl: left }</code></th><td>Right</td><td>Left</td></tr>
+<tr><th scope="row"><code>{ ltr: left, rtl: right }</code></th><td>Left</td><td>Right</td></tr>
+<tr><th scope="row"><code>left</code></th><td>Left</td><td>Left</td></tr>
+<tr><th scope="row"><code>right</code></th><td>Right</td><td>Right</td></tr>
+</tbody></table></div>
+<p>To keep the label on the left in both languages, override <code>label_position = left</code>. The Arabic text keeps its reading direction. Positioning the label does not change how the editor handles mixed text or how menu keys work.</p>
+</section>
+
+<section id="fallback"><h2>Fallback and values</h2>
+<p>Lookup tries the requested locale, its structural parents, then English. For example, <code>ar-EG</code> can use <code>ar</code> and then <code>en</code>. English fallback text in an Arabic locale keeps the app’s RTL layout. Later resources for the same locale override earlier messages.</p>
+<p>Keep item IDs and edited values independent of translations. A <a href="selector.html#language">Selector</a> keeps the same selected ID when the displayed title changes. A callback’s label is a snapshot in the language used at the time of the event. Save the ID to look up the current title later.</p>
+<p>Pass numeric arguments to Fluent when a message selects a plural form. Use formatted strings for display-only numbers. The SDK falls back to plain decimal digits when no integer formatter is installed.</p>
+</section>
+
+<section id="try"><h2>Try it in app-luma</h2>
+<p>Run <code>just app-luma</code> and open <a href="xgpui-lab.html#language">Control Workshop → Checkbox</a>. In Design mode choose <strong>Label + description</strong> and switch between English and <span lang="ar" dir="rtl">العربية</span>. Repeat with a fixed side, then select <strong>No label</strong> and check the accessible name.</p>
+<p>See the app’s <a href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/apps/app-luma/src/language.rs">language picker</a>, <a href="https://github.com/gpui-luma-dev/xgpui-luma/tree/main/apps/app-luma/locales">catalogs</a> and <a href="accessibility.html#test">screen reader checklist</a>.</p>
+</section>
+<footer data-site-footer></footer></main>
+<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#setup">Connect the SDK</a><a href="#catalogs">Write the messages</a><a href="#install">Install once</a><a href="#switch">Change language</a><a href="#placement">Choose a side</a><a href="#fallback">Fallback and values</a><a href="#try">Try it in app-luma</a></nav>
+</div>
+</body>
+</html>

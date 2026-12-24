@@ -1,3 +1,5 @@
+use crate::infra::template::ElementModifiers;
+use crate::infra::template::ModifiedElementTemplate;
 use std::{
     rc::Rc,
     sync::{Arc, OnceLock},
@@ -10,13 +12,21 @@ use gpui::{
 use lucide_svg_static::Icon as LucideIcon;
 
 use super::{NavNodeKind, SidebarPanelEngineRenderModel, RenderedNavNode, RenderedRailSubmenu};
-use crate::controls::floating_menu::{FloatingMenuClickHandler, FloatingMenuHoverHandler, render_floating_menu};
+use crate::infra::label::{ReadingDirection, ResolvedLabel, edge_alignment};
+use gpui::accesskit::{AriaCurrent, HasPopup, Node};
+use crate::infra::popup_placement::{LayoutDirection, PopupPlacementRequest, PopupSide, PopupSpace};
+use crate::controls::floating_menu::{
+    FloatingMenuClickHandler, FloatingMenuHoverHandler, FloatingMenuRenderModel, FloatingMenuTemplateHandlers,
+    ThemedFloatingMenuTemplate,
+};
 use crate::controls::scroll_container::ScrollContainer;
-use crate::theme::{ControlSize, InteractionState, LumaTextStyle, LumaTypography};
-use crate::controls::floating_menu::{FloatingMenuLook, FloatingMenuTheme, default_floating_menu_theme};
+use crate::theme::{InteractionState, LumaTextStyle, LumaTypography};
+use crate::controls::floating_menu::{FloatingMenuTheme, default_floating_menu_theme};
 use crate::infra::icon::{DisclosureIcons, render_disclosure_icon, render_icon_source};
 use crate::infra::ElementExt;
 use super::{SidebarTheme, default_sidebar_theme};
+use crate::style::PartRead;
+use crate::style::lss::PartId;
 
 const CHILD_DEPTH_INDENT_MULTIPLIER: f32 = 1.0;
 const SCROLL_REGION_MIN_HEIGHT: f32 = 0.0;
@@ -48,7 +58,13 @@ pub struct SidebarPanelTemplateHandlers {
     pub row_clicks: Rc<Vec<SidebarPanelClickHandler>>,
     pub children_height_reports: Rc<std::collections::HashMap<SharedString, SidebarPanelChildrenHeightHandler>>,
     pub rail_submenu_mouse_down_out: Option<SidebarPanelMouseDownHandler>,
+    /// A secondary press inside the rail submenu.
+    pub rail_submenu_context: Option<SidebarPanelMouseDownHandler>,
     pub rail_submenu_item_hovers: Vec<FloatingMenuHoverHandler>,
+    /// Hover callbacks for each child of an open rail menu branch.
+    pub rail_submenu_child_hovers: Vec<Vec<FloatingMenuHoverHandler>>,
+    /// Interaction for the live rail menu. Absent on passive previews and closing panes.
+    pub rail_interaction: Option<crate::controls::floating_menu::MenuInteraction>,
     pub rail_submenu_item_clicks: Vec<FloatingMenuClickHandler>,
     pub rail_submenu_bounds: Option<SidebarPanelBoundsHandler>,
 }
@@ -69,57 +85,27 @@ pub trait SidebarPanelTemplate: Send + Sync {
 pub struct ThemedSidebarPanelTemplate {
     theme: Arc<dyn SidebarTheme>,
     floating_menu_theme: Arc<dyn FloatingMenuTheme>,
-    modifiers: Vec<SidebarPanelTemplateModifier>,
+    modifiers: ElementModifiers<Stateful<Div>>,
 }
 
 impl ThemedSidebarPanelTemplate {
     pub fn new(theme: Arc<dyn SidebarTheme>) -> Self {
-        Self { theme, floating_menu_theme: default_floating_menu_theme(), modifiers: Vec::new() }
+        Self { theme, floating_menu_theme: default_floating_menu_theme(), modifiers: ElementModifiers::default() }
     }
 
     pub fn new_with_floating_menu_theme(
         theme: Arc<dyn SidebarTheme>,
         floating_menu_theme: Arc<dyn FloatingMenuTheme>,
     ) -> Self {
-        Self { theme, floating_menu_theme, modifiers: Vec::new() }
+        Self { theme, floating_menu_theme, modifiers: ElementModifiers::default() }
     }
 
     pub fn with_modifier<F>(mut self, modifier: F) -> Self
     where
         F: Fn(Stateful<Div>) -> Stateful<Div> + Send + Sync + 'static,
     {
-        self.modifiers.push(Box::new(modifier));
+        self.modifiers.push(Box::new(move |root, _: &mut App| modifier(root)));
         self
-    }
-
-    fn apply_modifiers(&self, mut root: Stateful<Div>) -> Stateful<Div> {
-        for modifier in &self.modifiers {
-            root = (modifier)(root);
-        }
-        root
-    }
-}
-
-struct ModifiedSidebarPanelTemplate {
-    base: Arc<dyn SidebarPanelTemplate>,
-    modifiers: Vec<SidebarPanelTemplateModifier>,
-}
-
-impl ModifiedSidebarPanelTemplate {
-    fn new(base: Arc<dyn SidebarPanelTemplate>) -> Self {
-        Self { base, modifiers: Vec::new() }
-    }
-
-    fn with_modifier(mut self, modifier: SidebarPanelTemplateModifier) -> Self {
-        self.modifiers.push(modifier);
-        self
-    }
-
-    fn apply_modifiers(&self, mut root: Stateful<Div>) -> Stateful<Div> {
-        for modifier in &self.modifiers {
-            root = (modifier)(root);
-        }
-        root
     }
 }
 
@@ -142,10 +128,10 @@ pub(crate) fn modified_sidebar_panel_template<F>(
 where
     F: Fn(Stateful<Div>) -> Stateful<Div> + Send + Sync + 'static,
 {
-    Arc::new(ModifiedSidebarPanelTemplate::new(template).with_modifier(Box::new(modifier)))
+    Arc::new(ModifiedElementTemplate::new(template, Box::new(move |root, _: &mut App| modifier(root))))
 }
 
-impl SidebarPanelTemplate for ModifiedSidebarPanelTemplate {
+impl SidebarPanelTemplate for ModifiedElementTemplate<dyn SidebarPanelTemplate, Stateful<Div>> {
     fn render(
         &self,
         model: SidebarPanelEngineRenderModel,
@@ -155,7 +141,7 @@ impl SidebarPanelTemplate for ModifiedSidebarPanelTemplate {
         cx: &mut App,
     ) -> Stateful<Div> {
         let root = self.base.render(model, main_scroll, handlers, window, cx);
-        self.apply_modifiers(root)
+        self.apply(root, cx)
     }
 }
 
@@ -165,10 +151,16 @@ impl SidebarPanelTemplate for ThemedSidebarPanelTemplate {
         model: SidebarPanelEngineRenderModel,
         main_scroll: &ScrollContainer,
         handlers: SidebarPanelTemplateHandlers,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut App,
     ) -> Stateful<Div> {
         let theme = &self.theme;
+        let direction = ReadingDirection::of(cx);
+        let rtl = direction == LayoutDirection::RightToLeft;
+        let mut icons = model.disclosure_icons;
+        if rtl && icons.collapsed == crate::infra::icon::IconSource::Lucide(LucideIcon::ChevronRight) {
+            icons.collapsed = crate::infra::icon::IconSource::Lucide(LucideIcon::ChevronLeft);
+        }
         let SidebarPanelTemplateHandlers {
             row_bounds,
             row_hovers,
@@ -178,7 +170,10 @@ impl SidebarPanelTemplate for ThemedSidebarPanelTemplate {
             row_clicks,
             children_height_reports,
             rail_submenu_mouse_down_out,
+            rail_submenu_context,
             rail_submenu_item_hovers,
+            rail_submenu_child_hovers,
+            rail_interaction,
             rail_submenu_item_clicks,
             rail_submenu_bounds,
         } = handlers;
@@ -197,6 +192,14 @@ impl SidebarPanelTemplate for ThemedSidebarPanelTemplate {
             .text_color(self.theme.foreground());
 
         if model.collapsed {
+            let menu_name = model.rail_submenu.as_ref().and_then(|menu| {
+                model
+                    .rail_nodes
+                    .iter()
+                    .chain(&model.rail_footer_nodes)
+                    .find(|node| node.id == menu.parent_node_id)
+                    .and_then(|node| node.label.clone())
+            });
             root = root.child(
                 render_collapsed_rail_region(
                     model.rail_nodes,
@@ -207,7 +210,7 @@ impl SidebarPanelTemplate for ThemedSidebarPanelTemplate {
                     &mut row_mouse_ups,
                     &mut row_mouse_up_outs,
                     &mut row_clicks,
-                    &model.disclosure_icons,
+                    &icons,
                     cx,
                 )
                 .flex_1(),
@@ -224,7 +227,7 @@ impl SidebarPanelTemplate for ThemedSidebarPanelTemplate {
                         &mut row_mouse_ups,
                         &mut row_mouse_up_outs,
                         &mut row_clicks,
-                        &model.disclosure_icons,
+                        &icons,
                         cx,
                     )
                     .pt(px(theme.geometry().footer_padding_top)),
@@ -235,12 +238,20 @@ impl SidebarPanelTemplate for ThemedSidebarPanelTemplate {
                 root = root.child(
                     deferred(render_rail_submenu_overlay(
                         rail_submenu,
-                        self.floating_menu_theme.resolve(),
+                        rail_interaction.map(|mut interaction| {
+                            interaction.name = menu_name.unwrap_or_default();
+                            interaction.current_page = model.selected_id;
+                            interaction
+                        }),
+                        self.floating_menu_theme.style().reading_direction(direction),
                         self.theme.geometry(),
                         rail_submenu_item_hovers,
+                        rail_submenu_child_hovers,
                         rail_submenu_item_clicks,
                         rail_submenu_bounds,
                         rail_submenu_mouse_down_out.expect("rail submenu should have outside click handler"),
+                        rail_submenu_context,
+                        PopupSpace { viewport: window.viewport_size(), direction },
                     ))
                     .with_priority(1),
                 );
@@ -250,7 +261,7 @@ impl SidebarPanelTemplate for ThemedSidebarPanelTemplate {
         }
 
         if model.title.is_some() || model.subtitle.is_some() {
-            root = root.child(render_title(model.title, model.subtitle, &self.theme));
+            root = root.child(render_title(model.title, model.subtitle, &self.theme, rtl, cx));
         }
 
         if !model.header_nodes.is_empty() {
@@ -258,13 +269,14 @@ impl SidebarPanelTemplate for ThemedSidebarPanelTemplate {
                 render_region(
                     model.header_nodes,
                     &self.theme,
+                    &mut row_bounds,
                     &mut row_hovers,
                     &mut row_mouse_downs,
                     &mut row_mouse_ups,
                     &mut row_mouse_up_outs,
                     &mut row_clicks,
                     &children_height_reports,
-                    &model.disclosure_icons,
+                    &icons,
                     cx,
                 )
                 .pb(px(theme.geometry().header_padding_bottom)),
@@ -277,13 +289,14 @@ impl SidebarPanelTemplate for ThemedSidebarPanelTemplate {
                     render_region(
                         model.nodes,
                         &self.theme,
+                        &mut row_bounds,
                         &mut row_hovers,
                         &mut row_mouse_downs,
                         &mut row_mouse_ups,
                         &mut row_mouse_up_outs,
                         &mut row_clicks,
                         &children_height_reports,
-                        &model.disclosure_icons,
+                        &icons,
                         cx,
                     )
                     .into_any_element(),
@@ -297,20 +310,21 @@ impl SidebarPanelTemplate for ThemedSidebarPanelTemplate {
                 render_region(
                     model.footer_nodes,
                     &self.theme,
+                    &mut row_bounds,
                     &mut row_hovers,
                     &mut row_mouse_downs,
                     &mut row_mouse_ups,
                     &mut row_mouse_up_outs,
                     &mut row_clicks,
                     &children_height_reports,
-                    &model.disclosure_icons,
+                    &icons,
                     cx,
                 )
                 .pt(px(theme.geometry().footer_padding_top)),
             );
         }
 
-        self.apply_modifiers(root)
+        self.modifiers.apply(root, cx)
     }
 }
 
@@ -318,11 +332,18 @@ fn sidebar_title_style(typography: &LumaTypography) -> LumaTextStyle {
     typography.text.label
 }
 
+/// Label metrics at body weight.
 fn sidebar_subtitle_style(typography: &LumaTypography) -> LumaTextStyle {
-    typography.text.scale.sm
+    LumaTextStyle { weight: typography.text.body.weight, ..typography.text.label }
 }
 
-fn render_title(title: Option<SharedString>, subtitle: Option<SharedString>, theme: &Arc<dyn SidebarTheme>) -> Div {
+fn render_title(
+    title: Option<SharedString>,
+    subtitle: Option<SharedString>,
+    theme: &Arc<dyn SidebarTheme>,
+    rtl: bool,
+    cx: &App,
+) -> Div {
     let typography = theme.typography();
     let title_style = sidebar_title_style(&typography);
     let subtitle_style = sidebar_subtitle_style(&typography);
@@ -330,7 +351,8 @@ fn render_title(title: Option<SharedString>, subtitle: Option<SharedString>, the
         .flex()
         .flex_col()
         .gap(px(theme.geometry().title_gap))
-        .pb(px(theme.geometry().title_padding_bottom));
+        .pb(px(theme.geometry().title_padding_bottom))
+        .when(rtl, |header| header.items_end());
 
     if let Some(title) = title {
         header = header.child(
@@ -340,6 +362,7 @@ fn render_title(title: Option<SharedString>, subtitle: Option<SharedString>, the
                 .text_size(px(title_style.size))
                 .line_height(px(title_style.line_height))
                 .font_weight(title_style.weight)
+                .text_align(edge_alignment(&title, rtl, cx))
                 .child(title),
         );
     }
@@ -351,7 +374,8 @@ fn render_title(title: Option<SharedString>, subtitle: Option<SharedString>, the
                 .line_height(px(subtitle_style.line_height))
                 .font_weight(subtitle_style.weight)
                 .opacity(theme.geometry().subtitle_opacity)
-                .child(subtitle),
+                .text_align(edge_alignment(&subtitle, rtl, cx))
+                .child(gpui::text!(subtitle)),
         );
     }
 
@@ -362,6 +386,7 @@ fn render_title(title: Option<SharedString>, subtitle: Option<SharedString>, the
 fn render_region(
     nodes: Vec<RenderedNavNode>,
     theme: &Arc<dyn SidebarTheme>,
+    row_bounds: &mut impl Iterator<Item = SidebarPanelBoundsHandler>,
     row_hovers: &mut impl Iterator<Item = SidebarPanelHoverHandler>,
     row_mouse_downs: &mut impl Iterator<Item = SidebarPanelMouseDownHandler>,
     row_mouse_ups: &mut impl Iterator<Item = SidebarPanelMouseUpHandler>,
@@ -377,6 +402,7 @@ fn render_region(
         region = region.child(render_node(
             node,
             theme,
+            row_bounds,
             row_hovers,
             row_mouse_downs,
             row_mouse_ups,
@@ -430,6 +456,7 @@ fn render_collapsed_rail_region(
 fn render_node(
     node: RenderedNavNode,
     theme: &Arc<dyn SidebarTheme>,
+    row_bounds: &mut impl Iterator<Item = SidebarPanelBoundsHandler>,
     row_hovers: &mut impl Iterator<Item = SidebarPanelHoverHandler>,
     row_mouse_downs: &mut impl Iterator<Item = SidebarPanelMouseDownHandler>,
     row_mouse_ups: &mut impl Iterator<Item = SidebarPanelMouseUpHandler>,
@@ -445,6 +472,7 @@ fn render_node(
         id,
         kind,
         label,
+        description,
         icon,
         state,
         custom_element,
@@ -454,13 +482,24 @@ fn render_node(
         children_height_px,
         children,
         tooltip,
+        ..
     } = node;
+    // Keyboard focus reveals just the row. An external reveal needs the whole
+    // branch once its children have finished expanding.
+    let mut bounds = row_bounds.next();
+    let branch_bounds = if !state.focused && has_children && state.expanded && expansion_progress >= 1.0 {
+        bounds.take()
+    } else {
+        None
+    };
     let row = render_row(
         RowRenderInput {
+            drag: drag_drop.clone(),
             id: id.clone(),
             tooltip,
             kind,
             label,
+            description,
             icon,
             state,
             custom_element,
@@ -470,7 +509,7 @@ fn render_node(
             disclosure_icons: disclosure_icons.clone(),
         },
         RowHandlers {
-            bounds: None,
+            bounds,
             hover: row_hovers.next(),
             mouse_down: row_mouse_downs.next(),
             mouse_up: row_mouse_ups.next(),
@@ -484,7 +523,7 @@ fn render_node(
         binding
             .bind(
                 div().id(gpui::SharedString::from(format!("{id}-drag-row"))).w_full().child(row),
-                theme.resolve_drag(ControlSize::Md),
+                theme.drag_style(),
                 cx,
             )
             .into_any_element()
@@ -505,6 +544,10 @@ fn render_node(
         .gap(px(theme.geometry().region_gap))
         .child(row);
 
+    if let Some(report) = branch_bounds {
+        root = root.on_prepaint(move |rect, window, cx| report(&rect, window, cx));
+    }
+
     if !children.is_empty() {
         let height_report = children_height_reports.get(&id).cloned();
         let mut children_region = div().w_full().min_w(px(0.0)).flex().flex_col().gap(px(theme.geometry().region_gap));
@@ -512,6 +555,7 @@ fn render_node(
             children_region = children_region.child(render_node(
                 child,
                 theme,
+                row_bounds,
                 row_hovers,
                 row_mouse_downs,
                 row_mouse_ups,
@@ -546,10 +590,12 @@ fn render_node(
 }
 
 struct RowRenderInput {
+    drag: Option<crate::controls::sidebar::SidebarItemDragBinding>,
     tooltip: Option<crate::infra::attachments::TooltipHandle>,
     id: SharedString,
     kind: NavNodeKind,
     label: Option<SharedString>,
+    description: Option<SharedString>,
     icon: Option<LucideIcon>,
     state: super::NavNodeState,
     custom_element: Option<AnyElement>,
@@ -574,23 +620,70 @@ fn render_row(input: RowRenderInput, handlers: RowHandlers, theme: &Arc<dyn Side
     }
 
     match input.kind {
-        NavNodeKind::Section => render_section_row(input.label.unwrap_or(input.id), theme).into_any_element(),
+        NavNodeKind::Section => render_section_row(input.label.unwrap_or_default(), theme, cx).into_any_element(),
         NavNodeKind::Item => render_item_row(input, handlers, theme, cx),
     }
 }
 
-fn render_section_row(label: SharedString, theme: &Arc<dyn SidebarTheme>) -> Div {
-    let look = theme.resolve_section();
+fn render_section_row(label: SharedString, theme: &Arc<dyn SidebarTheme>, cx: &App) -> Div {
+    let rtl = ReadingDirection::of(cx) == LayoutDirection::RightToLeft;
+    let resolved = super::resolve_sidebar_row(&theme.style(), false, InteractionState::default());
+    let look = resolved.part(PartId::new("section"));
+    let typography = look.typography(12.5, 18.0);
 
     div()
-        .min_h(px(look.height))
+        .min_h(px(look.number("height")))
         .pt(px(theme.geometry().section_padding_top))
-        .text_size(px(look.typography.size))
-        .line_height(px(look.typography.line_height))
-        .font_weight(look.typography.weight)
+        .text_align(edge_alignment(&label, rtl, cx))
+        .text_size(px(typography.size))
+        .line_height(px(typography.line_height))
+        .font_weight(typography.weight)
         .font_features(theme.section_font_features())
-        .text_color(look.label_color)
+        .text_color(look.color("foreground"))
         .child(label)
+}
+
+fn navigation_state(node: &mut Node, current: bool, disabled: bool, popup: bool) {
+    if current {
+        node.set_aria_current(AriaCurrent::Page);
+    }
+    if disabled {
+        node.set_disabled();
+    }
+    if popup {
+        node.set_has_popup(HasPopup::Menu);
+    }
+}
+
+fn accessible_row(
+    row: Stateful<Div>,
+    label: Option<SharedString>,
+    description: Option<SharedString>,
+    state: &super::NavNodeState,
+    branch: bool,
+) -> Stateful<Div> {
+    let current = state.selected && !branch;
+    let disabled = !state.enabled;
+    let popup = branch && state.sidebar_collapsed;
+    row.role(gpui::Role::Button)
+        .debug_selector(|| format!("sidebar-row-{}", state.id))
+        .when_some(label, |row, name| row.aria_label(name))
+        .when_some(description, |row, text| row.aria_description(text))
+        .when(branch, |row| row.aria_expanded(state.expanded))
+        .a11y_synthetic_children(move |tree| navigation_state(tree.parent_node(), current, disabled, popup))
+}
+
+fn bind_row_click(row: Stateful<Div>, click: SidebarPanelClickHandler) -> Stateful<Div> {
+    let activate = click.clone();
+    row.on_click(move |event, window, cx| {
+        // Ordinary keyboard input already goes through the navigation bindings.
+        if !event.is_keyboard() {
+            click(event, window, cx);
+        }
+    })
+    .on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
+        activate(&ClickEvent::Keyboard(Default::default()), window, cx);
+    })
 }
 
 fn render_item_row(
@@ -602,6 +695,7 @@ fn render_item_row(
     let RowRenderInput {
         id,
         label,
+        description,
         icon,
         state,
         focus_handle,
@@ -615,64 +709,73 @@ fn render_item_row(
         hovered: state.hovered,
         pressed: state.pressed,
         focused: state.focused,
-        disabled: !state.enabled,
+        disabled: state.disabled,
         invalid: false,
     };
-    let look = if has_children {
-        theme.resolve_branch(interaction, ControlSize::Md)
-    } else {
-        theme.resolve_item(state.selected, interaction, ControlSize::Md)
-    };
-    let depth_indent = (look.icon_size + look.gap) * CHILD_DEPTH_INDENT_MULTIPLIER;
-    let padding_left = look.padding_x + state.depth as f32 * depth_indent;
-    let mut row = div()
-        .id((id.clone(), 0usize))
-        .role(gpui::Role::Button)
-        .aria_label(label.clone().unwrap_or(id.clone()))
-        .w_full()
-        .min_h(px(look.height))
-        .flex()
-        .items_center()
-        .gap(px(look.gap))
-        .pl(px(padding_left))
-        .pr(px(look.padding_x))
-        .rounded(px(look.radius))
-        .text_size(px(look.typography.size))
-        .line_height(px(look.typography.line_height))
-        .text_color(look.foreground)
-        .font_weight(look.typography.weight);
+    // A branch row is never the current page.
+    let resolved = super::resolve_sidebar_row(&theme.style(), !has_children && state.selected, interaction);
+    let (root, look) = (resolved.root(), resolved.part(PartId::new("item")));
+    let depth_indent = (root.number("item_icon_size") + look.number("gap")) * CHILD_DEPTH_INDENT_MULTIPLIER;
+    let padding = look.number("padding_x");
+    let indent = padding + state.depth as f32 * depth_indent;
+    let direction = ReadingDirection::of(cx);
+    let rtl = direction == LayoutDirection::RightToLeft;
+    let mut row =
+        accessible_row(div().id((id.clone(), 0usize)), label.clone(), description.clone(), &state, has_children)
+            .w_full()
+            .min_h(px(look.number("height")))
+            .flex()
+            .items_center()
+            .gap(px(look.number("gap")))
+            .when(rtl, |row| row.flex_row_reverse())
+            .pl(px(if rtl { padding } else { indent }))
+            .pr(px(if rtl { indent } else { padding }))
+            .rounded(px(look.number("radius")))
+            .text_size(px(look.typography(12.5, 18.0).size))
+            .line_height(px(look.typography(12.5, 18.0).line_height))
+            .text_color(look.color("foreground"))
+            .font_weight(look.typography(12.5, 18.0).weight);
 
     if let Some(icon) = icon {
-        row = row.child(render_lucide_icon(icon, look.icon_color, look.icon_size));
+        row = row.child(render_lucide_icon(icon, look.color("foreground"), root.number("item_icon_size")));
     }
 
-    row = row.child(div().flex_1().child(label.unwrap_or(id)));
+    let label = ResolvedLabel { title: label.unwrap_or_default(), description, direction };
+    row = row.child(label.aligned_block(div(), 0., rtl, cx).flex_1().debug_selector(|| format!("sidebar-label-{id}")));
 
     if has_children {
         row = row.child(render_disclosure_icon(
             &disclosure_icons,
             expansion_progress,
-            look.icon_color,
+            look.color("foreground"),
             theme.geometry().disclosure_icon_size,
         ));
     }
 
-    if let Some(background) = look.background {
+    if let Some(background) = look.painted("background") {
         row = row.bg(background);
     }
 
-    if let Some(focus_border) = look.focus_border {
-        row = row.border(px(theme.metrics().border_width.default)).border_color(focus_border);
-    }
+    row = row.relative().child(crate::infra::focus_adorner::FocusAdorner::new(theme.metrics().focus).overlay(
+        look.painted("focus_border").unwrap_or_else(gpui::transparent_black),
+        !interaction.disabled,
+        look.number("radius"),
+        true,
+    ));
 
     if state.enabled {
         row = row.cursor_pointer();
-    } else {
-        row = row.opacity(theme.geometry().disabled_opacity);
     }
+    // The fade follows the drawn state, which a state override can change; input follows `enabled`.
+    row = crate::style::fade(row, look.opacity());
 
-    let RowHandlers { hover, mouse_down, mouse_up, mouse_up_out, click, .. } = handlers;
+    let RowHandlers { bounds, hover, mouse_down, mouse_up, mouse_up_out, click } = handlers;
     let mut row = row;
+    if state.focused
+        && let Some(report) = bounds
+    {
+        row = row.on_prepaint(move |rect, window, cx| report(&rect, window, cx));
+    }
     if state.enabled {
         if let Some(focus_handle) = focus_handle.as_ref() {
             row = row.track_focus(focus_handle);
@@ -681,7 +784,8 @@ fn render_item_row(
             row = row.on_hover(move |event, window, cx| hover(event, window, cx));
         }
         if let Some(mouse_down) = mouse_down {
-            row = row.on_mouse_down(MouseButton::Left, move |event, window, cx| mouse_down(event, window, cx));
+            row = crate::infra::item_context::bind(row, mouse_down.clone(), true)
+                .on_any_mouse_down(move |event, window, cx| mouse_down(event, window, cx));
         }
         if let Some(mouse_up) = mouse_up {
             row = row.on_mouse_up(MouseButton::Left, move |event, window, cx| mouse_up(event, window, cx));
@@ -690,10 +794,15 @@ fn render_item_row(
             row = row.on_mouse_up_out(MouseButton::Left, move |event, window, cx| mouse_up_out(event, window, cx));
         }
         if let Some(click) = click {
-            row = row.on_click(move |event, window, cx| click(event, window, cx));
+            row = bind_row_click(row, click);
         }
     }
 
+    if state.enabled
+        && let Some(binding) = input.drag
+    {
+        row = binding.reorder_actions(row, cx);
+    }
     if let Some(tip) = tooltip {
         row = tip.render(row, interaction, cx);
     }
@@ -707,82 +816,87 @@ fn render_collapsed_rail_node(
     disclosure_icons: &DisclosureIcons,
     cx: &mut App,
 ) -> AnyElement {
-    let RenderedNavNode { id, label, icon, state, focus_handle, has_children, tooltip, .. } = node;
+    let RenderedNavNode { id, label, description, icon, state, focus_handle, has_children, tooltip, .. } = node;
     let interaction = InteractionState {
         hovered: state.hovered,
         pressed: state.pressed,
         focused: state.focused,
-        disabled: !state.enabled,
+        disabled: state.disabled,
         invalid: false,
     };
-    let look = if has_children {
-        theme.resolve_branch(interaction, ControlSize::Md)
-    } else {
-        theme.resolve_item(state.selected, interaction, ControlSize::Md)
-    };
+    // A branch row is never the current page.
+    let resolved = super::resolve_sidebar_row(&theme.style(), !has_children && state.selected, interaction);
+    let (root, look) = (resolved.root(), resolved.part(PartId::new("item")));
     let row_width = if has_children {
-        rail_branch_button_width(look.height, &theme.geometry())
+        rail_branch_button_width(look.number("height"), &theme.geometry())
     } else {
-        look.height
+        look.number("height")
     };
-    let mut row = div()
-        .id((id.clone(), 1usize))
-        .role(gpui::Role::Button)
-        .aria_label(label.unwrap_or(id.clone()))
+    let rtl = ReadingDirection::of(cx) == LayoutDirection::RightToLeft;
+    let mut row = accessible_row(div().id((id.clone(), 1usize)), label, description, &state, has_children)
         .w(px(row_width))
-        .h(px(look.height))
+        .h(px(look.number("height")))
         .flex_none()
         .flex()
         .relative()
         .items_center()
         .justify_center()
-        .rounded(px(look.radius))
-        .text_color(look.foreground);
+        .rounded(px(look.number("radius")))
+        .text_color(look.color("foreground"));
 
     if has_children {
         row = row.child(
             div()
                 .absolute()
-                .left(px(centered_icon_left(look.height, look.icon_size)))
-                .top(px(centered_icon_left(look.height, look.icon_size)))
+                .map(|icon| {
+                    let inset = px(centered_icon_left(look.number("height"), root.number("item_icon_size")));
+                    if rtl { icon.right(inset) } else { icon.left(inset) }
+                })
+                .top(px(centered_icon_left(look.number("height"), root.number("item_icon_size"))))
                 .child(render_lucide_icon(
                     icon.expect("collapsed rail nodes always have icons"),
-                    look.icon_color,
-                    look.icon_size,
+                    look.color("foreground"),
+                    root.number("item_icon_size"),
                 )),
         );
         row = row.child(
             div()
                 .absolute()
-                .left(px(rail_branch_indicator_left(look.height, &theme.geometry())))
-                .top(px(centered_icon_left(look.height, theme.geometry().rail_branch_indicator_size)))
+                .map(|marker| {
+                    let inset = px(rail_branch_indicator_left(look.number("height"), &theme.geometry()));
+                    if rtl { marker.right(inset) } else { marker.left(inset) }
+                })
+                .top(px(centered_icon_left(look.number("height"), theme.geometry().rail_branch_indicator_size)))
                 .child(render_icon_source(
                     &disclosure_icons.collapsed,
-                    look.icon_color,
+                    look.color("foreground"),
                     theme.geometry().rail_branch_indicator_size,
                 )),
         );
     } else {
         row = row.child(render_lucide_icon(
             icon.expect("collapsed rail nodes always have icons"),
-            look.icon_color,
-            look.icon_size,
+            look.color("foreground"),
+            root.number("item_icon_size"),
         ));
     }
 
-    if let Some(background) = look.background {
+    if let Some(background) = look.painted("background") {
         row = row.bg(background);
     }
 
-    if let Some(focus_border) = look.focus_border {
-        row = row.border(px(theme.metrics().border_width.default)).border_color(focus_border);
-    }
+    row = row.relative().child(crate::infra::focus_adorner::FocusAdorner::new(theme.metrics().focus).overlay(
+        look.painted("focus_border").unwrap_or_else(gpui::transparent_black),
+        !interaction.disabled,
+        look.number("radius"),
+        true,
+    ));
 
     if state.enabled {
         row = row.cursor_pointer();
-    } else {
-        row = row.opacity(theme.geometry().disabled_opacity);
     }
+    // The fade follows the drawn state, which a state override can change; input follows `enabled`.
+    row = crate::style::fade(row, look.opacity());
 
     let RowHandlers { bounds, hover, mouse_down, mouse_up, mouse_up_out, click } = handlers;
     if state.enabled {
@@ -793,7 +907,8 @@ fn render_collapsed_rail_node(
             row = row.on_hover(move |event, window, cx| hover(event, window, cx));
         }
         if let Some(mouse_down) = mouse_down {
-            row = row.on_mouse_down(MouseButton::Left, move |event, window, cx| mouse_down(event, window, cx));
+            row = crate::infra::item_context::bind(row, mouse_down.clone(), true)
+                .on_any_mouse_down(move |event, window, cx| mouse_down(event, window, cx));
         }
         if let Some(mouse_up) = mouse_up {
             row = row.on_mouse_up(MouseButton::Left, move |event, window, cx| mouse_up(event, window, cx));
@@ -802,7 +917,7 @@ fn render_collapsed_rail_node(
             row = row.on_mouse_up_out(MouseButton::Left, move |event, window, cx| mouse_up_out(event, window, cx));
         }
         if let Some(click) = click {
-            row = row.on_click(move |event, window, cx| click(event, window, cx));
+            row = bind_row_click(row, click);
         }
     }
 
@@ -823,32 +938,60 @@ fn render_collapsed_rail_node(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_rail_submenu_overlay(
     submenu: RenderedRailSubmenu,
-    look: FloatingMenuLook,
+    interaction: Option<crate::controls::floating_menu::MenuInteraction>,
+    menu_style: crate::style::StyleBinding,
     geometry: crate::theme::stylesheet::SidebarGeometry,
     item_hovers: Vec<FloatingMenuHoverHandler>,
+    submenu_hovers: Vec<Vec<FloatingMenuHoverHandler>>,
     item_clicks: Vec<FloatingMenuClickHandler>,
     bounds_handler: Option<SidebarPanelBoundsHandler>,
     mouse_down_out: SidebarPanelMouseDownHandler,
+    context: Option<SidebarPanelMouseDownHandler>,
+    viewport: PopupSpace,
 ) -> impl IntoElement {
-    let menu = render_floating_menu(
-        &submenu.id,
-        &submenu.items,
-        submenu.open_submenu,
-        submenu.active_path,
-        look.clone(),
-        item_hovers,
-        item_clicks,
-    );
+    let menu = ThemedFloatingMenuTemplate::shared()
+        .render_interactive_panes(
+            &FloatingMenuRenderModel {
+                id: &submenu.id,
+                items: &submenu.items,
+                open_submenu: submenu.open_submenu,
+                active_path: submenu.active_path,
+                highlight: None,
+                submenu_presence: crate::motion::overlay_presence::OverlayPresence::new(true, false),
+                style: menu_style,
+                disclosure_icons: &DisclosureIcons::default(),
+                submenu_transition: None,
+            },
+            FloatingMenuTemplateHandlers { item_hovers, submenu_hovers, controlled_hover: false, item_clicks },
+            Some(Box::new(move |event, window, cx| mouse_down_out(event, window, cx))),
+            interaction.as_ref(),
+            viewport.viewport.height,
+        )
+        .debug_selector(|| "sidebar-rail-menu".into());
 
+    // Beside the rail row, flipping to the other side at the window edge (#433).
+    let placement = PopupPlacementRequest::new(submenu.parent_bounds, PopupSide::End, viewport)
+        .flip(true)
+        .gap(px(geometry.rail_submenu_offset_x))
+        .content_size(submenu.content_size)
+        .window_margin(px(geometry.window_margin))
+        .resolve();
     let content_size = submenu.content_size.unwrap_or_default();
-    let offset = submenu.presence.adjust_offset(point(px(geometry.rail_submenu_offset_x), px(0.0)), content_size);
+    let offset = submenu.presence.adjust_offset(placement.offset, content_size);
+    let open = submenu.presence.is_logical_open();
+    let menu = menu.when(!open, |menu| {
+        menu.role(gpui::Role::Menu).a11y_synthetic_children(|tree| tree.parent_node().set_hidden())
+    });
     let content = if let Some(bounds_handler) = bounds_handler {
         div()
-            .on_mouse_down_out(move |event, window, cx| mouse_down_out(event, window, cx))
             .on_prepaint(move |bounds, window, cx| {
                 bounds_handler(&bounds, window, cx);
+            })
+            .when_some(context, |content, context| {
+                content.on_mouse_down(MouseButton::Right, move |event, window, cx| context(event, window, cx))
             })
             .opacity(submenu.presence.opacity())
             .child(menu)
@@ -858,8 +1001,8 @@ fn render_rail_submenu_overlay(
 
     anchored()
         .snap_to_window_with_margin(px(geometry.window_margin))
-        .anchor(Anchor::TopLeft)
-        .position(point(submenu.parent_bounds.right(), submenu.parent_bounds.top()))
+        .anchor(placement.anchor)
+        .position(placement.position)
         .offset(offset)
         .child(content)
 }
@@ -887,4 +1030,145 @@ fn render_lucide_icon(icon: LucideIcon, color: gpui::Hsla, size: f32) -> AnyElem
         .text_color(color)
         .child(crate::infra::icon::lucide_icon(icon, color, size))
         .into_any_element()
+}
+
+#[cfg(all(test, feature = "test-support"))]
+mod focus_tests {
+    use super::*;
+
+    #[test]
+    fn rail_and_expanded_rows_share_localized_names_and_never_expose_ids() {
+        use gpui::Element;
+        use crate::infra::label::{Label, UiText};
+        use crate::controls::sidebar::engine::{NavNode, SidebarPanelEngine, SidebarPanelEngineBuilder};
+        use crate::infra::popup_placement::set_layout_direction;
+        let localized = |english: &'static str, arabic: &'static str| {
+            UiText::localized(move |cx| {
+                if ReadingDirection::of(cx) == LayoutDirection::RightToLeft {
+                    arabic.into()
+                } else {
+                    english.into()
+                }
+            })
+        };
+        let mut app = gpui::TestAppContext::single();
+        let (engine, cx) =
+            app.add_window_view(|_, cx| {
+                SidebarPanelEngine::from_builder(
+                    SidebarPanelEngineBuilder::new("sidebar")
+                        .title(localized("Pages", "الصفحات"))
+                        .selected_id("internal-id")
+                        .item(NavNode::new("internal-id").icon(LucideIcon::Folder).label(
+                            Label::new(localized("Files", "الملفات")).description(localized("Recent", "الأخيرة")),
+                        ))
+                        .item(NavNode::new("internal-only").icon(LucideIcon::Settings)),
+                    cx,
+                )
+            });
+        for (collapsed, direction, title, name, description) in [
+            (false, LayoutDirection::LeftToRight, "Pages", "Files", "Recent"),
+            (false, LayoutDirection::RightToLeft, "الصفحات", "الملفات", "الأخيرة"),
+            (true, LayoutDirection::RightToLeft, "الصفحات", "الملفات", "الأخيرة"),
+        ] {
+            cx.update(|window, app| {
+                set_layout_direction(direction, app);
+                engine.update(app, |view, cx| {
+                    view.set_collapsed(collapsed, cx);
+                    let model = view.render_model(window, cx);
+                    assert_eq!(model.title.as_deref(), Some(title));
+                    let rows = if collapsed { model.rail_nodes } else { model.nodes };
+                    for (index, row) in rows.into_iter().enumerate() {
+                        let element = accessible_row(div().id("row"), row.label, row.description, &row.state, false);
+                        let mut node = Node::new(element.a11y_role().unwrap());
+                        element.write_a11y_info(&mut node);
+                        assert_eq!(node.label(), (index == 0).then_some(name));
+                        assert_eq!(node.description(), (index == 0).then_some(description));
+                        assert_eq!(row.state.selected, index == 0);
+                    }
+                });
+            });
+        }
+    }
+
+    #[test]
+    fn sidebar_rows_keep_bounds_when_the_focus_border_appears() {
+        for collapsed in [false, true] {
+            for has_children in [false, true] {
+                let theme = default_sidebar_theme();
+                crate::infra::focus_adorner::testing::assert_stable_layout(move |interaction, selected, _, cx| {
+                    let id: SharedString = "node".into();
+                    let state = super::super::NavNodeState {
+                        id: id.clone(),
+                        depth: 0,
+                        sidebar_collapsed: collapsed,
+                        index: 0,
+                        sibling_count: 1,
+                        selected,
+                        hovered: interaction.hovered,
+                        pressed: interaction.pressed,
+                        focused: interaction.focused,
+                        expanded: false,
+                        enabled: !interaction.disabled,
+                        disabled: interaction.disabled,
+                    };
+                    let handlers = RowHandlers {
+                        bounds: None,
+                        hover: None,
+                        mouse_down: None,
+                        mouse_up: None,
+                        mouse_up_out: None,
+                        click: None,
+                    };
+                    if collapsed {
+                        render_collapsed_rail_node(
+                            RenderedNavNode {
+                                drop_layout: None,
+                                drag_drop: None,
+                                tooltip: None,
+                                id,
+                                kind: NavNodeKind::Item,
+                                label: Some("Node".into()),
+                                description: None,
+                                icon: Some(LucideIcon::Folder),
+                                badge: None,
+                                action_label: None,
+                                state,
+                                custom_element: None,
+                                focus_handle: None,
+                                has_children,
+                                expansion_progress: 0.,
+                                children_height_px: 0.,
+                                children: Vec::new(),
+                            },
+                            handlers,
+                            &theme,
+                            &DisclosureIcons::default(),
+                            cx,
+                        )
+                    } else {
+                        render_item_row(
+                            RowRenderInput {
+                                drag: None,
+                                tooltip: None,
+                                id,
+                                kind: NavNodeKind::Item,
+                                label: Some("Node".into()),
+                                description: None,
+                                icon: None,
+                                state,
+                                custom_element: None,
+                                focus_handle: None,
+                                has_children,
+                                expansion_progress: 0.,
+                                disclosure_icons: DisclosureIcons::default(),
+                            },
+                            handlers,
+                            &theme,
+                            cx,
+                        )
+                    }
+                });
+            }
+        }
+    }
 }

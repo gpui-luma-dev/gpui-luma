@@ -170,8 +170,7 @@ impl<T: 'static> TableControl<T> {
             let mut items: Vec<_> = std::mem::take(&mut self.model.items).into_iter().map(Some).collect();
             self.model.items = order.into_iter().filter_map(|index| items[index].take()).collect();
             self.row_keys = keys;
-            self.hovered_index = None;
-            self.pressed_index = None;
+            self.clear_pointer_interaction(cx);
             self.list_state.remeasure();
             self.emit_selection_changes(previous, cx);
         }
@@ -197,6 +196,49 @@ impl<T: 'static> TableControl<T> {
         }
     }
 
+    pub(super) fn move_span(&self, index: usize) -> (usize, usize) {
+        if self.model.selected_indices.contains(&index) {
+            let selected = &self.model.selected_indices;
+            (*selected.iter().min().unwrap_or(&index), *selected.iter().max().unwrap_or(&index))
+        } else {
+            (index, index)
+        }
+    }
+
+    pub(super) fn move_row(
+        &mut self,
+        index: usize,
+        direction: crate::infra::drag_drop::Move,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.active_row_drag.is_some() || self.column_resize.is_some() || !self.model.enabled {
+            return;
+        }
+        let scope = cx.entity_id();
+        let Some(drag) = self.row_drag(index, scope) else {
+            return;
+        };
+        let (first, last) = self.move_span(index);
+        let Some(gap) = direction.gap(first, last, self.row_keys.len()) else {
+            return;
+        };
+        let Some(event) = drag.start() else { return };
+        self.active_row_drag = Some(drag.clone());
+        self.drop_layout.cancel();
+        self.handle_row_drag_event(event, cx);
+        if let Some(proposal) = drag.propose(scope, scope, self.row_keys.get(gap).cloned()) {
+            let active = self.model.active_index;
+            self.handle_row_drop(proposal, window, cx);
+            if active == Some(index)
+                && let Some(next) = self.model.active_index
+                && next != index
+            {
+                self.scroll_to_row(next, cx);
+            }
+        }
+    }
+
     pub(super) fn handle_row_drop(&mut self, proposal: TableRowDrop, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(handler) = self.row_drop_handler.clone() {
             handler(self, &proposal, window, cx);
@@ -211,7 +253,8 @@ impl<T: 'static> TableControl<T> {
     pub(super) fn handle_row_drag_event(&mut self, event: TableRowDragEvent, cx: &mut Context<Self>) {
         if matches!(event, DragDropEvent::DragEnded { .. }) {
             self.active_row_drag = None;
-            self.pressed_index = None;
+            let changes = self.rows_pointer.release();
+            self.emit_row_changes(changes, cx);
         }
         cx.emit(TableEvent::RowDrag(event));
         cx.notify();

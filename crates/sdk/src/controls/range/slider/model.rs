@@ -15,8 +15,8 @@ use super::input::{SliderInputStrategy, wrap_and_snap};
 use super::segments::build_track_segments;
 use super::template::{SliderTemplate, default_slider_template, modified_slider_template};
 use crate::theme::InteractionState;
+use crate::infra::label::UiText;
 use crate::infra::value::{ControlRange, normalized_step, value_from_input};
-use crate::theme::ControlSize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ThumbId(u64);
@@ -98,6 +98,12 @@ pub struct SliderThumbValue {
 pub trait SliderValueMapping: Send + Sync + 'static {
     fn value_to_position(&self, value: f32, range: ControlRange) -> f32;
 
+    /// Map a numeric edit to a position on an existing thumb's part of the track.
+    /// Override when several positions represent the same value, as on a mirrored ring.
+    fn value_to_position_near(&self, value: f32, range: ControlRange, _current_position: f32) -> f32 {
+        self.value_to_position(value, range)
+    }
+
     fn position_to_value(&self, position: f32, range: ControlRange) -> f32;
 
     /// Whether scalar values wrap when the track wraps (default: true).
@@ -146,32 +152,12 @@ pub enum SliderOrientation {
     Vertical,
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum SliderThumbSize {
-    Sm,
-    #[default]
-    Md,
-    Lg,
-}
-
-impl From<ControlSize> for SliderThumbSize {
-    fn from(value: ControlSize) -> Self {
-        match value {
-            ControlSize::Sm => Self::Sm,
-            ControlSize::Md => Self::Md,
-            ControlSize::Lg => Self::Lg,
-        }
-    }
-}
-
 #[derive(Clone)]
 pub struct SliderModel {
     pub(crate) motion: crate::motion::MotionConfig<SliderMotion>,
     pub(crate) id: SharedString,
     pub(crate) strategy: SliderInputStrategy,
     pub(crate) presentation: TrackPresentation,
-    pub(crate) size: ControlSize,
-    pub(crate) thumb_size: Option<SliderThumbSize>,
     pub(crate) range: ControlRange,
     pub(crate) step: f32,
     pub(crate) keyboard_position_step: Option<f32>,
@@ -197,12 +183,11 @@ pub struct SliderRenderModel<'a> {
     pub strategy: SliderInputStrategy,
     pub orientation: SliderOrientation,
     pub presentation: TrackPresentation,
-    pub size: ControlSize,
-    pub thumb_size: Option<SliderThumbSize>,
     pub range: ControlRange,
     pub step: f32,
     pub thumbs: &'a [SliderThumbValue],
     pub track_segments: Vec<TrackSegment>,
+    /// Effective display reversal, including horizontal LSS placement. Thumb positions stay logical.
     pub reversed: bool,
     pub wrapping: bool,
     pub enabled: bool,
@@ -214,7 +199,15 @@ pub struct SliderRenderModel<'a> {
     pub domain_track: Option<Arc<dyn DomainTrackRenderer>>,
 }
 
+#[derive(Default)]
+pub(super) struct SliderAccessibility {
+    pub label: Option<UiText>,
+    pub thumb_label: Option<Box<dyn Fn(usize) -> UiText>>,
+    pub value_text: Option<Box<dyn Fn(f32) -> UiText>>,
+}
+
 pub struct SliderBuilder {
+    pub(super) accessibility: SliderAccessibility,
     callbacks: crate::infra::callbacks::EventCallbacks<crate::controls::slider::SliderEvent>,
 
     pub(crate) model: SliderModel,
@@ -235,54 +228,54 @@ impl SliderBuilder {
         self
     }
 
-    /// Handle `SliderEvent::Change` through the existing event stream.
+    /// Handle `SliderEvent::ValueChanged` through the existing event stream.
     pub fn on_value_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &crate::controls::slider::ThumbId, f32, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::slider::SliderEvent::Change { thumb_id, value } = event {
+            if let crate::controls::slider::SliderEvent::ValueChanged { thumb_id, value } = event {
                 callback(owner, thumb_id, *value, cx);
             }
         })
     }
 
-    /// Handle `SliderEvent::Release` through the existing event stream.
-    pub fn on_release<M: 'static>(
+    /// Handle `SliderEvent::Commit` through the existing event stream.
+    pub fn on_commit<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &crate::controls::slider::ThumbId, f32, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::slider::SliderEvent::Release { thumb_id, value } = event {
+            if let crate::controls::slider::SliderEvent::Commit { thumb_id, value } = event {
                 callback(owner, thumb_id, *value, cx);
             }
         })
     }
 
-    /// Handle `SliderEvent::DragStart` through the existing event stream.
-    pub fn on_drag_start<M: 'static>(
+    /// Handle `SliderEvent::DragStarted` through the existing event stream.
+    pub fn on_drag_started<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &crate::controls::slider::ThumbId, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::slider::SliderEvent::DragStart { thumb_id } = event {
+            if let crate::controls::slider::SliderEvent::DragStarted { thumb_id } = event {
                 callback(owner, thumb_id, cx);
             }
         })
     }
 
-    /// Handle `SliderEvent::DragEnd` through the existing event stream.
-    pub fn on_drag_end<M: 'static>(
+    /// Handle `SliderEvent::DragEnded` through the existing event stream.
+    pub fn on_drag_ended<M: 'static>(
         self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &crate::controls::slider::ThumbId, f32, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &crate::controls::slider::ThumbId, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::slider::SliderEvent::DragEnd { thumb_id, value } = event {
-                callback(owner, thumb_id, *value, cx);
+            if let crate::controls::slider::SliderEvent::DragEnded { thumb_id } = event {
+                callback(owner, thumb_id, cx);
             }
         })
     }
@@ -326,6 +319,25 @@ impl SliderBuilder {
         })
     }
 
+    /// Handle a right-click: the thumb under the pointer if any, the value there, and where in the window.
+    pub fn on_context_requested<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(
+            &mut M,
+            Option<crate::controls::slider::ThumbId>,
+            f32,
+            gpui::Point<gpui::Pixels>,
+            &mut gpui::Context<M>,
+        ) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let crate::controls::slider::SliderEvent::ContextRequested { thumb_id, value, position } = event {
+                callback(owner, *thumb_id, *value, *position, cx);
+            }
+        })
+    }
+
     /// Handle `SliderEvent::FocusChanged` through the existing event stream.
     pub fn on_focus_changed<M: 'static>(
         self,
@@ -352,23 +364,11 @@ impl SliderBuilder {
         })
     }
 
-    /// Handle `SliderEvent::EnabledChanged` through the existing event stream.
-    pub fn on_enabled_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::slider::SliderEvent::EnabledChanged { enabled } = event {
-                callback(owner, *enabled, cx);
-            }
-        })
-    }
-
     pub fn new(id: impl Into<SharedString>) -> Self {
         let thumb_id = ThumbId::next();
         Self {
             callbacks: Default::default(),
+            accessibility: Default::default(),
 
             motion_enabled: true,
             model: SliderModel {
@@ -376,8 +376,6 @@ impl SliderBuilder {
                 id: id.into(),
                 strategy: SliderInputStrategy::Horizontal,
                 presentation: TrackPresentation::Fill,
-                size: ControlSize::Md,
-                thumb_size: None,
                 range: ControlRange::default(),
                 step: 1.0,
                 keyboard_position_step: None,
@@ -401,6 +399,24 @@ impl SliderBuilder {
                 radial_hit_target: None,
             },
         }
+    }
+
+    /// Accessible name for the slider, or the group when it has multiple thumbs.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.accessibility.label = Some(label.into());
+        self
+    }
+
+    /// Name each thumb by zero-based index in insertion order, independent of visual position.
+    pub fn thumb_label<T: Into<UiText>>(mut self, label: impl Fn(usize) -> T + 'static) -> Self {
+        self.accessibility.thumb_label = Some(Box::new(move |index| label(index).into()));
+        self
+    }
+
+    /// Describe each current numeric value to assistive technology, for example with localized units.
+    pub fn value_text<T: Into<UiText>>(mut self, text: impl Fn(f32) -> T + 'static) -> Self {
+        self.accessibility.value_text = Some(Box::new(move |value| text(value).into()));
+        self
     }
 
     pub fn strategy(mut self, strategy: SliderInputStrategy) -> Self {
@@ -469,21 +485,6 @@ impl SliderBuilder {
         self
     }
 
-    pub fn size(mut self, size: ControlSize) -> Self {
-        self.model.size = size;
-        self
-    }
-
-    pub fn thumb_size(mut self, size: SliderThumbSize) -> Self {
-        self.model.thumb_size = Some(size);
-        self
-    }
-
-    pub fn clear_thumb_size(mut self) -> Self {
-        self.model.thumb_size = None;
-        self
-    }
-
     pub fn range(mut self, range: impl Into<ControlRange>) -> Self {
         self.model.range = range.into();
         self.model.allowed_intervals = normalize_intervals(&self.model.allowed_intervals, self.model.range);
@@ -520,6 +521,7 @@ impl SliderBuilder {
         self
     }
 
+    /// Flip the resolved track direction. This also works for vertical and angular sliders.
     pub fn reversed(mut self, reversed: bool) -> Self {
         self.model.reversed = reversed;
         self

@@ -5,7 +5,7 @@ use std::sync::{
 };
 use gpui::{prelude::*, Context, Entity, Render, TestAppContext, VisualTestContext, Window, div, point, px};
 use super::*;
-use crate::controls::table::{TableColumn, DefaultTableTheme};
+use crate::controls::table::{TableColumn, StyledTableTheme};
 
 struct Page {
     table: Entity<TableControl<usize>>,
@@ -152,14 +152,75 @@ fn fixed_height_column_drag_size_theme_and_custom_content_keep_extents() {
     fixed_extents(&table, cx, 10_000);
     calls.store(0, Ordering::Relaxed);
     table.update(cx, |table, cx| {
-        table.set_size(ControlSize::Lg, cx);
-        table.set_theme(Arc::new(DefaultTableTheme::default()), cx);
+        table.set_theme(Arc::new(StyledTableTheme::sdk()), cx);
         table.set_row_template_fn(|_, cells, _, _| div().h(px(80.0)).child(cells), cx);
     });
     settle(cx);
     assert!(calls.load(Ordering::Relaxed) < 200);
     fixed_extents(&table, cx, 10_000);
     assert_eq!(cx.debug_bounds("table-motion-0").unwrap().size.height, px(36.0));
+    app.quit();
+    app.run_until_parked();
+}
+
+#[test]
+fn described_grid_measures_the_viewport_and_reveals_the_active_row_after_reflow() {
+    use crate::prelude::Label;
+    use crate::controls::table::default_text_column_template;
+    let mut app = TestAppContext::single();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let count_calls = calls.clone();
+    let (page, cx) = app.add_window_view(|window, cx| {
+        window.activate_window();
+        crate::key_handling::bind_default_control_keys(cx);
+        let table = TableBuilder::new_typed("described-grid")
+            .items(0..10_000)
+            .fill_height()
+            .grid_view([TableColumn::fill(
+                "File",
+                default_text_column_template(move |id: &usize| {
+                    count_calls.fetch_add(1, Ordering::Relaxed);
+                    let title = Label::new(id.to_string());
+                    if id.is_multiple_of(2) {
+                        title.description("An example description that wraps when the column is narrow")
+                    } else {
+                        title
+                    }
+                }),
+            )])
+            .spawn(cx);
+        table.update(cx, |table, cx| table.set_row_key(|id| id.to_string(), cx).unwrap());
+        Page { table, width: 600., height: 320. }
+    });
+    settle(cx);
+    let table = cx.update(|window, app| {
+        let table = page.read(app).table.clone();
+        table.read(app).focus_handle.clone().focus(window, app);
+        table
+    });
+    assert!(calls.load(Ordering::Relaxed) < 200);
+    assert!(
+        cx.debug_bounds("table-motion-0").unwrap().size.height > cx.debug_bounds("table-motion-1").unwrap().size.height
+    );
+    table.update(cx, |table, cx| table.set_active_index(Some(4), cx));
+    settle(cx);
+    calls.store(0, Ordering::Relaxed);
+    page.update(cx, |page, cx| {
+        page.width = 160.;
+        page.table.update(cx, |table, cx| table.invalidate_measurements(cx));
+        cx.notify();
+    });
+    settle(cx);
+    assert!(calls.load(Ordering::Relaxed) < 200);
+    cx.update(|_, app| assert!(table.read(app).is_active_index_in_viewport(4)));
+    cx.simulate_keystrokes("down");
+    settle(cx);
+    cx.update(|_, app| assert!(table.read(app).is_active_index_in_viewport(5)));
+    calls.store(0, Ordering::Relaxed);
+    cx.simulate_keystrokes("end");
+    settle(cx);
+    visible_last(cx, 10_000, 320.);
+    assert!(calls.load(Ordering::Relaxed) < 200);
     app.quit();
     app.run_until_parked();
 }

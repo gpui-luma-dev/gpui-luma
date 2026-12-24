@@ -15,6 +15,7 @@ fn rss() -> Option<u64> {
     let mut count = libc::MACH_TASK_BASIC_INFO_COUNT;
     // SAFETY: task_info receives a correctly sized writable buffer for our task;
     // assume_init is used only after the kernel reports success.
+    // `libc::mach_task_self` is deprecated in favor of the `mach2` crate; keep libc to avoid a new dependency.
     #[allow(deprecated)]
     unsafe {
         let status =

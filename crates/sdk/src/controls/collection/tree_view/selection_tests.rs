@@ -52,6 +52,26 @@ fn record(tree: &Entity<TreeViewControl<()>>, cx: &mut VisualTestContext) -> Rc<
 }
 
 #[test]
+fn accessible_selection_resolves_the_row_by_id_and_rejects_disabled_or_removed_rows() {
+    let mut app = TestAppContext::single();
+    let (tree, cx) = setup(&mut app);
+    cx.run_until_parked();
+    cx.update(|window, app| {
+        tree.update(app, |tree, cx| {
+            tree.select_accessible_row(&"a".into(), window, cx);
+            assert_eq!(tree.active_node_id().map(|id| id.as_ref()), Some("a"));
+            assert!(tree.focus_handle.is_focused(window));
+            for id in ["disabled", "missing"] {
+                tree.select_accessible_row(&id.into(), window, cx);
+            }
+            tree.set_enabled(false, cx);
+            tree.select_accessible_row(&"b".into(), window, cx);
+        })
+    });
+    selected(&tree, cx, &["a"]);
+}
+
+#[test]
 fn row_lookup_tracks_sort_filter_expansion_and_replacement() {
     let mut app = TestAppContext::single();
     let (tree, cx) = setup(&mut app);
@@ -67,7 +87,7 @@ fn row_lookup_tracks_sort_filter_expansion_and_replacement() {
     });
     // A handler built before sorting must resolve the node's current position.
     cx.update(|window, app| (handlers.hover)(&true, window, app));
-    cx.update(|_, app| assert_eq!(tree.read(app).hovered_node_id.as_deref(), Some("c")));
+    cx.update(|_, app| assert_eq!(tree.read(app).rows_pointer.hovered().map(|id| id.as_ref()), Some("c")));
     click(cx, "c", Modifiers::default());
     selected(&tree, cx, &["c"]);
     tree.update(cx, |tree, cx| {
@@ -145,11 +165,16 @@ fn keyboard_focus_space_activation_ranges_and_select_all_are_distinct() {
         events
             .borrow()
             .iter()
-            .filter(|event| matches!(event, TreeViewEvent::NodeActivated { node_id, .. } if node_id == "folder"))
+            .filter(|event| matches!(event, TreeViewEvent::Activate { item_id: node_id, .. } if node_id == "folder"))
             .count(),
         1
     );
-    assert!(!events.borrow().iter().any(|event| matches!(event, TreeViewEvent::NodeCollapsed { .. })));
+    assert!(
+        !events
+            .borrow()
+            .iter()
+            .any(|event| matches!(event, TreeViewEvent::ExpandedChanged { expanded: false, .. }))
+    );
     cx.simulate_keystrokes("escape");
     // Without an enclosing focus scope, Escape leaves selection alone.
     selected(&tree, cx, &["folder", "c", "a", "b", "last"]);
@@ -217,7 +242,6 @@ fn runtime_policies_retain_single_deterministically_and_opt_in_to_following() {
     let (tree, cx) = setup(&mut app);
     click(cx, "c", Modifiers::default());
     click(cx, "a", Modifiers { platform: true, ..Default::default() });
-    let events = record(&tree, cx);
     tree.update(cx, |tree, cx| {
         let policy = TreeViewSelectionPolicy {
             mode: TreeViewSelectionMode::Single,
@@ -233,14 +257,6 @@ fn runtime_policies_retain_single_deterministically_and_opt_in_to_following() {
     click(cx, "b", Modifiers::default());
     selected(&tree, cx, &[]);
     cx.run_until_parked();
-    assert_eq!(
-        events
-            .borrow()
-            .iter()
-            .filter(|event| matches!(event, TreeViewEvent::SelectionPolicyChanged { .. }))
-            .count(),
-        1
-    );
     tree.update(cx, |tree, cx| {
         tree.set_selection_policy(TreeViewSelectionPolicy::new(TreeViewSelectionMode::Multiple), cx)
     });

@@ -1,3 +1,5 @@
+use crate::style::PartRead;
+use crate::style::lss::PartId;
 use std::sync::Arc;
 
 use gpui::{App, Div, Stateful, Window, div, prelude::*, px};
@@ -5,6 +7,8 @@ use gpui::{App, Div, Stateful, Window, div, prelude::*, px};
 use super::model::{ControlGroupChromeModel, ControlGroupItemLike, ControlGroupLayout, ControlGroupRenderModel};
 use super::template::{ControlGroupTemplateHandlers, render_control_group_items};
 use super::theme::{ControlGroupTheme, default_control_group_theme};
+use crate::infra::label::ReadingDirection;
+use crate::infra::popup_placement::LayoutDirection;
 use crate::infra::template::{ControlTemplate, TemplateWithModifiers};
 
 pub struct ThemedControlGroupTemplate {
@@ -35,29 +39,34 @@ impl ThemedControlGroupTemplate {
         T: ControlGroupItemLike + 'static,
     {
         let chrome = ControlGroupChromeModel::from(model);
-        let mut list = self.inner.theme.resolve_list(model.enabled);
-        if let Some(stylesheet) = model.shell_stylesheet {
-            list = list.with_stylesheet(&stylesheet.control_group);
-        }
+        let style = self.inner.theme.resolve_list_style(model.enabled);
+        let list = style.root();
+        let item_disabled_opacity = self.inner.theme.resolve_list_style(false).part(PartId::new("item")).opacity();
 
         let mut root = div()
             .id(model.id.clone())
             .relative()
             .flex()
             .overflow_hidden()
-            .rounded(px(list.radius))
-            .bg(list.background)
-            .border(px(list.border_width))
-            .border_color(list.border)
-            .px(px(list.padding_x))
-            .py(px(list.padding_y));
+            .rounded(px(list.number("radius")))
+            .bg(list.color("background"))
+            .border(px(list.number("border_width")))
+            .border_color(list.color("border"))
+            .px(px(list.number("padding_x")))
+            .py(px(list.number("padding_y")));
 
+        let rtl = ReadingDirection::of(cx) == LayoutDirection::RightToLeft;
         root = match chrome.layout {
-            ControlGroupLayout::Horizontal => root.items_center().gap(px(list.gap)),
-            ControlGroupLayout::Vertical => root.flex_col().items_start().gap(px(list.vertical_gap)),
+            ControlGroupLayout::Horizontal => {
+                root.when(rtl, |row| row.flex_row_reverse()).items_center().gap(px(list.number("gap")))
+            }
+            ControlGroupLayout::Vertical => root
+                .flex_col()
+                .when_else(rtl, |col| col.items_end(), |col| col.items_start())
+                .gap(px(list.number("vertical_gap"))),
         };
 
-        root = root.children(render_control_group_items(model, handlers, window, cx, list.disabled_opacity));
+        root = root.children(render_control_group_items(model, handlers, window, cx, item_disabled_opacity));
         self.inner.apply_modifiers(root, &chrome)
     }
 }

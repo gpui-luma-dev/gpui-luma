@@ -131,6 +131,14 @@ impl Render for TabsBody {
                         tabs.group.read(cx).focus_handle(cx),
                     )
                 });
+            if content.is_some() {
+                let name = active_id
+                    .as_ref()
+                    .and_then(|id| tabs.read(cx).items().iter().find(|item| item.id() == id))
+                    .map(|item| item.panel_name(cx))
+                    .filter(|name| !name.is_empty());
+                root = root.role(gpui::Role::TabPanel).when_some(name, |panel, name| panel.aria_label(name));
+            }
             // Animation frames invalidate the body slot, never the navigation owner.
             if animating {
                 cx.on_next_frame(window, |_, _, cx| cx.notify());
@@ -426,7 +434,7 @@ mod tests {
                 .borrow()
                 .iter()
                 .find_map(|event| match event {
-                    TabsEvent::ItemBoundsChanged { tab_id, bounds } if tab_id == "two" => Some(*bounds),
+                    TabsEvent::ItemBoundsChanged { item_id: tab_id, bounds } if tab_id == "two" => Some(*bounds),
                     _ => None,
                 })
                 .expect("second tab bounds");
@@ -438,9 +446,9 @@ mod tests {
                     .borrow()
                     .iter()
                     .filter_map(|event| match event {
-                        TabsEvent::Change { tab_id, .. } => Some(("change", tab_id.to_string())),
-                        TabsEvent::Activate { tab_id, .. } => Some(("activate", tab_id.to_string())),
-                        TabsEvent::Reactivate { tab_id, .. } => Some(("reactivate", tab_id.to_string())),
+                        TabsEvent::SelectionChanged { item_id: tab_id, .. } => Some(("change", tab_id.to_string())),
+                        TabsEvent::Activate { item_id: tab_id, .. } => Some(("activate", tab_id.to_string())),
+                        TabsEvent::Reactivate { item_id: tab_id, .. } => Some(("reactivate", tab_id.to_string())),
                         _ => None,
                     })
                     .collect::<Vec<_>>()
@@ -450,6 +458,17 @@ mod tests {
             cx.simulate_click(bounds.center(), Default::default());
             cx.run_until_parked();
             assert_eq!(selection_events(), vec![("reactivate", "two".into()), ("activate", "two".into())]);
+            events.borrow_mut().clear();
+            cx.update(|window, cx| {
+                let group = tabs.read(cx).group.clone();
+                group.update(cx, |group, cx| {
+                    for id in ["one", "disabled", "removed"] {
+                        group.accessible_tab_click(&id.into(), window, cx);
+                    }
+                });
+            });
+            cx.run_until_parked();
+            assert_eq!(selection_events(), vec![("change", "one".into()), ("activate", "one".into())]);
             events.borrow_mut().clear();
             // Programmatic selection must also move the keyboard navigation anchor.
             cx.update(|window, cx| {
@@ -1043,8 +1062,8 @@ mod tests {
         });
         app.update(|cx| {
             tabs.update(cx, |tabs, cx| {
-                let event = crate::controls::control_group::ControlGroupEvent::Change {
-                    changed_id: "two".into(),
+                let event = crate::controls::control_group::ControlGroupEvent::SelectionChanged {
+                    item_id: "two".into(),
                     selected: true,
                     selected_ids: vec!["two".into()],
                 };

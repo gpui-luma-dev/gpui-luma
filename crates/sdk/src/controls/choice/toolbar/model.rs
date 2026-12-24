@@ -1,9 +1,6 @@
 use std::sync::Arc;
 
-use gpui::{
-    AnyElement, App, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement, SharedString,
-    Window, div,
-};
+use gpui::{AnyElement, App, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, SharedString, Window, div};
 
 use super::control::ToolbarControl;
 use super::template::{ToolbarTemplate, default_toolbar_template, modified_toolbar_template};
@@ -11,12 +8,12 @@ use super::theme::ToolbarVariant;
 use crate::controls::button::Button;
 use crate::controls::control_group::{ControlGroupArrowPolicy, ControlGroupFocusStrategy, ControlGroupItemLike};
 use crate::controls::popup_menu::PopupMenu;
+use crate::infra::label::{Label, ResolvedLabel, UiText};
 use crate::infra::presenter::{HostedContent, Presenter};
 use crate::controls::selector::Selector;
 use crate::infra::state::CompositeItemState;
 use crate::controls::textfield::TextField;
 use crate::controls::toggle::Toggle;
-use crate::theme::ControlSize;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ToolbarItemKind {
@@ -34,6 +31,28 @@ pub enum ToolbarItemSource {
     TextField(TextField),
 }
 
+impl ToolbarItemSource {
+    pub(crate) fn is_enabled(&self, cx: &App) -> bool {
+        match self {
+            Self::CommandButton(entity) => entity.read(cx).is_enabled(),
+            Self::ToggleButton(entity) => entity.read(cx).is_enabled(cx),
+            Self::Menu(entity) => entity.read(cx).is_enabled(),
+            Self::Selector(entity) => entity.read(cx).is_enabled(),
+            Self::TextField(entity) => entity.read(cx).is_enabled(),
+        }
+    }
+
+    pub(crate) fn set_enabled(&self, enabled: bool, cx: &mut App) {
+        match self {
+            Self::CommandButton(entity) => entity.update(cx, |control, cx| control.set_enabled(enabled, cx)),
+            Self::ToggleButton(entity) => entity.update(cx, |control, cx| control.set_enabled(enabled, cx)),
+            Self::Menu(entity) => entity.update(cx, |control, cx| control.set_enabled(enabled, cx)),
+            Self::Selector(entity) => entity.update(cx, |control, cx| control.set_enabled(enabled, cx)),
+            Self::TextField(entity) => entity.update(cx, |control, cx| control.set_enabled(enabled, cx)),
+        }
+    }
+}
+
 pub type ToolbarClickHandler = Arc<dyn Fn(&mut Context<ToolbarControl>) + 'static>;
 pub type ToolbarChangeHandler = Arc<dyn Fn(&super::ToolbarValue, &mut Context<ToolbarControl>) + 'static>;
 
@@ -42,7 +61,7 @@ pub struct ToolbarItem {
     pub(crate) id: SharedString,
     pub(crate) kind: ToolbarItemKind,
     pub(crate) enabled: bool,
-    pub(crate) label: SharedString,
+    pub(crate) label: Option<Label>,
     pub(crate) focus_handle: Option<FocusHandle>,
     pub(crate) arrow_policy: ControlGroupArrowPolicy,
     pub(crate) content: Option<Presenter<ToolbarItemRenderModel>>,
@@ -83,7 +102,7 @@ impl ToolbarItem {
     {
         let id = id.into();
         Self {
-            label: id.clone(),
+            label: None,
             id,
             kind: ToolbarItemKind::Hosted,
             enabled: true,
@@ -102,7 +121,7 @@ impl ToolbarItem {
     pub fn separator(id: impl Into<SharedString>) -> Self {
         let id = id.into();
         Self {
-            label: id.clone(),
+            label: None,
             id,
             kind: ToolbarItemKind::Separator,
             enabled: false,
@@ -166,8 +185,10 @@ impl ToolbarItem {
         self
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
-        self.label = label.into();
+    /// Provide a localized label for the presenter and an accessible name for a hosted control.
+    /// The child keeps its own visible content.
+    pub fn label(mut self, label: impl Into<Label>) -> Self {
+        self.label = Some(label.into());
         self
     }
 
@@ -186,7 +207,7 @@ impl ToolbarItem {
         self
     }
 
-    pub fn on_click<F>(mut self, handler: F) -> Self
+    pub fn on_activate<F>(mut self, handler: F) -> Self
     where
         F: Fn(&mut Context<ToolbarControl>) + 'static,
     {
@@ -194,7 +215,7 @@ impl ToolbarItem {
         self
     }
 
-    pub fn on_change<F>(mut self, handler: F) -> Self
+    pub fn on_value_changed<F>(mut self, handler: F) -> Self
     where
         F: Fn(&super::ToolbarValue, &mut Context<ToolbarControl>) + 'static,
     {
@@ -213,7 +234,15 @@ impl ControlGroupItemLike for ToolbarItem {
     }
 
     fn label(&self) -> &SharedString {
-        &self.label
+        static EMPTY: SharedString = SharedString::new_static("");
+        self.label.as_ref().and_then(Label::literal_title).unwrap_or(&EMPTY)
+    }
+
+    fn resolve_label(&self, cx: &App) -> ResolvedLabel {
+        match &self.label {
+            Some(label) => label.resolve(cx),
+            None => Label::new("").resolve(cx),
+        }
     }
 
     fn is_enabled(&self) -> bool {
@@ -223,10 +252,10 @@ impl ControlGroupItemLike for ToolbarItem {
 
 #[derive(Clone)]
 pub(crate) struct ToolbarModel {
+    pub(crate) aria_label: Option<UiText>,
     pub(crate) id: SharedString,
     pub(crate) items: Vec<ToolbarItem>,
     pub(crate) enabled: bool,
-    pub(crate) size: ControlSize,
     pub(crate) variant: ToolbarVariant,
     pub(crate) focus_strategy: ControlGroupFocusStrategy,
     pub(crate) template: Arc<dyn ToolbarTemplate>,
@@ -234,6 +263,8 @@ pub(crate) struct ToolbarModel {
 
 #[derive(Clone)]
 pub struct ToolbarItemRenderModel {
+    /// Resolved title, description and reading direction for custom presenters.
+    pub label: ResolvedLabel,
     pub id: SharedString,
     pub kind: ToolbarItemKind,
     pub index: usize,
@@ -245,7 +276,6 @@ pub struct ToolbarRenderModel<'a> {
     pub id: &'a SharedString,
     pub items: Vec<ToolbarItemRenderModel>,
     pub enabled: bool,
-    pub size: Option<ControlSize>,
     pub variant: ToolbarVariant,
 }
 
@@ -267,29 +297,42 @@ impl ToolbarBuilder {
         self
     }
 
-    /// Handle `ToolbarEvent::Click` through the existing event stream.
-    pub fn on_click<M: 'static>(
+    /// Handle `ToolbarEvent::Activate` through the existing event stream.
+    pub fn on_activate<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::toolbar::ToolbarEvent::Click { id } = event {
+            if let crate::controls::toolbar::ToolbarEvent::Activate { item_id: id } = event {
                 callback(owner, id, cx);
             }
         })
     }
 
-    /// Handle `ToolbarEvent::Change` through the existing event stream.
-    pub fn on_value_changed<M: 'static>(
+    /// Handle `ToolbarEvent::ItemValueChanged` through the existing event stream.
+    pub fn on_item_value_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, &crate::controls::toolbar::ToolbarValue, &mut gpui::Context<M>)
         + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::toolbar::ToolbarEvent::Change { id, value } = event {
+            if let crate::controls::toolbar::ToolbarEvent::ItemValueChanged { item_id: id, value } = event {
                 callback(owner, id, value, cx);
+            }
+        })
+    }
+
+    /// Handle focus entering or leaving the toolbar.
+    pub fn on_focus_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let crate::controls::toolbar::ToolbarEvent::FocusChanged { focused } = event {
+                callback(owner, *focused, cx);
             }
         })
     }
@@ -299,15 +342,21 @@ impl ToolbarBuilder {
             callbacks: Default::default(),
 
             model: ToolbarModel {
+                aria_label: None,
                 id: id.into(),
                 items: Vec::new(),
                 enabled: true,
-                size: ControlSize::Md,
                 variant: ToolbarVariant::Outline,
                 focus_strategy: ControlGroupFocusStrategy::RovingItemFocus,
                 template: default_toolbar_template(),
             },
         }
+    }
+
+    /// Name the toolbar independently of the commands it hosts.
+    pub fn aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(name.into());
+        self
     }
 
     pub fn item(mut self, item: ToolbarItem) -> Self {
@@ -326,11 +375,6 @@ impl ToolbarBuilder {
 
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.model.enabled = enabled;
-        self
-    }
-
-    pub fn size(mut self, size: ControlSize) -> Self {
-        self.model.size = size;
         self
     }
 
@@ -353,14 +397,10 @@ impl ToolbarBuilder {
         self
     }
 
-    /// Arrow keys move between items; Tab exits the toolbar (web-style roving focus).
+    /// Tab and Shift-Tab step through the items, as arrow keys do, and leave at either end (the default). See
+    /// [`ControlGroupFocusStrategy::RovingItemFocus`].
     pub fn roving_item_focus(self) -> Self {
         self.focus_strategy(ControlGroupFocusStrategy::RovingItemFocus)
-    }
-
-    /// Group owns Tab; active item is the focused descendant (desktop sequential style).
-    pub fn sequential_focus(self) -> Self {
-        self.focus_strategy(ControlGroupFocusStrategy::ActiveDescendant)
     }
 
     pub fn template(mut self, template: Arc<dyn ToolbarTemplate>) -> Self {
@@ -384,16 +424,12 @@ impl ToolbarBuilder {
     }
 
     pub(crate) fn control_group_template(&self) -> crate::controls::control_group::ControlGroupTemplate<ToolbarItem> {
-        super::template::toolbar_control_group_template(
-            self.model.size,
-            self.model.variant,
-            Arc::clone(&self.model.template),
-        )
+        super::template::toolbar_control_group_template(self.model.variant, Arc::clone(&self.model.template))
     }
 }
 
 pub(crate) fn fallback_item(model: &ToolbarItemRenderModel) -> AnyElement {
-    div().child(model.id.clone()).into_any_element()
+    model.label.block(div(), 0.).into_any_element()
 }
 
 #[cfg(test)]
@@ -431,14 +467,10 @@ mod tests {
     }
 
     #[test]
-    fn sequential_focus_sets_active_descendant() {
-        let builder = ToolbarBuilder::new("toolbar-test").sequential_focus();
-        assert_eq!(builder.model.focus_strategy, ControlGroupFocusStrategy::ActiveDescendant);
-    }
-
-    #[test]
     fn roving_item_focus_sets_strategy() {
-        let builder = ToolbarBuilder::new("toolbar-test").sequential_focus().roving_item_focus();
+        let builder = ToolbarBuilder::new("toolbar-test")
+            .focus_strategy(ControlGroupFocusStrategy::ActiveDescendant)
+            .roving_item_focus();
         assert_eq!(builder.model.focus_strategy, ControlGroupFocusStrategy::RovingItemFocus);
     }
 }

@@ -1,22 +1,18 @@
 //! Switch control exposition — live primary/secondary previews and event stream.
 
-use gpui_luma::controls::switch::SwitchEventExt;
+use xgpui_luma::controls::switch::SwitchEventExt;
 use std::sync::Arc;
 
 use gpui::{Context, Entity, Render, Window, div, prelude::*, px};
-use gpui_luma::infra::presenter::HasPresenter;
-use gpui_luma::controls::switch::{Switch, SwitchEvent};
-use gpui_luma_look_shadcn::prelude::*;
-use gpui_luma_look_shadcn as shadcn;
-use gpui_luma_look_shadcn::ShadcnLook;
+use xgpui_luma::infra::presenter::HasPresenter;
+use xgpui_luma::controls::switch::{Switch, SwitchEvent};
+use xgpui_luma_look_shadcn::prelude::*;
+use xgpui_luma_look_shadcn as shadcn;
+use xgpui_luma_look_shadcn::ShadcnLook;
 
 use crate::studio::controls::catalog::{ControlDocEntry, catalog_entry};
 use super::event_stream::ControlEventStream;
-use super::exposition_inspector::{spawn_viewport_inspector, sync_viewport_inspector, ViewportInspectorPane};
-use super::inspector_split::InspectorSplitShell;
 use super::model::{ControlExpositionLayout};
-use super::inspector::SwitchMotionReport;
-use super::switch_theme_inspector::SwitchThemeInspector;
 use super::template::render_control_exposition_card;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -41,8 +37,6 @@ pub struct SwitchControlExposition {
     primary_switch: Switch,
     event_stream: Entity<ControlEventStream>,
     left_pane: Entity<SwitchExpositionLeftPane>,
-    theme_inspector: Entity<SwitchThemeInspector>,
-    inspector_split: Entity<InspectorSplitShell>,
 }
 
 struct SwitchExpositionLeftPane {
@@ -133,26 +127,6 @@ impl SwitchControlExposition {
             primary_switch: primary_switch.clone(),
             event_stream: event_stream.clone(),
         });
-        let ViewportInspectorPane { theme_inspector, inspector_split } = spawn_viewport_inspector(
-            cx,
-            look.clone(),
-            "controls-doc-switch-pane",
-            {
-                let left_pane = left_pane.clone();
-                move || left_pane.clone().into_any_element()
-            },
-            &super::inspector::SWITCH_INSPECTOR_SPEC,
-            super::inspector::SwitchInspectorAdapter::shared(),
-        );
-        theme_inspector.update(cx, |inspector, cx| {
-            inspector.set_motion_report(
-                Arc::new(SwitchMotionReport::new([
-                    ("Primary", primary_switch.clone()),
-                    ("Secondary", secondary_switch.clone()),
-                ])),
-                cx,
-            );
-        });
         bind_switch_events(
             &secondary_switch,
             SwitchVariant::Secondary,
@@ -168,16 +142,7 @@ impl SwitchControlExposition {
             cx,
         );
 
-        Self {
-            look,
-            entry,
-            secondary_switch,
-            primary_switch,
-            event_stream,
-            left_pane,
-            theme_inspector,
-            inspector_split,
-        }
+        Self { look, entry, secondary_switch, primary_switch, event_stream, left_pane }
     }
 
     pub fn entry(&self) -> ControlDocEntry {
@@ -188,14 +153,6 @@ impl SwitchControlExposition {
         true
     }
 
-    pub fn request_layout_refresh(&mut self, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.request_layout_refresh(cx));
-    }
-
-    pub fn set_viewport_size(&mut self, size: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.set_viewport_size(size, cx));
-    }
-
     pub fn sync_look(&mut self, look: Arc<ShadcnLook>, cx: &mut Context<Self>) {
         self.look = look.clone();
         for switch in [&self.secondary_switch, &self.primary_switch] {
@@ -203,21 +160,20 @@ impl SwitchControlExposition {
         }
         self.event_stream.update(cx, |stream, cx| stream.sync_look(look.clone(), cx));
         self.left_pane.update(cx, |pane, cx| pane.sync_look(look.clone(), cx));
-        sync_viewport_inspector(look, &self.theme_inspector, &self.inspector_split, cx);
         cx.notify();
     }
 }
 
 impl Render for SwitchControlExposition {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl gpui::IntoElement {
-        let inspector_split = self.inspector_split.clone();
+        let left_pane = self.left_pane.clone();
         with_look(&self.look, || {
             div()
                 .id("controls-doc-switch-exposition")
                 .size_full()
                 .min_h(px(0.0))
                 .min_w(px(0.0))
-                .child(inspector_split)
+                .child(left_pane)
         })
     }
 }
@@ -240,10 +196,9 @@ fn bind_switch_events(
 
 fn format_switch_event(event: &SwitchEvent) -> String {
     match event {
-        SwitchEvent::Change { on } => format!("SwitchEvent::Change {{ on: {on} }}"),
+        SwitchEvent::ValueChanged { on } => format!("SwitchEvent::ValueChanged {{ on: {on} }}"),
         SwitchEvent::FocusChanged { focused } => format!("SwitchEvent::FocusChanged {{ focused: {focused} }}"),
-        SwitchEvent::EnabledChanged { enabled } => format!("SwitchEvent::EnabledChanged {{ enabled: {enabled} }}"),
         SwitchEvent::HoverChanged { hovered } => format!("SwitchEvent::HoverChanged {{ hovered: {hovered} }}"),
-        _ => "SwitchEvent::(unknown)".to_string(),
+        other => format!("{other:?}"),
     }
 }

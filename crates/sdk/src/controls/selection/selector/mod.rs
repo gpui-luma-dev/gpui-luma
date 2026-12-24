@@ -7,9 +7,10 @@
 //!
 //! Default built-in items:
 //! ```ignore
-//! use gpui_luma::controls::selector::{Selector, SelectorItem};
+//! use xgpui_luma::controls::selector::{Selector, SelectorItem};
 //!
 //! let selector = Selector::new("status")
+//!     .placeholder("Choose status")
 //!     .items([
 //!         SelectorItem::new("todo").label("To Do"),
 //!         SelectorItem::new("doing").label("In Progress"),
@@ -21,16 +22,18 @@
 //! Typed custom items:
 //! ```ignore
 //! use gpui::SharedString;
-//! use gpui_luma::controls::selector::{Selector, SelectorItemLike};
+//! use xgpui_luma::controls::selector::{Selector, SelectorItemLike};
 //!
 //! #[derive(Clone)]
 //! struct SwatchItem {
 //!     id: SharedString,
+//!     name: SharedString,
 //!     enabled: bool,
 //! }
 //!
 //! impl SelectorItemLike for SwatchItem {
 //!     fn id(&self) -> &SharedString { &self.id }
+//!     fn label(&self) -> &SharedString { &self.name }
 //!     fn is_enabled(&self) -> bool { self.enabled }
 //! }
 //!
@@ -39,6 +42,8 @@
 mod control;
 mod item_template;
 mod model;
+mod styled;
+pub use styled::{ItemsPanelSource, StyledSelectorTheme, resolve_trigger as resolve_selector_trigger};
 mod template;
 pub(crate) mod theme;
 
@@ -52,11 +57,7 @@ pub use template::{
     SelectorTemplate, SelectorTemplateHandlers, SelectorTemplateModifier, ThemedSelectorTemplate,
     default_selector_template,
 };
-pub use theme::{
-    DefaultSelectorTheme, SelectorLook, SelectorPalette, SelectorTheme, SelectorVisualState, default_selector_theme,
-};
-#[allow(unused_imports)]
-pub(crate) use theme::compose_selector_look;
+pub use theme::{SelectorTheme, SelectorVisualState, default_selector_theme};
 
 pub use crate::infra::state::ControlFocusState;
 

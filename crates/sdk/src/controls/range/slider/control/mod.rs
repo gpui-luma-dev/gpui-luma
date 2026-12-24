@@ -1,4 +1,6 @@
+use crate::infra::focus_report::ReportsFocus as _;
 use crate::infra::attachments::{AttachmentHost, AttachmentTarget};
+mod accessibility;
 mod motion;
 mod pointer;
 mod render;
@@ -6,38 +8,60 @@ mod values;
 
 use std::sync::Arc;
 
-use gpui::{
-    App, Bounds, Context, Empty, EventEmitter, Focusable, IntoElement, Pixels, Render, SharedString, Subscription,
-    Window,
-};
+use gpui::{App, Bounds, Context, Empty, EventEmitter, Focusable, IntoElement, Pixels, Point, Render, SharedString, Window};
 
 use super::constraints::normalize_intervals;
 use super::domain::DomainTrackRenderer;
 use super::input::SliderInputStrategy;
-use super::model::{
-    primary_value, SliderBuilder, SliderOrientation, SliderThumbSize, SliderThumbValue, ThumbId, TrackPresentation,
-};
+use super::model::{primary_value, SliderBuilder, SliderOrientation, SliderThumbValue, ThumbId, TrackPresentation};
 use super::thumbs::{insert_thumb, thumb_value};
 use super::model::SliderModel;
 use crate::infra::interaction::ControlInteraction;
 use crate::infra::value::{ControlRange, value_from_input};
 use crate::motion::VisualTransition;
-use crate::theme::{ControlSize, observe_theme_revision};
+use crate::theme::observe_theme_revision;
 
 use self::motion::{sync_thumb_preview, sync_thumb_previews};
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum SliderEvent {
-    Change { thumb_id: ThumbId, value: f32 },
-    Release { thumb_id: ThumbId, value: f32 },
-    DragStart { thumb_id: ThumbId },
-    DragEnd { thumb_id: ThumbId, value: f32 },
-    ThumbAdded { thumb_id: ThumbId, value: f32 },
-    ThumbRemoved { thumb_id: ThumbId },
-    ThumbSelected { thumb_id: ThumbId },
-    FocusChanged { focused: bool },
-    HoverChanged { hovered: bool },
-    EnabledChanged { enabled: bool },
+    ValueChanged {
+        thumb_id: ThumbId,
+        value: f32,
+    },
+    Commit {
+        thumb_id: ThumbId,
+        value: f32,
+    },
+    DragStarted {
+        thumb_id: ThumbId,
+    },
+    DragEnded {
+        thumb_id: ThumbId,
+    },
+    ThumbAdded {
+        thumb_id: ThumbId,
+        value: f32,
+    },
+    ThumbRemoved {
+        thumb_id: ThumbId,
+    },
+    ThumbSelected {
+        thumb_id: ThumbId,
+    },
+    FocusChanged {
+        focused: bool,
+    },
+    HoverChanged {
+        hovered: bool,
+    },
+    /// The secondary button went down on the slider. `thumb_id` is the thumb under the pointer, if any; `value`
+    /// is that thumb's value, or else the value a click there would set. `position` is in window coordinates.
+    ContextRequested {
+        thumb_id: Option<ThumbId>,
+        value: f32,
+        position: Point<Pixels>,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -59,15 +83,18 @@ impl Render for SliderDrag {
 
 pub struct SliderControl {
     model: SliderModel,
+    accessibility: super::model::SliderAccessibility,
     interaction: ControlInteraction,
     attachments: AttachmentHost,
+    minimum_on_right: bool,
     track_bounds: Option<Bounds<Pixels>>,
     active_thumb_id: Option<ThumbId>,
+    /// Where a thumb last reported a context request, so the track does not report it again.
+    thumb_context_at: Option<Point<Pixels>>,
     angular_drag_angle_offset: Option<f32>,
     angular_drag_pointer_angle: Option<f32>,
-    focus_in_subscription: Option<Subscription>,
-    focus_out_subscription: Option<Subscription>,
-    emitted_focused: bool,
+    focus_subscriptions: crate::infra::focus_report::FocusSubscriptions,
+    focus_report: crate::infra::focus_report::FocusReport,
     motion_enabled: bool,
     thumb_transitions: Vec<VisualTransition>,
     display_thumbs: Vec<SliderThumbValue>,
@@ -103,18 +130,32 @@ impl SliderControl {
         observe_theme_revision(cx, |_, cx| cx.notify()).detach();
         Self {
             model,
+            accessibility: builder.accessibility,
             attachments: AttachmentHost::with_accessible_role(gpui::Role::Slider),
             interaction: ControlInteraction::new(enabled, cx),
+            minimum_on_right: false,
             track_bounds: None,
             active_thumb_id,
+            thumb_context_at: None,
             angular_drag_angle_offset: None,
             angular_drag_pointer_angle: None,
-            focus_in_subscription: None,
-            focus_out_subscription: None,
-            emitted_focused: false,
+            focus_subscriptions: Default::default(),
+            focus_report: Default::default(),
             motion_enabled,
             thumb_transitions,
             display_thumbs,
+        }
+    }
+
+    fn reversed(&self) -> bool {
+        self.model.reversed ^ (self.model.strategy == SliderInputStrategy::Horizontal && self.minimum_on_right)
+    }
+
+    /// Flip the resolved track direction without changing values or thumb selection.
+    pub fn set_reversed(&mut self, reversed: bool, cx: &mut Context<Self>) {
+        if self.model.reversed != reversed {
+            self.model.reversed = reversed;
+            cx.notify();
         }
     }
 
@@ -140,14 +181,6 @@ impl SliderControl {
 
     pub fn primary_thumb_id(&self) -> ThumbId {
         self.model.thumbs.first().map(|thumb| thumb.id).expect("slider always has a primary thumb")
-    }
-
-    pub fn size(&self) -> ControlSize {
-        self.model.size
-    }
-
-    pub fn thumb_size(&self) -> Option<SliderThumbSize> {
-        self.model.thumb_size
     }
 
     pub fn range(&self) -> ControlRange {
@@ -245,21 +278,28 @@ impl SliderControl {
         if !enabled {
             self.active_thumb_id = None;
             if was_pressed && let Some(thumb_id) = active_thumb_id {
-                let value = self.thumb_value(thumb_id).unwrap_or(self.model.range.start);
-                cx.emit(SliderEvent::DragEnd { thumb_id, value });
+                cx.emit(SliderEvent::DragEnded { thumb_id });
             }
             if was_hovered {
                 cx.emit(SliderEvent::HoverChanged { hovered: false });
             }
             self.emit_focus_changed(false, cx);
         }
-        cx.emit(SliderEvent::EnabledChanged { enabled });
         cx.notify();
     }
 
     pub fn set_template(&mut self, template: Arc<dyn super::SliderTemplate>, cx: &mut Context<Self>) {
         self.model.template = template;
         cx.notify();
+    }
+
+    /// Switch how pointer input maps to a value: along the track (horizontal or vertical) or around an arc
+    /// (`Angular`, for the dial and ring templates). The value is kept.
+    pub fn set_strategy(&mut self, strategy: SliderInputStrategy, cx: &mut Context<Self>) {
+        if self.model.strategy != strategy {
+            self.model.strategy = strategy;
+            cx.notify();
+        }
     }
 
     pub fn set_domain_track(&mut self, renderer: Arc<dyn DomainTrackRenderer>, cx: &mut Context<Self>) {
@@ -270,7 +310,7 @@ impl SliderControl {
     }
 
     pub fn set_thumb_position(&mut self, thumb_id: ThumbId, percentage: f32, cx: &mut Context<Self>) -> bool {
-        self.set_thumb_position_internal(thumb_id, percentage.clamp(0.0, 1.0), true, true, cx)
+        self.set_thumb_position_internal(thumb_id, percentage.clamp(0.0, 1.0), false, true, cx)
     }
 
     pub fn select_thumb_id(&mut self, thumb_id: ThumbId, cx: &mut Context<Self>) -> bool {
@@ -292,7 +332,7 @@ impl SliderControl {
         self.select_thumb(thumb_id, true, cx);
         let value = self.thumb_value(thumb_id).unwrap_or(self.model.range.start);
         cx.emit(SliderEvent::ThumbAdded { thumb_id, value });
-        cx.emit(SliderEvent::Change { thumb_id, value });
+        cx.emit(SliderEvent::ValueChanged { thumb_id, value });
         cx.notify();
         Some(thumb_id)
     }
@@ -336,7 +376,7 @@ impl AttachmentTarget for SliderControl {
         let Some(thumb) = thumb else {
             return bounds;
         };
-        let position = super::layout::display_position(thumb.position, self.model.reversed);
+        let position = super::layout::display_position(thumb.position, self.reversed());
         match self.model.strategy.orientation() {
             super::model::SliderOrientation::Horizontal => Bounds::new(
                 gpui::point(track.origin.x + track.size.width * position, bounds.origin.y),
@@ -398,10 +438,29 @@ mod attachment_tests {
                 assert_eq!(half.origin.x, px(210.0));
                 slider.display_thumbs[0].position = 0.8;
                 assert_eq!(slider.attachment_anchor(bounds).origin.x, px(270.0));
-                slider.model.reversed = true;
-                assert!((f32::from(slider.attachment_anchor(bounds).origin.x) - 150.0).abs() < 0.01);
+                for (right, reversed, expected) in [(false, true, 150.), (true, false, 150.), (true, true, 270.)] {
+                    slider.minimum_on_right = right;
+                    slider.model.reversed = reversed;
+                    assert!((f32::from(slider.attachment_anchor(bounds).origin.x) - expected).abs() < 0.01);
+                }
                 assert_eq!(half.size.height, bounds.size.height);
             });
         });
+    }
+}
+
+impl crate::infra::focus_report::ReportsFocus for SliderControl {
+    type FocusEvent = SliderEvent;
+
+    fn focus_report(&mut self) -> &mut crate::infra::focus_report::FocusReport {
+        &mut self.focus_report
+    }
+
+    fn focus_event(focused: bool) -> SliderEvent {
+        SliderEvent::FocusChanged { focused }
+    }
+
+    fn focus_enabled(&self) -> bool {
+        self.model.enabled
     }
 }

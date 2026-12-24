@@ -1,5 +1,6 @@
 //! Palette-step details and equivalent alpha colors over the selected background.
 
+use xgpui_color::{EncodedRgb, GamutMapping, RgbSpace};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use gpui::{Animation, AnimationExt};
@@ -12,14 +13,13 @@ pub(crate) struct CopyFeedback {
 }
 
 use gpui::{AnyElement, Context, Entity, FocusHandle, Hsla, IntoElement, Render, Window, div, prelude::*, px};
-use gpui_luma::controls::button::ButtonEventExt;
-use gpui_luma::prelude::{HasPresenter, TooltipEntityExt};
-use gpui_luma::controls::overlay_window::{OverlayWindow, OverlayWindowMode, OverlayWindowPosition};
-use gpui_luma_look_radix as radix;
-use gpui_luma::color::{ColorValue, DisplayP3Color, GamutMapping};
-use gpui_luma::controls::button::Button;
-use gpui_luma_look_radix::{Look, LookControlExt, ScaleFamily, SemanticRole};
-use palette::convert::FromColorUnclamped;
+use xgpui_luma::controls::button::ButtonEventExt;
+use xgpui_luma::prelude::{HasPresenter, TooltipEntityExt};
+use xgpui_luma::controls::overlay_window::{OverlayWindow, OverlayWindowMode, OverlayWindowPosition};
+use xgpui_luma_look_radix as radix;
+use xgpui_luma::color::ColorValue;
+use xgpui_luma::controls::button::Button;
+use xgpui_luma_look_radix::{Look, LookControlExt, ScaleFamily, SemanticRole};
 
 use crate::color_hex::format_hex;
 
@@ -49,37 +49,35 @@ impl SwatchSelection {
     }
 
     pub fn from_alpha(name: &str, step: u8, source: ColorValue, background: ColorValue) -> anyhow::Result<Self> {
-        let rgb = source.to_srgba_unclamped()?;
-        let bg = background.to_srgba_unclamped()?;
+        let [red, green, blue, alpha] = encoded(source, RgbSpace::Srgb)?;
+        let [bg_red, bg_green, bg_blue, _] = encoded(background, RgbSpace::Srgb)?;
         let solid = ColorValue::srgb(
-            rgb.red * rgb.alpha + bg.red * (1.0 - rgb.alpha),
-            rgb.green * rgb.alpha + bg.green * (1.0 - rgb.alpha),
-            rgb.blue * rgb.alpha + bg.blue * (1.0 - rgb.alpha),
+            red * alpha + bg_red * (1.0 - alpha),
+            green * alpha + bg_green * (1.0 - alpha),
+            blue * alpha + bg_blue * (1.0 - alpha),
             1.0,
         );
         let mut selection = Self::from_source(name, step, solid, background)?;
         // Keep the original translucent color for the preview. The solid value
         // above is only the equivalent color shown in the details text.
-        selection.color = gpui_luma::color::gpui_bridge::to_hsla(source, GamutMapping::CssLocalMinde)?;
+        selection.color = xgpui_luma::color::gpui_bridge::to_hsla(source, GamutMapping::CssLocalMinde)?;
         selection.hsla = format_hsl(selection.color, true);
-        selection.alpha =
-            format!("#{:02X}{:02X}{:02X}{:02X}", byte(rgb.red), byte(rgb.green), byte(rgb.blue), byte(rgb.alpha));
-        let p3 = DisplayP3Color::from_color_unclamped(rgb);
-        selection.p3_alpha =
-            format!("color(display-p3 {:.4} {:.4} {:.4} / {:.4})", p3.red, p3.green, p3.blue, p3.alpha);
+        selection.alpha = format!("#{:02X}{:02X}{:02X}{:02X}", byte(red), byte(green), byte(blue), byte(alpha));
+        let [p3_red, p3_green, p3_blue, p3_alpha] = encoded(source, RgbSpace::DisplayP3)?;
+        selection.p3_alpha = format!("color(display-p3 {p3_red:.4} {p3_green:.4} {p3_blue:.4} / {p3_alpha:.4})");
         Ok(selection)
     }
 
     pub fn from_source(name: &str, step: u8, source: ColorValue, background: ColorValue) -> anyhow::Result<Self> {
-        let color = gpui_luma::color::gpui_bridge::to_hsla(source, GamutMapping::CssLocalMinde)?;
-        let rgb = source.to_srgba_fallback(GamutMapping::CssLocalMinde)?;
-        let bg = background.to_srgba_fallback(GamutMapping::CssLocalMinde)?;
-        let (alpha_rgb, alpha) = equivalent_alpha([rgb.red, rgb.green, rgb.blue], [bg.red, bg.green, bg.blue]);
-        let p3 = DisplayP3Color::from_color_unclamped(source.to_srgba_unclamped()?);
-        let p3_bg = DisplayP3Color::from_color_unclamped(background.to_srgba_unclamped()?);
-        let (p3_rgb, p3_alpha) = equivalent_alpha([p3.red, p3.green, p3.blue], [p3_bg.red, p3_bg.green, p3_bg.blue]);
-        let oklch = source.to_oklcha_unclamped()?;
-        let alpha_color = gpui_luma::color::gpui_bridge::to_hsla(
+        let color = xgpui_luma::color::gpui_bridge::to_hsla(source, GamutMapping::CssLocalMinde)?;
+        let [r, g, b, _] = mapped(source)?;
+        let [bg_r, bg_g, bg_b, _] = mapped(background)?;
+        let (alpha_rgb, alpha) = equivalent_alpha([r, g, b], [bg_r, bg_g, bg_b]);
+        let [p3_r, p3_g, p3_b, _] = encoded(source, RgbSpace::DisplayP3)?;
+        let [p3_bg_r, p3_bg_g, p3_bg_b, _] = encoded(background, RgbSpace::DisplayP3)?;
+        let (p3_rgb, p3_alpha) = equivalent_alpha([p3_r, p3_g, p3_b], [p3_bg_r, p3_bg_g, p3_bg_b]);
+        let [oklch_l, oklch_c, oklch_h] = source.to_oklch()?.0.components();
+        let alpha_color = xgpui_luma::color::gpui_bridge::to_hsla(
             ColorValue::srgb(alpha_rgb[0], alpha_rgb[1], alpha_rgb[2], alpha),
             GamutMapping::CssLocalMinde,
         )?;
@@ -97,10 +95,24 @@ impl SwatchSelection {
                 byte(alpha_rgb[2]),
                 byte(alpha)
             ),
-            p3: format!("oklch({:.1}% {:.4} {:.1})", oklch.l * 100.0, oklch.chroma, oklch.hue.into_positive_degrees()),
+            p3: format!("oklch({:.1}% {oklch_c:.4} {oklch_h:.1})", oklch_l * 100.0),
             p3_alpha: format!("color(display-p3 {:.4} {:.4} {:.4} / {:.4})", p3_rgb[0], p3_rgb[1], p3_rgb[2], p3_alpha),
         })
     }
+}
+
+/// Unclamped encoded RGB in `space` with alpha, as f32.
+fn encoded(color: ColorValue, space: RgbSpace) -> anyhow::Result<[f32; 4]> {
+    let (rgb, alpha) = color.to_encoded(space)?;
+    let [r, g, b] = rgb.components().map(|v| v as f32);
+    Ok([r, g, b, alpha])
+}
+
+/// Encoded sRGB with alpha, bounded by CSS local MINDE.
+fn mapped(color: ColorValue) -> anyhow::Result<[f32; 4]> {
+    let linear = color.map_gamut(RgbSpace::Srgb, GamutMapping::CssLocalMinde)?;
+    let [r, g, b] = linear.rgb().encode()?.components().map(|v| v as f32);
+    Ok([r, g, b, linear.alpha() as f32])
 }
 
 /// Local control owning the reusable modal, selected color and close action.
@@ -123,7 +135,7 @@ impl ColorDetails {
             .with_template_modifier(|root, _| {
                 root.aria_label("Close color details").debug_selector(|| "swatch-info-close".into())
             })
-            .on_click(cx, |this, cx| {
+            .on_activate(cx, |this, cx| {
                 this.overlay.update(cx, |overlay, cx| overlay.dismiss(cx));
             })
             .spawn(cx)
@@ -170,7 +182,7 @@ impl ColorDetails {
                     .help("Copy to clipboard", cx);
                 {
                     let callback_button = (&button).downgrade();
-                    button.clone().on_click(cx, move |this, cx| {
+                    button.clone().on_activate(cx, move |this, cx| {
                         let Some(button) = callback_button.upgrade() else {
                             return;
                         };
@@ -284,12 +296,24 @@ pub(crate) fn swatch<M: 'static>(
     color: impl Fn() -> Hsla + Send + Sync + 'static,
     cx: &mut Context<M>,
 ) -> Entity<Button> {
-    let geometry = radix::button_look_for(
+    use xgpui_luma::style::lss::{Color, Overrides, PartId, Prop};
+    let clear = xgpui_luma::style::lss_color(gpui::transparent_black());
+    let root = PartId::ROOT;
+    let face = radix::button_cell_template::<()>(
         look,
         radix::ButtonVariant::GhostQuiet,
         radix::Paint::accent(),
         radix::ButtonSize::Two,
         radix::Radius::None,
+    )
+    .with_overrides(
+        &Overrides::new()
+            .set(root, Prop::<Color>::new("background"), clear)
+            .set(root, Prop::<Color>::new("border"), clear)
+            .set(root, Prop::<f32>::new("radius"), 0.0)
+            .set(root, Prop::<f32>::new("height"), height)
+            .set(root, Prop::<f32>::new("padding_x"), 0.0)
+            .set(root, Prop::<f32>::new("padding_y"), 0.0),
     );
     let swatch_look = look.clone();
     let color = Arc::new(color);
@@ -297,17 +321,7 @@ pub(crate) fn swatch<M: 'static>(
     let debug_id = id.clone();
     let preview_id = format!("{id}-preview");
     Button::new(id.clone())
-        .template(radix::button_template(look, radix::ButtonVariant::GhostQuiet, radix::Paint::accent()))
-        .with_look(move |model| {
-            let mut look = geometry(model);
-            look.background = gpui::transparent_black();
-            look.border = None;
-            look.radius = 0.0;
-            look.height = height;
-            look.padding_x = 0.0;
-            look.padding_y = 0.0;
-            look
-        })
+        .template(Arc::new(face))
         .content(move |_, _| {
             let color = content_color();
             div()
@@ -319,7 +333,7 @@ pub(crate) fn swatch<M: 'static>(
                     // Button presenters are measured intrinsically. Give the
                     // percentage-width canvas a concrete catalog-cell width.
                     root.when_some(width, |root, width| root.w(px((width - 2.0).max(0.0)))).child(
-                        gpui_luma_color::ColorSwatch::new(gpui_luma::color::gpui_bridge::from_hsla(color))
+                        xgpui_luma_color::ColorSwatch::new(xgpui_luma::color::gpui_bridge::from_hsla(color))
                             .height(px(height - 2.0))
                             .rounded(px(0.0))
                             .bordered(false)
@@ -350,17 +364,14 @@ pub(crate) fn swatch<M: 'static>(
         .spawn(cx)
 }
 
-// Choose the greater black/white contrast from linear sRGB relative luminance.
+// Choose the greater black/white contrast from relative luminance (XYZ Y of the sRGB color).
 fn close_foreground(color: Hsla) -> Hsla {
     let rgb = color.to_rgb();
-    let linear = |channel: f32| {
-        if channel <= 0.04045 {
-            channel / 12.92
-        } else {
-            ((channel + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    let luminance = 0.2126 * linear(rgb.r) + 0.7152 * linear(rgb.g) + 0.0722 * linear(rgb.b);
+    // A GPUI color always decodes; an error would only come from non-finite channels.
+    let luminance = EncodedRgb::new(RgbSpace::Srgb, [rgb.r, rgb.g, rgb.b].map(f64::from))
+        .and_then(EncodedRgb::decode)
+        .and_then(|linear| linear.to_xyz())
+        .map_or(0.0, |xyz| xyz.components()[1]);
     if (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) {
         gpui::black()
     } else {
@@ -448,7 +459,7 @@ pub(crate) fn render(
                 .h(px(240.0))
                 .debug_selector(|| "swatch-info-preview".into())
                 .child(
-                    gpui_luma_color::ColorSwatch::new(gpui_luma::color::gpui_bridge::from_hsla(selection.color))
+                    xgpui_luma_color::ColorSwatch::new(xgpui_luma::color::gpui_bridge::from_hsla(selection.color))
                         .height(px(240.0))
                         .rounded(px(0.0))
                         .bordered(false)
@@ -503,7 +514,7 @@ mod tests {
         assert_eq!(selection.hsla, "hsla(0.0, 0.0%, 100.0%, 0.5020)");
         assert_eq!(
             selection.color,
-            gpui_luma::color::gpui_bridge::to_hsla(source, GamutMapping::CssLocalMinde).unwrap()
+            xgpui_luma::color::gpui_bridge::to_hsla(source, GamutMapping::CssLocalMinde).unwrap()
         );
         assert!(selection.p3_alpha.ends_with("/ 0.5020)"));
     }

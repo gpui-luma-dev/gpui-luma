@@ -1,9 +1,10 @@
-//! Look-owned stepper builder. Spawn synthesizes the SDK [`gpui_luma::controls::stepper::Stepper`].
+//! Look-owned stepper builder. Spawn synthesizes the SDK [`xgpui_luma::controls::stepper::Stepper`].
 
 use gpui::{AnyElement, App, Context, SharedString, Window};
-use gpui_luma::controls::progress::ProgressDirection;
-use gpui_luma::controls::stepper::{StepperBuilder, StepperLabelPlacement, StepState};
-use gpui_luma::infra::icon::SelectionStatusIcons;
+use xgpui_luma::controls::progress::{ProgressDirection, ProgressOrientation};
+use xgpui_luma::prelude::{Label, UiText};
+use xgpui_luma::controls::stepper::{StepperBuilder, StepperLabelPlacement, StepState};
+use xgpui_luma::infra::icon::SelectionStatusIcons;
 use crate::look::{ShadcnLook, resolve_look_from};
 use crate::size::ShadcnSize;
 
@@ -16,12 +17,12 @@ pub struct Stepper {
 }
 
 impl Stepper {
-    gpui_luma::forward_motion!(gpui_luma::controls::stepper::StepperMotion, builder builder);
+    xgpui_luma::forward_motion!(xgpui_luma::controls::stepper::StepperMotion, builder builder);
 
     pub fn new(id: impl Into<SharedString>, step_count: usize) -> Self {
         Self {
             look: None,
-            builder: gpui_luma::controls::stepper::stepper(id, step_count),
+            builder: xgpui_luma::controls::stepper::stepper(id, step_count),
             custom_template: false,
             size: ShadcnSize::Md,
         }
@@ -48,7 +49,25 @@ impl Stepper {
         self
     }
 
-    pub fn labels(mut self, labels: Vec<impl Into<SharedString>>) -> Self {
+    /// Name the ordered list of steps.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.builder = self.builder.aria_label(label);
+        self
+    }
+
+    /// Describe each step's status to assistive technology.
+    pub fn state_text<T: Into<UiText>>(mut self, text: impl Fn(StepState) -> T + 'static) -> Self {
+        self.builder = self.builder.state_text(text);
+        self
+    }
+
+    /// Choose automatic progression on this axis.
+    pub fn orientation(mut self, orientation: ProgressOrientation) -> Self {
+        self.builder = self.builder.orientation(orientation);
+        self
+    }
+
+    pub fn labels(mut self, labels: Vec<impl Into<Label>>) -> Self {
         self.builder = self.builder.labels(labels);
         self
     }
@@ -96,21 +115,22 @@ impl Stepper {
         self
     }
 
-    pub fn template(mut self, template: std::sync::Arc<dyn gpui_luma::controls::stepper::StepperTemplate>) -> Self {
+    pub fn template(mut self, template: std::sync::Arc<dyn xgpui_luma::controls::stepper::StepperTemplate>) -> Self {
         self.custom_template = true;
         self.builder = self.builder.template(template);
         self
     }
 
-    pub fn spawn<M: 'static>(self, cx: &mut Context<M>) -> gpui_luma::controls::stepper::Stepper {
+    pub fn spawn<M: 'static>(self, cx: &mut Context<M>) -> xgpui_luma::controls::stepper::Stepper {
         let look = resolve_look_from(self.look.as_ref(), cx);
         self.into_sdk_builder(look).spawn(cx)
     }
 
     fn into_sdk_builder(self, look: ShadcnLook) -> StepperBuilder {
+        let look = look.with_size(self.size);
         let self_builder =
-            self.builder.stylesheet(&look.stylesheet().common).motion_defaults(look.motion_defaults().stepper);
-        let builder = self_builder.size(self.size.control_size());
+            self.builder.stylesheet(look.mode_tokens().common()).motion_defaults(look.motion_defaults().stepper);
+        let builder = self_builder;
         if self.custom_template {
             builder
         } else {

@@ -1,3 +1,6 @@
+use crate::style::PartRead;
+use crate::infra::template::RootModifiers;
+use crate::infra::template::{ModifiedTemplate, RenderModel};
 use std::sync::{Arc, OnceLock};
 
 use gpui::{
@@ -26,9 +29,6 @@ pub struct ScrollbarTemplateHandlers {
     pub scroll_wheel: ScrollbarScrollWheelHandler,
 }
 
-pub type ScrollbarTemplateModifier =
-    Box<dyn Fn(Stateful<Div>, &ScrollbarRenderModel<'_>) -> Stateful<Div> + Send + Sync + 'static>;
-
 pub trait ScrollbarTemplate: Send + Sync {
     fn render(
         &self,
@@ -37,16 +37,27 @@ pub trait ScrollbarTemplate: Send + Sync {
         window: &mut Window,
         cx: &mut App,
     ) -> Stateful<Div>;
+
+    /// The shortest thumb this template draws, used by the control before the thumb has been measured.
+    /// Defaults to the SDK's `scrollbar.lss` value; themed templates return their look's.
+    fn min_thumb_length(&self, orientation: ScrollbarOrientation, style: super::ScrollbarStyle) -> f32 {
+        let _ = (orientation, style);
+        crate::style::sdk_number("scrollbar", "min_thumb_length")
+    }
+}
+
+impl RenderModel for dyn ScrollbarTemplate {
+    type Model<'a> = ScrollbarRenderModel<'a>;
 }
 
 pub struct ThemedScrollbarTemplate {
     theme: Arc<dyn ScrollbarTheme>,
-    modifiers: Vec<ScrollbarTemplateModifier>,
+    modifiers: RootModifiers<dyn ScrollbarTemplate>,
 }
 
 impl ThemedScrollbarTemplate {
     pub fn new(theme: Arc<dyn ScrollbarTheme>) -> Self {
-        Self { theme, modifiers: Vec::new() }
+        Self { theme, modifiers: RootModifiers::default() }
     }
 
     pub fn with_modifier<F>(mut self, modifier: F) -> Self
@@ -55,36 +66,6 @@ impl ThemedScrollbarTemplate {
     {
         self.modifiers.push(Box::new(modifier));
         self
-    }
-
-    fn apply_modifiers(&self, mut root: Stateful<Div>, model: &ScrollbarRenderModel<'_>) -> Stateful<Div> {
-        for modifier in &self.modifiers {
-            root = modifier(root, model);
-        }
-        root
-    }
-}
-
-struct ModifiedScrollbarTemplate {
-    base: Arc<dyn ScrollbarTemplate>,
-    modifiers: Vec<ScrollbarTemplateModifier>,
-}
-
-impl ModifiedScrollbarTemplate {
-    fn new(base: Arc<dyn ScrollbarTemplate>) -> Self {
-        Self { base, modifiers: Vec::new() }
-    }
-
-    fn with_modifier(mut self, modifier: ScrollbarTemplateModifier) -> Self {
-        self.modifiers.push(modifier);
-        self
-    }
-
-    fn apply_modifiers(&self, mut root: Stateful<Div>, model: &ScrollbarRenderModel<'_>) -> Stateful<Div> {
-        for modifier in &self.modifiers {
-            root = modifier(root, model);
-        }
-        root
     }
 }
 
@@ -98,10 +79,10 @@ pub(super) fn template_with_modifier<F>(template: Arc<dyn ScrollbarTemplate>, mo
 where
     F: Fn(Stateful<Div>, &ScrollbarRenderModel<'_>) -> Stateful<Div> + Send + Sync + 'static,
 {
-    Arc::new(ModifiedScrollbarTemplate::new(template).with_modifier(Box::new(modifier)))
+    Arc::new(ModifiedTemplate::new(template, Box::new(modifier)))
 }
 
-impl ScrollbarTemplate for ModifiedScrollbarTemplate {
+impl ScrollbarTemplate for ModifiedTemplate<dyn ScrollbarTemplate> {
     fn render(
         &self,
         model: &ScrollbarRenderModel<'_>,
@@ -110,11 +91,21 @@ impl ScrollbarTemplate for ModifiedScrollbarTemplate {
         cx: &mut App,
     ) -> Stateful<Div> {
         let root = self.base.render(model, handlers, window, cx);
-        self.apply_modifiers(root, model)
+        self.apply(root, model)
+    }
+
+    fn min_thumb_length(&self, orientation: ScrollbarOrientation, style: super::ScrollbarStyle) -> f32 {
+        self.base.min_thumb_length(orientation, style)
     }
 }
 
 impl ScrollbarTemplate for ThemedScrollbarTemplate {
+    fn min_thumb_length(&self, _orientation: ScrollbarOrientation, style: super::ScrollbarStyle) -> f32 {
+        super::resolve_scrollbar(&self.theme.state_style(Default::default()), Default::default(), style)
+            .root()
+            .number("min_thumb_length")
+    }
+
     fn render(
         &self,
         model: &ScrollbarRenderModel<'_>,
@@ -132,20 +123,17 @@ impl ScrollbarTemplate for ThemedScrollbarTemplate {
             drag_move,
             scroll_wheel,
         } = handlers;
-        let look = self.theme.resolve(model.state, model.orientation, model.size, model.style);
+        let resolved = super::resolve_scrollbar(&self.theme.state_style(model.state), model.state, model.style);
+        let look = resolved.root();
         let percentage = model.percentage.clamp(0.0, 1.0);
         let thumb_fraction = model.thumb_fraction.clamp(0.05, 1.0);
-        let thickness = if look.thickness.is_finite() && look.thickness >= 0.0 {
-            look.thickness
+        let thickness = if look.number("thickness").is_finite() && look.number("thickness") >= 0.0 {
+            look.number("thickness")
         } else {
-            crate::theme::stylesheet::CommonStylesheet::sdk_default()
-                .scrollbar
-                .authored_geometry(model.size.stylesheet_key())
-                .thickness
-                .unwrap_or_default()
+            crate::style::sdk_number("scrollbar", "thickness")
         };
-        let track_thickness = clamped_thickness(look.track_thickness, 0.0, thickness);
-        let thumb_thickness = clamped_thickness(look.thumb_thickness, 0.0, thickness);
+        let track_thickness = clamped_thickness(look.number("track_thickness"), 0.0, thickness);
+        let thumb_thickness = clamped_thickness(look.number("thumb_thickness"), 0.0, thickness);
         let track_cross_offset = (thickness - track_thickness) * 0.5;
         let thumb_cross_offset = (thickness - thumb_thickness) * 0.5;
 
@@ -162,8 +150,8 @@ impl ScrollbarTemplate for ThemedScrollbarTemplate {
             thumb_top,
         ) = match model.orientation {
             ScrollbarOrientation::Horizontal => {
-                let length = model.length.unwrap_or(look.length);
-                let thumb_length = (length * thumb_fraction).clamp(look.min_thumb_length.min(length), length);
+                let length = model.length.unwrap_or_else(|| super::scrollbar_length(&resolved, model.orientation));
+                let thumb_length = (length * thumb_fraction).clamp(look.number("min_thumb_length").min(length), length);
                 let thumb_left = ((length - thumb_length).max(0.0) * percentage).clamp(0.0, length);
 
                 (
@@ -180,8 +168,8 @@ impl ScrollbarTemplate for ThemedScrollbarTemplate {
                 )
             }
             ScrollbarOrientation::Vertical => {
-                let length = model.length.unwrap_or(look.length);
-                let thumb_length = (length * thumb_fraction).clamp(look.min_thumb_length.min(length), length);
+                let length = model.length.unwrap_or_else(|| super::scrollbar_length(&resolved, model.orientation));
+                let thumb_length = (length * thumb_fraction).clamp(look.number("min_thumb_length").min(length), length);
                 let thumb_top = ((length - thumb_length).max(0.0) * percentage).clamp(0.0, length);
 
                 (
@@ -206,8 +194,11 @@ impl ScrollbarTemplate for ThemedScrollbarTemplate {
             .top(px(track_top))
             .w(px(track_width))
             .h(px(track_height))
-            .bg(look.track_background)
-            .rounded(px(look.radius));
+            .bg(look.color("background"))
+            .rounded(px(look.number("radius")))
+            .when(look.number("border_width") > 0.0, |track| {
+                track.border(px(look.number("border_width"))).border_color(look.color("border"))
+            });
 
         let thumb = div()
             .id("thumb")
@@ -216,40 +207,34 @@ impl ScrollbarTemplate for ThemedScrollbarTemplate {
             .top(px(thumb_top))
             .w(px(thumb_width))
             .h(px(thumb_height))
-            .bg(look.thumb_background)
-            .rounded(px(look.radius))
+            .bg(look.color("thumb"))
+            .rounded(px(look.number("radius")))
             .child(canvas(move |bounds, window, cx| thumb_bounds(&bounds, window, cx), |_, _, _, _| {}).size_full());
 
-        let mut root = div()
-            .id(model.id.clone())
-            .relative()
-            .w(px(width))
-            .h(px(height))
-            .on_hover(hover)
-            .on_mouse_down(MouseButton::Left, mouse_down)
-            .on_mouse_up(MouseButton::Left, mouse_up)
-            .on_mouse_up_out(MouseButton::Left, mouse_up_out)
-            .on_scroll(scroll_wheel)
-            .on_drag(ScrollbarDrag::new(model.id.clone()), |drag, _, _, cx| {
-                cx.stop_propagation();
-                cx.new(|_| drag.clone())
-            })
-            .on_drag_move(drag_move)
-            .child(track)
-            .child(thumb)
-            .child(
+        let mut root =
+            div().id(model.id.clone()).relative().w(px(width)).h(px(height)).child(track).child(thumb).child(
                 canvas(move |bounds, window, cx| track_bounds(&bounds, window, cx), |_, _, _, _| {})
                     .absolute()
                     .size_full(),
             );
 
         if model.enabled {
-            root = root.cursor_pointer();
-        } else {
-            root = root.opacity(look.disabled_opacity);
+            root = root
+                .cursor_pointer()
+                .on_hover(hover)
+                .on_mouse_down(MouseButton::Left, mouse_down)
+                .on_mouse_up(MouseButton::Left, mouse_up)
+                .on_mouse_up_out(MouseButton::Left, mouse_up_out)
+                .on_scroll(scroll_wheel)
+                .on_drag(ScrollbarDrag::new(model.id.clone()), |drag, _, _, cx| {
+                    cx.stop_propagation();
+                    cx.new(|_| drag.clone())
+                })
+                .on_drag_move(drag_move);
         }
+        root = crate::style::fade(root, look.opacity());
 
-        self.apply_modifiers(root, model)
+        self.modifiers.apply(root, model)
     }
 }
 

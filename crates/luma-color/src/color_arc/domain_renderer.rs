@@ -2,7 +2,7 @@ use std::sync::{Arc, RwLock};
 
 use gpui::{Bounds, Hsla, Image, Pixels, Window};
 
-use gpui_luma::controls::slider::{DomainTrackRenderer, SliderOrientation};
+use xgpui_luma::controls::slider::{DomainTrackRenderer, SliderOrientation};
 
 use crate::domain_renderer::LockedDomain;
 use super::track_context::ColorArcTrackContext;
@@ -23,6 +23,19 @@ impl ColorArcDomainRenderer {
 
     pub fn set_context(&self, context: ColorArcTrackContext) {
         self.inner.set_context(context);
+    }
+
+    /// Takes the dial, arc thickness, thumb size and edge from `resolved` (what the template's `.lss` gave),
+    /// keeping the rest of the context.
+    pub fn set_geometry(&self, resolved: &ColorArcTrackContext) {
+        self.inner.with_context_mut(|context| {
+            context.dial_size = resolved.dial_size;
+            context.arc_thickness = resolved.arc_thickness;
+            context.thumb_size = resolved.thumb_size;
+            context.border_color = resolved.border_color;
+            context.border_width = resolved.border_width;
+            context.end_radius = resolved.end_radius;
+        });
     }
 
     pub fn set_delegate(&self, delegate: Arc<dyn ColorArcDelegate>) {

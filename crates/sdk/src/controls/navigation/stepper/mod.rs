@@ -1,3 +1,6 @@
+mod styled;
+
+pub use styled::{StyledStepperTheme, resolve_stepper};
 mod control;
 mod model;
 mod template;
@@ -5,10 +8,11 @@ pub(crate) mod theme;
 
 pub use model::{
     StepState, StepperBuilder, StepperContentRenderer, StepperItem, StepperLabelPlacement, StepperModel,
-    StepperRenderModel,
+    StepperRenderModel, StepperText,
 };
 pub use template::{StepperTemplate, ThemedStepperTemplate, default_stepper_template};
-pub use theme::{DefaultStepperTheme, StepperLook, StepperTheme, default_stepper_theme};
+
+pub use theme::{StepperTheme, default_stepper_theme};
 
 use gpui::{Entity, SharedString};
 

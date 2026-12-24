@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Preview a retained source color, or use a swatch as an SDK button.">
+<title>Color Swatch · Luma SDK</title>
+<script src="theme-init.js"></script>
+<link rel="stylesheet" href="site.css">
+<!-- Prism 1.30.0: local core and Rust/TOML grammars; MIT license in vendor/prism/LICENSE. -->
+<script src="vendor/prism/prism-core.min.js" data-manual defer></script>
+<script src="vendor/prism/prism-rust.min.js" defer></script>
+<script src="vendor/prism/prism-toml.min.js" defer></script>
+<script src="navigation.js" defer></script>
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header data-site-header></header>
+<div data-site-mobile-nav></div>
+<div class="layout">
+<aside class="sidebar" data-site-sidebar aria-label="Documentation navigation"></aside>
+<main id="main"><div class="breadcrumb"><span>SDK</span><span aria-hidden="true">/</span><a href="colors.html">Color controls</a></div><h1>Color Swatch</h1><p class="intro">Preview a retained source color, or use a swatch as an SDK button.</p>
+<section id="preview"><h2>Try it</h2><p>Click the small swatch to open Studio’s saturation/value, hue, and opacity picker. This preview runs the exact code sample shown on this page.</p><div class="live-example live-example--chart"><iframe data-luma-example src="examples/embed.html?id=color-swatch-basic" title="Live color swatch code sample" loading="lazy"></iframe></div><p class="small"><a href="examples/embed.html?id=color-swatch-basic" target="_blank" rel="noopener">Open example separately ↗</a></p></section><section id="use"><h2>Preview and clickable swatch</h2><div class="codebox"><div class="codebar"><span>Static preview and picker trigger</span><button class="copy" aria-label="Copy Static preview and picker trigger">Copy</button></div><pre><code class="language-rust" data-live-example="color-swatch-basic">use std::sync::Arc;
+use gpui::{Context, Entity, Render, Subscription, Window, div, prelude::*, px};
+use xgpui_luma::color::ColorValue;
+use xgpui_luma_color::ColorSwatch;
+use xgpui_luma_look_shadcn::ShadcnLook;
+// The same app-level picker composition used by Luma Studio.
+use luma_app_common::color_picker::{ColorPickerEvent, ColorPickerPopover};
+
+struct Example {
+    picker: Entity&lt;ColorPickerPopover&gt;,
+    source: ColorValue,
+    _subscription: Subscription,
+}
+impl Example {
+    fn new(cx: &amp;mut Context&lt;Self&gt;) -&gt; Self {
+        let source = ColorValue::srgb(0.2, 0.5, 0.9, 0.65);
+        let look = cx.try_global::&lt;ShadcnLook&gt;().cloned().unwrap_or_else(ShadcnLook::built_in);
+        let picker = cx.new(|cx| ColorPickerPopover::new(Arc::new(look), source, "accent-picker", cx));
+        let subscription = cx.subscribe(&amp;picker, |owner: &amp;mut Self, _, event: &amp;ColorPickerEvent, cx| {
+            let ColorPickerEvent::Change(color) = event;
+            owner.source = *color;
+            cx.notify();
+        });
+        Self { picker, source, _subscription: subscription }
+    }
+}
+impl Render for Example {
+    fn render(&amp;mut self, _: &amp;mut Window, _: &amp;mut Context&lt;Self&gt;) -&gt; impl IntoElement {
+        div().w(px(360.0)).max_w(gpui::relative(1.0)).flex().flex_col().gap_3()
+            .child(div().flex().items_center().gap(px(8.0))
+                .child(div().w(px(80.0)).child(ColorSwatch::new(self.source).checkerboard(true).height(px(30.0))))
+                .child(self.picker.clone()))
+            .child(div().h(px(24.0)).truncate().child(self.source.to_css().unwrap_or_else(|_| "Invalid color".into())))
+    }
+}
+</code></pre></div></section>
+<section id="appearance"><h2>Appearance and source colors</h2><p><code>ColorSwatch</code> is a renderable element; it has no events or spawned entity. Configure <code>size(ColorControlSize)</code>, <code>height</code>, <code>rounded</code>, <code>checkerboard</code>, and <code>bordered</code>. Checkerboard is off by default on static swatches; enable it to reveal alpha.</p><p>Both swatch forms take <code>ColorValue</code>, retaining its source space and components. Previews use an sRGB fallback with <code>CssLocalMinde</code> mapping. Static swatches can select another policy with <code>mapping</code>. Invalid source colors render transparently; validate input with the strict source-color API when errors need to be reported.</p></section>
+<section id="events"><h2>Button events and updates</h2><p><code>ColorSwatchButtonTemplate</code> is a template for <code>Button&lt;ColorSwatchData&gt;</code>. The SDK Button handles activation, focus, hover, and press events; no separate swatch event enum is needed. The example sets an application flag: it does not construct a picker automatically.</p><div class="event-table event-reference">
+<table>
+<thead><tr><th scope="col">Event</th><th scope="col">Payload</th><th scope="col">Callback</th></tr></thead>
+<tbody>
+<tr><td><code>Activate</code></td><td>None</td><td><code>on_activate</code><br>Open the application’s picker.</td></tr>
+<tr><td><code>FocusChanged</code></td><td><code>focused: bool</code></td><td><code>on_focus_changed</code><br>React to keyboard focus.</td></tr>
+<tr><td><code>HoverChanged</code></td><td><code>hovered: bool</code></td><td><code>on_hover_changed</code><br>React to pointer hover.</td></tr>
+</tbody>
+</table>
+</div><p>Update the typed payload with <code>button.update(cx, |button, cx| button.set_data(data, cx))</code> when the selected source color changes. Keep the source color in the owner model too, so previews and picker content share the same value. See <a href="colors.html#compose">picker composition</a> and <a href="button.html#events">Button events</a>.</p></section>
+
+<section id="language"><h2>Decorative and interactive swatches</h2>
+<p>Give a standalone <code>ColorSwatch</code> an <code>.aria_label()</code> to expose it as an image. Use unique IDs for named siblings in a loop. Leave a decorative swatch unnamed when adjacent text conveys the same information. For an editor trigger, <a href="accessibility.html#names">name the button</a> and keep its open state synchronized with the editor.</p>
+</section>
+<section id="style-files"><h2>Style files</h2>
+<p>Appearance comes from these <a href="style-language.html"><code>.lss</code></a> controls. A Look’s file changes only what differs from the SDK’s.</p>
+<div class="event-table"><table>
+<thead><tr><th>Style</th><th>Parts</th><th>Files</th></tr></thead>
+<tbody>
+<tr><td><code>color_chrome</code></td><td><code>root</code></td><td><a href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/sdk/src/controls/display/color_chrome.lss">SDK</a> · <a href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/look-shadcn/src/style/color_chrome.lss">Shadcn</a></td></tr>
+</tbody></table></div>
+<p>A swatch has no style of its own. Its border comes from the color controls’ theme, which Look-shadcn fills from <code>color_chrome</code>.</p>
+</section>
+<section id="source"><h2>Source</h2><p><a class="source-link" href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/luma-color/src/swatch.rs">Implementation</a></p></section>
+<footer data-site-footer></footer></main>
+<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#preview">Try it</a><a href="#use">Preview and clickable swatch</a><a href="#appearance">Appearance and source colors</a><a href="#events">Button events and updates</a><a href="#language">Decorative and interactive swatches</a><a href="#style-files">Style files</a><a href="#source">Source</a></nav>
+</div>
+</body>
+</html>

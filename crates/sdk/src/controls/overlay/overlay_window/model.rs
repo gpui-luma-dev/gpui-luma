@@ -1,10 +1,11 @@
+use crate::infra::popup_dismiss::PopupDismiss;
+use crate::infra::label::UiText;
 use std::sync::Arc;
 
 use gpui::{AnyElement, App, AppContext, Context, Entity, IntoElement, SharedString, Window, point, px};
 
 use super::{OverlayWindowControl, OverlayWindowTemplate, default_overlay_window_template};
 use super::template::modified_overlay_window_template;
-use crate::theme::ControlSize;
 
 pub type OverlayWindowElementRenderer =
     Arc<dyn Fn(&OverlayWindowRenderModel<'_>, &mut Window, &mut App) -> AnyElement + Send + Sync>;
@@ -16,21 +17,19 @@ pub enum OverlayWindowMode {
     Modeless,
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum OverlayWindowDismissPolicy {
-    #[default]
-    KeepOpen,
-    CloseOnClickAway,
-    CloseOnFocusLoss,
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum OverlayWindowPosition {
     #[default]
     Center,
     Top,
     Bottom,
+    /// The start edge in the current reading direction.
+    Start,
+    /// The end edge in the current reading direction.
+    End,
+    /// The physical left edge in every language.
     Left,
+    /// The physical right edge in every language.
     Right,
     TopLeft,
     TopRight,
@@ -42,32 +41,45 @@ pub enum OverlayWindowPosition {
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum OverlayWindowEvent {
-    Opened,
-    Dismissed,
+    OpenChanged {
+        open: bool,
+    },
+    /// The window was dismissed rather than left open or never shown.
+    Dismiss,
 }
 
 #[derive(Clone)]
 pub struct OverlayWindowModel {
     pub(crate) id: SharedString,
     pub(crate) content: OverlayWindowElementRenderer,
+    pub(crate) aria_label: Option<UiText>,
+    pub(crate) aria_description: Option<UiText>,
     pub(crate) open: bool,
     pub(crate) mode: OverlayWindowMode,
     pub(crate) position: OverlayWindowPosition,
-    pub(crate) dismiss_policy: OverlayWindowDismissPolicy,
-    pub(crate) dismissible: bool,
+    /// `None` uses the mode's default; see [`OverlayWindowModel::dismiss`].
+    pub(crate) dismiss: Option<PopupDismiss>,
     pub(crate) draggable: bool,
-    pub(crate) size: ControlSize,
     pub(crate) width: Option<f32>,
     pub(crate) template: Arc<dyn OverlayWindowTemplate>,
+}
+
+impl OverlayWindowModel {
+    /// The policy in force: the one set, or the mode's default.
+    pub(crate) fn dismiss(&self) -> PopupDismiss {
+        self.dismiss.unwrap_or(match self.mode {
+            OverlayWindowMode::Modal => PopupDismiss::CLICK_OUTSIDE,
+            OverlayWindowMode::Modeless => PopupDismiss::ESCAPE,
+        })
+    }
 }
 
 pub struct OverlayWindowRenderModel<'a> {
     pub id: &'a SharedString,
     pub mode: OverlayWindowMode,
     pub position: OverlayWindowPosition,
-    pub dismissible: bool,
+    pub dismiss: PopupDismiss,
     pub draggable: bool,
-    pub size: ControlSize,
     pub width: Option<f32>,
     pub focused: bool,
     pub content: &'a OverlayWindowElementRenderer,
@@ -110,27 +122,27 @@ impl OverlayWindowBuilder {
         self
     }
 
-    /// Handle `OverlayWindowEvent::Opened` through the existing event stream.
-    pub fn on_opened<M: 'static>(
+    /// Handle `OverlayWindowEvent::OpenChanged` through the existing event stream.
+    pub fn on_open_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::overlay_window::OverlayWindowEvent::Opened = event {
-                callback(owner, cx);
+            if let crate::controls::overlay_window::OverlayWindowEvent::OpenChanged { open } = event {
+                callback(owner, *open, cx);
             }
         })
     }
 
-    /// Handle `OverlayWindowEvent::Dismissed` through the existing event stream.
-    pub fn on_dismissed<M: 'static>(
+    /// Handle the user dismissing the window.
+    pub fn on_dismiss<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::overlay_window::OverlayWindowEvent::Dismissed = event {
+            if let crate::controls::overlay_window::OverlayWindowEvent::Dismiss = event {
                 callback(owner, cx);
             }
         })
@@ -143,13 +155,13 @@ impl OverlayWindowBuilder {
             model: OverlayWindowModel {
                 id: id.into(),
                 content: Arc::new(|_, _, _| gpui::div().into_any_element()),
+                aria_label: None,
+                aria_description: None,
                 open: false,
                 mode: OverlayWindowMode::Modal,
                 position: OverlayWindowPosition::Center,
-                dismiss_policy: OverlayWindowDismissPolicy::KeepOpen,
-                dismissible: true,
+                dismiss: None,
                 draggable: false,
-                size: ControlSize::Md,
                 width: None,
                 template: default_overlay_window_template(),
             },
@@ -174,6 +186,18 @@ impl OverlayWindowBuilder {
         for entity in entities {
             self.theme_children.push(ThemeInvalidator::from_entity(entity));
         }
+        self
+    }
+
+    /// Name the dialog for assistive technology. Messages resolve on each render.
+    pub fn aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(name.into());
+        self
+    }
+
+    /// Provide an optional description of the dialog in the active language.
+    pub fn aria_description(mut self, description: impl Into<UiText>) -> Self {
+        self.model.aria_description = Some(description.into());
         self
     }
 
@@ -212,23 +236,15 @@ impl OverlayWindowBuilder {
         self
     }
 
-    pub fn dismiss_policy(mut self, dismiss_policy: OverlayWindowDismissPolicy) -> Self {
-        self.model.dismiss_policy = dismiss_policy;
-        self
-    }
-
-    pub fn dismissible(mut self, dismissible: bool) -> Self {
-        self.model.dismissible = dismissible;
+    /// What closes the window. By default a modal window closes on a backdrop
+    /// click or Escape, and a modeless one on Escape.
+    pub fn dismiss(mut self, dismiss: PopupDismiss) -> Self {
+        self.model.dismiss = Some(dismiss);
         self
     }
 
     pub fn draggable(mut self, draggable: bool) -> Self {
         self.model.draggable = draggable;
-        self
-    }
-
-    pub fn size(mut self, size: ControlSize) -> Self {
-        self.model.size = size;
         self
     }
 

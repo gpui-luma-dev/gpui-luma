@@ -1,12 +1,35 @@
-use gpui::{Context, FocusOutEvent, IntoElement, Render, Window, div, prelude::*};
+use gpui::{App, Context, FocusOutEvent, IntoElement, Render, Window, div, prelude::*};
 
-use super::super::model::ResizablePanelsRenderModel;
+use super::super::{
+    math::pair_bounds,
+    model::{PanelHideMode, ResizeHandleState, ResizablePanelsRenderModel},
+};
 use super::{ResizablePanels, ResizablePanelsEvent};
 use crate::theme::InteractionState;
 
 impl ResizablePanels {
-    pub(super) fn render_model(&self) -> ResizablePanelsRenderModel<'_> {
+    pub(super) fn handle_state(&self, index: usize, cx: &App) -> ResizeHandleState {
+        let collapse = self.collapse_target(index, self.model.reversed(cx));
+        let target = collapse.unwrap_or(index);
+        let neighbor = if target == index { index + 1 } else { index };
+        let pane = &self.model.panels[target];
+        let size = self.panel_sizes_px[target];
+        let total = size + self.panel_sizes_px[neighbor];
+        let bounds = pair_bounds(pane, &self.model.panels[neighbor], total, self.content_axis_size_px());
+        ResizeHandleState {
+            aria_label: pane.aria_label.as_ref().map(|label| label.resolve(cx)),
+            size,
+            min: bounds.min_px.min(size),
+            max: bounds.max_px.max(size),
+            step: self.model.keyboard_step,
+            expanded: collapse.map(|_| self.collapsed_target(index).is_none()),
+        }
+    }
+
+    pub(super) fn render_model(&self, cx: &App) -> ResizablePanelsRenderModel<'_> {
         ResizablePanelsRenderModel {
+            reversed: self.model.reversed(cx),
+            handles: (0..self.handle_focuses.len()).map(|index| self.handle_state(index, cx)).collect(),
             id: &self.model.id,
             orientation: self.model.orientation,
             frame_width: self.model.frame_width,
@@ -16,12 +39,15 @@ impl ResizablePanels {
             handle_visibility: self.model.handle_visibility,
             double_click_collapse: self.model.double_click_collapse,
             hovered_handle: self.hovered_handle,
-            dragging_handle: self.dragging_handle,
-            resize_handle: self.model.resize_handle,
-            handle_metrics: self.model.theme.resize_handle_metrics(self.model.resize_handle),
+            dragging_handle: self.drag.map(|drag| drag.index),
+            handle_metrics: self.model.theme.resize_handle_metrics(),
             handle_grip: self.model.handle_grip,
             panel_sizes_px: &self.panel_sizes_px,
-            panel_hidden: self.panel_hide_restore.iter().map(Option::is_some).collect(),
+            panel_hidden: self
+                .panel_hide_restore
+                .iter()
+                .map(|restore| matches!(restore, Some((PanelHideMode::Completely, _))))
+                .collect(),
             panels: &self.model.panels,
             measured_size: self.measured_size,
         }
@@ -63,6 +89,12 @@ impl Render for ResizablePanels {
             transition.schedule_frame(window, cx);
         }
 
+        if self.drag.is_some_and(|drag| drag.reversed != self.model.reversed(cx)) {
+            self.drag = None;
+            let sizes_px = self.panel_sizes_px.clone();
+            let entity = cx.entity();
+            cx.defer(move |cx| entity.update(cx, |_, cx| cx.emit(ResizablePanelsEvent::ResizeEnded { sizes_px })));
+        }
         self.sync_handle_focus_subscriptions(window, cx);
         self.refresh_panel_sizes_px();
 
@@ -76,16 +108,20 @@ impl Render for ResizablePanels {
                 entity.update(cx, |_, cx| {
                     cx.emit(ResizablePanelsEvent::SizesChanged { sizes_px: sizes_px.clone() });
                     if !now_animating {
-                        cx.emit(ResizablePanelsEvent::ResizeEnd { sizes_px });
+                        cx.emit(ResizablePanelsEvent::ResizeEnded { sizes_px });
                     }
                 });
             });
         }
 
-        let look = self.model.theme.resolve(InteractionState { disabled: !self.model.enabled, ..Default::default() });
-        let model = self.render_model();
+        let resolved = super::super::resolve_resizable_panels(
+            &self.model.theme.style(),
+            InteractionState { disabled: !self.model.enabled, ..Default::default() },
+        );
+        let look = resolved.root();
+        let model = self.render_model(cx);
         let template = self.model.template.clone();
 
-        div().size_full().child(template.render(&model, &look, &self.handle_focuses, window, cx))
+        div().size_full().child(template.render(&model, look, &self.handle_focuses, window, cx))
     }
 }

@@ -4,12 +4,10 @@ use gpui::{
     Context, Entity, FocusHandle, Hsla, IntoElement, Render, Window, WindowBackgroundAppearance, div, prelude::*, px,
     rgb, transparent_black,
 };
-use gpui_luma::controls::resizable_panels::{
-    ResizeHandleSize, ResizablePanelSpec, ResizablePanels, ResizablePanelsOrientation,
-};
-use gpui_luma::focus::LumaFocusScopeExt;
-use gpui_luma::theme::ThemeMode;
-use gpui_luma_look_shadcn::ShadcnLook;
+use xgpui_luma::controls::resizable_panels::{ResizablePanelSpec, ResizablePanels, ResizablePanelsOrientation};
+use xgpui_luma::focus::LumaFocusScopeExt;
+use xgpui_luma::theme::ThemeMode;
+use xgpui_luma_look_shadcn::ShadcnLook;
 use luma_shell_common::theme::{ShellThemeChoice, sync_color_control_theme};
 
 use crate::column::SplitColumn;
@@ -36,11 +34,11 @@ impl SplitTitlebarShellApp {
         let right_column = cx.new(|_| SplitColumn::new(right_background, false));
 
         let panels = look
+            .with_size(xgpui_luma_look_shadcn::ShadcnSize::Md)
             .resizable_panels("shell-full-window")
             .orientation(ResizablePanelsOrientation::Horizontal)
             .show_border(false)
             .show_handle(true)
-            .resize_handle(ResizeHandleSize::Md)
             .handle_grip(true)
             .panels([
                 ResizablePanelSpec::new_render({
@@ -77,7 +75,7 @@ impl SplitTitlebarShellApp {
         window.set_background_appearance(appearance);
         #[cfg(target_os = "macos")]
         if window.is_window_active()
-            && let Err(error) = crate::backdrop::configure_sidebar_blur(window)
+            && let Err(error) = luma_shell_common::backdrop::configure_sidebar_blur(window)
         {
             eprintln!("failed to configure sidebar blur: {error:#}");
         }

@@ -3,7 +3,7 @@ use gpui::{
     Context, Entity, Focusable, IntoElement, Render, TestAppContext, VisualTestContext, Window, div, point, px,
     prelude::*,
 };
-use gpui_luma::controls::slider::{
+use xgpui_luma::controls::slider::{
     SliderControl, SliderEvent, SliderTemplate, SliderRenderModel, SliderTemplateHandlers, ThumbId,
 };
 use std::{
@@ -43,7 +43,7 @@ fn builder(kind: usize) -> ColorRingBuilder {
 fn setup(app: &mut TestAppContext, builder: ColorRingBuilder) -> (Entity<SliderControl>, &mut VisualTestContext) {
     let (page, cx) = app.add_window_view(|window, cx| {
         window.activate_window();
-        gpui_luma::key_handling::bind_default_control_keys(cx);
+        xgpui_luma::key_handling::bind_default_control_keys(cx);
         Page(builder.spawn(cx))
     });
     cx.run_until_parked();
@@ -60,6 +60,26 @@ fn set_position(ring: &Entity<SliderControl>, position: f32, cx: &mut VisualTest
         ring.set_thumb_position(ring.primary_thumb_id(), position, cx);
     });
     cx.run_until_parked();
+}
+
+#[test]
+fn numeric_edits_stay_on_the_current_half_of_mirrored_rings() {
+    for kind in [1, 2] {
+        for reversed in [false, true] {
+            let mut app = TestAppContext::single();
+            let (ring, cx) = setup(&mut app, builder(kind).reversed(reversed));
+            for position in [0.25, 0.75] {
+                set_position(&ring, position, cx);
+                for value in [0.501_f32, 0.5, 0.2, 0.9] {
+                    ring.update(cx, |ring, cx| {
+                        ring.set_value(value, cx);
+                        assert!((ring.value() - value).abs() < 1e-6);
+                        assert_eq!(ring.thumbs()[0].position < 0.5, position < 0.5);
+                    });
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -109,8 +129,8 @@ fn ring_arrows_move_locally_on_both_halves_and_across_seams() {
                             .cloned()
                             .collect();
                         assert_eq!(events.len(), 2, "{events:?}");
-                        assert!(matches!(events[0], SliderEvent::Change { value, .. } if value == ring.value()));
-                        assert!(matches!(events[1], SliderEvent::Release { value, .. } if value == ring.value()));
+                        assert!(matches!(events[0], SliderEvent::ValueChanged { value, .. } if value == ring.value()));
+                        assert!(matches!(events[1], SliderEvent::Commit { value, .. } if value == ring.value()));
                     });
                 }
             }

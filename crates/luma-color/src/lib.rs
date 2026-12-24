@@ -1,6 +1,6 @@
 //! Advanced color controls built on the lookless Luma SDK.
 //!
-//! Package name: `gpui-luma-color`. Rustc / `use` path: `gpui_luma_color`.
+//! Package name: `xgpui-luma-color`. Rustc / `use` path: `xgpui_luma_color`.
 
 pub mod checkerboard_paint;
 pub mod chrome_tokens;
@@ -13,6 +13,8 @@ mod domain_renderer;
 pub mod mouse_behavior;
 pub mod shape;
 pub mod style;
+pub mod size;
 pub mod swatch;
 
+pub use size::ColorControlSize;
 pub use swatch::{ColorSwatch, ColorSwatchButtonTemplate, ColorSwatchData};

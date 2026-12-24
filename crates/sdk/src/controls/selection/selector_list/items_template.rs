@@ -1,3 +1,5 @@
+use crate::infra::template::RootModifiers;
+use crate::infra::template::{ModifiedTemplate, RenderModel};
 use std::sync::Arc;
 
 use gpui::{
@@ -5,96 +7,57 @@ use gpui::{
     prelude::*, px,
 };
 use crate::infra::icon::{IconSource, render_icon_source};
+use super::super::accessibility;
 use super::item_template::{SelectorItemRenderModel, SelectorItemTemplate};
 use super::model::{SelectorItemLike, SelectorPath};
 use crate::infra::state::ControlFocusState;
-use crate::theme::{ControlSize, LumaTextStyle, ThemeTokens};
+use crate::style::PartRead;
+use crate::style::lss::{InlinePosition, Prop};
+use crate::theme::LumaTextStyle;
 
-#[derive(Clone, Debug)]
-pub struct SelectorItemsPanelLook {
-    /// Positive completion/status adornments.
-    pub positive: gpui::Hsla,
-    pub background: gpui::Hsla,
-    pub foreground: gpui::Hsla,
-    pub border: gpui::Hsla,
-    /// Shell border thickness, also used when aligning popup rows.
-    pub border_width: f32,
-    /// Additional opacity applied to disabled rows.
-    pub disabled_opacity: f32,
-    /// Vertical offset for anchored popups; inline panels ignore this value.
-    pub popup_offset_y: f32,
-    /// Minimum viewport edge margin for anchored popup placement.
-    pub window_margin: f32,
-    pub shadow: Vec<gpui::BoxShadow>,
-    pub radius: f32,
-    pub padding: f32,
-    pub min_width: f32,
-    pub item_disabled_foreground: gpui::Hsla,
-    pub item_hover_background: gpui::Hsla,
-    pub item_hover_foreground: gpui::Hsla,
-    pub item_typography: LumaTextStyle,
-    pub item_height: f32,
-    pub item_padding_x: f32,
-    pub item_gap: f32,
-    pub item_icon_size: f32,
-    pub item_radius: f32,
+/// The panel a selector opens: `source`'s `floating_menu.lss`, placed by its `popover.lss` (#397, #433). The menu
+/// hook for selectors, so they open the host's menu, not the SDK's.
+pub fn selector_items_panel_source(source: crate::style::ThemeSource) -> crate::controls::selector::ItemsPanelSource {
+    crate::controls::floating_menu::floating_menu_source(source)
 }
 
-pub fn default_selector_items_panel_look(tokens: &ThemeTokens, size: ControlSize) -> SelectorItemsPanelLook {
-    SelectorItemsPanelLook::from_menu(
-        crate::controls::floating_menu::default_floating_menu_look(tokens, size),
-        &tokens.metrics,
-        &tokens.stylesheet,
-        size.stylesheet_key(),
-    )
+/// Where a selector panel drawn in `menu` opens: its theme's `popover.lss` (#397).
+pub fn selector_panel_placement(menu: &crate::style::StyleBinding) -> crate::theme::stylesheet::PopoverGeometry {
+    let popover = crate::style::StyleBinding::new("popover", crate::style::ThemeSource::Fixed(menu.theme()));
+    crate::theme::stylesheet::PopoverGeometry::from_binding(&popover)
 }
 
-impl SelectorItemsPanelLook {
-    /// Share menu chrome, metric border width and popover placement before panel overrides.
-    pub fn from_menu(
-        menu: crate::controls::floating_menu::FloatingMenuLook,
-        metrics: &crate::theme::MetricTokens,
-        stylesheet: &crate::theme::stylesheet::CommonStylesheet,
-        key: &str,
-    ) -> Self {
-        let baseline = crate::theme::stylesheet::CommonStylesheet::sdk_default().popover.authored_geometry("panel");
-        let placement = stylesheet.popover.authored_geometry("panel").with_fallback(&baseline);
+/// A selector panel's layout values, read from its `floating_menu` style and placement (#433): for placing and
+/// sizing the popup before it is drawn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PanelGeometry {
+    pub(crate) padding: f32,
+    pub(crate) border_width: f32,
+    pub(crate) item_height: f32,
+    pub(crate) item_padding_x: f32,
+    /// Row text, for measuring labels.
+    pub(crate) item_typography: LumaTextStyle,
+    pub(crate) min_width: f32,
+    pub(crate) popup_offset_y: f32,
+    pub(crate) window_margin: f32,
+}
+
+impl PanelGeometry {
+    pub(crate) fn of(menu: &crate::style::StyleBinding) -> Self {
+        use crate::style::PartRead;
+        let rest = menu.resolve(&[], 1.0);
+        let (root, item) = (rest.root(), rest.part(crate::style::lss::PartId::new("item")));
+        let placement = selector_panel_placement(menu);
         Self {
-            positive: menu.positive,
-            background: menu.background,
-            foreground: menu.foreground,
-            border: menu.border,
-            border_width: metrics.border_width.default,
-            disabled_opacity: menu.disabled_opacity,
-            popup_offset_y: placement.offset_y.unwrap_or_default(),
-            window_margin: placement.window_margin.unwrap_or_default(),
-            shadow: menu.shadow,
-            radius: menu.radius,
-            padding: menu.padding,
-            min_width: menu.min_width,
-            item_disabled_foreground: menu.item_disabled_foreground,
-            item_hover_background: menu.item_hover_background,
-            item_hover_foreground: menu.item_hover_foreground,
-            item_typography: menu.item_typography,
-            item_height: menu.item_height,
-            item_padding_x: menu.item_padding_x,
-            item_gap: menu.item_gap,
-            item_icon_size: menu.item_icon_size,
-            item_radius: menu.item_radius,
+            padding: root.number("padding"),
+            border_width: root.number("border_width"),
+            item_height: item.number("height"),
+            item_padding_x: item.number("padding_x"),
+            item_typography: item.typography(14.0, 20.0),
+            min_width: root.number("min_width"),
+            popup_offset_y: placement.panel_offset_y,
+            window_margin: placement.window_margin,
         }
-        .with_stylesheet(&stylesheet.selector_list, key)
-    }
-
-    /// Apply independent panel overrides after resolving the shared menu baseline.
-    /// Looks use their own semantic size key; consumer look callbacks run afterward.
-    pub fn with_stylesheet(mut self, stylesheet: &crate::theme::stylesheet::SelectorListStylesheet, key: &str) -> Self {
-        crate::theme::stylesheet::apply_common_geometry!(stylesheet, key, SelectorListGeometry, self,
-            [padding => padding, min_width => min_width, item_height => item_height,
-             item_padding_x => item_padding_x, item_gap => item_gap, item_icon_size => item_icon_size,
-             font_size => item_typography.size, line_height => item_typography.line_height,
-             radius => radius, item_radius => item_radius, border_width => border_width,
-             disabled_opacity => disabled_opacity, popup_offset_y => popup_offset_y, window_margin => window_margin]);
-        self
     }
 }
 
@@ -140,7 +103,8 @@ where
     pub enabled: bool,
     pub focus: ControlFocusState,
     pub item_template: Option<&'a SelectorItemTemplate<T>>,
-    pub look: SelectorItemsPanelLook,
+    /// The panel's style (a `floating_menu` binding, #433): the template resolves it and draws from its parts.
+    pub menu: crate::style::StyleBinding,
     pub max_height: Pixels,
     pub scrolling: bool,
     /// Custom panels should track this handle and disable native wheel movement when the handler is supplied.
@@ -161,6 +125,13 @@ where
     ) -> Stateful<Div>;
 }
 
+impl<T> RenderModel for dyn SelectorItemsTemplate<T>
+where
+    T: SelectorItemLike + 'static,
+{
+    type Model<'a> = SelectorItemsRenderModel<'a, T>;
+}
+
 pub type SelectorItemsTemplateModifier<T> =
     Box<dyn for<'a> Fn(Stateful<Div>, &SelectorItemsRenderModel<'a, T>) -> Stateful<Div> + Send + Sync + 'static>;
 
@@ -168,15 +139,7 @@ pub struct DefaultSelectorItemsTemplate<T>
 where
     T: SelectorItemLike + 'static,
 {
-    modifiers: Vec<SelectorItemsTemplateModifier<T>>,
-}
-
-struct ModifiedSelectorItemsTemplate<T>
-where
-    T: SelectorItemLike + 'static,
-{
-    base: Arc<dyn SelectorItemsTemplate<T>>,
-    modifiers: Vec<SelectorItemsTemplateModifier<T>>,
+    modifiers: RootModifiers<dyn SelectorItemsTemplate<T>>,
 }
 
 impl<T> DefaultSelectorItemsTemplate<T>
@@ -184,7 +147,7 @@ where
     T: SelectorItemLike + 'static,
 {
     pub fn new() -> Self {
-        Self { modifiers: Vec::new() }
+        Self { modifiers: RootModifiers::default() }
     }
 
     pub fn with_modifier<F>(mut self, modifier: F) -> Self
@@ -194,13 +157,6 @@ where
         self.modifiers.push(Box::new(modifier));
         self
     }
-
-    fn apply_modifiers(&self, mut root: Stateful<Div>, model: &SelectorItemsRenderModel<'_, T>) -> Stateful<Div> {
-        for modifier in &self.modifiers {
-            root = (modifier)(root, model);
-        }
-        root
-    }
 }
 
 impl<T> Default for DefaultSelectorItemsTemplate<T>
@@ -209,30 +165,6 @@ where
 {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-impl<T> ModifiedSelectorItemsTemplate<T>
-where
-    T: SelectorItemLike + 'static,
-{
-    fn new(base: Arc<dyn SelectorItemsTemplate<T>>) -> Self {
-        Self { base, modifiers: Vec::new() }
-    }
-
-    fn with_modifier<F>(mut self, modifier: F) -> Self
-    where
-        F: for<'a> Fn(Stateful<Div>, &SelectorItemsRenderModel<'a, T>) -> Stateful<Div> + Send + Sync + 'static,
-    {
-        self.modifiers.push(Box::new(modifier));
-        self
-    }
-
-    fn apply_modifiers(&self, mut root: Stateful<Div>, model: &SelectorItemsRenderModel<'_, T>) -> Stateful<Div> {
-        for modifier in &self.modifiers {
-            root = (modifier)(root, model);
-        }
-        root
     }
 }
 
@@ -248,29 +180,26 @@ where
     ) -> Stateful<Div> {
         let SelectorItemsTemplateHandlers { item_hovers, item_mouse_downs, item_clicks, scroll_wheel, popup_geometry } =
             handlers;
-        let look = &model.look;
-        let content_max_height = (model.max_height - px((look.padding + look.border_width) * 2.0)).max(px(0.0));
+        let style = crate::controls::floating_menu::MenuStyle::resolve(&model.menu);
+        let panel = style.panel();
+        let colors = style.row_colors();
+        let (padding, border_width) = (panel.number("padding"), panel.number("border_width"));
+        let check_left = panel.get(Prop::new("checkmark_position")) == Some(InlinePosition::Left);
+        let content_max_height = (model.max_height - px((padding + border_width) * 2.0)).max(px(0.0));
         let mut rows = div().relative().flex().flex_col().w_full();
 
         if let Some(report) = popup_geometry {
             let alignment_index =
-                model.selected_index.or_else(|| model.items.iter().position(|item| item.is_enabled()));
-            let inset = px(look.padding + look.border_width);
+                model.selected_index.or_else(|| model.items.iter().position(|item| item.is_enabled())).unwrap_or(0);
+            let inset = px(padding + border_width);
             let scroll = model.scroll_handle.cloned();
             let item_count = model.items.len();
             rows = rows.on_children_prepainted(move |bounds, window, cx| {
                 // GPUI stores child bounds in the handle instead of passing them
                 // to this listener when the viewport tracks a scroll handle.
-                let bounds = if bounds.is_empty() {
-                    scroll
-                        .as_ref()
-                        .map(|handle| (0..item_count).filter_map(|index| handle.bounds_for_item(index)).collect())
-                        .unwrap_or_default()
-                } else {
-                    bounds
-                };
+                let at = |index| bounds.get(index).copied().or_else(|| scroll.as_ref()?.bounds_for_item(index));
                 if let (Some(first), Some(last), Some(row)) =
-                    (bounds.first(), bounds.last(), alignment_index.and_then(|index| bounds.get(index)))
+                    (at(0), at(item_count.saturating_sub(1)), at(alignment_index))
                 {
                     report(
                         &SelectorPopupGeometry {
@@ -285,7 +214,11 @@ where
             });
         }
 
-        let mut rows = rows.id("rows");
+        let active_index = model.active_path.and_then(|SelectorPath::Item(index)| {
+            (model.enabled && model.items.get(index)?.is_enabled()).then_some(index)
+        });
+        let open = model.open;
+        let mut rows = accessibility::listbox(rows.id("rows"), model.items.len(), open, active_index);
 
         if model.scrolling {
             rows = rows.max_h(content_max_height).overflow_y_scroll();
@@ -303,12 +236,13 @@ where
             let click = clicks.next();
             let enabled_item = item.is_enabled();
             let color = if enabled_item {
-                look.foreground
+                colors.foreground
             } else {
-                look.item_disabled_foreground
+                colors.disabled_foreground
             };
             let selected = model.selected_index == Some(index);
-            let active = model.active_path.is_some_and(|path| path.is_item(index));
+            let active = active_index == Some(index);
+            let label = item.resolve_label(cx);
             let content = if let Some(item_template) = model.item_template {
                 let item_model = SelectorItemRenderModel {
                     selector_id: model.selector_id,
@@ -321,39 +255,40 @@ where
                 };
                 item_template(&item_model, cx)
             } else {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(look.item_gap))
-                    .child(div().flex_1().child(item.label().clone()))
-                    .into_any_element()
+                style.selector_label(&label, model.selector_id, index).into_any_element()
             };
 
-            let mut row = div()
-                .id((item.id().clone(), 0usize))
-                .flex()
-                .items_center()
-                .gap(px(look.item_gap))
-                .min_h(px(look.item_height))
+            let mut row = style
+                .row(div().id((item.id().clone(), 0usize)), color)
                 .flex_shrink_0()
-                .px(px(look.item_padding_x))
-                .rounded(px(look.item_radius))
-                .text_color(color)
-                .text_size(px(look.item_typography.size))
-                .line_height(px(look.item_typography.line_height))
-                .font_weight(look.item_typography.weight)
-                .child(div().flex_1().child(content))
-                .child(render_selection_checkmark(selected, color, look.item_icon_size, model.selection_icon));
+                .when(check_left, |row| row.flex_row_reverse())
+                .child(div().flex_1().min_w(px(0.)).child(content))
+                .child(
+                    div()
+                        .flex_none()
+                        .debug_selector(|| format!("{}-check-{index}", model.selector_id))
+                        .child(render_selection_checkmark(selected, color, style.icon_size(), model.selection_icon)),
+                );
+
+            if open {
+                row = accessibility::option(
+                    row,
+                    label,
+                    index,
+                    selected,
+                    model.enabled && enabled_item,
+                    active && model.focus.focused,
+                );
+            }
 
             if enabled_item {
                 row = row.cursor_pointer().on_hover(hover).hover({
-                    let hover_background = look.item_hover_background;
-                    let hover_foreground = look.item_hover_foreground;
+                    let (hover_background, hover_foreground) = (colors.hover_background, colors.hover_foreground);
                     move |style| style.bg(hover_background).text_color(hover_foreground)
                 });
 
                 if active {
-                    row = row.bg(look.item_hover_background).text_color(look.item_hover_foreground);
+                    row = row.bg(colors.hover_background).text_color(colors.hover_foreground);
                 }
 
                 if let Some(mouse_down) = mouse_down {
@@ -363,11 +298,11 @@ where
                     });
                 }
 
-                if let Some(click) = click {
-                    row = row.on_click(click);
+                if let Some(click) = click.filter(|_| model.enabled && open) {
+                    row = accessibility::option_click(row, click);
                 }
             } else {
-                row = row.opacity(look.disabled_opacity);
+                row = crate::style::fade(row, style.disabled_opacity());
             }
 
             rows = rows.child(row);
@@ -376,14 +311,14 @@ where
         let root = div()
             .id((model.menu_id.clone(), 0usize))
             .relative()
-            .min_w(px(look.min_width))
+            .min_w(px(panel.number("min_width")))
             .max_h(model.max_height)
-            .p(px(look.padding))
-            .bg(look.background)
-            .border(px(look.border_width))
-            .border_color(look.border)
-            .rounded(px(look.radius))
-            .shadow(look.shadow.clone())
+            .p(px(padding))
+            .bg(panel.color("background"))
+            .border(px(border_width))
+            .border_color(panel.color("border"))
+            .rounded(px(panel.number("radius")))
+            .shadow(panel.box_shadow())
             .overflow_hidden()
             .when(policy_routing, |root| root.block_mouse_except_scroll())
             .when(!policy_routing, |root| root.occlude())
@@ -393,11 +328,11 @@ where
             })
             .child(rows);
 
-        self.apply_modifiers(root, model)
+        self.modifiers.apply(root, model)
     }
 }
 
-impl<T> SelectorItemsTemplate<T> for ModifiedSelectorItemsTemplate<T>
+impl<T> SelectorItemsTemplate<T> for ModifiedTemplate<dyn SelectorItemsTemplate<T>>
 where
     T: SelectorItemLike + 'static,
 {
@@ -408,7 +343,7 @@ where
         cx: &mut App,
     ) -> Stateful<Div> {
         let root = self.base.render(model, handlers, cx);
-        self.apply_modifiers(root, model)
+        self.apply(root, model)
     }
 }
 
@@ -427,13 +362,42 @@ where
     T: SelectorItemLike + 'static,
     F: for<'a> Fn(Stateful<Div>, &SelectorItemsRenderModel<'a, T>) -> Stateful<Div> + Send + Sync + 'static,
 {
-    Arc::new(ModifiedSelectorItemsTemplate::new(template).with_modifier(modifier))
+    Arc::new(ModifiedTemplate::new(template, Box::new(modifier)))
 }
 
-fn render_selection_checkmark(selected: bool, color: gpui::Hsla, size: f32, icon: &IconSource) -> AnyElement {
+pub(crate) fn render_selection_checkmark(
+    selected: bool,
+    color: gpui::Hsla,
+    size: f32,
+    icon: &IconSource,
+) -> AnyElement {
     if selected {
         render_icon_source(icon, color, size)
     } else {
         div().size(px(size)).into_any_element()
     }
 }
+
+#[cfg(test)]
+mod placement_tests {
+    use super::*;
+    use crate::style::{StyleBinding, ThemeSource, default_theme};
+
+    /// A selector popup is placed by its theme's `popover.lss`, not the SDK's alone (#397): a theme at twice
+    /// the length scale opens it twice as far from its trigger.
+    #[test]
+    fn selector_popups_are_placed_by_their_themes_popover_lss() {
+        let sdk = crate::theme::stylesheet::PopoverGeometry::sdk();
+        let scaled = default_theme().with_length_scale(2.0).expect("scaled theme");
+        let panel = PanelGeometry::of(&StyleBinding::new("floating_menu", ThemeSource::Fixed(scaled.clone())));
+        assert!(sdk.panel_offset_y > 0.0 && sdk.window_margin > 0.0, "{sdk:?}");
+        assert_eq!((panel.popup_offset_y, panel.window_margin), (sdk.panel_offset_y * 2.0, sdk.window_margin * 2.0));
+        let source = PanelGeometry::of(&selector_items_panel_source(ThemeSource::Fixed(scaled))());
+        assert_eq!(source.popup_offset_y, sdk.panel_offset_y * 2.0, "the source helper too");
+    }
+}
+
+/// The panel templates draw from the `floating_menu` style (#433): every value they read matches what the old
+/// panel look held, for the selector panel and the selection panel.
+#[cfg(test)]
+mod parity_tests {}

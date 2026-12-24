@@ -1,29 +1,25 @@
 //! Dock panel exposition — gallery-aligned dock_panel macro with resizable splitters.
 
-use gpui_luma::controls::dock_splitter::DockSplitterEventExt;
+use xgpui_luma::controls::dock_splitter::DockSplitterEventExt;
 use std::sync::Arc;
 
 use gpui::{Context, Entity, IntoElement, Render, Window, div, prelude::*, px};
-use gpui_luma::controls::dock_splitter::{DockSplitter, DockSplitterEvent, SplitterOrientation, ThemedDockSplitterTemplate};
-use gpui_luma::dock_panel;
-use gpui_luma_look_shadcn::prelude::*;
-use gpui_luma_look_shadcn::{LumaTypographyExt, ShadcnLook};
+use xgpui_luma::controls::dock_splitter::{
+    DockSplitter, DockSplitterEvent, SplitterOrientation, ThemedDockSplitterTemplate,
+};
+use xgpui_luma::dock_panel;
+use xgpui_luma_look_shadcn::prelude::*;
+use xgpui_luma_look_shadcn::{LumaTypographyExt, ShadcnLook};
 
 use crate::studio::controls::catalog::{ControlDocEntry, catalog_entry};
 use super::event_stream::ControlEventStream;
-use super::exposition_inspector::{spawn_viewport_inspector, sync_viewport_inspector, ViewportInspectorPane};
-use super::inspector_split::InspectorSplitShell;
 use super::model::{ControlExpositionLayout};
-use super::shell_theme_inspectors::SplitViewThemeInspector;
-use super::inspector::{SplitViewInspectorAdapter, SPLIT_VIEW_INSPECTOR_SPEC};
 use super::template::render_control_exposition_card;
 
 pub struct DockPanelControlExposition {
     look: Arc<ShadcnLook>,
     entry: ControlDocEntry,
     left_pane: Entity<DockPanelExpositionLeftPane>,
-    theme_inspector: Entity<SplitViewThemeInspector>,
-    inspector_split: Entity<InspectorSplitShell>,
 }
 
 struct DockPanelExpositionLeftPane {
@@ -97,19 +93,8 @@ impl DockPanelControlExposition {
             demo: cx.new(|cx| DockPanelDemo::new(look.clone(), event_stream.clone(), cx)),
             event_stream: event_stream.clone(),
         });
-        let ViewportInspectorPane { theme_inspector, inspector_split } = spawn_viewport_inspector(
-            cx,
-            look.clone(),
-            "controls-doc-dock-panel-pane",
-            {
-                let left_pane = left_pane.clone();
-                move || left_pane.clone().into_any_element()
-            },
-            &SPLIT_VIEW_INSPECTOR_SPEC,
-            SplitViewInspectorAdapter::shared(),
-        );
 
-        Self { look, entry, left_pane, theme_inspector, inspector_split }
+        Self { look, entry, left_pane }
     }
 
     pub fn entry(&self) -> ControlDocEntry {
@@ -120,18 +105,9 @@ impl DockPanelControlExposition {
         true
     }
 
-    pub fn request_layout_refresh(&mut self, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.request_layout_refresh(cx));
-    }
-
-    pub fn set_viewport_size(&mut self, size: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.set_viewport_size(size, cx));
-    }
-
     pub fn sync_look(&mut self, look: Arc<ShadcnLook>, cx: &mut Context<Self>) {
         self.look = look.clone();
         self.left_pane.update(cx, |pane, cx| pane.sync_look(look.clone(), cx));
-        sync_viewport_inspector(look, &self.theme_inspector, &self.inspector_split, cx);
         cx.notify();
     }
 }
@@ -144,7 +120,7 @@ impl Render for DockPanelControlExposition {
                 .size_full()
                 .min_h(px(0.0))
                 .min_w(px(0.0))
-                .child(self.inspector_split.clone())
+                .child(self.left_pane.clone())
         })
     }
 }
@@ -233,17 +209,17 @@ impl DockPanelDemo {
         let event_stream = event_stream.clone();
         splitter.clone().on_event(cx, move |this, event: &DockSplitterEvent, cx| {
             match event {
-                DockSplitterEvent::ResizeStart => match name {
+                DockSplitterEvent::ResizeStarted => match name {
                     "left" => this.drag_start_left_width = this.left_width,
                     "right" => this.drag_start_right_width = this.right_width,
                     "top" => this.drag_start_top_height = this.top_height,
                     _ => this.drag_start_bottom_height = this.bottom_height,
                 },
-                DockSplitterEvent::Resize { total_delta } => {
+                DockSplitterEvent::Resized { total_delta } => {
                     apply_delta(this, *total_delta);
                     cx.notify();
                 }
-                DockSplitterEvent::ResizeEnd => {}
+                DockSplitterEvent::ResizeEnded => {}
                 _ => {}
             }
             if let Some(line) = format_dock_splitter_event(name, event) {
@@ -323,34 +299,31 @@ impl Render for DockPanelDemo {
 
 fn format_dock_splitter_event(name: &str, event: &DockSplitterEvent) -> Option<String> {
     match event {
-        DockSplitterEvent::ResizeStart => Some(format!("DockSplitterEvent::ResizeStart ({name})")),
-        DockSplitterEvent::Resize { total_delta } => {
-            Some(format!("DockSplitterEvent::Resize {{ total_delta: {total_delta:.1} }} ({name})"))
+        DockSplitterEvent::ResizeStarted => Some(format!("DockSplitterEvent::ResizeStarted ({name})")),
+        DockSplitterEvent::Resized { total_delta } => {
+            Some(format!("DockSplitterEvent::Resized {{ total_delta: {total_delta:.1} }} ({name})"))
         }
-        DockSplitterEvent::ResizeEnd => Some(format!("DockSplitterEvent::ResizeEnd ({name})")),
+        DockSplitterEvent::ResizeEnded => Some(format!("DockSplitterEvent::ResizeEnded ({name})")),
         DockSplitterEvent::FocusChanged { focused } => {
             Some(format!("DockSplitterEvent::FocusChanged {{ focused: {focused} }} ({name})"))
         }
         DockSplitterEvent::HoverChanged { hovered } => {
             Some(format!("DockSplitterEvent::HoverChanged {{ hovered: {hovered} }} ({name})"))
         }
-        DockSplitterEvent::EnabledChanged { enabled } => {
-            Some(format!("DockSplitterEvent::EnabledChanged {{ enabled: {enabled} }} ({name})"))
-        }
         _ => None,
     }
 }
 
 fn render_nested_dock_examples(
-    chrome: gpui_luma::theme::LumaChrome,
+    chrome: xgpui_luma::theme::LumaChrome,
     foreground: gpui::Hsla,
     muted: gpui::Hsla,
     band_background: gpui::Hsla,
     fill_background: gpui::Hsla,
     fill_foreground: gpui::Hsla,
 ) -> gpui::Div {
-    let title_style = gpui_luma::theme::LumaTypography::default().text.role.h4;
-    let body_style = gpui_luma::theme::LumaTypography::default().text.scale.sm;
+    let title_style = xgpui_luma::theme::LumaTypography::default().text.role.h4;
+    let body_style = xgpui_luma_look_shadcn::ShadcnTextSize::Sm.native_style();
 
     div()
         .size_full()
@@ -406,14 +379,14 @@ fn render_nested_dock_examples(
 }
 
 fn render_nested_example_card(
-    chrome: gpui_luma::theme::LumaChrome,
+    chrome: xgpui_luma::theme::LumaChrome,
     foreground: gpui::Hsla,
     muted: gpui::Hsla,
     title: &'static str,
     content: gpui::AnyElement,
 ) -> gpui::Div {
-    let title_style = gpui_luma::theme::LumaTypography::default().text.scale.sm;
-    let caption_style = gpui_luma::theme::LumaTypography::default().text.scale.xs;
+    let title_style = xgpui_luma_look_shadcn::ShadcnTextSize::Sm.native_style();
+    let caption_style = xgpui_luma_look_shadcn::ShadcnTextSize::Xs.native_style();
     div()
         .w(px(220.0))
         .flex()

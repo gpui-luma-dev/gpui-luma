@@ -6,7 +6,7 @@ mod template;
 pub(crate) use template::AUTO_HIDE_TIMEOUT;
 
 pub use control::ScrollContainer;
-pub use model::{ScrollbarAutoHideActivate, ScrollbarPlacement, ScrollbarVisibility};
+pub use model::{ScrollbarAutoHideActivate, ScrollbarPlacement, ScrollbarSide, ScrollbarVisibility};
 
 mod motion;
 pub(crate) use motion::ScrollMotion;

@@ -1,14 +1,16 @@
 [package]
-name = "gpui-luma"
+name = "xgpui-luma"
 version.workspace = true
 edition = "2024"
 license = "Apache-2.0"
 publish = ["crates-io"]
-description = "GPUI-Luma foundation: controls, layouts, themes, and shared look contracts"
+description = "XGPUI-Luma foundation: controls, layouts, themes, and shared look contracts"
 repository.workspace = true
 homepage.workspace = true
-keywords = ["gpui", "gui", "ui", "widgets", "desktop"]
+keywords = ["xgpui", "gpui", "ui", "widgets", "desktop"]
 categories = ["gui"]
+# Fonts for the Parley text field tests (about 2 MB) stay out of the published crate.
+exclude = ["tests/fonts/"]
 
 [features]
 # Headless GPUI event-dispatch regression tests; does not launch Studio.
@@ -17,14 +19,24 @@ test-support = ["gpui/test-support"]
 [dependencies]
 fasteval.workspace = true
 gpui.workspace = true
+pest.workspace = true
+pest_derive.workspace = true
+thiserror.workspace = true
 anyhow.workspace = true
 lucide-svg-static.workspace = true
 serde = { workspace = true, features = ["derive"] }
 ttf-parser = "0.25"
 web-time = "1.1"
-palette.workspace = true
+xgpui-color.workspace = true
 smallvec.workspace = true
 toml.workspace = true
+unicode-bidi = "0.3.18"
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
+unicode-segmentation = "1"
+
+[dev-dependencies]
+# Headless tests of the Parley text field run on the real Parley backend.
+xgpui-parley = { version = "0.15.0", features = ["system-fonts"] }
 
 [[bench]]
 name = "render_hot_paths"

@@ -1,8 +1,8 @@
-use gpui_luma::controls::{
+use xgpui_luma::controls::{
     tooltip::{Tooltip, TooltipPlacement},
 };
 use crate::theme::AppTheme;
-use gpui_luma_plot::{MarkerVisibility, PlotPoint, PlotSlice};
+use xgpui_luma_plot::{MarkerVisibility, PlotPoint, PlotSlice};
 
 pub(crate) fn visibility(id: &str) -> MarkerVisibility {
     match id {
@@ -15,7 +15,7 @@ pub(crate) fn visibility(id: &str) -> MarkerVisibility {
 pub(crate) fn tooltip(look: &AppTheme, point: &PlotPoint, coordinate_label: String) -> Tooltip {
     Tooltip::new(format!("{} · {}", coordinate_label, point.label))
         .shortcut(point.sample.y.to_string())
-        .theme(std::sync::Arc::new(look.clone()))
+        .theme(look.tooltip_theme())
 }
 
 pub(crate) fn slice_tooltip(look: &AppTheme, slice: &PlotSlice, coordinate_label: String) -> Tooltip {
@@ -30,7 +30,7 @@ pub(crate) fn slice_tooltip(look: &AppTheme, slice: &PlotSlice, coordinate_label
         .join("\n");
     Tooltip::new(format!("{}\n{}", coordinate_label, values))
         .delay(std::time::Duration::ZERO)
-        .theme(std::sync::Arc::new(look.clone()))
+        .theme(look.tooltip_theme())
 }
 
 pub(crate) fn placement(id: &str) -> TooltipPlacement {

@@ -1,11 +1,13 @@
 //! Attached, noninteractive tooltips for SDK controls.
 //!
 //! Entity modifiers return the original entity. A second attachment replaces
-//! the first; `clear_tooltip` cancels it. Disabled/empty targets do not show help.
-//! Scrolling or owner movement dismisses help; a slider's moving active thumb
-//! updates the anchor without moving the owner. GPUI selects one window tooltip
-//! by paint order. Help text and its hint are associated with the target as an
-//! accessible description, without replacing its label.
+//! the first. `clear_tooltip` cancels it. Disabled targets and blank messages
+//! do not show help. GPUI selects one window tooltip by paint order.
+//!
+//! The owner resolves literal or localized text and its optional shortcut
+//! together for the bubble and the target's accessible description. Its name
+//! stays intact. The default template aligns wrapped text with the app language
+//! and reads the shortcut's side from `shortcut_position` in LSS.
 //! Templates must respect the resolved width constraint.
 //!
 //! Button, Slider and TextField own attachments. Checkbox, RadioButton, Switch
@@ -20,6 +22,8 @@
 //! Defaults: hover opens after 500 ms, keyboard focus opens immediately, and
 //! leaving both target and bubble hides after 180 ms. Escape, Enter, Space,
 //! pointer down, scrolling, and owner movement cancel waiting/visible help.
+//! A slider's moving thumb or a translation change that resizes a still-hovered
+//! or focused owner updates the anchor without restarting the timers.
 //! Escape suppresses reopening until hover and focus leave; `Permanently`
 //! disables that attachment until replacement. Show-once counts actual painting,
 //! not a cancelled delay. Duration also starts when painted, and expiry suppresses
@@ -29,7 +33,7 @@
 //!
 //! ```no_run
 //! use std::time::Duration;
-//! use gpui_luma::prelude::*;
+//! use xgpui_luma::prelude::*;
 //! let help = Tooltip::new("Save changes")
 //!     .shortcut("⌘S")
 //!     .delay(Duration::from_millis(300))
@@ -41,7 +45,7 @@
 //!
 //! ```no_run
 //! use gpui::{Context, Entity};
-//! use gpui_luma::prelude::*;
+//! use xgpui_luma::prelude::*;
 //!
 //! fn save<M: 'static>(cx: &mut Context<M>) -> Entity<Button> {
 //!     let button = Button::new("save").spawn(cx).help("Save changes", cx);
@@ -50,11 +54,13 @@
 //! }
 //! ```
 mod model;
+mod styled;
+pub use styled::{StyledTooltipTheme, resolve_tooltip};
 mod control;
 mod template;
 pub(crate) mod theme;
 
 pub use model::{TooltipSettings, Tooltip, TooltipPlacement, TooltipDismissal, TooltipEvent};
 pub use template::{TooltipTemplate, bubble};
-pub use theme::{TooltipPlacementGeometry, TooltipLook, TooltipRenderModel, TooltipTheme, default_tooltip_theme};
+pub use theme::{TooltipPlacementGeometry, TooltipRenderModel, TooltipTheme, default_tooltip_theme};
 pub(crate) use control::Attachment;

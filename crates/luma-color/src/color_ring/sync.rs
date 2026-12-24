@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use gpui::{App, Entity};
 
-use gpui_luma::controls::slider::{SliderControl, SliderEvent};
+use xgpui_luma::controls::slider::{SliderControl, SliderEvent};
 
 use super::domain_renderer::ColorRingDomainRenderer;
 use super::track_context::ColorRingTrackContext;
@@ -10,7 +10,7 @@ use super::types::ColorRingTrackDelegate;
 
 pub fn primary_slider_value(event: &SliderEvent) -> Option<f32> {
     match event {
-        SliderEvent::Change { value, .. } | SliderEvent::Release { value, .. } => Some(*value),
+        SliderEvent::ValueChanged { value, .. } | SliderEvent::Commit { value, .. } => Some(*value),
         _ => None,
     }
 }

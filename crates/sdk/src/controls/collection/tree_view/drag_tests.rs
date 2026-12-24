@@ -114,7 +114,10 @@ fn scoped_proposals_revalidate_data_and_ended_sessions_cannot_commit_twice() {
     cx.update(|_, app| {
         assert!(!proposal.is_active());
         proposal.committed(true, app);
-        assert_eq!(pair.read(app).events.iter().filter(|e| matches!(e, TreeViewDragEvent::Ended { .. })).count(), 1);
+        assert_eq!(
+            pair.read(app).events.iter().filter(|e| matches!(e, TreeViewDragEvent::DragEnded { .. })).count(),
+            1
+        );
     });
 }
 
@@ -155,6 +158,7 @@ fn accepted_drag_auto_scrolls_unfocused_destination_and_stops_on_cancel() {
     cx.update(|window, app| assert!(!target.read(app).focus_handle.contains_focused(window, app)));
     cx.simulate_mouse_move(point(px(450.0), px(118.0)), MouseButton::Left, Default::default());
     cx.run_until_parked();
+    // Frame callbacks (the drag autoscroll) run when the test simulates a frame.
     cx.update(|window, app| window.simulate_next_frame(app));
     cx.run_until_parked();
     cx.update(|_, app| assert!(target.read(app).list_state.scroll_px_offset_for_scrollbar().y < px(0.0)));
@@ -197,12 +201,12 @@ fn many_target_updates_keep_one_drag_lifecycle_and_report_dispatch_latency() {
     assert_eq!(drops.get(), 1);
     cx.update(|_, app| {
         let events = &pair.read(app).events;
-        assert_eq!(events.iter().filter(|e| matches!(e, TreeViewDragEvent::Started { .. })).count(), 1);
+        assert_eq!(events.iter().filter(|e| matches!(e, TreeViewDragEvent::DragStarted { .. })).count(), 1);
         assert_eq!(events.iter().filter(|e| matches!(e, TreeViewDragEvent::Dropped { .. })).count(), 1);
         assert_eq!(
             events
                 .iter()
-                .filter(|e| matches!(e, TreeViewDragEvent::Ended { reason: TreeDragEndReason::Unchanged, .. }))
+                .filter(|e| matches!(e, TreeViewDragEvent::DragEnded { reason: TreeDragEndReason::Unchanged, .. }))
                 .count(),
             1
         );
@@ -248,19 +252,32 @@ fn extended_drag_does_not_replace_existing_selection() {
 
 #[test]
 fn grouped_drag_is_opt_in_captures_ordered_keys_and_deduplicates_completion() {
-    for grouped in [false, true] {
+    for (grouped, custom) in [(false, true), (true, true), (true, false)] {
         let mut app = TestAppContext::single();
+        let formatted_count = crate::controls::collection::tests::record_preview_count(&mut app);
         let (pair, cx, captured, _) = setup(&mut app, false);
         let source = cx.update(|_, app| pair.read(app).trees[0].clone());
+        let preview_count = Rc::new(Cell::new(None));
+        let captured_count = preview_count.clone();
         source.update(cx, |tree, cx| {
-            tree.model.drag_drop.as_mut().unwrap().drag_selected = grouped;
+            let mut config = tree.model.drag_drop.take().unwrap().drag_selected(grouped);
+            if custom {
+                config = config.group_label(move |count| {
+                    captured_count.set(Some(count));
+                    format!("عناصر: {count}")
+                });
+            }
+            tree.model.drag_drop = Some(config);
             tree.set_items([TreeNode::new("source", "Source", ()), TreeNode::new("second", "Second", ())], cx);
             tree.set_selection_policy(super::super::TreeViewSelectionPolicy::new(TreeViewSelectionMode::Extended), cx);
             tree.selected_ids = HashSet::from(["second".into(), "source".into()]);
             cx.notify();
         });
         cx.run_until_parked();
+        assert_eq!(preview_count.get(), None);
         begin(cx);
+        assert_eq!(preview_count.get(), (grouped && custom).then_some(2));
+        assert_eq!(formatted_count.get(), (grouped && !custom).then_some(2));
         let proposal = captured.borrow().clone().unwrap();
         let expected: Vec<SharedString> = if grouped {
             vec!["source".into(), "second".into()]
@@ -277,9 +294,9 @@ fn grouped_drag_is_opt_in_captures_ordered_keys_and_deduplicates_completion() {
         cx.run_until_parked();
         cx.update(|_, app| {
             let events = &pair.read(app).events;
-            assert_eq!(events.iter().filter(|event| matches!(event, TreeViewDragEvent::Ended {..})).count(),1);
-            assert!(events.iter().any(|event| matches!(event, TreeViewDragEvent::Rejected {node_ids,..} if node_ids == &expected)));
-            assert!(events.iter().any(|event| matches!(event, TreeViewDragEvent::Ended {node_ids,reason:TreeDragEndReason::Rejected,..} if node_ids == &expected)));
+            assert_eq!(events.iter().filter(|event| matches!(event, TreeViewDragEvent::DragEnded {..})).count(),1);
+            assert!(events.iter().any(|event| matches!(event, TreeViewDragEvent::DropRejected {item_ids: node_ids,..} if node_ids == &expected)));
+            assert!(events.iter().any(|event| matches!(event, TreeViewDragEvent::DragEnded {item_ids: node_ids,reason:TreeDragEndReason::Rejected,..} if node_ids == &expected)));
             assert_eq!(source.read(app).selected_ids(), &HashSet::from(["source".into(),"second".into()]));
         });
     }
@@ -413,7 +430,7 @@ fn tree_native_transactions_emit_all_shared_phases_with_root_payloads_and_locati
             assert_eq!(owner.events.len(), expected.len());
             for event in &owner.events {
                 match event {
-                    TreeViewDragEvent::ItemsRemoved { source, target, node_id, node_ids } => {
+                    TreeViewDragEvent::ItemsRemoved { source, target, item_id: node_id, item_ids: node_ids } => {
                         assert_eq!(*source, trees[0].entity_id());
                         assert_eq!(*target, trees[1].entity_id());
                         assert_eq!(node_id.as_ref(), "source");
@@ -421,8 +438,8 @@ fn tree_native_transactions_emit_all_shared_phases_with_root_payloads_and_locati
                         assert_eq!(trees[0].read(app).items().len(), 1);
                         assert!(trees[1].read(app).model.index.nodes.contains_key(&SharedString::from("child")));
                     }
-                    TreeViewDragEvent::ItemsAdded { node_ids, location: actual, .. }
-                    | TreeViewDragEvent::ItemsReordered { node_ids, location: actual, .. } => {
+                    TreeViewDragEvent::ItemsAdded { item_ids: node_ids, location: actual, .. }
+                    | TreeViewDragEvent::ItemsReordered { item_ids: node_ids, location: actual, .. } => {
                         assert_eq!(node_ids, &["source", "second"]);
                         assert_eq!(Some(actual), location.as_ref());
                     }
@@ -477,7 +494,7 @@ fn same_tree_commit_animates_visible_keyed_rows_after_ended_event() {
     });
     cx.update(|_, cx| {
         cx.subscribe(&tree, move |_, event: &TreeViewEvent<()>, _| {
-            if matches!(event, TreeViewEvent::DragDrop(TreeViewDragEvent::Ended { .. })) {
+            if matches!(event, TreeViewEvent::DragDrop(TreeViewDragEvent::DragEnded { .. })) {
                 report.set(true)
             }
         })
@@ -508,4 +525,27 @@ fn same_tree_commit_animates_visible_keyed_rows_after_ended_event() {
     });
     cx.run_until_parked();
     assert!(cx.debug_bounds("motion-tree/node/a").unwrap().top() > old.top());
+}
+
+#[test]
+fn keyboard_reorder_uses_the_tree_drop_policy_and_sibling_anchor() {
+    let mut app = TestAppContext::single();
+    let (view, cx, captured, drops) = setup(&mut app, false);
+    cx.update(|window, app| {
+        let target = view.read(app).trees[1].clone();
+        target.update(app, |tree, cx| {
+            tree.focus_handle.focus(window, cx);
+            tree.set_active_index(Some(0), false, cx);
+        });
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("alt-shift-down");
+    cx.run_until_parked();
+    assert_eq!(drops.get(), 1);
+    let proposal = captured.borrow();
+    let proposal = proposal.as_ref().unwrap();
+    assert_eq!(proposal.node_ids()[0].as_ref(), "target-0");
+    assert_eq!(proposal.location().anchor_id.as_deref(), Some("target-1"));
+    assert_eq!(proposal.location().position, super::super::TreeDropPosition::After);
+    assert!(!proposal.is_active());
 }

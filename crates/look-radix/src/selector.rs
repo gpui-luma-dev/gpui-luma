@@ -2,61 +2,33 @@
 use std::sync::Arc;
 
 use gpui::{Context, Entity, SharedString};
-use gpui_luma::controls::selector::{
-    SelectorBuilder, SelectorItem, SelectorItemLike, SelectorOpeningMode, SelectorPalette, SelectorPlacement,
-    SelectorTemplate, SelectorTheme, SelectorTriggerStyle, ThemedSelectorTemplate,
+use xgpui_luma::controls::selector::{
+    SelectorBuilder, SelectorItem, SelectorItemLike, SelectorOpeningMode, SelectorPlacement, SelectorTemplate,
+    SelectorTheme, StyledSelectorTheme, ThemedSelectorTemplate,
 };
-use gpui_luma::controls::selector_list::default_selector_items_template;
-use gpui_luma::theme::{InteractionState, MetricTokens};
+use xgpui_luma::controls::selector_list::default_selector_items_template;
 
 use crate::{ButtonSize, Look, PopupMenuVariant, Tone};
 use crate::look::resolve_look;
 
-struct SelectorThemeAdapter {
-    look: Look,
-}
-
-impl SelectorTheme for SelectorThemeAdapter {
-    fn resolve(
-        &self,
-        style: SelectorTriggerStyle,
-        state: InteractionState,
-        without_elevation: bool,
-    ) -> SelectorPalette {
-        use gpui_luma::controls::popup_menu::{PopupMenuTriggerMetrics, PopupMenuTriggerStyle};
-        let trigger_style = match style {
-            SelectorTriggerStyle::Outline => PopupMenuTriggerStyle::Outline,
-            SelectorTriggerStyle::Ghost => PopupMenuTriggerStyle::Ghost,
-        };
-        let palette = crate::popup_menu_theme(&self.look, PopupMenuVariant::Solid, Tone::Accent).resolve(
-            trigger_style,
-            PopupMenuTriggerMetrics::default(),
-            state,
-        );
-        SelectorPalette {
-            trigger_background: palette.trigger_background,
-            trigger_foreground: palette.trigger_foreground,
-            trigger_icon: palette.trigger_foreground,
-            trigger_border: palette.trigger_border,
-            trigger_shadow: if without_elevation {
-                None
-            } else {
-                palette.trigger_shadow
-            },
-            trigger_typography: palette.trigger_typography,
-            items_panel: crate::selector_items_panel_look(&self.look, PopupMenuVariant::Solid, Tone::Accent),
-        }
-    }
-
-    fn metrics(&self) -> MetricTokens {
-        self.look.metrics()
-    }
-}
-
-/// Shared Radix selector trigger and panel theme for SDK composition.
-/// Retains the supplied Look and resolves palette changes on the next render.
+/// The Radix selector trigger drawn from `.lss` (`style/selector.lss`) at the look's size; the popup panel
+/// keeps the look's solid accent menu values. Follows the look's later edits.
 pub fn selector_theme(look: &Look) -> Arc<dyn SelectorTheme> {
-    Arc::new(SelectorThemeAdapter { look: look.clone() })
+    let size = look.size();
+    let panel = look.clone();
+    Arc::new(
+        StyledSelectorTheme::new(
+            crate::textfield::live_source(look),
+            Arc::new(move || crate::selector_items_panel_style(&panel, PopupMenuVariant::Solid, Tone::Accent)),
+        )
+        .with(|binding| {
+            if size != crate::RadixSize::Two {
+                binding.attr("size", size.key())
+            } else {
+                binding
+            }
+        }),
+    )
 }
 
 /// Build a selector template using the Radix trigger and menu palette.
@@ -66,9 +38,10 @@ pub fn selector_template<T: SelectorItemLike + 'static>(look: &Look) -> Arc<dyn 
 
 /// Radix selector builder. Opening and placement behavior are shared with the SDK.
 pub struct Selector<T: SelectorItemLike + 'static = SelectorItem> {
-    callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::selector::SelectorEvent>,
+    callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::selector::SelectorEvent>,
 
     look: Option<Look>,
+    size: ButtonSize,
     builder: SelectorBuilder<T>,
 }
 
@@ -84,21 +57,34 @@ impl<T: SelectorItemLike + 'static> Selector<T> {
     pub fn on_event<M: 'static>(
         mut self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &gpui_luma::controls::selector::SelectorEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &xgpui_luma::controls::selector::SelectorEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.callbacks = self.callbacks.on_event(cx, callback);
         self
     }
 
-    /// Handle `SelectorEvent::Change` through the existing event stream.
-    pub fn on_value_changed<M: 'static>(
+    /// Handle `SelectorEvent::SelectionChanged` through the existing event stream.
+    pub fn on_selection_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::selector::SelectorEvent::Change { item_id, label } = event {
+            if let xgpui_luma::controls::selector::SelectorEvent::SelectionChanged { item_id, label } = event {
                 callback(owner, item_id, label, cx);
+            }
+        })
+    }
+
+    /// Handle the pointer moving onto or off the control.
+    pub fn on_hover_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let xgpui_luma::controls::selector::SelectorEvent::HoverChanged { hovered } = event {
+                callback(owner, *hovered, cx);
             }
         })
     }
@@ -110,7 +96,7 @@ impl<T: SelectorItemLike + 'static> Selector<T> {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::selector::SelectorEvent::FocusChanged { focused } = event {
+            if let xgpui_luma::controls::selector::SelectorEvent::FocusChanged { focused } = event {
                 callback(owner, *focused, cx);
             }
         })
@@ -123,7 +109,7 @@ impl<T: SelectorItemLike + 'static> Selector<T> {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::selector::SelectorEvent::OpenChanged { open } = event {
+            if let xgpui_luma::controls::selector::SelectorEvent::OpenChanged { open } = event {
                 callback(owner, *open, cx);
             }
         })
@@ -136,14 +122,19 @@ impl<T: SelectorItemLike + 'static> Selector<T> {
         callback: impl Fn(&mut M, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::selector::SelectorEvent::Dismiss = event {
+            if let xgpui_luma::controls::selector::SelectorEvent::Dismiss = event {
                 callback(owner, cx);
             }
         })
     }
 
     pub fn new_typed(id: impl Into<SharedString>) -> Self {
-        Self { callbacks: Default::default(), look: None, builder: SelectorBuilder::new(id) }
+        Self {
+            callbacks: Default::default(),
+            look: None,
+            size: ButtonSize::default(),
+            builder: SelectorBuilder::new(id),
+        }
     }
 
     pub fn look(mut self, look: &Look) -> Self {
@@ -153,6 +144,18 @@ impl<T: SelectorItemLike + 'static> Selector<T> {
 
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.builder = self.builder.label(label);
+        self
+    }
+
+    /// Name the selector independently of its selected value.
+    pub fn aria_label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.builder = self.builder.aria_label(label);
+        self
+    }
+
+    /// Show a localized hint while the selector has no selection.
+    pub fn placeholder(mut self, text: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.builder = self.builder.placeholder(text);
         self
     }
 
@@ -177,7 +180,7 @@ impl<T: SelectorItemLike + 'static> Selector<T> {
     }
 
     pub fn size(mut self, size: ButtonSize) -> Self {
-        self.builder = self.builder.size(size.control_size());
+        self.size = size;
         self
     }
 
@@ -186,11 +189,11 @@ impl<T: SelectorItemLike + 'static> Selector<T> {
         self
     }
 
-    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> Entity<gpui_luma::controls::selector::Selector<T>> {
+    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> Entity<xgpui_luma::controls::selector::Selector<T>> {
         let callbacks = std::mem::take(&mut self.callbacks);
         let control = {
-            let look = resolve_look(self.look.as_ref(), cx.try_global::<Look>());
-            self.builder.stylesheet(&look.common_stylesheet()).template(selector_template(&look)).spawn(cx)
+            let look = resolve_look(self.look.as_ref(), cx.try_global::<Look>()).with_size(self.size.control_size());
+            self.builder.stylesheet(&look.stylesheet_snapshot()).template(selector_template(&look)).spawn(cx)
         };
         callbacks.bind(&control, cx);
         control
@@ -198,22 +201,59 @@ impl<T: SelectorItemLike + 'static> Selector<T> {
 }
 
 #[cfg(test)]
-mod stylesheet_tests {
+mod lss_tests {
     use super::*;
+    use crate::SemanticRole;
+    use crate::control_group::assert_close;
+    use xgpui_luma::controls::selector::{SelectorTriggerStyle, SelectorVisualState, resolve_selector_trigger};
+    use xgpui_luma::style::PartRead;
+    use xgpui_luma::theme::InteractionState;
 
     #[test]
-    fn default_panel_applies_common_selector_list_overrides() {
-        let look = Look::built_in().fork();
-        let sheet = gpui_luma::theme::stylesheet::CommonStylesheet::resolve_layers(&[
-            "[common.selector_list.geometry]\nmin_width=0\nradius=7\nborder_width=0\ndisabled_opacity=0\npopup_offset_y=0\nwindow_margin=0\n[common.selector_list.sizes.\"2\"]\nitem_height=41",
-        ]).unwrap();
-        look.set_common_stylesheet(sheet);
-        let theme = SelectorThemeAdapter { look };
-        let panel = theme.resolve(SelectorTriggerStyle::Outline, Default::default(), false).items_panel;
-        assert_eq!((panel.min_width, panel.radius, panel.item_height), (0.0, 7.0, 41.0));
+    fn trigger_matches_the_popup_menu_trigger() {
+        let look = Look::built_in();
+        let theme = selector_theme(&look);
+        let at = |style, interaction| {
+            resolve_selector_trigger(
+                &theme.style(),
+                style,
+                SelectorVisualState { interaction, ..Default::default() },
+                1.0,
+            )
+        };
+        let rest = at(SelectorTriggerStyle::Outline, InteractionState::default());
+        let rest = rest.root();
+        assert_close(rest.color("background"), look.resolve_role(SemanticRole::Background).hsla());
+        assert_close(rest.color("border"), look.resolve_role(SemanticRole::Border).hsla());
+        assert_close(rest.color("icon"), rest.color("foreground"));
         assert_eq!(
-            (panel.border_width, panel.disabled_opacity, panel.popup_offset_y, panel.window_margin),
-            (0.0, 0.0, 0.0, 0.0)
+            (
+                rest.number("height"),
+                rest.number("padding_x"),
+                rest.number("gap"),
+                rest.number("radius"),
+                rest.number("icon_size")
+            ),
+            (32.0, 12.0, 8.0, 4.0, 14.0)
+        );
+        assert_eq!((rest.typography(14.0, 20.0).size, rest.typography(14.0, 20.0).line_height), (14.0, 20.0));
+        assert_eq!(rest.typography(14.0, 20.0).weight, gpui::FontWeight::MEDIUM);
+        assert_eq!(rest.number("menu_offset_y"), 4.0);
+        let hover = at(SelectorTriggerStyle::Ghost, InteractionState { hovered: true, ..Default::default() });
+        let hover = hover.root();
+        assert_close(hover.color("background"), Tone::Accent.step(&look, 3));
+        let disabled = at(SelectorTriggerStyle::Ghost, InteractionState { disabled: true, ..Default::default() });
+        let disabled = disabled.root();
+        assert_close(disabled.color("background"), look.resolve_role(SemanticRole::Surface).hsla());
+        assert_close(disabled.color("foreground"), look.resolve_role(SemanticRole::MutedForeground).hsla());
+        assert_close(disabled.color("icon"), disabled.color("foreground"));
+        assert_eq!(disabled.opacity(), 1.0, "Radix draws disabled colors and does not fade");
+        let small = selector_theme(&look.with_size(crate::RadixSize::One));
+        let small = resolve_selector_trigger(&small.style(), SelectorTriggerStyle::Outline, Default::default(), 1.0);
+        let small = small.root();
+        assert_eq!(
+            (small.number("height"), small.typography(14.0, 20.0).size, small.number("menu_offset_y")),
+            (24.0, 14.0, 2.0)
         );
     }
 }

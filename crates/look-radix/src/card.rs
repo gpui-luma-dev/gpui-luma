@@ -1,9 +1,10 @@
 //! Look-owned, non-interactive content container with Radix Card treatments.
 //! Size metrics follow the Radix Themes Card; application content stays external.
 use std::sync::Arc;
-use gpui::{Hsla, SharedString, AnyElement, BoxShadow, Div, IntoElement, div, point, prelude::*, px};
-use gpui_luma::theme::ThemeMode;
-use crate::{Look, Tone};
+use gpui::{Hsla, SharedString, AnyElement, BoxShadow, Div, IntoElement, div, prelude::*, px};
+#[cfg(test)]
+use xgpui_luma::theme::ThemeMode;
+use crate::Look;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CardVariant {
@@ -46,17 +47,13 @@ impl CardSize {
             Self::Three => "Size 3",
         }
     }
+    /// The card's padding, from `card.lss`.
     pub fn padding(self) -> f32 {
-        crate::look::embedded_common_stylesheet()
-            .card
-            .resolve_geometry(self.as_str(), Default::default())
-            .padding
+        crate::style::lss_number("card", &[("size", self.as_str())], "padding_x")
     }
+    /// The card's corner radius, from `card.lss`.
     pub fn radius(self) -> f32 {
-        match self {
-            Self::One | Self::Two => 8.0,
-            Self::Three => 12.0,
-        }
+        crate::style::lss_number("card", &[("size", self.as_str())], "radius")
     }
 }
 
@@ -104,7 +101,7 @@ impl Card {
     }
     /// Adjust resolved appearance locally; later calls replace the previous override.
     /// ```
-    /// use gpui_luma_look_radix::{Card, Look};
+    /// use xgpui_luma_look_radix::{Card, Look};
     /// let card = Card::new(&Look::built_in()).style_override(|style| {
     ///     style.padding = 20.0;
     ///     style.radius = 10.0;
@@ -122,57 +119,36 @@ impl ParentElement for Card {
     }
 }
 impl Card {
-    /// Resolve current palette and size defaults, then apply the local override.
+    /// Resolve the `.lss` card (`style/card.lss`) for this variant and size, then apply the local override.
     pub fn resolve_style(&self) -> CardStyle {
-        let gray = |step| Tone::Gray.step(&self.look, step);
-        let dark = self.look.mode() == ThemeMode::Dark;
-        let geometry = self.look.common_stylesheet().card.resolve_geometry(
-            self.size.as_str(),
-            gpui_luma::theme::stylesheet::CardGeometry { padding: self.size.padding(), ..Default::default() },
-        );
-        let mut style = CardStyle {
-            padding: geometry.padding,
-            radius: self.size.radius(),
-            margin: 0.0,
-            background: None,
-            foreground: gray(12),
-            font_family: crate::typography::font_family(&self.look),
-            shadows: Vec::new(),
+        let binding = xgpui_luma::style::StyleBinding::new("card", crate::textfield::live_source(&self.look));
+        let binding = match self.variant {
+            CardVariant::Surface => binding,
+            CardVariant::Classic => binding.variant("classic"),
+            CardVariant::Ghost => binding.variant("ghost"),
         };
-        if self.variant == CardVariant::Ghost {
-            style.margin = -style.padding;
+        let binding = if self.size != CardSize::Two {
+            binding.attr("size", self.size.as_str())
         } else {
-            // Solid scale equivalents of Radix's panel and translucent neutral borders.
-            let edge = gray(match self.variant {
-                CardVariant::Classic if dark => 6,
-                CardVariant::Classic => 3,
-                _ => 5,
-            });
-            let mut shadows = vec![BoxShadow {
-                offset: point(px(0.0), px(0.0)),
-                blur_radius: px(0.0),
-                spread_radius: px(1.0),
-                color: edge,
-                inset: true,
-            }];
-            if self.variant == CardVariant::Classic {
-                for (y, blur, spread, opacity) in [
-                    (1.0, 1.0, -1.0, if dark { 0.3 } else { 0.05 }),
-                    (2.0, 1.0, -2.0, if dark { 0.3 } else { 0.05 }),
-                    (1.0, 3.0, -1.0, if dark { 0.2 } else { 0.05 }),
-                ] {
-                    shadows.push(BoxShadow {
-                        offset: point(px(0.0), px(y)),
-                        blur_radius: px(blur),
-                        spread_radius: px(spread),
-                        color: gpui::hsla(0.0, 0.0, 0.0, opacity),
-                        inset: false,
-                    });
-                }
-            }
-            style.background = Some(gray(if dark { 2 } else { 1 }));
-            style.shadows = shadows;
-        }
+            binding
+        };
+        use xgpui_luma::style::PartRead;
+        let resolved = xgpui_luma::controls::card::StyledCard::new(binding).resolve();
+        let card = resolved.root();
+        let mut style = CardStyle {
+            padding: card.number("padding_x"),
+            radius: card.number("radius"),
+            // Ghost cancels its padding, as in Radix Themes.
+            margin: if self.variant == CardVariant::Ghost {
+                -card.number("padding_x")
+            } else {
+                0.0
+            },
+            background: card.painted("background"),
+            foreground: card.color("foreground"),
+            font_family: card.font_family_name(),
+            shadows: card.box_shadow(),
+        };
         if let Some(customize) = &self.style_override {
             customize(&mut style);
         }
@@ -200,6 +176,7 @@ impl IntoElement for Card {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn local_override_preserves_live_palette_and_default_elevation() {
         let look = Look::built_in();
@@ -217,17 +194,5 @@ mod tests {
         assert!(!normal.resolve_style().shadows.is_empty());
         assert_eq!(style.padding, 20.0);
         assert_eq!(normal.resolve_style().padding, 12.0);
-    }
-}
-
-/// Native common geometry owned by this control.
-pub(crate) fn native_card_stylesheet() -> gpui_luma::theme::stylesheet::CardStylesheet {
-    use gpui_luma::theme::stylesheet::*;
-    CardStylesheet {
-        sizes: [("1", 12.0), ("2", 16.0), ("3", 24.0)]
-            .into_iter()
-            .map(|(key, padding)| (key.into(), CardGeometryStylesheet { padding: Some(padding), ..Default::default() }))
-            .collect(),
-        ..Default::default()
     }
 }

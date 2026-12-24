@@ -353,8 +353,8 @@ mod tests {
         ControlGroupModel {
             motion: Default::default(),
             stylesheet: crate::theme::ThemeTokens::default().stylesheet,
-            stylesheet_overrides_shell: false,
             id: "density".into(),
+            aria_label: None,
             items: items(),
             default_selected_ids: selected_ids,
             managed_selected_ids: None,

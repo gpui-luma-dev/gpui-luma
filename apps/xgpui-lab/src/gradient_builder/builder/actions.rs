@@ -1,0 +1,765 @@
+use super::*;
+
+use xgpui_luma_color::color_slider::{GradientDelegate, GradientStop, refresh_color_slider, update_domain_delegate};
+
+use super::super::color::format_css_gradient;
+use super::super::paint::{mesh_dimensions, rasterize_gradient_preview, rasterize_mesh_gradient_preview, sorted_stops};
+use super::mesh::{
+    MESH_POINT_GAP, default_mesh_background, default_mesh_points, fit_aspect_ratio, mesh_point_index,
+    mesh_preview_content_size, preview_gradient_cache_key, preview_mesh_cache_key,
+};
+
+impl GradientBuilder {
+    /// Source stops with Saturation/Vibrance applied: what every renderer draws.
+    pub(super) fn render_stops(&self, cx: &Context<Self>) -> Vec<(f32, ColorValue)> {
+        let adjust = self.image_adjustments;
+        self.preview_stops(cx)
+            .into_iter()
+            .map(|(position, color)| (position, adjust.adjust_color(color)))
+            .collect()
+    }
+
+    /// Mesh/Freeform points with Saturation/Vibrance applied.
+    pub(super) fn render_points(&self) -> Vec<ControlPoint> {
+        let adjust = self.image_adjustments;
+        self.frame_points().map(|point| point.with_color(adjust.adjust_color(point.color))).collect()
+    }
+
+    pub(super) fn render_background(&self) -> ColorValue {
+        self.image_adjustments.adjust_color(self.background)
+    }
+
+    pub(super) fn handle_stops_event(&mut self, event: &SliderEvent, cx: &mut Context<Self>) {
+        match event {
+            SliderEvent::ThumbAdded { thumb_id, .. } => {
+                self.hydrate_thumb_color(*thumb_id, cx);
+                self.selected_stop = Some(*thumb_id);
+                self.rebuild_stops(cx);
+            }
+            SliderEvent::ThumbRemoved { thumb_id } => {
+                if self.selected_stop == Some(*thumb_id) {
+                    self.selected_stop = None;
+                }
+                self.stop_colors.remove(thumb_id);
+                self.rebuild_stops(cx);
+            }
+            SliderEvent::ThumbSelected { thumb_id } => {
+                self.selected_stop = Some(*thumb_id);
+                self.sync_stop_list(cx);
+                cx.notify();
+            }
+            SliderEvent::DragStarted { thumb_id } => self.open_stop_editor(*thumb_id, cx),
+            SliderEvent::ValueChanged { .. } | SliderEvent::Commit { .. } => {
+                self.rebuild_stops(cx);
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn handle_delete_stop(&mut self, thumb_id: ThumbId, cx: &mut Context<Self>) {
+        self.stop_colors.remove(&thumb_id);
+        if self.selected_stop == Some(thumb_id) {
+            self.selected_stop = None;
+        }
+        self.gradient_stops.update(cx, |slider, cx| {
+            slider.remove_thumb_id(thumb_id, cx);
+        });
+        self.rebuild_stops(cx);
+        cx.notify();
+    }
+
+    pub(super) fn handle_rotation_event(&mut self, event: &SliderEvent, cx: &mut Context<Self>) {
+        if let SliderEvent::ValueChanged { value, .. } | SliderEvent::Commit { value, .. } = event {
+            self.rotation_deg = *value;
+            let _ = self.ensure_preview_image_cache(self.preview_size, cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn handle_top_tabs_event(&mut self, event: &TabsEvent, cx: &mut Context<Self>) {
+        let TabsEvent::Activate { item_id: tab_id, .. } = event else {
+            return;
+        };
+        let next = match tab_id.as_ref() {
+            "mesh" => BuilderTab::Mesh,
+            "freeform" => BuilderTab::Freeform,
+            _ => BuilderTab::Gradients,
+        };
+        if self.selected_tab != next {
+            self.suspend(cx);
+            if next != BuilderTab::Gradients && (next == BuilderTab::Freeform) != self.points_are_freeform {
+                std::mem::swap(&mut self.points, &mut self.inactive_points);
+                std::mem::swap(&mut self.point_ids, &mut self.inactive_point_ids);
+                std::mem::swap(&mut self.background, &mut self.inactive_background);
+                self.sync_mesh_background_stop(cx);
+                self.points_are_freeform = next == BuilderTab::Freeform;
+                self.selected_point = None;
+                self.mesh_color_target = MeshColorTarget::Background;
+            }
+            self.preview_image_cache = None;
+            self.selected_tab = next;
+            self.sync_visibility_button(cx);
+            if next == BuilderTab::Freeform {
+                self.sync_freeform_buttons(cx);
+                self.sync_point_spread(cx);
+            }
+            self.render_task = None;
+            self.active_mesh_drag = None;
+            self.active_field_drag = None;
+            let _ = self.ensure_preview_image_cache(self.preview_size, cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn handle_type_event(&mut self, event: &SelectorEvent, cx: &mut Context<Self>) {
+        let SelectorEvent::SelectionChanged { item_id, .. } = event else {
+            return;
+        };
+        let next = match item_id.as_ref() {
+            "radial" => GradientType::Radial,
+            "conic" => GradientType::Conic,
+            _ => GradientType::Linear,
+        };
+        if self.gradient_type != next {
+            if next == GradientType::Radial {
+                self.stop_rotation(cx);
+            }
+            self.gradient_type = next;
+            let _ = self.ensure_preview_image_cache(self.preview_size, cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn handle_renderer_event(&mut self, event: &SelectorEvent, cx: &mut Context<Self>) {
+        let SelectorEvent::SelectionChanged { item_id, .. } = event else {
+            return;
+        };
+        let next = match item_id.as_ref() {
+            "render" => PreviewRenderer::RenderImageSync,
+            "render_async" => PreviewRenderer::RenderImageAsync,
+            "shader_paint" => PreviewRenderer::ShaderPaint,
+            "shader_brush" => PreviewRenderer::ShaderBrush,
+            _ => PreviewRenderer::Quads,
+        };
+        if self.preview_renderer != next {
+            self.preview_renderer = next;
+            self.render_task = None;
+            let _ = self.ensure_preview_image_cache(self.preview_size, cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn handle_mesh_grid_event(&mut self, event: &SelectorEvent, cx: &mut Context<Self>) {
+        let SelectorEvent::SelectionChanged { item_id, .. } = event else {
+            return;
+        };
+        let next = MeshGridPreset::from_item_id(item_id.as_ref());
+        if self.mesh_grid_preset != next {
+            self.mesh_grid_preset = next;
+            self.reset_mesh_state(cx);
+        }
+    }
+
+    pub(super) fn handle_mesh_aspect_ratio_event(&mut self, event: &SelectorEvent, cx: &mut Context<Self>) {
+        let SelectorEvent::SelectionChanged { item_id, .. } = event else {
+            return;
+        };
+        let next = MeshAspectRatioPreset::from_item_id(item_id.as_ref());
+        if self.mesh_aspect_ratio_preset != next {
+            self.mesh_aspect_ratio_preset = next;
+            let fitted_size = fit_aspect_ratio(self.mesh_preview_container_size, self.mesh_aspect_ratio_preset);
+            self.preview_size = fitted_size;
+            let _ = self.ensure_preview_image_cache(fitted_size, cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn advance_mesh_palette(&mut self, elapsed: f32) {
+        let phase = self.mesh_palette_phase + elapsed * self.mesh_palette_speed;
+        let steps = phase.floor() as usize;
+        self.mesh_palette = (self.mesh_palette + steps) % super::mesh::MESH_PALETTE_NAMES.len();
+        self.mesh_palette_phase = phase.fract();
+        super::mesh::blend_mesh_palettes(&mut self.points, self.mesh_palette, self.mesh_palette_phase);
+        self.preview_image_cache = None;
+        self.render_task = None;
+    }
+
+    pub(super) fn reset_mesh_state(&mut self, cx: &mut Context<Self>) {
+        self.preview_image_cache = None;
+        if self.selected_tab != BuilderTab::Freeform {
+            self.mesh_palette = super::mesh::default_mesh_palette(self.mesh_grid_preset);
+            self.mesh_palette_phase = 0.;
+        }
+        self.points = if self.selected_tab == BuilderTab::Freeform {
+            super::freeform::default_points()
+        } else {
+            default_mesh_points(self.mesh_grid_preset)
+        };
+        self.point_ids = (self.next_point_id..self.next_point_id + self.points.len() as u64).collect();
+        self.next_point_id += self.points.len() as u64;
+        if self.selected_tab == BuilderTab::Freeform {
+            self.point_spreads = vec![100.0; self.points.len()];
+            self.point_transforms = vec![[0., 1.]; self.points.len()];
+        }
+        self.sync_freeform_buttons(cx);
+        self.background = default_mesh_background();
+        self.sync_mesh_background_stop(cx);
+        self.selected_point = None;
+        self.sync_point_spread(cx);
+        self.mesh_color_target = MeshColorTarget::Background;
+        self.active_mesh_drag = None;
+        self.active_field_drag = None;
+        let _ = self.ensure_preview_image_cache(self.preview_size, cx);
+        cx.notify();
+    }
+
+    pub(super) fn select_stop_row(&mut self, thumb_id: ThumbId, cx: &mut Context<Self>) {
+        self.selected_stop = Some(thumb_id);
+        self.gradient_stops.update(cx, |slider, cx| {
+            slider.select_thumb_id(thumb_id, cx);
+        });
+        cx.notify();
+    }
+
+    pub(super) fn hydrate_thumb_color(&mut self, thumb_id: ThumbId, cx: &Context<Self>) {
+        if self.stop_colors.contains_key(&thumb_id) {
+            return;
+        }
+
+        let slider = self.gradient_stops.read(cx);
+        let Some(thumb) = slider.thumbs().iter().find(|thumb| thumb.id == thumb_id) else {
+            return;
+        };
+        let fallback_stops = slider
+            .thumbs()
+            .iter()
+            .filter(|candidate| candidate.id != thumb_id)
+            .map(|candidate| {
+                let color = self.thumb_color(candidate);
+                (candidate.position, color)
+            })
+            .collect::<Vec<_>>();
+
+        let color = if fallback_stops.is_empty() {
+            thumb.preview.map(srgb_source).unwrap_or(NEUTRAL_STOP)
+        } else {
+            source_at_position(&sorted_stops(&fallback_stops), thumb.position)
+        };
+        self.stop_colors.insert(thumb_id, color);
+    }
+
+    pub(super) fn rebuild_stops(&mut self, cx: &mut Context<Self>) {
+        self.sync_stop_list(cx);
+        let stops = self.slider_gradient_stops(cx);
+        let mut track_context = self.track_context.clone();
+        track_context.theme_is_dark = matches!(self.look.mode(), ThemeMode::Dark);
+        let Ok(delegate) = GradientDelegate::new(stops, super::super::encode::OUTPUT_MAPPING) else {
+            return;
+        };
+        update_domain_delegate(&self.domain_renderer, Arc::new(delegate), track_context);
+        let _ = self.ensure_preview_image_cache(self.preview_size, cx);
+        refresh_color_slider(&self.gradient_stops, cx);
+        cx.notify();
+    }
+
+    /// The gradient bar's track stops: the unclipped sources. The slider maps
+    /// them to sRGB only when painting its track.
+    pub(super) fn slider_gradient_stops(&self, cx: &Context<Self>) -> Vec<GradientStop> {
+        self.preview_stops(cx)
+            .into_iter()
+            .map(|(position, color)| GradientStop { position, color })
+            .collect()
+    }
+
+    /// A slider thumb's source color: the host's stored color, else the
+    /// slider's own (sRGB) preview, else neutral gray.
+    fn thumb_color(&self, thumb: &xgpui_luma::controls::slider::SliderThumbValue) -> ColorValue {
+        self.stop_colors.get(&thumb.id).copied().or(thumb.preview.map(srgb_source)).unwrap_or(NEUTRAL_STOP)
+    }
+
+    /// Source stops, sorted by position. Render paths encode them for their
+    /// output with [`encode_stops`].
+    pub(super) fn preview_stops(&self, cx: &Context<Self>) -> Vec<(f32, ColorValue)> {
+        let slider = self.gradient_stops.read(cx);
+        let stops = slider
+            .thumbs()
+            .iter()
+            .map(|thumb| {
+                let color = self.thumb_color(thumb);
+                (thumb.position, color)
+            })
+            .collect::<Vec<_>>();
+        sorted_stops(&stops)
+    }
+
+    pub(super) fn ordered_stop_rows(&self, cx: &Context<Self>) -> Vec<(ThumbId, f32, ColorValue)> {
+        let mut stops = self
+            .gradient_stops
+            .read(cx)
+            .thumbs()
+            .iter()
+            .map(|thumb| {
+                let color = self.thumb_color(thumb);
+                (thumb.id, thumb.position, color)
+            })
+            .collect::<Vec<_>>();
+        stops.sort_by(|left, right| left.1.total_cmp(&right.1));
+        stops
+    }
+
+    pub(super) fn gradient_spec(&self, cx: &Context<Self>) -> String {
+        format_css_gradient(self.gradient_type, &self.render_stops(cx), self.rotation_deg)
+    }
+
+    pub(super) fn effective_preview_renderer(&self) -> PreviewRenderer {
+        if self.selected_tab == BuilderTab::Gradients && self.preview_renderer.is_shader() {
+            return self.preview_renderer;
+        }
+        match (self.gradient_type, self.preview_renderer) {
+            (GradientType::Linear, renderer) => renderer,
+            (_, PreviewRenderer::RenderImageAsync) => PreviewRenderer::RenderImageAsync,
+            _ => PreviewRenderer::RenderImageSync,
+        }
+    }
+
+    pub(super) fn uses_render_preview(&self, cx: &Context<Self>) -> bool {
+        if self.selected_tab == BuilderTab::Freeform && (self.freeform_renderer.is_gpu() || self.freeform_page.brush())
+        {
+            return false;
+        }
+        if self.selected_tab == BuilderTab::Mesh && self.mesh_shader_enabled {
+            return false;
+        }
+        if self.selected_tab == BuilderTab::Gradients && self.preview_renderer.is_shader() {
+            return false;
+        }
+        if self.selected_tab != BuilderTab::Gradients {
+            return true;
+        }
+        let stop_count = self.preview_stops(cx).len();
+        self.gradient_type != GradientType::Linear
+            || (matches!(
+                self.effective_preview_renderer(),
+                PreviewRenderer::RenderImageSync | PreviewRenderer::RenderImageAsync
+            ) && stop_count > 1)
+    }
+
+    pub(super) fn sync_preview_strategy(&mut self, stop_count: usize) {
+        if self.selected_tab != BuilderTab::Gradients {
+            self.active_preview_strategy = "render (sync)";
+            return;
+        }
+        self.active_preview_strategy = match (self.gradient_type, stop_count, self.effective_preview_renderer()) {
+            (_, _, PreviewRenderer::ShaderPaint) => "shader paint",
+            (_, _, PreviewRenderer::ShaderBrush) => "shader brush",
+            (_, 0, _) => "empty",
+            (_, 1, _) => "solid",
+            (GradientType::Linear, _, PreviewRenderer::Quads) => "quads",
+            (_, _, PreviewRenderer::RenderImageAsync) => "render (async)",
+            _ => "render (sync)",
+        };
+        if !self.active_preview_strategy.starts_with("render") {
+            self.last_render_ms = None;
+        }
+    }
+
+    pub(super) fn handle_mesh_preview_container_bounds(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let mut refreshed = false;
+        let content_size = mesh_preview_content_size(bounds.size);
+        if self.mesh_preview_container_size != content_size {
+            self.mesh_preview_container_size = content_size;
+            refreshed = true;
+        }
+
+        let fitted_size = fit_aspect_ratio(content_size, self.mesh_aspect_ratio_preset);
+        if self.preview_size != fitted_size {
+            self.preview_size = fitted_size;
+            refreshed = true;
+        }
+
+        if self.uses_render_preview(cx) && self.ensure_preview_image_cache(fitted_size, cx) {
+            refreshed = true;
+        }
+        if refreshed {
+            cx.notify();
+        }
+        refreshed
+    }
+
+    pub(super) fn ensure_preview_image_cache(&mut self, preview_size: Size<Pixels>, cx: &mut Context<Self>) -> bool {
+        if !self.uses_render_preview(cx) || preview_size.width <= px(0.0) || preview_size.height <= px(0.0) {
+            return false;
+        }
+
+        let preview_size = if self.mesh_p3_active() {
+            super::super::fit_texture::raster_size(
+                preview_size,
+                super::super::paint::raster_scale_for_size(preview_size),
+            )
+        } else if self.freeform_p3_active() {
+            super::super::fit_texture::raster_size(preview_size, 1.)
+        } else {
+            preview_size
+        };
+        let key = match self.selected_tab {
+            BuilderTab::Gradients => {
+                let stops = encode_stops(&self.render_stops(cx), OutputSpace::Srgb);
+                preview_gradient_cache_key(self.gradient_type, preview_size, self.rotation_deg, &stops)
+            }
+            // The key holds encoded colors, so a change of output re-renders.
+            BuilderTab::Mesh | BuilderTab::Freeform => {
+                let output = self.raster_output();
+                preview_mesh_cache_key(
+                    preview_size,
+                    &encode_points(&self.render_points(), output),
+                    encode(self.render_background(), output),
+                )
+            }
+        };
+        if let Some((cached_key, _)) = &self.preview_image_cache
+            && *cached_key == key
+        {
+            return false;
+        }
+
+        self.render_task = None;
+
+        if self.selected_tab != BuilderTab::Gradients
+            || self.effective_preview_renderer() == PreviewRenderer::RenderImageSync
+        {
+            let started = Instant::now();
+            let image = match self.selected_tab {
+                BuilderTab::Gradients => {
+                    let stops = encode_stops(&self.render_stops(cx), OutputSpace::Srgb);
+                    rasterize_gradient_preview(self.gradient_type, preview_size, &stops, self.rotation_deg)
+                }
+                BuilderTab::Freeform => super::super::paint::rasterize_freeform_preview(
+                    preview_size,
+                    &encode_points(&self.render_points(), self.raster_output()),
+                    encode(self.render_background(), self.raster_output()),
+                    self.frame_spread(),
+                    self.freeform_hsl,
+                    &super::super::paint::FieldShape {
+                        mixing: self.freeform_mixing,
+                        background_weight: self.field_background_weight,
+                        point_transforms: &self.point_transforms,
+                        point_spreads: &self.point_spreads,
+                        softness_percent: self.softness_percent,
+                    },
+                ),
+                BuilderTab::Mesh => rasterize_mesh_gradient_preview(
+                    preview_size,
+                    &encode_points(&self.render_points(), self.raster_output()),
+                    encode(self.render_background(), self.raster_output()),
+                    self.mesh_guides(),
+                ),
+            };
+            let Some(image) = image else {
+                return false;
+            };
+            self.preview_image_cache = Some((key, image));
+            self.last_render_ms = Some(started.elapsed().as_secs_f32() * 1000.0);
+            true
+        } else {
+            let gradient_type = self.gradient_type;
+            let rotation_deg = self.rotation_deg;
+            let stops = encode_stops(&self.render_stops(cx), OutputSpace::Srgb);
+            self.render_task = Some(cx.spawn(async move |this, cx| {
+                let started = Instant::now();
+                let image = cx
+                    .background_executor()
+                    .spawn(async move { rasterize_gradient_preview(gradient_type, preview_size, &stops, rotation_deg) })
+                    .await;
+
+                let _ = this.update(cx, |this, cx| {
+                    if let Some(image) = image {
+                        this.preview_image_cache = Some((key, image));
+                        this.last_render_ms = Some(started.elapsed().as_secs_f32() * 1000.0);
+                        cx.notify();
+                    }
+                });
+            }));
+            false
+        }
+    }
+
+    pub(super) fn export_png(&mut self, cx: &mut Context<Self>) {
+        // Export the artwork, excluding editor handles and mesh guide lines.
+        // PNGs are written untagged, i.e. sRGB: wide colors are gamut-mapped.
+        let srgb = OutputSpace::Srgb;
+        let image = match self.selected_tab {
+            BuilderTab::Gradients => rasterize_gradient_preview(
+                self.gradient_type,
+                self.preview_size,
+                &encode_stops(&self.render_stops(cx), srgb),
+                self.rotation_deg,
+            ),
+            BuilderTab::Mesh => rasterize_mesh_gradient_preview(
+                self.preview_size,
+                &encode_points(&self.render_points(), srgb),
+                encode(self.render_background(), srgb),
+                false,
+            ),
+            BuilderTab::Freeform => super::super::paint::rasterize_freeform_preview(
+                self.preview_size,
+                &encode_points(&self.render_points(), srgb),
+                encode(self.render_background(), srgb),
+                self.frame_spread(),
+                self.freeform_hsl,
+                &super::super::paint::FieldShape {
+                    mixing: self.freeform_mixing,
+                    background_weight: self.field_background_weight,
+                    point_transforms: &self.point_transforms,
+                    point_spreads: &self.point_spreads,
+                    softness_percent: self.softness_percent,
+                },
+            ),
+        };
+        let Some(image) = image else {
+            self.export_status = Some("Preview not ready to export".into());
+            cx.notify();
+            return;
+        };
+        let directory = std::env::current_dir().unwrap_or_else(|_| std::env::temp_dir());
+        let path = cx.prompt_for_new_path(&directory, Some("gradient.png"));
+        self.export_status = Some("Choose a location for your PNG".into());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = match path.await {
+                Ok(Ok(Some(path))) => {
+                    cx.background_executor()
+                        .spawn(async move {
+                            super::super::paint::save_preview_png(&image, &path)
+                                .map(|_| format!("Saved {}", path.file_name().unwrap_or_default().to_string_lossy()))
+                        })
+                        .await
+                }
+                Ok(Ok(None)) => Ok("Export canceled".into()),
+                Ok(Err(error)) => Err(error),
+                Err(error) => Err(anyhow::anyhow!(error)),
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.export_status = Some(result.unwrap_or_else(|error| format!("Export failed: {error}")));
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Encode the CPU preview for the same output as its presentation surface.
+    pub(super) fn raster_output(&self) -> OutputSpace {
+        OutputSpace::wide(self.freeform_p3_active() || self.mesh_p3_active())
+    }
+
+    pub(super) fn freeform_p3_active(&self) -> bool {
+        self.selected_tab == BuilderTab::Freeform
+            && self.freeform_p3
+            && self.freeform_page.engine.wide_supported()
+            && self.wide_output_available
+    }
+
+    pub(super) fn mesh_p3_active(&self) -> bool {
+        self.selected_tab == BuilderTab::Mesh && self.mesh_p3 && MeshOutput::SUPPORTED && self.wide_output_available
+    }
+
+    pub(super) fn gradient_p3_active(&self) -> bool {
+        self.selected_tab == BuilderTab::Gradients && self.preview_p3 && self.wide_output_available
+    }
+
+    /// Status-bar color space: what the preview is actually presented in.
+    pub(super) fn output_status(&self) -> &'static str {
+        let requested = match self.selected_tab {
+            BuilderTab::Gradients => self.preview_p3,
+            BuilderTab::Mesh => self.mesh_p3,
+            BuilderTab::Freeform => self.freeform_p3,
+        };
+        let active = match self.selected_tab {
+            BuilderTab::Gradients => self.gradient_p3_active(),
+            BuilderTab::Mesh => self.mesh_p3_active(),
+            BuilderTab::Freeform => self.freeform_p3_active(),
+        };
+        match (requested, active) {
+            (_, true) => "Display P3",
+            (true, false) => "sRGB (Display P3 unavailable)",
+            (false, false) => "sRGB",
+        }
+    }
+
+    /// Status-bar note for the active renderer, when it has a caveat.
+    pub(super) fn renderer_note(&self) -> Option<&'static str> {
+        match self.selected_tab {
+            BuilderTab::Gradients if self.gradient_p3_active() => Some("Native P3 shader"),
+            BuilderTab::Mesh if self.mesh_shader_enabled && self.mesh_p3_active() => Some("Native P3 mesh shader"),
+            BuilderTab::Mesh if self.mesh_shader_enabled => {
+                Some("Native Hermite mesh · opaque colors · interpolation differs from CPU Coons")
+            }
+            BuilderTab::Freeform if self.freeform_p3_active() => Some(if self.freeform_renderer.is_gpu() {
+                "P3 GPU field"
+            } else {
+                "P3 CPU field"
+            }),
+            _ => None,
+        }
+    }
+
+    pub(super) fn cached_preview_image(&self) -> Option<Arc<RenderImage>> {
+        self.preview_image_cache.as_ref().map(|(_, image)| image.clone())
+    }
+
+    pub(super) fn points_visible(&self) -> bool {
+        if self.selected_tab == BuilderTab::Freeform {
+            self.freeform_controls_visible
+        } else {
+            self.mesh_controls_visible
+        }
+    }
+
+    fn sync_visibility_button(&self, cx: &mut Context<Self>) {
+        self.visibility_button.update(cx, |button, cx| button.set_data(self.points_visible(), cx));
+    }
+
+    pub(super) fn copy_gradient_css(&self, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(self.gradient_spec(cx)));
+    }
+
+    pub(super) fn toggle_mesh_controls(&mut self, cx: &mut Context<Self>) {
+        if self.selected_tab == BuilderTab::Freeform {
+            self.freeform_controls_visible = !self.freeform_controls_visible;
+        } else if self.selected_tab == BuilderTab::Mesh {
+            self.mesh_controls_visible = !self.mesh_controls_visible;
+        } else {
+            return;
+        }
+        self.sync_visibility_button(cx);
+        self.active_mesh_drag = None;
+        self.active_field_drag = None;
+        self.preview_image_cache = None;
+        let _ = self.ensure_preview_image_cache(self.preview_size, cx);
+        cx.notify();
+    }
+
+    pub(super) fn begin_mesh_drag(&mut self, point_index: usize, cx: &mut Context<Self>) {
+        self.selected_point = Some(point_index);
+        self.sync_point_spread(cx);
+        self.mesh_color_target = MeshColorTarget::Point(point_index);
+        self.active_field_drag = None;
+        self.active_mesh_drag = Some(point_index);
+        self.active_point_list().update(cx, |list, cx| list.open_editor(None, cx));
+        cx.notify();
+    }
+
+    pub(super) fn handle_mesh_drag_move(&mut self, position: gpui::Point<Pixels>, cx: &mut Context<Self>) {
+        if self.active_field_drag.is_some() {
+            self.drag_field_handle(position, cx);
+            return;
+        }
+        let Some(point_index) = self.active_mesh_drag else {
+            return;
+        };
+        let Some(bounds) = self.mesh_preview_bounds else {
+            return;
+        };
+        let width = bounds.size.width.as_f32();
+        let height = bounds.size.height.as_f32();
+        if width <= 0.0 || height <= 0.0 {
+            return;
+        }
+
+        if let Some(start) = self.point_editor().press {
+            let delta = position - start;
+            if delta.x.as_f32().hypot(delta.y.as_f32()) < 4. {
+                return;
+            }
+            self.point_editor_mut().press = None;
+        }
+        let u = ((position.x - bounds.origin.x).as_f32() / width).clamp(0.0, 1.0);
+        let v = ((position.y - bounds.origin.y).as_f32() / height).clamp(0.0, 1.0);
+        let (u, v) = self.constrained_mesh_position(point_index, u, v);
+        let Some(point) = self.points.get_mut(point_index) else {
+            return;
+        };
+        if (point.u - u).abs() <= f32::EPSILON && (point.v - v).abs() <= f32::EPSILON {
+            return;
+        }
+        point.u = u;
+        point.v = v;
+        let _ = self.ensure_preview_image_cache(self.preview_size, cx);
+        cx.notify();
+    }
+
+    pub(super) fn finish_mesh_drag(&mut self, cx: &mut Context<Self>) {
+        let field_dragged = self.active_field_drag.take().is_some();
+        if self.active_mesh_drag.take().is_some() || field_dragged {
+            cx.notify();
+        }
+    }
+
+    pub(super) fn constrained_mesh_position(&self, point_index: usize, proposed_u: f32, proposed_v: f32) -> (f32, f32) {
+        if self.selected_tab == BuilderTab::Freeform {
+            return (proposed_u.clamp(0.0, 1.0), proposed_v.clamp(0.0, 1.0));
+        }
+        let Some(point) = self.points.get(point_index).copied() else {
+            return (proposed_u.clamp(0.0, 1.0), proposed_v.clamp(0.0, 1.0));
+        };
+        let Some((rows, cols)) = mesh_dimensions(&self.points) else {
+            return (proposed_u.clamp(0.0, 1.0), proposed_v.clamp(0.0, 1.0));
+        };
+
+        let row = point.row as usize;
+        let col = point.col as usize;
+        let mut u = proposed_u.clamp(0.0, 1.0);
+        let mut v = proposed_v.clamp(0.0, 1.0);
+
+        if col == 0 {
+            let right = self.points[mesh_point_index(row, col + 1, cols)].u - MESH_POINT_GAP;
+            u = u.clamp(0.0, right.max(0.0));
+        } else if col + 1 == cols {
+            let left = self.points[mesh_point_index(row, col - 1, cols)].u + MESH_POINT_GAP;
+            u = u.clamp(left.min(1.0), 1.0);
+        } else {
+            let left = self.points[mesh_point_index(row, col - 1, cols)].u + MESH_POINT_GAP;
+            let right = self.points[mesh_point_index(row, col + 1, cols)].u - MESH_POINT_GAP;
+            u = u.clamp(left.min(right), left.max(right));
+        }
+
+        if row == 0 {
+            let bottom = self.points[mesh_point_index(row + 1, col, cols)].v - MESH_POINT_GAP;
+            v = v.clamp(0.0, bottom.max(0.0));
+        } else if row + 1 == rows {
+            let top = self.points[mesh_point_index(row - 1, col, cols)].v + MESH_POINT_GAP;
+            v = v.clamp(top.min(1.0), 1.0);
+        } else {
+            let top = self.points[mesh_point_index(row - 1, col, cols)].v + MESH_POINT_GAP;
+            let bottom = self.points[mesh_point_index(row + 1, col, cols)].v - MESH_POINT_GAP;
+            v = v.clamp(top.min(bottom), top.max(bottom));
+        }
+
+        (u, v)
+    }
+}
+
+/// Fallback for a stop with no stored or slider color.
+const NEUTRAL_STOP: ColorValue = ColorValue::Srgb([0.5, 0.5, 0.5, 1.0]);
+
+/// Source color at `position` along sorted stops, interpolated without gamut
+/// mapping (see [`crate::color_stop_list::mix_colors`]).
+fn source_at_position(stops: &[(f32, ColorValue)], position: f32) -> ColorValue {
+    let Some(&(first_position, first)) = stops.first() else {
+        return NEUTRAL_STOP;
+    };
+    if position <= first_position {
+        return first;
+    }
+    for pair in stops.windows(2) {
+        let ((left_position, left), (right_position, right)) = (pair[0], pair[1]);
+        if position <= right_position {
+            let t = (position - left_position) / (right_position - left_position).max(f32::EPSILON);
+            return crate::color_stop_list::mix_colors(left, right, t.clamp(0.0, 1.0));
+        }
+    }
+    stops[stops.len() - 1].1
+}

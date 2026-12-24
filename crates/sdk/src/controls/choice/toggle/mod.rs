@@ -1,7 +1,3 @@
-crate::motion_profile!(ToggleMotion => toggle {
-    state: crate::motion::Transition,
-});
-
 mod callback;
 pub use callback::{ToggleCallbacks, ToggleEventExt};
 
@@ -9,18 +5,14 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, ParentElement,
-    Render, SharedString, Subscription, Window, div, hsla, prelude::*,
+    Render, SharedString, Subscription, Window, div,
 };
 
-use crate::motion::VisualTransition;
-use crate::controls::button_family::{
-    ButtonFamilyPalette, ButtonFamilyRole, button_family_effective_border, default_button_family_theme,
-};
-use crate::controls::button::{
-    Button, ButtonBuilder, ButtonContentContext, ButtonEvent, ButtonTemplate, DefaultButtonTemplate,
-};
+use crate::motion::{Transition, VisualTransition};
+use crate::controls::button_family::ButtonFamilyRole;
+use crate::controls::button::{Button, ButtonBuilder, ButtonContentContext, ButtonEvent, ButtonTemplate};
 use crate::infra::presenter::{ControlPresenter, HasPresenter};
-use crate::theme::ControlSize;
+use crate::infra::label::{Label, UiText};
 
 pub type Toggle = Entity<ToggleControl>;
 
@@ -46,38 +38,73 @@ impl Default for ToggleData {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum ToggleEvent {
-    Change { selected: bool },
-    FocusChanged { focused: bool },
-    EnabledChanged { enabled: bool },
-    HoverChanged { hovered: bool },
+    ValueChanged {
+        selected: bool,
+    },
+    FocusChanged {
+        focused: bool,
+    },
+    HoverChanged {
+        hovered: bool,
+    },
+    /// The control went down (`pressed`) or up; `key` as in `ButtonEvent::PressedChanged`.
+    PressedChanged {
+        pressed: bool,
+        key: Option<SharedString>,
+    },
 }
 
 pub struct ToggleControl {
     selected: bool,
     motion_enabled: bool,
     transition: VisualTransition,
-    motion: ToggleMotion,
-    button: Entity<Button<ToggleData>>,
+    /// Set on this instance; replaces the template's `transition`.
+    transition_override: Option<Transition>,
+    /// The button's template, kept here so transitions resolve without reading the button.
+    template: Arc<dyn ButtonTemplate<ToggleData>>,
+    pub(super) button: Entity<Button<ToggleData>>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl EventEmitter<ToggleEvent> for ToggleControl {}
 
 impl ToggleControl {
-    /// Motion roles captured when this control was created.
-    pub fn motion_profile(&self) -> &ToggleMotion {
-        &self.motion
+    /// The transition toward `selected`: this instance's override, else the template's `transition`
+    /// (`.lss`), else the SDK toggle's.
+    fn transition_toward(
+        template: &dyn ButtonTemplate<ToggleData>,
+        transition_override: Option<&Transition>,
+        selected: bool,
+    ) -> Transition {
+        let data = ToggleData::new(selected);
+        transition_override
+            .cloned()
+            .or_else(|| template.transition(&data))
+            .or_else(|| default_toggle_template().transition(&data))
+            .unwrap_or_else(Transition::instant)
+    }
+
+    /// The transition the next selection change animates with.
+    pub fn current_transition(&self) -> Transition {
+        Self::transition_toward(self.template.as_ref(), self.transition_override.as_ref(), self.selected)
+    }
+
+    fn retarget(&mut self) {
+        self.transition.set_transition(self.current_transition().enabled(self.motion_enabled));
+        self.transition.set_target(if self.selected { 1.0 } else { 0.0 });
     }
 
     fn from_builder(builder: ToggleBuilder, cx: &mut Context<Self>) -> Self {
         let selected = builder.button.model.data.selected;
         let motion_enabled = builder.motion_enabled;
-        let motion = builder.motion_profile();
+        let transition_override = builder.transition;
         let progress = if selected { 1.0 } else { 0.0 };
-        let transition = VisualTransition::with_transition(progress, motion.state.enabled(motion_enabled));
+        let template = builder.button.model.template.clone();
+        let initial = Self::transition_toward(template.as_ref(), transition_override.as_ref(), selected);
+        let transition = VisualTransition::with_transition(progress, initial.enabled(motion_enabled));
 
         let mut button_builder = builder.button;
         button_builder.model.data = ToggleData { selected, progress };
@@ -90,7 +117,15 @@ impl ToggleControl {
         });
         let subscription = cx.subscribe(&button, Self::handle_button_event);
 
-        Self { selected, motion_enabled, transition, motion, button, _subscriptions: vec![subscription] }
+        Self {
+            selected,
+            motion_enabled,
+            transition,
+            transition_override,
+            template,
+            button,
+            _subscriptions: vec![subscription],
+        }
     }
 
     fn push_button_data(&mut self, cx: &mut Context<Self>) {
@@ -113,7 +148,7 @@ impl ToggleControl {
             return;
         }
         self.selected = selected;
-        self.transition.set_target(if selected { 1.0 } else { 0.0 });
+        self.retarget();
         self.push_button_data(cx);
         cx.notify();
     }
@@ -131,15 +166,29 @@ impl ToggleControl {
             return;
         }
         self.motion_enabled = motion_enabled;
-        self.transition.set_transition(self.motion.state.enabled(motion_enabled));
-        self.transition.set_target(if self.selected { 1.0 } else { 0.0 });
+        self.retarget();
         self.push_button_data(cx);
         cx.notify();
+    }
+
+    /// Whether the toggle takes input.
+    pub fn is_enabled(&self, cx: &gpui::App) -> bool {
+        self.button.read(cx).is_enabled()
     }
 
     pub fn set_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
         self.button.update(cx, |button, cx| button.set_enabled(enabled, cx));
         cx.notify();
+    }
+
+    /// Replace the visible content without changing the toggle state.
+    pub fn set_label(&mut self, label: impl Into<Label>, cx: &mut Context<Self>) {
+        self.button.update(cx, |button, cx| button.set_label(label, cx));
+    }
+
+    /// Override or clear the accessible name independently of the toggle state.
+    pub fn set_aria_label(&mut self, name: Option<UiText>, cx: &mut Context<Self>) {
+        self.button.update(cx, |button, cx| button.set_aria_label(name, cx));
     }
 
     pub fn set_presenter(
@@ -152,23 +201,27 @@ impl ToggleControl {
     }
 
     pub fn set_template(&mut self, template: Arc<dyn ButtonTemplate<ToggleData>>, cx: &mut Context<Self>) {
+        self.template = Arc::clone(&template);
+        self.transition.set_transition(self.current_transition().enabled(self.motion_enabled));
         self.button.update(cx, |button, cx| button.set_template(template, cx));
         cx.notify();
     }
 
     fn handle_button_event(&mut self, _: Entity<Button<ToggleData>>, event: &ButtonEvent, cx: &mut Context<Self>) {
         match event {
-            ButtonEvent::Click => {
+            ButtonEvent::Activate => {
                 let selected = !self.selected;
                 self.selected = selected;
-                self.transition.set_target(if selected { 1.0 } else { 0.0 });
+                self.retarget();
                 self.push_button_data(cx);
-                cx.emit(ToggleEvent::Change { selected });
+                cx.emit(ToggleEvent::ValueChanged { selected });
                 cx.notify();
             }
             ButtonEvent::FocusChanged { focused } => cx.emit(ToggleEvent::FocusChanged { focused: *focused }),
-            ButtonEvent::EnabledChanged { enabled } => cx.emit(ToggleEvent::EnabledChanged { enabled: *enabled }),
             ButtonEvent::HoverChanged { hovered } => cx.emit(ToggleEvent::HoverChanged { hovered: *hovered }),
+            ButtonEvent::PressedChanged { pressed, key } => {
+                cx.emit(ToggleEvent::PressedChanged { pressed: *pressed, key: key.clone() })
+            }
         }
     }
 }
@@ -205,11 +258,15 @@ pub struct ToggleBuilder {
     callbacks: ToggleCallbacks,
     button: ButtonBuilder<ToggleData>,
     motion_enabled: bool,
-    motion: crate::motion::MotionConfig<ToggleMotion>,
+    transition: Option<Transition>,
 }
 
 impl ToggleBuilder {
-    crate::motion_methods!(ToggleMotion, motion);
+    /// Animate selection changes with `transition` instead of the template's `transition` (`.lss`).
+    pub fn transition(mut self, transition: Transition) -> Self {
+        self.transition = Some(transition);
+        self
+    }
 
     /// Append an owner-bound callback; registrations are additive and owners are weak.
     pub fn on_event<M: 'static>(
@@ -251,13 +308,13 @@ impl ToggleBuilder {
         self
     }
 
-    /// Append an owner-bound callback; registrations are additive and owners are weak.
-    pub fn on_enabled_changed<M: 'static>(
+    /// Handle presses: down or up, and the key (`None` for the mouse).
+    pub fn on_pressed_changed<M: 'static>(
         mut self,
         cx: &Context<M>,
-        callback: impl Fn(&mut M, bool, &mut Context<M>) + 'static,
+        callback: impl Fn(&mut M, bool, &Option<gpui::SharedString>, &mut Context<M>) + 'static,
     ) -> Self {
-        self.callbacks = self.callbacks.on_enabled_changed(cx, callback);
+        self.callbacks = self.callbacks.on_pressed_changed(cx, callback);
         self
     }
 
@@ -266,6 +323,16 @@ impl ToggleBuilder {
     pub fn with_callbacks(mut self, callbacks: ToggleCallbacks) -> Self {
         self.callbacks = callbacks;
         self
+    }
+
+    /// A literal, localized message or title with supporting text.
+    pub fn label(self, label: impl Into<Label>) -> Self {
+        Self { button: self.button.label(label), ..self }
+    }
+
+    /// Accessible name for an icon or custom content.
+    pub fn aria_label(self, name: impl Into<UiText>) -> Self {
+        Self { button: self.button.aria_label(name), ..self }
     }
 
     pub fn icon(self, icon: impl Into<crate::controls::button::ControlIcon>) -> Self {
@@ -282,10 +349,6 @@ impl ToggleBuilder {
 
     pub fn tab_stop(self, tab_stop: bool) -> Self {
         Self { button: self.button.tab_stop(tab_stop), ..self }
-    }
-
-    pub fn size(self, size: ControlSize) -> Self {
-        Self { button: self.button.size(size), ..self }
     }
 
     pub fn role(self, role: ButtonFamilyRole) -> Self {
@@ -326,6 +389,10 @@ impl HasPresenter<ButtonContentContext<ToggleData>> for ToggleBuilder {
     fn set_presenter(&mut self, content: ControlPresenter<ButtonContentContext<ToggleData>>) {
         self.button.set_presenter(content);
     }
+
+    fn label(self, text: impl Into<SharedString>) -> Self {
+        Self::label(self, text)
+    }
 }
 
 fn button_builder(id: impl Into<SharedString>) -> ButtonBuilder<ToggleData> {
@@ -340,74 +407,16 @@ pub fn new(id: impl Into<SharedString>) -> ToggleBuilder {
         callbacks: ToggleCallbacks::default(),
         button: button_builder(id),
         motion_enabled: true,
-        motion: Default::default(),
+        transition: None,
     }
 }
 
-fn lerp_f32(start: f32, end: f32, t: f32) -> f32 {
-    start + ((end - start) * t)
-}
-
-fn lerp_hsla(start: gpui::Hsla, end: gpui::Hsla, t: f32) -> gpui::Hsla {
-    hsla(
-        lerp_f32(start.h, end.h, t),
-        lerp_f32(start.s, end.s, t),
-        lerp_f32(start.l, end.l, t),
-        lerp_f32(start.a, end.a, t),
-    )
-}
-
-fn lerp_optional_hsla(start: Option<gpui::Hsla>, end: Option<gpui::Hsla>, t: f32) -> Option<gpui::Hsla> {
-    match (start, end) {
-        (Some(a), Some(b)) => Some(lerp_hsla(a, b, t)),
-        (Some(a), None) if t < 0.5 => Some(a),
-        (None, Some(b)) if t >= 0.5 => Some(b),
-        (Some(_), None) | (None, Some(_)) => None,
-        (None, None) => None,
-    }
-}
-
-fn lerp_toggle_palette(off: &ButtonFamilyPalette, on: &ButtonFamilyPalette, progress: f32) -> ButtonFamilyPalette {
-    let t = progress.clamp(0.0, 1.0);
-    let settled = if t >= 0.5 { on } else { off };
-    ButtonFamilyPalette {
-        background: lerp_hsla(off.background, on.background, t),
-        foreground: lerp_hsla(off.foreground, on.foreground, t),
-        muted_foreground: lerp_hsla(off.muted_foreground, on.muted_foreground, t),
-        border: lerp_optional_hsla(off.border, on.border, t),
-        typography: settled.typography,
-        font_family: settled.font_family.clone(),
-    }
-}
-
-/// Applies interpolated toggle chrome from off/on palettes for `model.data.progress`.
-pub fn apply_toggle_progress_chrome(
-    element: gpui::Stateful<gpui::Div>,
-    off: &ButtonFamilyPalette,
-    on: &ButtonFamilyPalette,
-    progress: f32,
-) -> gpui::Stateful<gpui::Div> {
-    let palette = lerp_toggle_palette(off, on, progress);
-    element
-        .bg(palette.background)
-        .text_color(palette.foreground)
-        .border_color(button_family_effective_border(palette.border))
-}
-
+/// The SDK toggle: the `.lss` button template drawing the `toggle` control (issue #285).
 pub fn default_toggle_template() -> Arc<dyn ButtonTemplate<ToggleData>> {
-    let button_family_theme = default_button_family_theme();
-    Arc::new(DefaultButtonTemplate::<ToggleData>::new(button_family_theme.clone()).with_modifier(
-        move |element, model| {
-            if model.look.is_some() {
-                return element;
-            }
-
-            let off =
-                button_family_theme.resolve(ButtonFamilyRole::Toggle { selected: false }, model.size, model.state);
-            let on = button_family_theme.resolve(ButtonFamilyRole::Toggle { selected: true }, model.size, model.state);
-            apply_toggle_progress_chrome(element, &off, &on, model.data.progress)
-        },
-    ))
+    static TEMPLATE: std::sync::OnceLock<Arc<dyn ButtonTemplate<ToggleData>>> = std::sync::OnceLock::new();
+    TEMPLATE
+        .get_or_init(|| Arc::new(crate::controls::button::StyledButtonTemplate::<ToggleData>::sdk()))
+        .clone()
 }
 
 #[cfg(test)]
@@ -431,12 +440,3 @@ crate::infra::attachments::delegate_tooltips!(ToggleControl, gpui::Role::Button)
 
 #[cfg(all(test, feature = "test-support"))]
 mod callback_tests;
-
-crate::theme::stylesheet::geometry::geometry_family!(
-    ToggleStylesheet,
-    ToggleGeometryStylesheet,
-    ToggleGeometry,
-    ResolvedToggleGeometry,
-    "toggle",
-    [height, padding_x, padding_y, gap, icon_size, font_size, line_height]
-);

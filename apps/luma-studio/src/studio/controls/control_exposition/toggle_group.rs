@@ -1,27 +1,24 @@
 //! Toggle group control exposition — gallery-aligned icon placement groups.
 
-use gpui_luma::controls::control_group::ControlGroupEventExt;
+use xgpui_luma::style::PartRead;
+use xgpui_luma::controls::control_group::ControlGroupEventExt;
 use std::sync::Arc;
 
 use gpui::{Context, Entity, Hsla, Render, Subscription, Window, div, prelude::*, px};
-use gpui_luma::controls::icon_group::{IconGroup, IconGroupEvent, IconGroupItem};
-use gpui_luma::controls::control_group::{
+use xgpui_luma::controls::icon_group::{IconGroup, IconGroupEvent, IconGroupItem};
+use xgpui_luma::controls::control_group::{
     ControlGroupItemLike, ControlGroupItemTemplate, animated_toggle_button_item_template,
     make_control_group_item_template,
 };
-use gpui_luma_look_shadcn as shadcn;
-use gpui_luma_look_shadcn::prelude::*;
-use gpui_luma_look_shadcn::{ShadcnButtonStyle, ShadcnLook};
+use xgpui_luma_look_shadcn as shadcn;
+use xgpui_luma_look_shadcn::prelude::*;
+use xgpui_luma_look_shadcn::{ShadcnButtonStyle, ShadcnLook};
 use lucide_svg_static::Icon as LucideIcon;
 
 use crate::studio::controls::catalog::{ControlDocEntry, catalog_entry};
 use super::event_stream::ControlEventStream;
-use super::exposition_inspector::{spawn_viewport_inspector, sync_viewport_inspector, ViewportInspectorPane};
-use super::inspector::{ControlGroupMotionReport, control_group_motion_source};
-use super::inspector_split::InspectorSplitShell;
 use super::model::{ControlExpositionLayout};
 use super::template::render_control_exposition_card;
-use super::theme_inspector::ThemeInspector;
 
 const STYLE_VARIANTS: [(&str, ShadcnButtonStyle); 4] = [
     ("Primary", ShadcnButtonStyle::Primary),
@@ -49,8 +46,6 @@ pub struct ToggleGroupControlExposition {
     look: Arc<ShadcnLook>,
     entry: ControlDocEntry,
     left_pane: Entity<ToggleGroupExpositionLeftPane>,
-    theme_inspector: Entity<ThemeInspector>,
-    inspector_split: Entity<InspectorSplitShell>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -124,27 +119,7 @@ impl ToggleGroupControlExposition {
             });
         }
 
-        let ViewportInspectorPane { theme_inspector, inspector_split } = spawn_viewport_inspector(
-            cx,
-            look.clone(),
-            "controls-doc-toggle-group-pane",
-            {
-                let left_pane = left_pane.clone();
-                move || left_pane.clone().into_any_element()
-            },
-            &super::inspector::TOGGLE_GROUP_INSPECTOR_SPEC,
-            super::inspector::MotionOnlyInspector::shared(),
-        );
-        theme_inspector.update(cx, |inspector, cx| {
-            inspector.set_motion_report(
-                Arc::new(ControlGroupMotionReport::new(
-                    demos.iter().map(|demo| (demo.title, control_group_motion_source(demo.group.clone()))),
-                )),
-                cx,
-            );
-        });
-
-        Self { look, entry, left_pane, theme_inspector, inspector_split, _subscriptions: subscriptions }
+        Self { look, entry, left_pane, _subscriptions: subscriptions }
     }
 
     pub fn entry(&self) -> ControlDocEntry {
@@ -155,18 +130,9 @@ impl ToggleGroupControlExposition {
         true
     }
 
-    pub fn request_layout_refresh(&mut self, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.request_layout_refresh(cx));
-    }
-
-    pub fn set_viewport_size(&mut self, size: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.set_viewport_size(size, cx));
-    }
-
     pub fn sync_look(&mut self, look: Arc<ShadcnLook>, cx: &mut Context<Self>) {
         self.look = look.clone();
         self.left_pane.update(cx, |pane, cx| pane.sync_look(look.clone(), cx));
-        sync_viewport_inspector(look, &self.theme_inspector, &self.inspector_split, cx);
         cx.notify();
     }
 }
@@ -185,7 +151,7 @@ impl ToggleGroupExpositionLeftPane {
         let Some(demo) = self.demos.get_mut(index) else {
             return;
         };
-        let IconGroupEvent::Change { changed_id, selected, selected_ids, .. } = event else {
+        let IconGroupEvent::SelectionChanged { item_id: changed_id, selected, selected_ids, .. } = event else {
             return;
         };
         demo.selection = match &demo.selection {
@@ -206,14 +172,14 @@ impl ToggleGroupExpositionLeftPane {
 
 impl Render for ToggleGroupControlExposition {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl gpui::IntoElement {
-        let inspector_split = self.inspector_split.clone();
+        let left_pane = self.left_pane.clone();
         with_look(&self.look, || {
             div()
                 .id("controls-doc-toggle-group-exposition")
                 .size_full()
                 .min_h(px(0.0))
                 .min_w(px(0.0))
-                .child(inspector_split)
+                .child(left_pane)
         })
     }
 }
@@ -268,8 +234,9 @@ fn icon_group(
         .animated_selection(!matches!(style, ShadcnButtonStyle::Ghost))
         .item_template(theme_aware_toggle_item_template(look.clone(), style))
         .with_item_layout(move |mut items, _, _, _| {
-            let group_look = look.control_group_theme().resolve_list(true);
-            gpui_luma::hstack![
+            let group_style = look.control_group_theme().resolve_list_style(true);
+            let group_look = group_style.root();
+            xgpui_luma::hstack![
                 gap = 6 align = center;
                 items.take("top"),
                 items.take("bottom"),
@@ -279,9 +246,9 @@ fn icon_group(
             .relative()
             .overflow_hidden()
             .rounded_full()
-            .bg(group_look.background)
+            .bg(group_look.color("background"))
             .border_1()
-            .border_color(group_look.border)
+            .border_color(group_look.color("border"))
             .px(px(6.0))
             .py(px(4.0))
         });
@@ -296,7 +263,7 @@ fn theme_aware_toggle_item_template(
     make_control_group_item_template(move |item, window, cx| {
         let button_template = look.animated_toggle_item_template(style);
         animated_toggle_button_item_template(button_template, true, |item: &IconGroupItem| {
-            gpui_luma::infra::icon::lucide_icon(
+            xgpui_luma::infra::icon::lucide_icon(
                 placement_icon(item.id().as_ref()),
                 gpui::hsla(0.0, 0.0, 1.0, 1.0),
                 16.0,
@@ -364,12 +331,13 @@ fn placement_icon(id: &str) -> LucideIcon {
 
 fn format_icon_group_event(event: &IconGroupEvent) -> Option<String> {
     match event {
-        IconGroupEvent::Change { changed_id, selected, selected_ids, .. } => Some(format!(
-            "IconGroupEvent::Change {{ changed_id: \"{changed_id}\", selected: {selected}, selected_ids: {selected_ids:?} }}"
+        IconGroupEvent::SelectionChanged { item_id: changed_id, selected, selected_ids, .. } => Some(format!(
+            "IconGroupEvent::SelectionChanged {{ item_id: \"{changed_id}\", selected: {selected}, selected_ids: {selected_ids:?} }}"
         )),
         IconGroupEvent::FocusChanged { focused } => {
             Some(format!("IconGroupEvent::FocusChanged {{ focused: {focused} }}"))
         }
-        _ => None,
+        IconGroupEvent::ItemBoundsChanged { .. } => None,
+        other => Some(format!("{other:?}")),
     }
 }

@@ -1,16 +1,10 @@
 use std::collections::HashMap;
 
-use gpui::{FontWeight, px};
-use gpui_luma::controls::sidebar::SidebarMetricScale;
-use gpui_luma::theme::{ControlSize, InteractionLayer, LumaTextStyle, MetricTokens};
+use xgpui_luma::theme::InteractionLayer;
 
 use crate::controls::ShadcnButtonStyle;
 use crate::provenance::{LookResolver, ResolvedColor};
-
-use super::config::{
-    ButtonMetricsRule, ProgressMetricsRule, ScrollbarMetricsRule, SidebarMetricsRule, SliderMetricsRule,
-    StepperMetricsRule, SwitchMetricsRule, TypographyRule,
-};
+use crate::size::ShadcnSize;
 
 /// Context for resolving derived stylesheet tokens (`@outline_layer`, `@action_layer`, etc.).
 #[derive(Clone, Copy, Debug)]
@@ -72,15 +66,6 @@ pub fn resolve_stylesheet_color(
     resolver.resolve_decl(raw)
 }
 
-pub fn resolve_optional_stylesheet_color(
-    resolver: &LookResolver<'_>,
-    raw: Option<&str>,
-    fields: &ResolvedFields,
-    ctx: &ResolveContext,
-) -> anyhow::Result<Option<ResolvedColor>> {
-    raw.map(|value| resolve_stylesheet_color(resolver, value, fields, ctx)).transpose()
-}
-
 fn resolve_derived_token(
     resolver: &LookResolver<'_>,
     token: &str,
@@ -111,110 +96,13 @@ fn parse_first_layer_fn(raw: &str) -> Option<Vec<&str>> {
     Some(inner.split(',').map(str::trim).collect())
 }
 
-mod color_rules;
-pub use color_rules::*;
-
-pub fn resolve_slider_metrics(
-    rule: &SliderMetricsRule,
-    metrics: &MetricTokens,
-    size: ControlSize,
-) -> ResolvedSliderMetrics {
-    ResolvedSliderMetrics {
-        width: rule.width,
-        height: rule.height,
-        track_height: rule.track_height,
-        thumb_size: rule.thumb_size,
-        radius: resolve_stylesheet_metric(&rule.radius, metrics, size).unwrap_or(metrics.radius.pill),
-    }
-}
-
-pub fn resolve_switch_metrics(rule: &SwitchMetricsRule) -> ResolvedSwitchMetrics {
-    ResolvedSwitchMetrics { width: rule.width, height: rule.height, thumb_size: rule.thumb_size }
-}
-
-pub fn resolve_scrollbar_metrics(rule: &ScrollbarMetricsRule) -> ResolvedScrollbarMetrics {
-    ResolvedScrollbarMetrics {
-        thickness: rule.thickness,
-        track_thickness: rule.track_thickness,
-        thumb_thickness: rule.thumb_thickness,
-        min_thumb_length: rule.min_thumb_length,
-    }
-}
-
-pub fn resolve_progress_metrics(rule: &ProgressMetricsRule) -> ResolvedProgressMetrics {
-    ResolvedProgressMetrics {
-        size: rule.size,
-        stroke_width: rule.stroke_width,
-        track_height: rule.track_height,
-        thumb_size: rule.thumb_size,
-    }
-}
-
-pub fn resolve_stepper_metrics(rule: &StepperMetricsRule) -> ResolvedStepperMetrics {
-    ResolvedStepperMetrics { step_badge_size: rule.step_badge_size, track_thickness: rule.track_thickness }
-}
-pub fn resolve_button_metrics_rule(
-    rule: &ButtonMetricsRule,
-    metrics: &MetricTokens,
-    size: ControlSize,
-) -> ResolvedButtonMetrics {
-    ResolvedButtonMetrics {
-        height: resolve_stylesheet_metric(&rule.height, metrics, size).unwrap_or_else(|| metrics.control_height(size)),
-        padding_horizontal: rule.padding_horizontal,
-        font_size: rule.font_size,
-        icon_size: rule.icon_size,
-        corner_radius: resolve_stylesheet_metric(&rule.corner_radius, metrics, size)
-            .unwrap_or_else(|| metrics.radius(size)),
-    }
-}
-
-pub fn resolve_sidebar_metrics(rule: &SidebarMetricsRule, metrics: &MetricTokens) -> SidebarMetricScale {
-    let defaults = SidebarMetricScale::default();
-    let size = ControlSize::Md;
-    let resolve =
-        |raw: &str, fallback: gpui::Pixels| resolve_stylesheet_metric(raw, metrics, size).map(px).unwrap_or(fallback);
-
-    SidebarMetricScale {
-        width_expanded: resolve(&rule.width_expanded, defaults.width_expanded),
-        width_icon_rail: resolve(&rule.width_icon_rail, defaults.width_icon_rail),
-        width_mobile: resolve(&rule.width_mobile, defaults.width_mobile),
-        item_height: resolve(&rule.item_height, defaults.item_height),
-        icon_size: resolve(&rule.icon_size, defaults.icon_size),
-        rail_hit_width: resolve(&rule.rail_hit_width, defaults.rail_hit_width),
-        popover_offset: resolve(&rule.popover_offset, defaults.popover_offset),
-    }
-}
-
-pub fn resolve_stylesheet_shadow_token(raw: &str) -> Option<String> {
+pub fn resolve_stylesheet_metric(raw: &str, controls: &crate::ShadcnControlMetrics, size: ShadcnSize) -> Option<f32> {
     match raw.trim() {
-        "" | "none" => None,
-        token => Some(token.to_string()),
-    }
-}
-
-pub fn resolve_layered_elevation_shadow(
-    rules: &[crate::stylesheet::config::LayeredElevationRule],
-    layer: InteractionLayer,
-) -> Option<String> {
-    let rule = if layer == InteractionLayer::Disabled {
-        rules.iter().find(|rule| rule.layer.as_deref() == Some("disabled"))
-    } else {
-        rules.iter().find(|rule| rule.layer.is_none())
-    }?;
-    resolve_stylesheet_shadow_token(&rule.shadow)
-}
-
-pub fn resolve_typography_rule(rule: &TypographyRule) -> LumaTextStyle {
-    LumaTextStyle { size: rule.size, line_height: rule.line_height, weight: FontWeight(rule.weight) }
-}
-
-pub fn resolve_stylesheet_metric(raw: &str, metrics: &MetricTokens, size: ControlSize) -> Option<f32> {
-    match raw.trim() {
-        "metrics.control.sm" => Some(metrics.control_height(ControlSize::Sm)),
-        "metrics.control.md" => Some(metrics.control_height(ControlSize::Md)),
-        "metrics.control.lg" => Some(metrics.control_height(ControlSize::Lg)),
-        "radius" => Some(metrics.radius(size)),
-        "radius.pill" => Some(metrics.radius.pill),
+        "metrics.control.sm" => Some(controls.control_height(ShadcnSize::Sm)),
+        "metrics.control.md" => Some(controls.control_height(ShadcnSize::Md)),
+        "metrics.control.lg" => Some(controls.control_height(ShadcnSize::Lg)),
+        "radius" => Some(controls.radius(size)),
+        "radius.full" => Some(xgpui_luma::theme::FULL_RADIUS_PX),
         value => resolve_f32_literal(value).ok(),
     }
 }
@@ -234,8 +122,7 @@ fn resolve_f32_literal(raw: &str) -> anyhow::Result<f32> {
 mod tests {
     use std::collections::BTreeMap;
 
-    use gpui::px;
-    use gpui_luma::theme::{ControlSize, MetricTokens, ThemeMode};
+    use xgpui_luma::theme::ThemeMode;
 
     use crate::catalog::CssTokenMap;
     use crate::provenance::LookResolver;
@@ -268,37 +155,15 @@ mod tests {
     }
 
     #[test]
-    fn resolve_sidebar_metrics_from_rem_literals() {
-        use crate::stylesheet::config::SidebarMetricsRule;
-
-        let metrics = MetricTokens::default();
-        let rule = SidebarMetricsRule::default();
-        let scale = resolve_sidebar_metrics(&rule, &metrics);
-        assert_eq!(scale.width_expanded, px(256.0));
-        assert_eq!(scale.width_icon_rail, px(48.0));
-        assert_eq!(scale.width_mobile, px(288.0));
-        assert_eq!(scale.item_height, px(32.0));
-        assert_eq!(scale.icon_size, px(16.0));
-    }
-
-    #[test]
     fn metric_token_resolves_control_height_and_radius() {
-        let metrics = MetricTokens::default();
+        let controls = crate::ShadcnLook::built_in().mode_tokens().control_sizes;
         assert_eq!(
-            resolve_stylesheet_metric("metrics.control.md", &metrics, ControlSize::Md),
-            Some(metrics.control_height(ControlSize::Md))
+            resolve_stylesheet_metric("metrics.control.md", &controls, ShadcnSize::Md),
+            Some(controls.control_height(ShadcnSize::Md))
         );
         assert_eq!(
-            resolve_stylesheet_metric("radius", &metrics, ControlSize::Sm),
-            Some(metrics.radius(ControlSize::Sm))
+            resolve_stylesheet_metric("radius", &controls, ShadcnSize::Sm),
+            Some(controls.radius(ShadcnSize::Sm))
         );
-    }
-
-    #[test]
-    fn typography_rule_resolves_to_text_style() {
-        let style = resolve_typography_rule(&TypographyRule { size: 16.0, line_height: 22.0, weight: 600.0 });
-        assert_eq!(style.size, 16.0);
-        assert_eq!(style.line_height, 22.0);
-        assert_eq!(style.weight, FontWeight(600.0));
     }
 }

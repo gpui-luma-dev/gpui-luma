@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use gpui::{Context, IntoElement, Pixels, Window, div, prelude::*, px};
-use gpui_luma::controls::icon_button::IconButton;
-use gpui_luma::shell::{TITLE_BAR_LEFT_PADDING, TitleBar};
-use gpui_luma_look_shadcn::{self as shadcn, ShadcnLook, ShadcnSize};
+use xgpui_luma::controls::icon_button::IconButton;
+use xgpui_luma::shell::{TITLE_BAR_LEFT_PADDING, TitleBar};
+use xgpui_luma_look_shadcn::{self as shadcn, ShadcnLook, ShadcnSize};
 use luma_shell_common::chrome::spawn_theme_toggle_button;
 use lucide_svg_static::Icon;
 
@@ -54,6 +54,7 @@ impl TitlebarControls {
         let compartment_width = titlebar_compartment_width(sidebar_width, content_origin);
 
         TitleBar::new()
+            .window_control_labels("Minimize", "Maximize", "Restore", "Close")
             .height(SHELL_TITLEBAR_HEIGHT)
             .background_color(shell_background(look))
             .border_color(shell_background(look))
@@ -139,7 +140,10 @@ fn icon_button(
         .look(look)
         .content_only()
         .size(ShadcnSize::Sm)
+        // The focus ring paints inside the face, so the button is exactly `BUTTON_SIZE` wide.
+        .compact()
+        .face_height(BUTTON_SIZE)
         .enabled(enabled)
-        .with_template_modifier(move |root, _| root.debug_selector(move || id.into()).size(px(BUTTON_SIZE)))
+        .with_template_modifier(move |root, _| root.debug_selector(move || id.into()))
         .spawn(cx)
 }

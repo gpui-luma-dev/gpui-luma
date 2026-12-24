@@ -1,18 +1,19 @@
-//! Look-owned combobox builder. Spawn synthesizes the SDK [`gpui_luma::controls::combobox::ComboBox`].
+//! Look-owned combobox builder. Spawn synthesizes the SDK [`xgpui_luma::controls::combobox::ComboBox`].
 
 use std::sync::Arc;
 
 use gpui::{App, Context, Entity, IntoElement, SharedString};
-use gpui_luma::controls::combobox::{
+use xgpui_luma::controls::combobox::{
     ComboBoxBuilder, ComboBoxControl, ComboBoxItemRenderModel, ComboBoxPanelTemplate, ComboBoxTemplate, SelectionItem,
     TypingPolicy,
 };
 use crate::look::{ShadcnLook, resolve_look_from};
 use crate::size::ShadcnSize;
+use xgpui_luma::prelude::UiText;
 
 /// Builder in the guise of a combobox: Shadcn templates plus SDK options, until `.spawn(cx)`.
 pub struct ComboBox {
-    callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::combobox::ComboBoxEvent>,
+    callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::combobox::ComboBoxEvent>,
 
     look: Option<ShadcnLook>,
     builder: ComboBoxBuilder,
@@ -20,7 +21,7 @@ pub struct ComboBox {
 }
 
 impl ComboBox {
-    gpui_luma::forward_motion!(gpui_luma::controls::combobox::ComboBoxMotion, builder builder);
+    xgpui_luma::forward_motion!(xgpui_luma::controls::combobox::ComboBoxMotion, builder builder);
     pub fn motion_enabled(mut self, enabled: bool) -> Self {
         self.builder = self.builder.motion_enabled(enabled);
         self
@@ -31,20 +32,20 @@ impl ComboBox {
     pub fn on_event<M: 'static>(
         mut self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &gpui_luma::controls::combobox::ComboBoxEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &xgpui_luma::controls::combobox::ComboBoxEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.callbacks = self.callbacks.on_event(cx, callback);
         self
     }
 
-    /// Handle `ComboBoxEvent::Change` through the existing event stream.
-    pub fn on_value_changed<M: 'static>(
+    /// Handle `ComboBoxEvent::QueryChanged` through the existing event stream.
+    pub fn on_query_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::combobox::ComboBoxEvent::Change { query } = event {
+            if let xgpui_luma::controls::combobox::ComboBoxEvent::QueryChanged { query } = event {
                 callback(owner, query, cx);
             }
         })
@@ -57,7 +58,7 @@ impl ComboBox {
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::combobox::ComboBoxEvent::Select { item_id, label } = event {
+            if let xgpui_luma::controls::combobox::ComboBoxEvent::Select { item_id, label } = event {
                 callback(owner, item_id, label, cx);
             }
         })
@@ -70,7 +71,7 @@ impl ComboBox {
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::combobox::ComboBoxEvent::Complete { item_id, label } = event {
+            if let xgpui_luma::controls::combobox::ComboBoxEvent::Complete { item_id, label } = event {
                 callback(owner, item_id, label, cx);
             }
         })
@@ -83,8 +84,34 @@ impl ComboBox {
         callback: impl Fn(&mut M, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::combobox::ComboBoxEvent::Clear = event {
+            if let xgpui_luma::controls::combobox::ComboBoxEvent::Clear = event {
                 callback(owner, cx);
+            }
+        })
+    }
+
+    /// Handle the highlight moving in the open list.
+    pub fn on_active_item_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, Option<&gpui::SharedString>, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let xgpui_luma::controls::combobox::ComboBoxEvent::ActiveItemChanged { item_id } = event {
+                callback(owner, item_id.as_ref(), cx);
+            }
+        })
+    }
+
+    /// Handle the pointer moving onto or off the control.
+    pub fn on_hover_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let xgpui_luma::controls::combobox::ComboBoxEvent::HoverChanged { hovered } = event {
+                callback(owner, *hovered, cx);
             }
         })
     }
@@ -96,7 +123,7 @@ impl ComboBox {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::combobox::ComboBoxEvent::FocusChanged { focused } = event {
+            if let xgpui_luma::controls::combobox::ComboBoxEvent::FocusChanged { focused } = event {
                 callback(owner, *focused, cx);
             }
         })
@@ -109,7 +136,7 @@ impl ComboBox {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::combobox::ComboBoxEvent::OpenChanged { open } = event {
+            if let xgpui_luma::controls::combobox::ComboBoxEvent::OpenChanged { open } = event {
                 callback(owner, *open, cx);
             }
         })
@@ -122,7 +149,7 @@ impl ComboBox {
         callback: impl Fn(&mut M, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::combobox::ComboBoxEvent::Dismiss = event {
+            if let xgpui_luma::controls::combobox::ComboBoxEvent::Dismiss = event {
                 callback(owner, cx);
             }
         })
@@ -132,7 +159,7 @@ impl ComboBox {
         Self {
             callbacks: Default::default(),
             look: None,
-            builder: gpui_luma::controls::combobox::new(id, items),
+            builder: xgpui_luma::controls::combobox::new(id, items),
             size: ShadcnSize::Md,
         }
     }
@@ -148,25 +175,43 @@ impl ComboBox {
         self
     }
 
-    pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    /// Name the editable field independently of its value and placeholder.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.builder = self.builder.aria_label(label);
+        self
+    }
+
+    /// Name the clear button when it is visible.
+    pub fn clear_aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.builder = self.builder.clear_aria_label(label);
+        self
+    }
+
+    /// Localized status for a query with no matching options.
+    pub fn no_matches_text(mut self, message: impl Into<UiText>) -> Self {
+        self.builder = self.builder.no_matches_text(message);
+        self
+    }
+
+    pub fn placeholder(mut self, placeholder: impl Into<UiText>) -> Self {
         self.builder = self.builder.placeholder(placeholder);
         self
     }
 
     /// Configure popup wheel routing independently.
-    pub fn wheel_scroll_policy(mut self, policy: gpui_luma::interaction::WheelScrollPolicy) -> Self {
+    pub fn wheel_scroll_policy(mut self, policy: xgpui_luma::interaction::WheelScrollPolicy) -> Self {
         self.builder = self.builder.wheel_scroll_policy(policy);
         self
     }
 
     /// Configure popup wheel routing independently.
-    pub fn scroll_boundary_policy(mut self, policy: gpui_luma::interaction::ScrollBoundaryPolicy) -> Self {
+    pub fn scroll_boundary_policy(mut self, policy: xgpui_luma::interaction::ScrollBoundaryPolicy) -> Self {
         self.builder = self.builder.scroll_boundary_policy(policy);
         self
     }
 
     /// Configure popup wheel routing independently.
-    pub fn wheel_focus_scope(mut self, policy: gpui_luma::interaction::WheelFocusScope) -> Self {
+    pub fn wheel_focus_scope(mut self, policy: xgpui_luma::interaction::WheelFocusScope) -> Self {
         self.builder = self.builder.wheel_focus_scope(policy);
         self
     }
@@ -249,7 +294,7 @@ impl ComboBox {
         let callbacks = std::mem::take(&mut self.callbacks);
         let control = {
             let look = resolve_look_from(self.look.as_ref(), cx);
-            use gpui_luma::infra::attachments::TooltipEntityExt;
+            use xgpui_luma::infra::attachments::TooltipEntityExt;
             let theme = crate::tooltip_theme(&look);
             self.into_sdk_builder(look).spawn(cx).with_tooltip_theme(theme, cx)
         };
@@ -258,19 +303,17 @@ impl ComboBox {
     }
 
     fn into_sdk_builder(self, look: ShadcnLook) -> ComboBoxBuilder {
+        let look = look.with_size(self.size);
         let self_builder = self
             .builder
-            .stylesheet(&look.mode_tokens().stylesheet().common)
+            .stylesheet(look.mode_tokens().common())
             .motion_defaults(look.motion_defaults().combobox);
         let theme = look.clone();
         self_builder
-            .size(self.size.control_size())
             .textfield_template(theme.primary_textfield_template())
             .autocomplete_theme(theme.autocomplete_theme())
             .scrollbar_template(theme.scrollbar_template())
-            .popup_look_provider(Arc::new(move |size| {
-                theme.selector_items_panel_look(ShadcnSize::from_control_size(size))
-            }))
+            .popup_menu(Arc::new(move || theme.selector_items_panel_style(theme.size())))
     }
 }
 

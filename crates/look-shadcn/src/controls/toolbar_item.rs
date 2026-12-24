@@ -1,4 +1,4 @@
-//! Look-bound fluent factories for [`ToolbarItem`](gpui_luma::controls::toolbar::ToolbarItem).
+//! Look-bound fluent factories for [`ToolbarItem`](xgpui_luma::controls::toolbar::ToolbarItem).
 //!
 //! SDK toolbar items are lookless hosted wrappers. These helpers spawn Shadcn-styled child
 //! controls and return ready-to-use [`ToolbarItem`] values for declarative toolbar composition.
@@ -12,13 +12,13 @@ use gpui::SharedString;
 use gpui::div;
 use gpui::px;
 use gpui::prelude::*;
-use gpui_luma::controls::button::ControlIcon;
-use gpui_luma::infra::menu_item::MenuItem;
-use gpui_luma::controls::selector::SelectorItem;
-use gpui_luma::controls::toolbar::ToolbarItem;
-use gpui_luma::controls::toolbar::ToolbarItemSource;
-use gpui_luma::controls::toolbar::horizontal_arrow_policy;
-use gpui_luma::focus::EscapeFocus;
+use xgpui_luma::controls::button::ControlIcon;
+use xgpui_luma::infra::menu_item::MenuItem;
+use xgpui_luma::controls::selector::SelectorItem;
+use xgpui_luma::controls::toolbar::ToolbarItem;
+use xgpui_luma::controls::toolbar::ToolbarItemSource;
+use xgpui_luma::controls::toolbar::horizontal_arrow_policy;
+use xgpui_luma::focus::EscapeFocus;
 
 use crate::look::ShadcnLook;
 use crate::Button;
@@ -34,12 +34,12 @@ const DEFAULT_TOOLBAR_TEXTFIELD_WIDTH: f32 = 140.0;
 pub struct ToolbarTextFieldItemBuilder {
     look: ShadcnLook,
     id: SharedString,
-    placeholder: SharedString,
+    placeholder: xgpui_luma::prelude::UiText,
     width: Pixels,
 }
 
 impl ToolbarTextFieldItemBuilder {
-    pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    pub fn placeholder(mut self, placeholder: impl Into<xgpui_luma::prelude::UiText>) -> Self {
         self.placeholder = placeholder.into();
         self
     }
@@ -96,7 +96,7 @@ pub trait ShadcnToolbarItemExt {
     fn toolbar_menu<M: 'static>(
         &self,
         id: impl Into<SharedString>,
-        label: impl Into<SharedString>,
+        label: impl Into<xgpui_luma::prelude::UiText>,
         icon: impl Into<ControlIcon>,
         items: impl IntoIterator<Item = MenuItem>,
         cx: &mut Context<M>,
@@ -106,7 +106,7 @@ pub trait ShadcnToolbarItemExt {
     fn toolbar_label_menu<M: 'static>(
         &self,
         id: impl Into<SharedString>,
-        label: impl Into<SharedString>,
+        label: impl Into<xgpui_luma::prelude::UiText>,
         items: impl IntoIterator<Item = MenuItem>,
         cx: &mut Context<M>,
     ) -> ToolbarItem;
@@ -115,7 +115,7 @@ pub trait ShadcnToolbarItemExt {
     fn toolbar_selector<M: 'static>(
         &self,
         id: impl Into<SharedString>,
-        label: impl Into<SharedString>,
+        label: impl Into<xgpui_luma::prelude::UiText>,
         items: impl IntoIterator<Item = SelectorItem>,
         selected_id: impl Into<SharedString>,
         cx: &mut Context<M>,
@@ -154,15 +154,16 @@ impl ShadcnToolbarItemExt for ShadcnLook {
     fn toolbar_menu<M: 'static>(
         &self,
         id: impl Into<SharedString>,
-        label: impl Into<SharedString>,
+        label: impl Into<xgpui_luma::prelude::UiText>,
         icon: impl Into<ControlIcon>,
         items: impl IntoIterator<Item = MenuItem>,
         cx: &mut Context<M>,
     ) -> ToolbarItem {
         let id = id.into();
+        let label = label.into();
         let mut builder = PopupMenu::new(format!("toolbar-menu-{id}"))
             .look(self)
-            .label(label)
+            .label(label.clone())
             .ghost()
             .tab_stop(false)
             .items(items);
@@ -170,51 +171,53 @@ impl ShadcnToolbarItemExt for ShadcnLook {
             builder = builder.icon(lucide);
         }
         let entity = builder.spawn(cx);
-        ToolbarItem::menu_control(id, entity, cx)
+        ToolbarItem::menu_control(id, entity, cx).label(label)
     }
 
     fn toolbar_label_menu<M: 'static>(
         &self,
         id: impl Into<SharedString>,
-        label: impl Into<SharedString>,
+        label: impl Into<xgpui_luma::prelude::UiText>,
         items: impl IntoIterator<Item = MenuItem>,
         cx: &mut Context<M>,
     ) -> ToolbarItem {
         let id = id.into();
+        let label = label.into();
         let entity = PopupMenu::new(format!("toolbar-menu-{id}"))
             .look(self)
-            .label(label)
+            .label(label.clone())
             .ghost()
             .tab_stop(false)
             .items(items)
             .spawn(cx);
-        ToolbarItem::menu_control(id, entity, cx)
+        ToolbarItem::menu_control(id, entity, cx).label(label)
     }
 
     fn toolbar_selector<M: 'static>(
         &self,
         id: impl Into<SharedString>,
-        label: impl Into<SharedString>,
+        label: impl Into<xgpui_luma::prelude::UiText>,
         items: impl IntoIterator<Item = SelectorItem>,
         selected_id: impl Into<SharedString>,
         cx: &mut Context<M>,
     ) -> ToolbarItem {
         let id = id.into();
+        let label = label.into();
         let entity = Selector::new(format!("toolbar-selector-{id}"))
             .look(self)
-            .label(label)
+            .label(label.clone())
             .tab_stop(false)
             .items(items)
             .selected_id(selected_id)
             .spawn(cx);
-        ToolbarItem::selector_control(id, entity, cx)
+        ToolbarItem::selector_control(id, entity, cx).label(label)
     }
 
     fn toolbar_textfield(&self, id: impl Into<SharedString>) -> ToolbarTextFieldItemBuilder {
         ToolbarTextFieldItemBuilder {
             look: self.clone(),
             id: id.into(),
-            placeholder: SharedString::new(""),
+            placeholder: xgpui_luma::prelude::UiText::from(""),
             width: px(DEFAULT_TOOLBAR_TEXTFIELD_WIDTH),
         }
     }
@@ -242,7 +245,7 @@ impl ShadcnToolbarItemExt for Arc<ShadcnLook> {
     fn toolbar_menu<M: 'static>(
         &self,
         id: impl Into<SharedString>,
-        label: impl Into<SharedString>,
+        label: impl Into<xgpui_luma::prelude::UiText>,
         icon: impl Into<ControlIcon>,
         items: impl IntoIterator<Item = MenuItem>,
         cx: &mut Context<M>,
@@ -253,7 +256,7 @@ impl ShadcnToolbarItemExt for Arc<ShadcnLook> {
     fn toolbar_label_menu<M: 'static>(
         &self,
         id: impl Into<SharedString>,
-        label: impl Into<SharedString>,
+        label: impl Into<xgpui_luma::prelude::UiText>,
         items: impl IntoIterator<Item = MenuItem>,
         cx: &mut Context<M>,
     ) -> ToolbarItem {
@@ -263,7 +266,7 @@ impl ShadcnToolbarItemExt for Arc<ShadcnLook> {
     fn toolbar_selector<M: 'static>(
         &self,
         id: impl Into<SharedString>,
-        label: impl Into<SharedString>,
+        label: impl Into<xgpui_luma::prelude::UiText>,
         items: impl IntoIterator<Item = SelectorItem>,
         selected_id: impl Into<SharedString>,
         cx: &mut Context<M>,
@@ -274,56 +277,4 @@ impl ShadcnToolbarItemExt for Arc<ShadcnLook> {
     fn toolbar_textfield(&self, id: impl Into<SharedString>) -> ToolbarTextFieldItemBuilder {
         self.as_ref().toolbar_textfield(id)
     }
-}
-
-/// Native common geometry owned by this control.
-pub(crate) fn native_toolbar_stylesheet() -> gpui_luma::theme::stylesheet::ToolbarStylesheet {
-    use gpui_luma::theme::stylesheet::*;
-    ToolbarStylesheet {
-        geometry: ToolbarGeometryStylesheet { padding_x: Some(6.0), padding_y: Some(4.0), ..Default::default() },
-        ..Default::default()
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct ToolbarMetricTable {
-    pub radius: crate::ResolvedMetric,
-    pub padding_x: crate::ResolvedMetric,
-    pub padding_y: crate::ResolvedMetric,
-    pub gap: crate::ResolvedMetric,
-    pub separator_height: crate::ResolvedMetric,
-}
-
-pub fn resolve_toolbar_metrics(
-    mode: &crate::ShadcnModeTokens,
-    theme_mode: gpui_luma::theme::ThemeMode,
-    size: gpui_luma::theme::ControlSize,
-) -> ToolbarMetricTable {
-    use crate::tables::metrics::helpers::{control_size_key, derived_metric, scaffold_control_metric};
-
-    let ctx = crate::LookContext::new(mode, theme_mode, Default::default());
-    let metrics = ctx.metrics();
-    let control = metrics.for_size(size);
-    let size_key = control_size_key(size);
-
-    let mut table = ToolbarMetricTable {
-        radius: derived_metric("toolbar radius = radius.md", metrics.radius.md),
-        padding_x: derived_metric("toolbar padding x = 6px", 6.0),
-        padding_y: derived_metric("toolbar padding y = 4px", 4.0),
-        gap: derived_metric(format!("{size_key} toolbar gap = control gap"), control.gap),
-        separator_height: scaffold_control_metric(size_key, "height", control.height),
-    };
-    let geometry = mode.stylesheet().common.toolbar.inspect_geometry(
-        crate::tables::metrics::helpers::control_size_key(size),
-        gpui_luma::theme::stylesheet::ToolbarGeometry {
-            padding_x: table.padding_x.value_px,
-            padding_y: table.padding_y.value_px,
-            gap: table.gap.value_px,
-            ..Default::default()
-        },
-    );
-    table.padding_x = crate::tables::metrics::helpers::prefer_shared_metric(geometry.padding_x, table.padding_x);
-    table.padding_y = crate::tables::metrics::helpers::prefer_shared_metric(geometry.padding_y, table.padding_y);
-    table.gap = crate::tables::metrics::helpers::prefer_shared_metric(geometry.gap, table.gap);
-    table
 }

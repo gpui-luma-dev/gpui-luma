@@ -9,7 +9,7 @@ use crate::key_handling::ControlKeyProfile;
 use crate::motion::VisualTransition;
 
 impl SidebarPanelEngine {
-    pub(super) fn render_model(
+    pub(crate) fn render_model(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -46,7 +46,7 @@ impl SidebarPanelEngine {
         } else {
             Vec::new()
         };
-        if let Some(current) = self.rendered_rail_submenu() {
+        if let Some(current) = self.rendered_rail_submenu(cx) {
             self.rail_submenu_content = Some(current);
         }
         if let Some(content) = &mut self.rail_submenu_content {
@@ -60,13 +60,22 @@ impl SidebarPanelEngine {
             .then(|| self.rail_submenu_content.clone())
             .flatten();
 
+        let mut rail_nodes = rail_nodes;
+        let mut rail_footer_nodes = rail_footer_nodes;
+        if let Some(map) = &self.item_state_override {
+            apply_item_state_override(&mut rail_nodes, map);
+            apply_item_state_override(&mut rail_footer_nodes, map);
+        }
         if self.model.collapsed {
+            for row in rail_nodes.iter_mut().chain(&mut rail_footer_nodes) {
+                row.state.expanded = self.open_rail_submenu.as_ref() == Some(&row.id);
+            }
             self.visible_focus_nodes = visible_focus_nodes;
 
             return SidebarPanelEngineRenderModel {
                 id: self.model.id.clone(),
-                title: self.model.title.clone(),
-                subtitle: self.model.subtitle.clone(),
+                title: self.model.title.as_ref().map(|text| text.resolve(cx)),
+                subtitle: self.model.subtitle.as_ref().map(|text| text.resolve(cx)),
                 header_nodes: Vec::new(),
                 nodes: Vec::new(),
                 footer_nodes: Vec::new(),
@@ -142,12 +151,19 @@ impl SidebarPanelEngine {
             }
             attach(&mut nodes, owner, &self.drop_layout);
         }
+        let mut header_nodes = header_nodes;
+        let mut footer_nodes = footer_nodes;
+        if let Some(map) = &self.item_state_override {
+            for nodes in [&mut header_nodes, &mut nodes, &mut footer_nodes] {
+                apply_item_state_override(nodes, map);
+            }
+        }
         self.visible_focus_nodes = visible_focus_nodes;
 
         SidebarPanelEngineRenderModel {
             id: self.model.id.clone(),
-            title: self.model.title.clone(),
-            subtitle: self.model.subtitle.clone(),
+            title: self.model.title.as_ref().map(|text| text.resolve(cx)),
+            subtitle: self.model.subtitle.as_ref().map(|text| text.resolve(cx)),
             header_nodes,
             nodes,
             footer_nodes,
@@ -210,9 +226,14 @@ impl Render for SidebarPanelEngine {
         } else {
             root
         };
+        let name = self.model.aria_label.as_ref().map(|text| text.resolve(cx)).or_else(|| model.title.clone());
         let root = root
             .size_full()
-            .key_context(ControlKeyProfile::Navigation.context())
+            .role(gpui::Role::Navigation)
+            .when_some(name, |root, name| root.aria_label(name))
+            .when(!self.model.enabled, |root| root.a11y_synthetic_children(|tree| tree.parent_node().set_disabled()))
+            .key_context(ControlKeyProfile::Navigation.menu_context(cx))
+            .capture_key_down(cx.listener(Self::rail_context_key))
             .on_action(cx.listener(Self::handle_escape_focus))
             .on_action(cx.listener(Self::handle_select_previous_item))
             .on_action(cx.listener(Self::handle_select_next_item))
@@ -221,6 +242,7 @@ impl Render for SidebarPanelEngine {
             .on_action(cx.listener(Self::handle_open_submenu))
             .on_action(cx.listener(Self::handle_close_submenu))
             .on_action(cx.listener(Self::handle_activate_control))
+            .on_key_up(cx.listener(Self::handle_key_up))
             .child(self.model.template.render(model, &self.main_scroll, handlers, window, cx))
             .into_any_element();
         self.drop_layout.configure_transition(&self.model.motion.profile().drop_layout);
@@ -273,9 +295,13 @@ pub(super) fn render_nodes(
             selected: selected_id == Some(&node.id),
             hovered: hovered_node == Some(&node.id),
             pressed: pressed_node == Some(&node.id),
-            focused: focus_handle.as_ref().is_some_and(|focus_handle| focus_handle.is_focused(window)),
+            focused: crate::infra::state::focus_visible(
+                focus_handle.as_ref().is_some_and(|focus_handle| focus_handle.is_focused(window)),
+                window,
+            ),
             expanded: node.expanded,
             enabled: sidebar_enabled && node.enabled,
+            disabled: !(sidebar_enabled && node.enabled),
         };
         visible_index += 1;
 
@@ -292,7 +318,7 @@ pub(super) fn render_nodes(
             render_nodes(
                 &node.children,
                 depth + 1,
-                sidebar_enabled,
+                sidebar_enabled && node.enabled && node.expanded,
                 sidebar_collapsed,
                 selected_id,
                 hovered_node,
@@ -308,13 +334,17 @@ pub(super) fn render_nodes(
             Vec::new()
         };
 
+        let label = node.label.as_ref().map(|label| label.resolve(cx));
         rendered_nodes.push(RenderedNavNode {
             drop_layout: None,
             drag_drop: None,
             tooltip: None,
             id: node.id.clone(),
             kind: node.kind,
-            label: node.label.clone(),
+            description: label.as_ref().and_then(|text| text.description.clone()),
+            label: label.map(|text| text.title),
+            badge: node.badge.as_ref().map(|text| text.resolve(cx)),
+            action_label: node.action_label.as_ref().map(|text| text.resolve(cx)),
             icon: node.icon,
             state,
             custom_element: custom_content.map(|content| content.element),
@@ -362,18 +392,26 @@ pub(super) fn render_collapsed_rail_nodes(
             selected: selected_id == Some(&node.id),
             hovered: hovered_node == Some(&node.id),
             pressed: pressed_node == Some(&node.id),
-            focused: focus_handle.as_ref().is_some_and(|focus_handle| focus_handle.is_focused(window)),
+            focused: crate::infra::state::focus_visible(
+                focus_handle.as_ref().is_some_and(|focus_handle| focus_handle.is_focused(window)),
+                window,
+            ),
             expanded: node.expanded,
             enabled: sidebar_enabled && node.enabled,
+            disabled: !(sidebar_enabled && node.enabled),
         };
 
+        let label = node.label.as_ref().map(|label| label.resolve(cx));
         rendered_nodes.push(RenderedNavNode {
             drop_layout: None,
             drag_drop: None,
             tooltip: None,
             id: node.id.clone(),
             kind: node.kind,
-            label: node.label.clone(),
+            description: label.as_ref().and_then(|text| text.description.clone()),
+            label: label.map(|text| text.title),
+            badge: node.badge.as_ref().map(|text| text.resolve(cx)),
+            action_label: node.action_label.as_ref().map(|text| text.resolve(cx)),
             icon: node.icon,
             state,
             custom_element: None,
@@ -386,4 +424,72 @@ pub(super) fn render_collapsed_rail_nodes(
     }
 
     rendered_nodes
+}
+
+/// Each row's drawn state, as `map` gives it from the row's id and its state (#397). Only the look fields change:
+/// hover, press, selection, focus, and `disabled`; `enabled` (input) stays.
+fn apply_item_state_override(
+    nodes: &mut [RenderedNavNode],
+    map: &crate::infra::state::ItemStateOverride<SharedString>,
+) {
+    for node in nodes {
+        let state = &mut node.state;
+        let drawn = map(
+            &state.id,
+            crate::infra::state::CompositeItemState {
+                disabled: state.disabled,
+                hovered: state.hovered,
+                pressed: state.pressed,
+                selected: state.selected,
+                active: state.focused,
+                focus_visible: state.focused,
+            },
+        );
+        state.hovered = drawn.hovered;
+        state.pressed = drawn.pressed;
+        state.selected = drawn.selected;
+        state.focused = drawn.active;
+        state.disabled = drawn.disabled;
+        apply_item_state_override(&mut node.children, map);
+    }
+}
+
+#[cfg(test)]
+mod item_state_override_tests {
+    use gpui::prelude::*;
+
+    use super::super::super::{NavNode, SidebarPanelEngineBuilder};
+    use super::*;
+    use crate::infra::state::CompositeItemState;
+
+    /// A state override changes the mapped row's drawn state only; `enabled` (input) stays (#397).
+    #[test]
+    fn a_state_override_maps_one_rows_drawn_state() {
+        let mut app = gpui::TestAppContext::single();
+        let (engine, cx) = app.add_window_view(|_, cx| {
+            SidebarPanelEngine::from_builder(
+                SidebarPanelEngineBuilder::new("override-sidebar")
+                    .motion_enabled(false)
+                    .items([NavNode::new("a").label("A"), NavNode::new("b").label("B")]),
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        cx.update(|window, app| {
+            engine.update(app, |view, cx| {
+                view.set_item_state_override(
+                    Some(std::sync::Arc::new(|id: &SharedString, state: CompositeItemState| CompositeItemState {
+                        hovered: id.as_ref() == "a",
+                        disabled: id.as_ref() == "a",
+                        ..state
+                    })),
+                    cx,
+                );
+                let model = view.render_model(window, cx);
+                let (a, b) = (&model.nodes[0].state, &model.nodes[1].state);
+                assert!(a.hovered && a.disabled && a.enabled, "drawn hovered and disabled, input still on");
+                assert!(!b.hovered && !b.disabled, "others as they are");
+            });
+        });
+    }
 }

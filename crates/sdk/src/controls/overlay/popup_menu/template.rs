@@ -1,17 +1,49 @@
+use crate::infra::template::RootModifiers;
+use crate::infra::template::{ModifiedTemplate, RenderModel};
 use std::sync::{Arc, OnceLock};
 
 use gpui::{
-    Anchor, AnyElement, App, Bounds, ClickEvent, Div, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point, Size,
-    Stateful, Window, anchored, deferred, div, point, px, prelude::*, transparent_black,
+    AnyElement, App, Bounds, ClickEvent, Div, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Size, Stateful,
+    Window, anchored, deferred, div, point, px, prelude::*, svg,
 };
 use lucide_svg_static::Icon as LucideIcon;
 
 use super::{PopupMenuPlacement, PopupMenuRenderModel, PopupMenuTriggerModel};
-use crate::controls::button_family::button_family_effective_border;
-use crate::controls::floating_menu::render_floating_menu_with_submenu_hovers_and_icons_and_transition;
+use crate::controls::button::face::{Face, FaceLook, FaceShape};
+use crate::infra::ElementExt;
+use crate::infra::popup_placement::{PopupAlign, PopupPlacementRequest, PopupSide, PopupSpace, ResolvedPopupPlacement};
+use crate::controls::floating_menu::{FloatingMenuRenderModel, FloatingMenuTemplateHandlers, ThemedFloatingMenuTemplate};
 use crate::infra::icon::render_disclosure_icon;
-use crate::controls::popup_menu::{PopupMenuLook, PopupMenuTheme, PopupMenuTriggerMetrics, default_popup_menu_theme};
+use crate::controls::popup_menu::{PopupMenuTheme, default_popup_menu_theme};
+use crate::style::PartRead;
+use crate::style::lss::{InlinePosition, Prop};
+use crate::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
 use crate::theme::InteractionState;
+
+use crate::controls::button::ControlIcon;
+use crate::infra::presenter::ControlPresenter;
+
+pub(super) fn default_trigger_content() -> ControlPresenter<PopupMenuTriggerModel> {
+    Arc::new(|model, _| div().flex_1().min_w(px(0.0)).truncate().child(model.label.clone()).into_any_element())
+}
+
+/// Presenter used by the icon-only face preset ([`PopupMenuBuilder::icon`](super::PopupMenuBuilder::icon) / [`PopupMenu::set_icon`](super::PopupMenu::set_icon)).
+pub fn icon_content(icon: impl Into<ControlIcon>) -> ControlPresenter<PopupMenuTriggerModel> {
+    match icon.into() {
+        ControlIcon::Lucide(icon) => Arc::new(move |_, _| {
+            svg()
+                .path(icon.asset_path())
+                .size(px(crate::theme::stylesheet::SharedGeometry::sdk().popup_icon_size))
+                .into_any_element()
+        }),
+        ControlIcon::SvgPath(path) => Arc::new(move |_, _| {
+            svg()
+                .size(px(crate::theme::stylesheet::SharedGeometry::sdk().popup_icon_size))
+                .path(path.clone())
+                .into_any_element()
+        }),
+    }
+}
 
 pub type PopupMenuBoundsHandler = Box<dyn Fn(&Bounds<Pixels>, &mut Window, &mut App) + 'static>;
 pub type PopupMenuClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -19,8 +51,15 @@ pub type PopupMenuHoverHandler = Box<dyn Fn(&bool, &mut Window, &mut App) + 'sta
 pub type PopupMenuMouseDownHandler = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>;
 pub type PopupMenuMouseUpHandler = Box<dyn Fn(&MouseUpEvent, &mut Window, &mut App) + 'static>;
 
+type PrimaryAction = std::rc::Rc<dyn Fn(&mut Window, &mut App)>;
+type MenuExpansion = std::rc::Rc<dyn Fn(bool, &mut Window, &mut App)>;
+
 /// Optional per-face input handlers; omitted by static template previews.
 pub struct SplitFaceHandlers {
+    /// Perform the primary command directly, independently of pointer handling.
+    pub activate_primary: PrimaryAction,
+    /// Open or close the menu without toggling a newer state.
+    pub set_menu_expanded: MenuExpansion,
     pub primary_hover: PopupMenuHoverHandler,
     pub disclosure_hover: PopupMenuHoverHandler,
     pub primary_down: PopupMenuMouseDownHandler,
@@ -28,6 +67,8 @@ pub struct SplitFaceHandlers {
 }
 
 pub struct PopupMenuTemplateHandlers {
+    /// Live pane navigation and accessibility. Static previews use `None`.
+    pub menu_interaction: Option<crate::controls::floating_menu::MenuInteraction>,
     pub split_faces: Option<SplitFaceHandlers>,
     pub trigger_bounds: PopupMenuBoundsHandler,
     pub action_click: PopupMenuClickHandler,
@@ -55,14 +96,18 @@ pub trait PopupMenuTemplate: Send + Sync {
     ) -> Stateful<Div>;
 }
 
+impl RenderModel for dyn PopupMenuTemplate {
+    type Model<'a> = PopupMenuRenderModel<'a>;
+}
+
 pub struct ThemedPopupMenuTemplate {
     theme: Arc<dyn PopupMenuTheme>,
-    modifiers: Vec<PopupMenuTemplateModifier>,
+    modifiers: RootModifiers<dyn PopupMenuTemplate>,
 }
 
 impl ThemedPopupMenuTemplate {
     pub fn new(theme: Arc<dyn PopupMenuTheme>) -> Self {
-        Self { theme, modifiers: Vec::new() }
+        Self { theme, modifiers: RootModifiers::default() }
     }
 
     pub fn with_modifier<F>(mut self, modifier: F) -> Self
@@ -71,36 +116,6 @@ impl ThemedPopupMenuTemplate {
     {
         self.modifiers.push(Box::new(modifier));
         self
-    }
-
-    fn apply_modifiers(&self, mut root: Stateful<Div>, model: &PopupMenuRenderModel<'_>) -> Stateful<Div> {
-        for modifier in &self.modifiers {
-            root = (modifier)(root, model);
-        }
-        root
-    }
-}
-
-struct ModifiedPopupMenuTemplate {
-    base: Arc<dyn PopupMenuTemplate>,
-    modifiers: Vec<PopupMenuTemplateModifier>,
-}
-
-impl ModifiedPopupMenuTemplate {
-    fn new(base: Arc<dyn PopupMenuTemplate>) -> Self {
-        Self { base, modifiers: Vec::new() }
-    }
-
-    fn with_modifier(mut self, modifier: PopupMenuTemplateModifier) -> Self {
-        self.modifiers.push(modifier);
-        self
-    }
-
-    fn apply_modifiers(&self, mut root: Stateful<Div>, model: &PopupMenuRenderModel<'_>) -> Stateful<Div> {
-        for modifier in &self.modifiers {
-            root = (modifier)(root, model);
-        }
-        root
     }
 }
 
@@ -117,10 +132,10 @@ pub(super) fn modified_popup_menu_template<F>(
 where
     F: Fn(Stateful<Div>, &PopupMenuRenderModel<'_>) -> Stateful<Div> + Send + Sync + 'static,
 {
-    Arc::new(ModifiedPopupMenuTemplate::new(template).with_modifier(Box::new(modifier)))
+    Arc::new(ModifiedTemplate::new(template, Box::new(modifier)))
 }
 
-impl PopupMenuTemplate for ModifiedPopupMenuTemplate {
+impl PopupMenuTemplate for ModifiedTemplate<dyn PopupMenuTemplate> {
     fn render(
         &self,
         model: &PopupMenuRenderModel<'_>,
@@ -129,7 +144,7 @@ impl PopupMenuTemplate for ModifiedPopupMenuTemplate {
         cx: &mut App,
     ) -> Stateful<Div> {
         let root = self.base.render(model, handlers, window, cx);
-        self.apply_modifiers(root, model)
+        self.apply(root, model)
     }
 }
 
@@ -139,9 +154,10 @@ impl PopupMenuTemplate for ThemedPopupMenuTemplate {
         model: &PopupMenuRenderModel<'_>,
         handlers: PopupMenuTemplateHandlers,
         window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) -> Stateful<Div> {
         let PopupMenuTemplateHandlers {
+            menu_interaction,
             split_faces,
             trigger_bounds,
             action_click,
@@ -156,43 +172,30 @@ impl PopupMenuTemplate for ThemedPopupMenuTemplate {
             item_clicks,
         } = handlers;
         let scale_factor = window.scale_factor();
-        let metrics = PopupMenuTriggerMetrics {
-            size: model.trigger_size,
-            menu_size: model.menu_size,
-            without_elevation: model.without_elevation,
-            icon_only: model.icon_only,
-            trigger_radius_override: model.trigger_radius_override,
-        };
         // The outer split frame owns focus; each face owns its hover/pressed paint.
+        // An open trigger draws hovered, like the selector and trigger button (#430); the disclosure face of a
+        // split trigger is the one that opens.
         let state = if model.split {
             InteractionState { hovered: false, pressed: false, ..model.state }
         } else {
-            model.state
+            InteractionState { hovered: model.state.hovered || model.open, ..model.state }
         };
-        let mut look = self.theme.resolve_look(model.trigger_style, metrics, state, scale_factor, _cx);
-        let focused = model.state.focused && !model.state.disabled;
-        let control_look = if focused {
-            self.theme.resolve_look(
-                model.trigger_style,
-                metrics,
-                InteractionState { focused: false, ..state },
-                scale_factor,
-                _cx,
-            )
-        } else {
-            look.clone()
+        // Drawn straight from the resolved style (#433): the face through the shared face reader.
+        let direction = ReadingDirection::of(cx);
+        let style = self.theme.style().reading_direction(direction);
+        let resolved = super::styled::resolve_trigger(&style, model.trigger_style, state, model.open, scale_factor);
+        let root = resolved.root();
+        let mut face_look = FaceLook::from_part(root);
+        if model.without_elevation {
+            face_look.shadow = None;
+        }
+        let trigger_icon = root.color_opt("icon").unwrap_or(face_look.foreground);
+        let icon_size = root.number("icon_size");
+        let anchor = MenuAnchor {
+            trigger_height: face_look.height,
+            offset_y: root.number("menu_offset_y"),
+            menu: self.theme.menu().reading_direction(direction),
         };
-        let border = button_family_effective_border(control_look.trigger_border);
-        let focus_border = button_family_effective_border(look.trigger_border);
-        let focus_metrics = self.theme.metrics().focus;
-        // Reserve the focus ring geometry in every state. Painting it only when focused
-        // would change the control's outer bounds and shift surrounding layout.
-        let focus_extent = if focus_border.a > 0.0 {
-            focus_metrics.gap + focus_metrics.width.max(0.0)
-        } else {
-            0.0
-        };
-        let focus_ring_color = if focused { focus_border } else { transparent_black() };
         let trigger_model = PopupMenuTriggerModel {
             id: model.id.clone(),
             label: model.label.clone(),
@@ -208,86 +211,87 @@ impl PopupMenuTemplate for ThemedPopupMenuTemplate {
                 model.state
             },
         };
-        let face = (model.content)(&trigger_model, _cx);
-        let mut trigger = div()
-            .id("trigger")
-            .relative()
-            .flex()
-            .items_center()
-            .cursor_pointer()
-            .on_hover(trigger_hover)
-            .on_mouse_down(MouseButton::Left, trigger_mouse_down)
-            .on_mouse_up(MouseButton::Left, trigger_mouse_up)
-            .on_mouse_up_out(MouseButton::Left, trigger_mouse_up_out)
-            .bg(control_look.trigger_background)
-            .text_color(control_look.trigger_foreground)
-            .rounded(px(control_look.trigger_radius));
+        let face_content = (model.content)(&trigger_model, cx);
+        // The trigger is a button face (#430): its fill, border, shadow, focus ring and fade come from one place.
+        let face = Face {
+            id: "trigger".into(),
+            shape: if model.split {
+                FaceShape::Bare
+            } else if model.icon_only {
+                FaceShape::Square
+            } else {
+                FaceShape::Padded
+            },
+            radius: model.trigger_radius_override.unwrap_or_else(|| root.number("radius")),
+            full_width: model.full_width,
+            min_height: !model.split && !model.icon_only,
+            focused: model.state.focused && !model.state.disabled,
+            disabled: model.state.disabled,
+            elevation: !model.without_elevation,
+            compact: false,
+        };
 
-        if model.split {
-            let primary_look =
-                self.theme.resolve_look(model.trigger_style, metrics, model.split_state.primary, scale_factor, _cx);
-            let disclosure_look =
-                self.theme
-                    .resolve_look(model.trigger_style, metrics, model.split_state.disclosure, scale_factor, _cx);
-            let mut action_face = div()
-                .id("action-face")
-                .role(gpui::Role::Button)
-                .aria_label(model.label.clone())
-                .aria_keyshortcuts("Enter Space")
-                .a11y_synthetic_children({
-                    let enabled = !model.split_state.primary.disabled;
-                    move |builder| split_face_accessibility(builder.parent_node(), enabled, false)
-                })
-                .when(model.split_state.primary.disabled, |face| {
-                    face.aria_description("Primary action unavailable; press Down Arrow for menu options")
-                })
-                .bg(primary_look.trigger_background)
+        let chevron_left = root.get(Prop::new("chevron_position")) == Some(InlinePosition::Left);
+        let mut trigger = if model.split {
+            // The menu opens from the disclosure face; the action face never looks open.
+            let primary = super::styled::resolve_trigger(
+                &style,
+                model.trigger_style,
+                model.split_state.primary,
+                false,
+                scale_factor,
+            );
+            let primary = primary.root();
+            let disclosure = super::styled::resolve_trigger(
+                &style,
+                model.trigger_style,
+                InteractionState {
+                    hovered: model.split_state.disclosure.hovered || model.open,
+                    ..model.split_state.disclosure
+                },
+                model.open,
+                scale_factor,
+            );
+            let disclosure = disclosure.root();
+            let primary_foreground = primary.color("foreground");
+            let activate = split_faces.as_ref().map(|faces| faces.activate_primary.clone());
+            let mut action_face = split_primary_face(model, action_click, activate)
+                .bg(primary.color("background"))
                 .h_full()
                 .flex()
                 .flex_1()
                 .min_w(px(0.0))
                 .items_center()
-                .px(px(control_look.trigger_padding_x))
-                .py(px(control_look.trigger_padding_y))
-                .text_color(primary_look.trigger_foreground)
-                .text_size(px(control_look.trigger_typography.size))
-                .line_height(px(control_look.trigger_typography.line_height))
-                .font_weight(control_look.trigger_typography.weight)
-                .on_click(action_click)
-                .child(face)
+                .px(px(face_look.padding_x))
+                .py(px(face_look.padding_y))
+                .text_color(primary_foreground)
+                .when(direction == LayoutDirection::RightToLeft, |face| face.flex_row_reverse().text_right())
+                .child(face_content)
                 .when_some(model.end_icon, |face, icon| {
-                    face.gap(px(look.trigger_gap)).child(render_lucide_icon(
-                        icon,
-                        primary_look.trigger_foreground,
-                        look.trigger_icon_size,
-                    ))
+                    face.gap(px(face_look.gap)).child(
+                        div()
+                            .flex_none()
+                            .debug_selector(|| format!("{}/end-icon", model.id))
+                            .child(render_lucide_icon(icon, primary_foreground, icon_size)),
+                    )
                 });
-            let mut secondary = div()
-                .id("secondary-face")
-                .role(gpui::Role::Button)
-                .aria_label(format!("{} menu", model.label))
-                .aria_keyshortcuts("ArrowDown ArrowUp")
-                .aria_expanded(model.open)
-                .a11y_synthetic_children({
-                    let enabled = model.enabled;
-                    move |builder| split_face_accessibility(builder.parent_node(), enabled, true)
-                })
-                .bg(disclosure_look.trigger_background)
+            let set_expanded = split_faces.as_ref().map(|faces| faces.set_menu_expanded.clone());
+            let mut secondary = split_menu_face(model, trigger_click, set_expanded)
+                .bg(disclosure.color("background"))
                 .flex()
                 .items_center()
                 .justify_center()
-                .w(px(look.trigger_height))
+                .w(px(face_look.height))
                 .h_full()
                 .flex_shrink_0()
-                .text_size(px(look.trigger_icon_size))
-                .line_height(px(look.trigger_icon_size))
+                .text_size(px(icon_size))
+                .line_height(px(icon_size))
                 .child(render_disclosure_icon(
                     model.disclosure_icons,
                     model.disclosure_progress,
-                    disclosure_look.trigger_foreground,
-                    look.trigger_icon_size,
-                ))
-                .on_click(trigger_click);
+                    disclosure.color_opt("icon").unwrap_or(disclosure.color("foreground")),
+                    icon_size,
+                ));
             if let Some(faces) = split_faces {
                 action_face =
                     action_face.on_hover(faces.primary_hover).on_mouse_down(MouseButton::Left, faces.primary_down);
@@ -301,144 +305,115 @@ impl PopupMenuTemplate for ThemedPopupMenuTemplate {
                 action_face = action_face.debug_selector(move || format!("{primary_id}/primary"));
                 secondary = secondary.debug_selector(move || format!("{disclosure_id}/disclosure"));
             }
-            if model.split_state.primary.disabled && model.enabled {
-                action_face = action_face.opacity(self.theme.metrics().disabled_opacity);
+            if model.enabled {
+                action_face = crate::style::fade(action_face, primary.opacity());
             }
-            trigger = trigger
-                .overflow_hidden()
-                .border(px(self.theme.metrics().border_width.default))
-                .border_color(border)
-                .h(px(look.trigger_height))
+            let divider = div().flex_none().h_full().w(px(face_look.border_width)).bg(face_look.foreground);
+            let faces = div()
+                .flex()
+                .size_full()
+                .when(chevron_left, |faces| faces.flex_row_reverse())
                 .child(action_face)
-                .child(
-                    div()
-                        .h_full()
-                        .border_l(px(self.theme.metrics().border_width.default))
-                        .border_color(control_look.trigger_foreground)
-                        .child(secondary),
-                );
+                .child(divider)
+                .child(secondary)
+                .into_any_element();
+            face.control(&face_look, faces, None)
         } else if model.icon_only {
             let icon_face = model
                 .icon
-                .map(|icon| render_lucide_icon(icon, control_look.trigger_foreground, look.trigger_icon_size))
-                .unwrap_or(face);
-            trigger = trigger
-                .justify_center()
-                .size(px(look.trigger_height))
-                .text_size(px(look.trigger_icon_size))
-                .line_height(px(look.trigger_icon_size))
-                .child(icon_face)
-                .on_click(trigger_click);
+                .map(|icon| render_lucide_icon(icon, face_look.foreground, icon_size))
+                .unwrap_or(face_content);
+            face.control(&face_look, icon_face, None)
+                .text_size(px(icon_size))
+                .line_height(px(icon_size))
+                .on_click(trigger_click)
         } else {
-            trigger = trigger
-                .justify_between()
-                .gap(px(look.trigger_gap))
-                .px(px(look.trigger_padding_x))
-                .py(px(look.trigger_padding_y))
-                .min_h(px(look.trigger_height))
-                .text_size(px(look.trigger_typography.size))
-                .line_height(px(look.trigger_typography.line_height))
-                .font_weight(look.trigger_typography.weight)
-                .child(face)
-                .child(if let Some(end_icon) = model.end_icon {
-                    render_lucide_icon(end_icon, look.trigger_foreground, look.trigger_icon_size)
-                } else {
-                    render_disclosure_icon(
-                        model.disclosure_icons,
-                        model.disclosure_progress,
-                        look.trigger_foreground,
-                        look.trigger_icon_size,
-                    )
-                })
-                .on_click(trigger_click);
-
-            if model.full_width {
-                trigger = trigger.w_full();
-            }
-        }
-
-        if model.full_width {
-            trigger = trigger.w_full();
-        }
-
-        if border.a > 0.0 && !model.split {
-            trigger = trigger.border(px(self.theme.metrics().border_width.default)).border_color(border);
-        }
-
-        if let Some(shadows) = look.trigger_shadow.take().filter(|shadows| !shadows.is_empty()) {
-            trigger = trigger.shadow(shadows);
-        }
-
-        if model.state.disabled {
-            trigger = trigger.opacity(self.theme.metrics().disabled_opacity);
-        }
+            let trailing = if let Some(end_icon) = model.end_icon {
+                render_lucide_icon(end_icon, trigger_icon, icon_size)
+            } else {
+                render_disclosure_icon(model.disclosure_icons, model.disclosure_progress, trigger_icon, icon_size)
+            };
+            let trailing = div().flex_none().debug_selector(|| format!("{}-chevron", model.id)).child(trailing);
+            face.control(&face_look, face_content, Some(trailing.into_any_element()))
+                .when(chevron_left, |trigger| trigger.flex_row_reverse())
+                .on_click(trigger_click)
+        };
+        trigger = trigger
+            .on_prepaint(move |bounds, window, cx| trigger_bounds(&bounds, window, cx))
+            .on_hover(trigger_hover)
+            .on_mouse_down(MouseButton::Left, trigger_mouse_down)
+            .on_mouse_up(MouseButton::Left, trigger_mouse_up)
+            .on_mouse_up_out(MouseButton::Left, trigger_mouse_up_out);
+        let trigger = face.root(trigger, &face_look);
 
         let mut root = div()
-            .on_children_prepainted(move |bounds, window, cx| {
-                if let Some(bounds) = bounds.first() {
-                    trigger_bounds(bounds, window, cx);
-                }
-            })
             .id(model.id.clone())
             .flex()
             .flex_col()
             .items_stretch()
             .relative()
             .when(model.split, |root| {
-                root.role(gpui::Role::Group).aria_label(model.label.clone()).aria_description(
-                    "Enter or Space activates the primary action; Down or Up Arrow opens the menu; Escape dismisses",
-                )
+                let enabled = model.enabled;
+                let invalid = model.split_state.primary.invalid;
+                root.role(gpui::Role::Group)
+                    .when(!model.primary_name().is_empty(), |root| root.aria_label(model.primary_name().clone()))
+                    .a11y_synthetic_children(move |tree| {
+                        split_face_accessibility(tree.parent_node(), enabled, invalid, false)
+                    })
+                    .when(!model.split_state.primary.disabled, |root| {
+                        root.when_some(model.split_accessibility.description.clone(), |root, help| {
+                            root.aria_description(help)
+                        })
+                    })
             })
-            .on_mouse_down_out(root_mouse_down_out);
-
-        let oversize_extent = focus_extent;
-        if oversize_extent > 0.0 {
-            root = root.p(px(oversize_extent)).child(trigger).child(
-                div()
-                    .absolute()
-                    .top(px(0.0))
-                    .right(px(0.0))
-                    .bottom(px(0.0))
-                    .left(px(0.0))
-                    .border(px(focus_metrics.width))
-                    .border_color(focus_ring_color)
-                    .rounded(px(look.trigger_radius + focus_metrics.gap + focus_metrics.width)),
-            );
-        } else {
-            root = root.child(trigger);
-        }
+            .child(trigger);
 
         if model.presence.should_paint() {
             let placement = resolve_popup_menu_placement(
                 model.trigger_bounds,
                 model.placement,
-                &look,
+                &anchor,
                 model.items,
-                window.viewport_size(),
+                PopupSpace { viewport: window.viewport_size(), direction },
             );
             let content_size = estimated_menu_size(
-                &look,
+                &anchor,
                 model.items,
-                model.trigger_bounds.map(|bounds| bounds.size.width).unwrap_or(px(look.trigger_height)),
+                model.trigger_bounds.map(|bounds| bounds.size.width).unwrap_or(px(face_look.height)),
             );
             let offset = model.presence.adjust_offset(placement.offset, content_size);
             let menu = div().opacity(model.presence.opacity()).child(
-                render_floating_menu_with_submenu_hovers_and_icons_and_transition(
-                    model.id,
-                    model.items,
-                    model.open_submenu,
-                    model.active_path,
-                    look.floating_menu.clone(),
-                    item_hovers,
-                    submenu_hovers,
-                    item_clicks,
-                    model.highlight,
-                    crate::infra::icon::DisclosureIcons::default(),
-                    model.submenu_transition,
-                ),
+                ThemedFloatingMenuTemplate::shared()
+                    .render_interactive_panes(
+                        &FloatingMenuRenderModel {
+                            id: model.id,
+                            items: model.items,
+                            open_submenu: model.open_submenu,
+                            active_path: model.active_path,
+                            highlight: model.highlight,
+                            submenu_presence: crate::motion::overlay_presence::OverlayPresence::new(true, false),
+                            style: anchor.menu.clone(),
+                            disclosure_icons: &crate::infra::icon::DisclosureIcons::default(),
+                            submenu_transition: model.submenu_transition,
+                        },
+                        FloatingMenuTemplateHandlers {
+                            item_hovers,
+                            submenu_hovers,
+                            controlled_hover: true,
+                            item_clicks,
+                        },
+                        Some(root_mouse_down_out),
+                        menu_interaction.as_ref(),
+                        window.viewport_size().height,
+                    )
+                    .when(!model.open, |pane| {
+                        pane.role(gpui::Role::Menu).a11y_synthetic_children(|tree| tree.parent_node().set_hidden())
+                    })
+                    // Taller than the space on its side, the menu scrolls (#433).
+                    .when(placement.scrolling, |menu| menu.max_h(placement.max_size.height).overflow_y_scroll()),
             );
             let overlay = anchored()
-                .snap_to_window_with_margin(px(look.floating_menu.window_margin))
+                .snap_to_window_with_margin(crate::controls::floating_menu::floating_menu_window_margin(&anchor.menu))
                 .anchor(placement.anchor)
                 .position(placement.position)
                 .offset(offset)
@@ -447,88 +422,137 @@ impl PopupMenuTemplate for ThemedPopupMenuTemplate {
             root = root.child(deferred(overlay).with_priority(1));
         }
 
-        self.apply_modifiers(root, model)
+        self.modifiers.apply(root, model)
     }
 }
 
-// GPUI exposes disabled/has-popup through AccessKit's node API.
-fn split_face_accessibility(node: &mut gpui::accesskit::Node, enabled: bool, disclosure: bool) {
+fn split_primary_face(
+    model: &PopupMenuRenderModel<'_>,
+    click: PopupMenuClickHandler,
+    activate: Option<PrimaryAction>,
+) -> Stateful<Div> {
+    let state = model.split_state.primary;
+    let mut face = div()
+        .id("action-face")
+        .role(gpui::Role::Button)
+        .when(!model.primary_name().is_empty(), |face| face.aria_label(model.primary_name().clone()))
+        .a11y_synthetic_children(move |tree| {
+            split_face_accessibility(tree.parent_node(), !state.disabled, state.invalid, false)
+        });
+    if state.disabled {
+        return face.when(model.enabled, |face| {
+            face.when_some(model.split_accessibility.primary_disabled_description.clone(), |face, help| {
+                face.aria_description(help)
+            })
+        });
+    }
+    face = face.aria_keyshortcuts("Enter Space").on_click(click);
+    if let Some(activate) = activate {
+        face = face.on_a11y_action(gpui::accesskit::Action::Click, move |_, window, cx| activate(window, cx));
+    }
+    face
+}
+
+fn split_menu_face(
+    model: &PopupMenuRenderModel<'_>,
+    click: PopupMenuClickHandler,
+    set_expanded: Option<MenuExpansion>,
+) -> Stateful<Div> {
+    use gpui::accesskit::Action;
+    let state = model.split_state.disclosure;
+    let mut face = div()
+        .id("secondary-face")
+        .role(gpui::Role::Button)
+        .when(!model.menu_name().is_empty(), |face| face.aria_label(model.menu_name().clone()))
+        .aria_expanded(model.open)
+        .a11y_synthetic_children(move |tree| {
+            split_face_accessibility(tree.parent_node(), !state.disabled, state.invalid, true)
+        });
+    if state.disabled {
+        return face;
+    }
+    face = face.aria_keyshortcuts("ArrowDown ArrowUp").on_click(click);
+    if let Some(set_expanded) = set_expanded {
+        let expand = !model.open;
+        for action in [Action::Click, if expand { Action::Expand } else { Action::Collapse }] {
+            let set_expanded = set_expanded.clone();
+            face = face.on_a11y_action(action, move |_, window, cx| set_expanded(expand, window, cx));
+        }
+    }
+    face
+}
+
+fn split_face_accessibility(node: &mut gpui::accesskit::Node, enabled: bool, invalid: bool, disclosure: bool) {
+    use gpui::accesskit::{Action, HasPopup, Invalid};
     if !enabled {
         node.set_disabled();
+        node.remove_action(Action::Click);
+    }
+    if invalid {
+        node.set_invalid(Invalid::True);
     }
     if disclosure {
-        node.set_has_popup(gpui::accesskit::HasPopup::Menu);
+        node.set_has_popup(HasPopup::Menu);
     }
 }
 
-#[derive(Clone, Copy, Debug)]
-struct ResolvedPopupMenuPlacement {
-    anchor: Anchor,
-    position: Point<Pixels>,
-    offset: Point<Pixels>,
+/// Where the menu opens from: the trigger's height, the gap to the menu and the menu's style.
+struct MenuAnchor {
+    trigger_height: f32,
+    offset_y: f32,
+    menu: crate::style::StyleBinding,
 }
 
 fn estimated_menu_size(
-    look: &PopupMenuLook,
+    anchor: &MenuAnchor,
     items: &[crate::infra::menu_item::MenuItem],
     trigger_width: Pixels,
 ) -> Size<Pixels> {
-    let menu_min_width = px(look.floating_menu.min_width);
+    let menu = crate::controls::floating_menu::floating_menu_size(&anchor.menu, items);
     Size {
-        width: if trigger_width > menu_min_width {
+        width: if trigger_width > menu.width {
             trigger_width
         } else {
-            menu_min_width
+            menu.width
         },
-        height: px(look.floating_menu.padding * 2.0) + px(look.floating_menu.rows_height(items)),
+        height: menu.height,
     }
 }
 
 fn resolve_popup_menu_placement(
     trigger_bounds: Option<Bounds<Pixels>>,
     placement: PopupMenuPlacement,
-    look: &PopupMenuLook,
+    anchor: &MenuAnchor,
     items: &[crate::infra::menu_item::MenuItem],
-    viewport_size: Size<Pixels>,
-) -> ResolvedPopupMenuPlacement {
+    viewport_size: impl Into<PopupSpace>,
+) -> ResolvedPopupPlacement {
     let trigger_bounds = trigger_bounds.unwrap_or_else(|| {
-        Bounds::new(point(px(0.0), px(0.0)), Size { width: px(0.0), height: px(look.trigger_height) })
+        Bounds::new(point(px(0.0), px(0.0)), Size { width: px(0.0), height: px(anchor.trigger_height) })
     });
-    let menu_size = estimated_menu_size(look, items, trigger_bounds.size.width);
-    let offset_y = px(look.menu_offset_y);
-    let resolved = match placement {
-        PopupMenuPlacement::Smart => {
-            let viewport_bottom = viewport_size.height - px(look.floating_menu.window_margin);
-            if trigger_bounds.bottom() + offset_y + menu_size.height <= viewport_bottom {
-                PopupMenuPlacement::BelowStart
-            } else {
-                PopupMenuPlacement::AboveStart
-            }
+    let menu_size = estimated_menu_size(anchor, items, trigger_bounds.size.width);
+    let mut space = viewport_size.into();
+    if placement == PopupMenuPlacement::RightEnd {
+        // RightEnd explicitly requests the physical right side.
+        space.direction = LayoutDirection::LeftToRight;
+    }
+    let (side, align, flip) = match placement {
+        PopupMenuPlacement::Smart => (PopupSide::Below, PopupAlign::Start, true),
+        PopupMenuPlacement::BelowStart | PopupMenuPlacement::CenteredOnTrigger => {
+            (PopupSide::Below, PopupAlign::Start, false)
         }
-        placement => placement,
+        PopupMenuPlacement::AboveStart => (PopupSide::Above, PopupAlign::Start, false),
+        PopupMenuPlacement::RightEnd => (PopupSide::End, PopupAlign::End, false),
     };
-
-    match resolved {
-        PopupMenuPlacement::Smart | PopupMenuPlacement::BelowStart => ResolvedPopupMenuPlacement {
-            anchor: Anchor::TopLeft,
-            position: point(trigger_bounds.left(), trigger_bounds.bottom()),
-            offset: point(px(0.0), offset_y),
-        },
-        PopupMenuPlacement::AboveStart => ResolvedPopupMenuPlacement {
-            anchor: Anchor::BottomLeft,
-            position: point(trigger_bounds.left(), trigger_bounds.top()),
-            offset: point(px(0.0), -offset_y),
-        },
-        PopupMenuPlacement::RightEnd => ResolvedPopupMenuPlacement {
-            anchor: Anchor::BottomLeft,
-            position: point(trigger_bounds.right(), trigger_bounds.bottom()),
-            offset: point(offset_y, px(0.0)),
-        },
-        PopupMenuPlacement::CenteredOnTrigger => ResolvedPopupMenuPlacement {
-            anchor: Anchor::TopLeft,
-            position: trigger_bounds.center(),
-            offset: point(-(menu_size.width * 0.5), -(menu_size.height * 0.5)),
-        },
+    let request = PopupPlacementRequest::new(trigger_bounds, side, space)
+        .align(align)
+        .flip(flip)
+        .gap(px(anchor.offset_y))
+        .content_size(Some(menu_size))
+        .window_margin(crate::controls::floating_menu::floating_menu_window_margin(&anchor.menu));
+    if placement == PopupMenuPlacement::CenteredOnTrigger {
+        request.resolve_centered()
+    } else {
+        request.resolve()
     }
 }
 
@@ -538,35 +562,132 @@ fn render_lucide_icon(icon: LucideIcon, color: gpui::Hsla, size: f32) -> AnyElem
 
 #[cfg(test)]
 mod tests {
-    use gpui::{Bounds, point, px, size};
+    use gpui::{Anchor, Bounds, point, px, size};
 
     use super::*;
-    use crate::controls::popup_menu::{PopupMenuTriggerMetrics, PopupMenuTriggerStyle, compose_popup_menu_look};
-    use crate::theme::{ControlSize, InteractionState, StandardBoxScale};
+    use crate::controls::popup_menu::PopupMenuTriggerStyle;
+    use crate::theme::InteractionState;
 
-    fn look() -> PopupMenuLook {
+    /// The SDK trigger'"'"'s anchor at rest.
+    fn look() -> MenuAnchor {
         let theme = default_popup_menu_theme();
-        compose_popup_menu_look(
-            &theme.resolve(
-                PopupMenuTriggerStyle::Outline,
-                PopupMenuTriggerMetrics::default(),
-                InteractionState::default(),
-            ),
-            &StandardBoxScale::compute(ControlSize::Md, &theme.metrics(), 1.0),
-        )
+        let resolved = super::super::styled::resolve_trigger(
+            &theme.style(),
+            PopupMenuTriggerStyle::Outline,
+            InteractionState::default(),
+            false,
+            1.0,
+        );
+        let root = resolved.root();
+        MenuAnchor { trigger_height: root.number("height"), offset_y: root.number("menu_offset_y"), menu: theme.menu() }
+    }
+
+    #[cfg(feature = "test-support")]
+    #[test]
+    fn split_accessibility_uses_app_text_and_only_advertises_available_actions() {
+        use crate::controls::split_button::SplitButton;
+        use crate::infra::label::UiText;
+        use gpui::{
+            Element, Role, Focusable, TestAppContext,
+            accesskit::{Action, Node},
+        };
+        use std::sync::Mutex;
+
+        for (enabled, primary, custom) in
+            [(true, true, false), (true, true, true), (true, false, true), (false, true, true)]
+        {
+            let mut app = TestAppContext::single();
+            let nodes = Arc::new(Mutex::new(None));
+            let capture = nodes.clone();
+            let window = app.update(|cx| {
+                crate::key_handling::bind_default_control_keys(cx);
+                let mut builder = SplitButton::new("internal")
+                    .label("Save")
+                    .enabled(enabled)
+                    .primary_enabled(primary)
+                    .item(crate::infra::menu_item::MenuItem::new("save-as").label("Save as"));
+                if custom {
+                    builder = builder
+                        .aria_label(UiText::localized(|_| "حفظ الصفحة".into()))
+                        .menu_aria_label(UiText::localized(|_| "خيارات".into()))
+                        .aria_description(UiText::localized(|_| "تعليمات".into()))
+                        .primary_disabled_description(UiText::localized(|_| "غير متاح".into()));
+                }
+                let builder = builder.with_template_modifier(move |root, model| {
+                    let mut group = Node::new(Role::Group);
+                    let mut action = Node::new(Role::Button);
+                    let mut menu = Node::new(Role::Button);
+                    root.write_a11y_info(&mut group);
+                    split_primary_face(model, Box::new(|_, _, _| {}), Some(std::rc::Rc::new(|_, _| {})))
+                        .write_a11y_info(&mut action);
+                    split_menu_face(model, Box::new(|_, _, _| {}), Some(std::rc::Rc::new(|_, _, _| {})))
+                        .write_a11y_info(&mut menu);
+                    *capture.lock().unwrap() = Some((group, action, menu));
+                    root
+                });
+                cx.open_window(Default::default(), |window, cx| {
+                    let button = builder.spawn(cx);
+                    button.read(cx).focus_handle(cx).focus(window, cx);
+                    button
+                })
+                .unwrap()
+            });
+            let button = window.root(&mut app).unwrap();
+            button.update(&mut app, |button, cx| button.set_label(UiText::localized(|_| "حفظ".into()), cx));
+            app.run_until_parked();
+            let (group, action, menu) = nodes.lock().unwrap().take().unwrap();
+            let expected = if custom { "حفظ الصفحة" } else { "حفظ" };
+            assert_eq!(group.label(), Some(expected));
+            assert_eq!(action.label(), Some(expected));
+            assert_eq!(menu.supports_action(Action::Expand), enabled);
+            assert!(!menu.supports_action(Action::Collapse));
+            assert!(!action.supports_action(Action::Expand));
+            assert_eq!(action.supports_action(Action::Click), enabled && primary);
+            assert_eq!(menu.supports_action(Action::Click), enabled);
+            assert_eq!(menu.label(), Some(if custom { "خيارات" } else { "حفظ" }));
+            assert_eq!(group.description(), (custom && enabled && primary).then_some("تعليمات"));
+            assert_eq!(action.description(), (custom && enabled && !primary).then_some("غير متاح"));
+            if enabled {
+                button.update(&mut app, |button, cx| {
+                    button.set_aria_label(None, cx);
+                });
+                app.run_until_parked();
+                let (_, cleared, _) = nodes.lock().unwrap().take().unwrap();
+                assert_eq!(cleared.label(), Some("حفظ"));
+                button.update(&mut app, |button, cx| {
+                    button.set_label("", cx);
+                    button.set_icon(LucideIcon::Save, cx);
+                    button.set_aria_label(Some("Save page".into()), cx);
+                });
+                app.run_until_parked();
+                app.simulate_keystrokes(window.into(), "down");
+                app.run_until_parked();
+                let (group, action, menu) = nodes.lock().unwrap().take().unwrap();
+                assert_eq!(group.label(), Some("Save page"));
+                assert_eq!(action.label(), Some("Save page"));
+                assert_eq!(menu.label(), Some(if custom { "خيارات" } else { "Save page" }));
+                assert_eq!(menu.is_expanded(), Some(true));
+                assert!(menu.supports_action(Action::Collapse));
+                assert!(!menu.supports_action(Action::Expand));
+            }
+        }
     }
 
     #[test]
     fn split_faces_expose_independent_disabled_and_menu_semantics() {
         let mut primary = gpui::accesskit::Node::new(gpui::Role::Button);
-        split_face_accessibility(&mut primary, false, false);
+        primary.add_action(gpui::accesskit::Action::Click);
+        split_face_accessibility(&mut primary, false, true, false);
+        assert!(!primary.supports_action(gpui::accesskit::Action::Click));
+        assert_eq!(primary.invalid(), Some(gpui::accesskit::Invalid::True));
         assert!(primary.is_disabled());
         assert_eq!(primary.has_popup(), None);
         let mut disclosure = gpui::accesskit::Node::new(gpui::Role::Button);
-        split_face_accessibility(&mut disclosure, true, true);
+        split_face_accessibility(&mut disclosure, true, true, true);
+        assert_eq!(disclosure.invalid(), Some(gpui::accesskit::Invalid::True));
         assert!(!disclosure.is_disabled());
         assert_eq!(disclosure.has_popup(), Some(gpui::accesskit::HasPopup::Menu));
-        split_face_accessibility(&mut disclosure, false, true);
+        split_face_accessibility(&mut disclosure, false, false, true);
         assert!(disclosure.is_disabled());
     }
 
@@ -574,20 +695,25 @@ mod tests {
     fn smart_placement_accounts_for_short_separator_rows() {
         use crate::infra::menu_item::MenuItem;
         let mut look = look();
-        look.floating_menu.padding = 4.0;
-        look.floating_menu.item_height = 30.0;
-        look.floating_menu.separator_thickness = 2.0;
-        look.floating_menu.separator_spacing = 3.0;
-        look.menu_offset_y = 4.0;
+        look.offset_y = 4.0;
         let items = [MenuItem::new("first"), MenuItem::separator("divider"), MenuItem::new("last")];
         let trigger = Bounds::new(point(px(12.0), px(200.0)), size(px(160.0), px(32.0)));
-        assert_eq!(estimated_menu_size(&look, &items, trigger.size.width).height, px(76.0));
+        // A divider is shorter than a row: the estimate is the menu's own size for these rows.
+        let menu = crate::controls::floating_menu::floating_menu_size(&look.menu, &items);
+        let size_of = |rows: &[MenuItem]| crate::controls::floating_menu::floating_menu_size(&look.menu, rows).height;
+        let (two_rows, one_row) = (size_of(&[items[0].clone(), items[2].clone()]), size_of(&items[..1]));
+        assert!(menu.height - two_rows < two_rows - one_row, "the divider adds less than a row");
+        assert_eq!(estimated_menu_size(&look, &items, trigger.size.width).height, menu.height);
+        // Room below for the menu with its short divider, but not if the divider were a full row: it opens below.
+        let (row, divider) = (two_rows - one_row, menu.height - two_rows);
+        let margin = crate::controls::floating_menu::floating_menu_window_margin(&look.menu);
+        let height = trigger.bottom() + px(look.offset_y) + menu.height + margin + (row - divider) * 0.5;
         let placement = resolve_popup_menu_placement(
             Some(trigger),
             PopupMenuPlacement::Smart,
             &look,
             &items,
-            size(px(320.0), px(320.0)),
+            size(px(320.0), height),
         );
         assert_eq!(placement.anchor, Anchor::TopLeft);
     }
@@ -606,7 +732,7 @@ mod tests {
 
         assert_eq!(placement.anchor, Anchor::TopLeft);
         assert_eq!(placement.position, point(trigger.left(), trigger.bottom()));
-        assert_eq!(placement.offset, point(px(0.0), px(look.menu_offset_y)));
+        assert_eq!(placement.offset, point(px(0.0), px(look.offset_y)));
     }
 
     #[test]
@@ -623,7 +749,7 @@ mod tests {
 
         assert_eq!(placement.anchor, Anchor::BottomLeft);
         assert_eq!(placement.position, point(trigger.left(), trigger.top()));
-        assert_eq!(placement.offset, point(px(0.0), -px(look.menu_offset_y)));
+        assert_eq!(placement.offset, point(px(0.0), -px(look.offset_y)));
     }
 
     #[test]
@@ -665,16 +791,17 @@ mod tests {
     fn right_end_placement_opens_beside_trigger_bottom_aligned() {
         let look = look();
         let trigger = Bounds::new(point(px(12.0), px(280.0)), size(px(220.0), px(48.0)));
-        let placement = resolve_popup_menu_placement(
-            Some(trigger),
-            PopupMenuPlacement::RightEnd,
-            &look,
-            &vec![crate::infra::menu_item::MenuItem::new("item"); 4],
-            size(px(800.0), px(600.0)),
-        );
-
-        assert_eq!(placement.anchor, Anchor::BottomLeft);
-        assert_eq!(placement.position, point(trigger.right(), trigger.bottom()));
-        assert_eq!(placement.offset, point(px(look.menu_offset_y), px(0.0)));
+        for direction in [LayoutDirection::LeftToRight, LayoutDirection::RightToLeft] {
+            let placement = resolve_popup_menu_placement(
+                Some(trigger),
+                PopupMenuPlacement::RightEnd,
+                &look,
+                &vec![crate::infra::menu_item::MenuItem::new("item"); 4],
+                PopupSpace { viewport: size(px(800.0), px(600.0)), direction },
+            );
+            assert_eq!(placement.anchor, Anchor::BottomLeft);
+            assert_eq!(placement.position, point(trigger.right(), trigger.bottom()));
+            assert_eq!(placement.offset, point(px(look.offset_y), px(0.0)));
+        }
     }
 }

@@ -54,9 +54,13 @@ pub(crate) fn bar_main_axis_size(thumb_size: Pixels) -> Pixels {
     px((thumb_size.as_f32() * 0.3).max(4.0))
 }
 
+pub type ColorThumbPainter =
+    std::sync::Arc<dyn Fn(Bounds<Pixels>, &mut Window, &mut App) -> anyhow::Result<()> + Send + Sync>;
+
 #[derive(IntoElement)]
 pub struct ColorThumb {
     style: ThumbStyle,
+    painter: Option<ColorThumbPainter>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -121,7 +125,12 @@ struct ThumbMetrics {
 
 impl ColorThumb {
     pub fn new(size: impl Into<Pixels>) -> Self {
-        Self { style: ThumbStyle::new(size) }
+        Self { style: ThumbStyle::new(size), painter: None }
+    }
+
+    pub fn background_painter(mut self, painter: ColorThumbPainter) -> Self {
+        self.painter = Some(painter);
+        self
     }
 
     pub fn color(mut self, color: impl Into<Hsla>) -> Self {
@@ -156,6 +165,24 @@ impl ColorThumb {
 
     pub fn border_inner_color(mut self, color: impl Into<Hsla>) -> Self {
         self.style.border_inner = color.into();
+        self
+    }
+
+    /// The rings from a control's `.lss` (#545): the `thumb` part's border and width (the outer ring) and the
+    /// `thumb_inner` part's border.
+    pub(crate) fn ringed(self, style: &xgpui_luma::style::lss::Resolved) -> Self {
+        use xgpui_luma::style::PartRead;
+        use xgpui_luma::style::lss::PartId;
+        let (outer, inner) = (style.part(PartId::new("thumb")), style.part(PartId::new("thumb_inner")));
+        self.border_width(px(outer.number("border_width")))
+            .border_outer_color(outer.color("border"))
+            .border_inner_color(inner.color("border"))
+    }
+
+    /// The width of both rings (1px by default); the inner ring sits inside the outer one.
+    pub fn border_width(mut self, width: impl Into<Pixels>) -> Self {
+        self.style.border_width = width.into();
+        self.style.inner_inset = self.style.border_width * 2.0;
         self
     }
 
@@ -241,14 +268,77 @@ impl ColorThumb {
     }
 }
 
+/// Offset and size of the painter canvas, measured from the thumb's padding box (absolute children start inside
+/// the outer border, so the border must not be counted again). The canvas fills the area inside the inner ring.
+fn painter_geometry(size: Pixels, border_width: Pixels, show_inner_border: bool) -> (Pixels, Pixels) {
+    let inset = if show_inner_border { border_width } else { px(0.) };
+    (inset, (size - border_width * 2. - inset * 2.).max(px(0.)))
+}
+
 impl RenderOnce for ColorThumb {
     fn render(self, _: &mut Window, _cx: &mut App) -> impl IntoElement {
         let style = self.style;
         let metrics = style.metrics();
 
-        match style.shape {
+        let root = match style.shape {
             ThumbShape::Bar => Self::render_bar(style, metrics),
             ThumbShape::Circle | ThumbShape::Square => Self::render_circle_or_square(style, metrics),
+        };
+        let (painter_inset, painter_size) = painter_geometry(style.size, style.border_width, style.show_inner_border);
+        root.relative().when_some(self.painter, |root, painter| {
+            root.child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, cx| {
+                        let _ = painter(bounds, window, cx);
+                    },
+                )
+                .absolute()
+                .top(painter_inset)
+                .left(painter_inset)
+                .size(painter_size),
+            )
+        })
+    }
+}
+
+/// A radial control's thumb (the color ring's and arc's) centered at `center`: a circle in `color`, ringed and
+/// shadowed from the control's `.lss` (#545): the `thumb` part's border, width and shadow (the outer ring), and the
+/// `thumb_inner` part's border.
+pub(crate) fn styled_radial_thumb(
+    id: String,
+    center: (f32, f32),
+    size: f32,
+    color: Hsla,
+    style: &xgpui_luma::style::lss::Resolved,
+) -> gpui::Stateful<Div> {
+    use xgpui_luma::style::PartRead;
+    use xgpui_luma::style::lss::PartId;
+    let half = size * 0.5;
+    div()
+        .id(id.clone())
+        .debug_selector(move || id.clone())
+        .absolute()
+        .left(px(center.0 - half))
+        .top(px(center.1 - half))
+        .size(px(size))
+        .rounded_full()
+        .shadow(style.part(PartId::new("thumb")).box_shadow())
+        .child(ColorThumb::new(px(size)).shape(ThumbShape::Circle).active(false).color(color).ringed(style))
+}
+
+#[cfg(test)]
+mod painter_geometry_tests {
+    use super::painter_geometry;
+    use gpui::px;
+
+    #[test]
+    fn painter_canvas_is_centered_inside_the_rings() {
+        for (size, border, inner) in [(20., 3., true), (16., 1., true), (20., 3., false)] {
+            let (inset, canvas) = painter_geometry(px(size), px(border), inner);
+            // The outer border sits outside the padding box origin, so the canvas center is border + inset + canvas / 2.
+            let center = border + inset.as_f32() + canvas.as_f32() / 2.;
+            assert_eq!(center, size / 2., "size {size} border {border} inner {inner}");
         }
     }
 }

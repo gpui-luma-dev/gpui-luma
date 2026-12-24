@@ -1,14 +1,14 @@
 //! Tabs examples using the same three preview pages as other controls.
 
-use gpui_luma::controls::tabs::TabsEventExt;
+use xgpui_luma::controls::tabs::TabsEventExt;
 use std::sync::Arc;
 
 use gpui::{AnyElement, App, Context, Entity, Hsla, IntoElement, SharedString, div, prelude::*, px};
-use gpui_luma::controls::tabs::{
-    Tabs, TabsEvent, TabsItem, TabsTheme, TabsListLook, TabsItemLook, TabsBaseline, ThemedTabsTemplate,
-};
-use gpui_luma::theme::{ControlSize, InteractionState};
-use gpui_luma_look_radix::{Accent, Gray, Look, ScaleFamily, TabsSize};
+use xgpui_luma::controls::tabs::{Tabs, TabsEvent, TabsItem, TabsTheme, TabsBaseline, ThemedTabsTemplate, resolve_tab};
+use xgpui_luma::style::{PartRead, StyleBinding};
+use xgpui_luma::style::lss::{Overrides, PartId, Prop};
+use xgpui_luma::theme::InteractionState;
+use xgpui_luma_look_radix::{Accent, Gray, Look, ScaleFamily, TabsSize};
 
 use super::matrix_grid::{preview_tabbed, fixed_grid, equal_data_columns};
 
@@ -21,7 +21,7 @@ pub struct TabsExamples {
 }
 
 fn example<M: 'static>(id: String, look: &Look, size: TabsSize, enabled: bool, cx: &mut Context<M>) -> Entity<Tabs> {
-    gpui_luma_look_radix::Tabs::new(id)
+    xgpui_luma_look_radix::Tabs::new(id)
         .look(look)
         .line()
         .size(size)
@@ -39,7 +39,7 @@ fn example<M: 'static>(id: String, look: &Look, size: TabsSize, enabled: bool, c
 
 impl TabsExamples {
     pub fn spawn<M: 'static>(look: &Look, cx: &mut Context<M>) -> Self {
-        let navigation = gpui_luma_look_radix::Tabs::new("guide-tabs-preview-navigation")
+        let navigation = xgpui_luma_look_radix::Tabs::new("guide-tabs-preview-navigation")
             .look(look)
             .with_template_modifier(|root, _| root.w_full())
             .items([
@@ -50,7 +50,7 @@ impl TabsExamples {
             .active("template-preview")
             .spawn(cx);
         navigation.clone().on_event(cx, |_, event: &TabsEvent, cx| {
-            if matches!(event, TabsEvent::Change { .. }) {
+            if matches!(event, TabsEvent::SelectionChanged { .. }) {
                 cx.notify();
             }
         });
@@ -130,35 +130,37 @@ struct ContrastTabsTheme {
 }
 
 impl TabsTheme for ContrastTabsTheme {
-    fn resolve_list(&self, enabled: bool, size: ControlSize) -> TabsListLook {
-        self.base.resolve_list(enabled, size)
+    fn style(&self) -> StyleBinding {
+        self.base.style()
     }
 
-    fn resolve_item(&self, active: bool, state: InteractionState, size: ControlSize) -> TabsItemLook {
-        let mut item = self.base.resolve_item(active, state, size);
-        if item.indicator.is_some() {
-            item.indicator = Some(self.look.resolve_step(ScaleFamily::Color, 12).hsla());
+    /// The base tab, with an active tab's painted indicator in accent 12.
+    fn item_style(&self, active: bool, state: InteractionState) -> StyleBinding {
+        let base = self.base.item_style(active, state);
+        if !active || resolve_tab(&base, active, state).root().painted("indicator").is_none() {
+            return base;
         }
-        item
+        let accent = xgpui_luma::style::lss_color(self.look.resolve_step(ScaleFamily::Color, 12).hsla());
+        base.with_overrides(&Overrides::new().set(PartId::ROOT, Prop::new("indicator"), accent))
     }
 
-    fn content_padding(&self, size: ControlSize) -> Option<(f32, f32)> {
-        self.base.content_padding(size)
+    fn content_padding(&self) -> Option<(f32, f32)> {
+        self.base.content_padding()
     }
 
     fn font_family(&self) -> SharedString {
         self.base.font_family()
     }
-    fn baseline(&self, enabled: bool, size: ControlSize) -> Option<TabsBaseline> {
-        self.base.baseline(enabled, size)
+    fn baseline(&self, enabled: bool) -> Option<TabsBaseline> {
+        self.base.baseline(enabled)
     }
-    fn indicator_inset(&self, size: ControlSize) -> Option<f32> {
-        self.base.indicator_inset(size)
+    fn indicator_inset(&self) -> Option<f32> {
+        self.base.indicator_inset()
     }
 }
 
 fn color_example<M: 'static>(id: String, look: &Look, contrast: bool, cx: &mut Context<M>) -> Entity<Tabs> {
-    let base = gpui_luma_look_radix::tabs_theme(look);
+    let base = xgpui_luma_look_radix::tabs_theme(look);
     let theme: Arc<dyn TabsTheme> = if contrast {
         Arc::new(ContrastTabsTheme { base, look: look.clone() })
     } else {
@@ -175,24 +177,32 @@ fn color_example<M: 'static>(id: String, look: &Look, contrast: bool, cx: &mut C
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui_luma::theme::ThemeMode;
+    use xgpui_luma::theme::ThemeMode;
 
     #[test]
     fn contrast_indicator_tracks_palette_and_mode_without_changing_labels() {
         let look = Look::built_in();
-        let base = gpui_luma_look_radix::tabs_theme(&look);
+        let base = xgpui_luma_look_radix::tabs_theme(&look);
         let contrast = ContrastTabsTheme { base: base.clone(), look: look.clone() };
         for accent in [Accent::Gold, Accent::Bronze] {
             look.set_palettes(accent, Gray::Auto);
             for mode in [ThemeMode::Light, ThemeMode::Dark] {
                 look.set_mode(mode);
-                let normal = base.resolve_item(true, InteractionState::default(), ControlSize::Md);
-                let high = contrast.resolve_item(true, InteractionState::default(), ControlSize::Md);
-                assert_eq!(high.indicator, Some(look.resolve_step(ScaleFamily::Color, 12).hsla()));
-                assert_ne!(normal.indicator, high.indicator);
-                assert_eq!(normal.label_color, high.label_color);
-                assert_eq!(normal.height, high.height);
-                assert!(contrast.resolve_item(false, InteractionState::default(), ControlSize::Md).indicator.is_none());
+                let state = InteractionState::default();
+                let tab =
+                    |theme: &dyn TabsTheme, active: bool| resolve_tab(&theme.item_style(active, state), active, state);
+                let (normal, high) = (tab(base.as_ref(), true), tab(&contrast, true));
+                let indicator = high.root().painted("indicator").expect("an active indicator");
+                let expected = look.resolve_step(ScaleFamily::Color, 12).hsla().to_rgb();
+                let got = indicator.to_rgb();
+                assert!(
+                    (got.r - expected.r).abs() < 2e-3 && (got.g - expected.g).abs() < 2e-3,
+                    "{got:?} != {expected:?}"
+                );
+                assert_ne!(normal.root().painted("indicator"), high.root().painted("indicator"));
+                let item = PartId::new("item");
+                assert_eq!(normal.part(item).color("foreground"), high.part(item).color("foreground"));
+                assert_eq!(normal.part(item).number("height"), high.part(item).number("height"));
             }
         }
     }

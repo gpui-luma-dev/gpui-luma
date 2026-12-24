@@ -1,38 +1,37 @@
-use gpui_luma::controls::radio_group;
-use gpui_luma::controls::radio_button;
-use gpui_luma::controls::tabs;
-use gpui_luma::motion::{Transition, Easing};
-use gpui_luma::controls::tabs::TabsEventExt;
-use gpui_luma::controls::scrollbar::ScrollbarEventExt;
-use gpui_luma::controls::radio_group::RadioGroupEventExt;
+use xgpui_luma::controls::radio_group;
+use xgpui_luma::controls::tabs;
+use xgpui_luma::motion::{Transition, Easing};
+use xgpui_luma::controls::tabs::TabsEventExt;
+use xgpui_luma::controls::scrollbar::ScrollbarEventExt;
+use xgpui_luma::controls::radio_group::RadioGroupEventExt;
 use std::sync::Arc;
 
 use gpui::{Entity, Context, FocusHandle, Render, Subscription, Window, div, prelude::*, px};
-use gpui_luma::controls::radio_group::{RadioGroup, RadioGroupEvent, RadioGroupItem};
-use gpui_luma::controls::scroll_container::{ScrollContainer, ScrollbarAutoHideActivate, ScrollbarVisibility};
-use gpui_luma::controls::scrollbar::{ScrollbarEvent, ThemedScrollbarTemplate};
-use gpui_luma::focus::LumaFocusScopeExt;
-use gpui_luma::shell::TitleBar;
-use gpui_luma::theme::ThemeMode;
+use xgpui_luma::controls::radio_group::{RadioGroup, RadioGroupEvent, RadioGroupItem};
+use xgpui_luma::controls::scroll_container::{ScrollContainer, ScrollbarAutoHideActivate, ScrollbarVisibility};
+use xgpui_luma::controls::scrollbar::{ScrollbarEvent, ThemedScrollbarTemplate};
+use xgpui_luma::focus::LumaFocusScopeExt;
+use xgpui_luma::shell::TitleBar;
+use xgpui_luma::theme::ThemeMode;
 use crate::theme::AppTheme;
 
 use crate::theme::{self, TypographyExt};
-use gpui_luma::controls::tabs::{Tabs, TabsEvent, TabsItem};
+use xgpui_luma::controls::tabs::{Tabs, TabsEvent, TabsItem};
 
 pub(crate) struct PlotVizApp {
     tabs: Entity<Tabs>,
     active_tab: gpui::SharedString,
-    entrance: gpui_luma::motion::VisualTransition,
-    radial: Result<Entity<crate::examples::radial::RadialGallery>, gpui_luma_plot::DatasetError>,
-    radar: Result<Entity<crate::examples::radar::RadarGallery>, gpui_luma_plot::DatasetError>,
-    pies: Result<crate::examples::pie::PieGallery, gpui_luma_plot::DatasetError>,
-    area: Result<crate::examples::area::AreaGallery, gpui_luma_plot::DatasetError>,
-    bars: Result<Entity<crate::examples::bar::BarExample>, gpui_luma_plot::DatasetError>,
+    entrance: xgpui_luma::motion::VisualTransition,
+    radial: Result<Entity<crate::examples::radial::RadialGallery>, xgpui_luma_plot::DatasetError>,
+    radar: Result<Entity<crate::examples::radar::RadarGallery>, xgpui_luma_plot::DatasetError>,
+    pies: Result<crate::examples::pie::PieGallery, xgpui_luma_plot::DatasetError>,
+    area: Result<crate::examples::area::AreaGallery, xgpui_luma_plot::DatasetError>,
+    bars: Result<Entity<crate::examples::bar::BarExample>, xgpui_luma_plot::DatasetError>,
     focus_scope: FocusHandle,
     look: Arc<AppTheme>,
     mode_selector: RadioGroup<RadioGroupItem>,
     scroll: ScrollContainer,
-    examples: Result<crate::examples::line::LineGallery, gpui_luma_plot::DatasetError>,
+    examples: Result<crate::examples::line::LineGallery, xgpui_luma_plot::DatasetError>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -47,37 +46,31 @@ impl PlotVizApp {
                 radio_group::RadioGroupItem::new("dark").label("Dark"),
             ])
             .selected(theme::mode_id(look.mode()))
-            .template(radio_group::radio_group_buttons_template(
-                std::sync::Arc::new(radio_button::ThemedRadioButtonTemplate::new(std::sync::Arc::new((*look).clone()))),
-                radio_group::RadioGroupLayout::Horizontal,
-            ))
+            .template(radio_group::radio_group_buttons_template(look.radio_template()))
             .spawn(cx);
-        let scroll = ScrollContainer::new(
-            "plot-viz-scroll",
-            Arc::new(ThemedScrollbarTemplate::new(Arc::new((*look).clone()))),
-            cx,
-        )
-        .visibility(ScrollbarVisibility::AutoHide)
-        .auto_hide_activate(ScrollbarAutoHideActivate::HoverOrMove);
+        let scroll =
+            ScrollContainer::new("plot-viz-scroll", Arc::new(ThemedScrollbarTemplate::new(look.scrollbar_theme())), cx)
+                .visibility(ScrollbarVisibility::AutoHide)
+                .auto_hide_activate(ScrollbarAutoHideActivate::HoverOrMove);
         mode_selector.clone().on_event(cx, |this, event: &RadioGroupEvent, cx| {
-            if let RadioGroupEvent::Change { value: Some(value) } = event {
+            if let RadioGroupEvent::SelectionChanged { item_id: Some(value), .. } = event {
                 this.set_mode(theme::mode_for_id(value.as_ref()), cx);
             }
         });
         let scrollbar = scroll.scrollbar();
         let scroll_for_event = scroll.clone();
         scrollbar.clone().on_event(cx, move |_, event: &ScrollbarEvent, cx| {
-            if let ScrollbarEvent::Change { value } = event {
+            if let ScrollbarEvent::ValueChanged { value } = event {
                 scroll_for_event.set_vertical_offset(*value, cx);
             }
         });
         let tabs = Tabs::new("chart-tabs")
-            .template(Arc::new(tabs::ThemedTabsTemplate::new(Arc::new((*look).clone()))))
+            .template(Arc::new(tabs::ThemedTabsTemplate::new(look.tabs_theme())))
             .items(["Line", "Area", "Bar", "Pie", "Radar", "Radial"].map(|name| TabsItem::new(name).label(name)))
             .active("Line")
             .spawn(cx);
         tabs.clone().on_event(cx, |this, event: &TabsEvent, cx| {
-            if let TabsEvent::Change { tab_id, .. } = event {
+            if let TabsEvent::SelectionChanged { item_id: tab_id, .. } = event {
                 if this.active_tab != *tab_id {
                     this.entrance.snap_to(0.0);
                     this.entrance.set_target(1.0);
@@ -103,7 +96,7 @@ impl PlotVizApp {
             tabs,
             active_tab: "Line".into(),
             entrance: {
-                let mut motion = gpui_luma::motion::VisualTransition::with_transition(
+                let mut motion = xgpui_luma::motion::VisualTransition::with_transition(
                     0.0,
                     Transition::timed(std::time::Duration::from_millis(900), Easing::OutCubic),
                 );
@@ -186,6 +179,7 @@ impl Render for PlotVizApp {
             .bg(chrome.app_background)
             .child(
                 TitleBar::new()
+                    .window_control_labels("Minimize", "Maximize", "Restore", "Close")
                     .height(crate::app_shell::SHELL_TITLEBAR_HEIGHT)
                     // Keep the title bar dark regardless of the content theme.
                     .background_color(gpui::hsla(0.0, 0.0, 0.22, 1.0))
@@ -204,9 +198,7 @@ impl Render for PlotVizApp {
                             .gap(px(12.0))
                             .p_6()
                             .child(
-                                div()
-                                    .typography_style(typography.text.scale.two_xl)
-                                    .child("Luma Plot Using Native SDK Look"),
+                                div().typography_style(typography.text.title).child("Luma Plot Using Native SDK Look"),
                             )
                             .child(
                                 div()
@@ -243,7 +235,9 @@ mod tests {
         });
         for (id, expected) in [("light", ThemeMode::Light), ("dark", ThemeMode::Dark)] {
             host.update(cx, |app, cx| {
-                app.mode_selector.update(cx, |_, cx| cx.emit(RadioGroupEvent::Change { value: Some(id.into()) }));
+                app.mode_selector.update(cx, |_, cx| {
+                    cx.emit(RadioGroupEvent::SelectionChanged { item_id: Some(id.into()), selected_ids: Vec::new() })
+                });
             });
             host.read_with(cx, |app, cx| {
                 assert_eq!(app.look.mode(), expected);
@@ -269,7 +263,9 @@ mod tests {
         for name in ["Area", "Bar", "Pie", "Radar", "Radial", "Line"] {
             host.update(cx, |app, cx| {
                 app.entrance.snap_to(1.0);
-                app.tabs.update(cx, |_, cx| cx.emit(TabsEvent::Change { tab_id: name.into(), label: name.into() }));
+                app.tabs.update(cx, |_, cx| {
+                    cx.emit(TabsEvent::SelectionChanged { item_id: name.into(), label: name.into() })
+                });
             });
             host.read_with(cx, |app, _| {
                 assert_eq!(app.active_tab, name);

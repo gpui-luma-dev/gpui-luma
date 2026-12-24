@@ -1,32 +1,24 @@
 //! Color ring control exposition — linked HSL rings and renderer comparison.
 
-use gpui_luma::controls::slider::SliderEventExt;
+use xgpui_luma::controls::slider::SliderEventExt;
 use std::sync::Arc;
 
 use gpui::{App, AppContext, Context, Entity, Hsla, Render, Window, div, hsla, prelude::*, px};
-use gpui_luma_color::color_ring::{
+use xgpui_luma_color::color_ring::{
     ColorRingBuilder, ColorRingDomainRenderer, ColorRingRenderer, ColorRingTrackContext, HueRingDelegate,
     LightnessRingDelegate, RasterRingDelegate, SaturationRingDelegate, primary_slider_value, refresh_color_ring,
     update_ring_delegate,
 };
-use gpui_luma_color::color_slider::color_spec::{Hsl, Hsv};
-use gpui_luma_color::color_slider::ColorSpecification;
-use gpui_luma_color::style::Size;
-use gpui_luma::controls::slider::{SliderControl, SliderEvent};
-use gpui_luma::{vstack, wrappanel};
-use gpui_luma_look_shadcn::prelude::*;
-use gpui_luma_look_shadcn::ShadcnLook;
+use xgpui_luma_color::color_slider::color_spec::{Hsl, Hsv};
+use xgpui_luma_color::color_slider::ColorSpecification;
+use xgpui_luma::controls::slider::{SliderControl, SliderEvent};
+use xgpui_luma::{vstack, wrappanel};
+use xgpui_luma_look_shadcn::prelude::*;
+use xgpui_luma_look_shadcn::ShadcnLook;
 
 use crate::studio::controls::catalog::{ControlDocEntry, catalog_entry};
-use super::color_chrome_exposition::{
-    color_chrome_set_viewport_size, spawn_color_chrome_viewport, sync_color_chrome_viewport, ColorChromeViewportPane,
-};
-use super::color_chrome_inspector::ColorChromeInspector;
 use super::color_exposition_common::{detail_row, format_slider_event, render_demo_card, render_demo_section};
 use super::event_stream::ControlEventStream;
-use super::inspector::color_chrome::COLOR_RING_CHROME_PROFILES;
-use super::inspector::slider_motion_report;
-use super::inspector_split::InspectorSplitShell;
 use super::model::{ControlExpositionLayout};
 use super::template::render_control_exposition_card;
 
@@ -96,8 +88,6 @@ pub struct ColorRingControlExposition {
     look: Arc<ShadcnLook>,
     entry: ControlDocEntry,
     left_pane: Entity<ColorRingExpositionLeftPane>,
-    chrome_inspector: Entity<ColorChromeInspector>,
-    inspector_split: Entity<InspectorSplitShell>,
 }
 
 struct ColorRingExpositionLeftPane {
@@ -287,9 +277,7 @@ impl ColorRingControlExposition {
         let hsl = Hsl::from_hsla(hsla_color);
 
         let color_ring = RingDemo::spawn(
-            ColorRingBuilder::hue("controls-doc-color-ring", hsl.h, hsl.s, hsl.l)
-                .size(Size::Medium)
-                .allow_inner_target(true),
+            ColorRingBuilder::hue("controls-doc-color-ring", hsl.h, hsl.s, hsl.l).allow_inner_target(true),
             cx,
         );
         let color_ring_vector = RingDemo::spawn(
@@ -299,8 +287,7 @@ impl ColorRingControlExposition {
                 hsl.s,
                 hsl.l,
                 ColorRingRenderer::Vector,
-            )
-            .size(Size::Medium),
+            ),
             cx,
         );
         let color_ring_raster = RingDemo::spawn(
@@ -310,8 +297,7 @@ impl ColorRingControlExposition {
                 hsl.s,
                 hsl.l,
                 ColorRingRenderer::Raster,
-            )
-            .size(Size::Medium),
+            ),
             cx,
         );
         let ring_saturation = RingDemo::spawn(
@@ -321,13 +307,11 @@ impl ColorRingControlExposition {
                 hsl.h,
                 hsv_value_for_saturation_ring(hsl),
             )
-            .size(Size::Medium)
             .allow_inner_target(true),
             cx,
         );
         let ring_lightness = RingDemo::spawn(
             ColorRingBuilder::lightness("controls-doc-color-ring-lightness", hsl.l, hsl.h, hsl.s)
-                .size(Size::Medium)
                 .allow_inner_target(true),
             cx,
         );
@@ -380,30 +364,7 @@ impl ColorRingControlExposition {
             pane
         });
 
-        let ColorChromeViewportPane { chrome_inspector, inspector_split } = spawn_color_chrome_viewport(
-            cx,
-            look.clone(),
-            "controls-doc-color-ring-pane",
-            "controls-doc-color-ring-chrome",
-            COLOR_RING_CHROME_PROFILES,
-            {
-                let left_pane = left_pane.clone();
-                move || left_pane.clone().into_any_element()
-            },
-        );
-        chrome_inspector.update(cx, |inspector, cx| {
-            let pane = left_pane.read(cx);
-            let samples = [
-                ("Hue", pane.color_ring.slider.clone()),
-                ("Saturation", pane.ring_saturation.slider.clone()),
-                ("Lightness", pane.ring_lightness.slider.clone()),
-                ("Vector", pane.color_ring_vector.slider.clone()),
-                ("Raster", pane.color_ring_raster.slider.clone()),
-            ];
-            inspector.set_motion_report(slider_motion_report(samples), cx);
-        });
-
-        Self { look, entry, left_pane, chrome_inspector, inspector_split }
+        Self { look, entry, left_pane }
     }
 
     pub fn entry(&self) -> ControlDocEntry {
@@ -414,18 +375,9 @@ impl ColorRingControlExposition {
         true
     }
 
-    pub fn request_layout_refresh(&mut self, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.request_layout_refresh(cx));
-    }
-
-    pub fn set_viewport_size(&mut self, size: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) {
-        color_chrome_set_viewport_size(&self.inspector_split, size, cx);
-    }
-
     pub fn sync_look(&mut self, look: Arc<ShadcnLook>, cx: &mut Context<Self>) {
         self.look = look.clone();
         self.left_pane.update(cx, |pane, cx| pane.sync_look(look.clone(), cx));
-        sync_color_chrome_viewport(look, &self.chrome_inspector, &self.inspector_split, cx);
         cx.notify();
     }
 }
@@ -438,7 +390,7 @@ impl Render for ColorRingControlExposition {
                 .size_full()
                 .min_h(px(0.0))
                 .min_w(px(0.0))
-                .child(self.inspector_split.clone())
+                .child(self.left_pane.clone())
         })
     }
 }
@@ -467,7 +419,7 @@ fn render_ring_variant(
     ring: Entity<SliderControl>,
     frame_px: f32,
 ) -> impl IntoElement {
-    let label_style = look.typography_scale(gpui_luma_look_shadcn::ShadcnTextSize::Xs);
+    let label_style = look.typography_scale(xgpui_luma_look_shadcn::ShadcnTextSize::Xs);
 
     vstack! {
         gap=8 align=center;

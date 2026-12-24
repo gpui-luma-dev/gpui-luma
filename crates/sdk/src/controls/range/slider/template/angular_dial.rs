@@ -1,10 +1,11 @@
+use crate::style::PartRead;
 use std::sync::{Arc, OnceLock};
 
 use gpui::{App, Div, Stateful, Window, canvas, div, px, prelude::*};
 
 use super::{
     SliderTemplate, SliderTemplateHandlers, attach_radial_interaction, effective_thumb_radius, paint_radial_annulus,
-    paint_radial_fill_track, render_slider_thumb_at, track_bounds_canvas,
+    paint_radial_fill_track, paint_radial_track_outline, render_slider_thumb_at, track_bounds_canvas,
 };
 use crate::controls::slider::{SliderTheme, default_slider_theme};
 
@@ -29,13 +30,8 @@ pub fn default_angular_dial_template() -> Arc<dyn SliderTemplate> {
 }
 
 impl SliderTemplate for ThemedAngularDialTemplate {
-    fn resolve_look(
-        &self,
-        size: crate::theme::ControlSize,
-        thumb_size: Option<super::super::SliderThumbSize>,
-        state: crate::theme::InteractionState,
-    ) -> super::super::SliderLook {
-        self.theme.resolve(size, thumb_size, state)
+    fn resolve_style(&self, state: crate::theme::InteractionState) -> std::sync::Arc<crate::style::lss::Resolved> {
+        super::super::resolve_slider(&self.theme.style(), state)
     }
 
     fn render(
@@ -46,7 +42,7 @@ impl SliderTemplate for ThemedAngularDialTemplate {
         window: &mut Window,
         _cx: &mut App,
     ) -> Stateful<Div> {
-        let look = self.theme.resolve(model.size, model.thumb_size, model.state);
+        let look = super::super::resolve_slider(&self.theme.style(), model.state);
         let SliderInputStrategy::Angular { min_angle, max_angle } = model.strategy else {
             return div().id(model.id.clone());
         };
@@ -54,17 +50,22 @@ impl SliderTemplate for ThemedAngularDialTemplate {
         let primary_thumb =
             model.thumbs.iter().find(|thumb| thumb.id == primary_thumb_id).or_else(|| model.thumbs.first());
         let thumb_position = primary_thumb.map(|thumb| thumb.position).unwrap_or(0.0);
-        let display_percentage = display_position(thumb_position, model.reversed);
+        let reversed = model.reversed;
+        let display_percentage = display_position(thumb_position, reversed);
         let angle = angle_for_percentage(min_angle, max_angle, display_percentage);
-        let dial_size = look.decoration.dial_size;
-        let track_radius = look.decoration.track_radius;
+        let dial_size = look.root().number("dial_size");
+        let track_radius = look.root().number("dial_track_radius");
         let center = dial_size * 0.5;
         let thumb_x = center + track_radius * angle.cos();
         let thumb_y = center + track_radius * angle.sin();
-        let arc_thickness = look.track_height;
+        let arc_thickness = look.root().number("track_height");
         let presentation = model.presentation;
-        let track_background = look.track_background;
-        let fill_background = look.fill_background;
+        let track_background = look.part(crate::style::lss::PartId::new("track")).color("background");
+        let fill_background = look.part(crate::style::lss::PartId::new("fill")).color("background");
+        let (track_border, track_border_width) = (
+            look.part(crate::style::lss::PartId::new("track")).color("border"),
+            look.part(crate::style::lss::PartId::new("track")).number("border_width"),
+        );
         let thumb_radius = effective_thumb_radius(model, &look, window.rem_size());
 
         let (track_bounds, interaction) = handlers.into();
@@ -76,28 +77,42 @@ impl SliderTemplate for ThemedAngularDialTemplate {
             .child(
                 canvas(
                     move |_, _, _| (),
-                    move |bounds, _, window, _| match presentation {
-                        TrackPresentation::Fill => paint_radial_fill_track(
+                    move |bounds, _, window, _| {
+                        // The outline first; the track and fill are drawn inside it.
+                        let arc_thickness = paint_radial_track_outline(
                             bounds,
                             track_radius,
                             min_angle,
                             max_angle,
-                            display_percentage,
-                            track_background,
-                            fill_background,
+                            track_border,
+                            track_border_width,
                             arc_thickness,
                             window,
-                        ),
-                        TrackPresentation::Domain => {
-                            paint_radial_annulus(
+                        );
+                        match presentation {
+                            TrackPresentation::Fill => paint_radial_fill_track(
                                 bounds,
                                 track_radius,
                                 min_angle,
                                 max_angle,
+                                thumb_position,
+                                reversed,
                                 track_background,
+                                fill_background,
                                 arc_thickness,
                                 window,
-                            );
+                            ),
+                            TrackPresentation::Domain => {
+                                paint_radial_annulus(
+                                    bounds,
+                                    track_radius,
+                                    min_angle,
+                                    max_angle,
+                                    track_background,
+                                    arc_thickness,
+                                    window,
+                                );
+                            }
                         }
                     },
                 )

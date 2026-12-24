@@ -1,25 +1,21 @@
 //! Radio group control exposition — gallery-aligned vertical, horizontal, indented, and card layouts.
 
-use gpui_luma::controls::radio_group::RadioGroupEventExt;
+use xgpui_luma::controls::radio_group::RadioGroupEventExt;
 use std::sync::Arc;
 
 use gpui::{AnyElement, Context, Div, Entity, Render, Window, div, prelude::*, px};
-use gpui_luma::controls::control_group::ControlGroupItemElementTemplate;
-use gpui_luma::controls::radio_group::{
+use xgpui_luma::controls::control_group::ControlGroupItemElementTemplate;
+use xgpui_luma::controls::radio_group::{
     self as sdk_radio_group, RadioGroup, RadioGroupEvent, RadioGroupItem, RadioGroupItemLike, SelectionMode,
 };
-use gpui_luma_look_shadcn::prelude::*;
-use gpui_luma_look_shadcn as shadcn;
-use gpui_luma_look_shadcn::{ShadcnButtonStyle, ShadcnLook};
+use xgpui_luma_look_shadcn::prelude::*;
+use xgpui_luma_look_shadcn as shadcn;
+use xgpui_luma_look_shadcn::{ShadcnButtonStyle, ShadcnLook};
 
 use crate::studio::controls::catalog::{ControlDocEntry, catalog_entry};
 use super::event_stream::ControlEventStream;
-use super::exposition_inspector::{spawn_viewport_inspector, sync_viewport_inspector, ViewportInspectorPane};
-use super::inspector::{ControlGroupMotionReport, control_group_motion_source};
-use super::inspector_split::InspectorSplitShell;
 use super::model::{ControlExpositionLayout};
 use super::template::render_control_exposition_card;
-use super::theme_inspector::ThemeInspector;
 
 const DENSITY_OPTION_COUNT: usize = 3;
 const PANE_EXAMPLE_GAP: f32 = 24.0;
@@ -47,7 +43,6 @@ const DELIVERY_DAY_TEXT_SIZE: f32 = 16.0;
 const DELIVERY_DAY_LINE_HEIGHT: f32 = 22.0;
 const DELIVERY_DATE_TEXT_SIZE: f32 = 14.0;
 const DELIVERY_DATE_LINE_HEIGHT: f32 = 20.0;
-const DELIVERY_SELECTED_BORDER_WIDTH: f32 = 0.0;
 const DELIVERY_FOCUS_BORDER_WIDTH: f32 = 2.0;
 const DELIVERY_DISABLED_OPACITY: f32 = 0.56;
 
@@ -55,8 +50,6 @@ pub struct RadioGroupControlExposition {
     look: Arc<ShadcnLook>,
     entry: ControlDocEntry,
     left_pane: Entity<RadioGroupExpositionLeftPane>,
-    theme_inspector: Entity<ThemeInspector>,
-    inspector_split: Entity<InspectorSplitShell>,
 }
 
 struct RadioGroupExpositionLeftPane {
@@ -77,19 +70,18 @@ impl RadioGroupControlExposition {
     pub fn new(cx: &mut Context<Self>, look: Arc<ShadcnLook>) -> Self {
         let entry = *catalog_entry("radio-group").expect("radio-group catalog entry");
 
-        let secondary_vertical = look.radio_group_template(ShadcnButtonStyle::Secondary);
-        let secondary_horizontal = look.radio_group_horizontal_template(ShadcnButtonStyle::Secondary);
+        let secondary = look.radio_group_template(ShadcnButtonStyle::Secondary);
         let radio_template = look.radio_button_template(ShadcnButtonStyle::Secondary);
 
         let vertical_group = shadcn::RadioGroup::new("controls-doc-radio-group-vertical")
             .look(look.as_ref())
-            .template(secondary_vertical)
+            .template(secondary.clone())
             .items(density_items())
             .selected(Density::Comfortable.id())
             .spawn(cx);
         let horizontal_group = shadcn::RadioGroup::horizontal("controls-doc-radio-group-horizontal")
             .look(look.as_ref())
-            .template(secondary_horizontal)
+            .template(secondary)
             .items(density_items())
             .selected(Density::Comfortable.id())
             .spawn(cx);
@@ -151,30 +143,7 @@ impl RadioGroupControlExposition {
         wire_group(cx, left_pane.clone(), &indented_group, "indented", GroupTarget::Indented, event_stream.clone());
         wire_group(cx, left_pane.clone(), &delivery_group, "delivery", GroupTarget::Delivery, event_stream);
 
-        let ViewportInspectorPane { theme_inspector, inspector_split } = spawn_viewport_inspector(
-            cx,
-            look.clone(),
-            "controls-doc-radio-group-pane",
-            {
-                let left_pane = left_pane.clone();
-                move || left_pane.clone().into_any_element()
-            },
-            &super::inspector::RADIO_GROUP_INSPECTOR_SPEC,
-            super::inspector::MotionOnlyInspector::shared(),
-        );
-        theme_inspector.update(cx, |inspector, cx| {
-            inspector.set_motion_report(
-                Arc::new(ControlGroupMotionReport::new([
-                    ("Vertical default", control_group_motion_source(vertical_group.read(cx).inner_group())),
-                    ("Horizontal default", control_group_motion_source(horizontal_group.read(cx).inner_group())),
-                    ("Horizontal custom indent", control_group_motion_source(indented_group.read(cx).inner_group())),
-                    ("Delivery window", control_group_motion_source(delivery_group.read(cx).inner_group())),
-                ])),
-                cx,
-            );
-        });
-
-        Self { look, entry, left_pane, theme_inspector, inspector_split }
+        Self { look, entry, left_pane }
     }
 
     pub fn entry(&self) -> ControlDocEntry {
@@ -185,18 +154,9 @@ impl RadioGroupControlExposition {
         true
     }
 
-    pub fn request_layout_refresh(&mut self, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.request_layout_refresh(cx));
-    }
-
-    pub fn set_viewport_size(&mut self, size: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.set_viewport_size(size, cx));
-    }
-
     pub fn sync_look(&mut self, look: Arc<ShadcnLook>, cx: &mut Context<Self>) {
         self.look = look.clone();
         self.left_pane.update(cx, |pane, cx| pane.sync_look(look.clone(), cx));
-        sync_viewport_inspector(look, &self.theme_inspector, &self.inspector_split, cx);
         cx.notify();
     }
 }
@@ -230,7 +190,7 @@ fn wire_group<T: RadioGroupItemLike + 'static>(
     event_stream: Entity<ControlEventStream>,
 ) {
     group.clone().on_event(cx, move |_this, event: &RadioGroupEvent, cx| {
-        if let RadioGroupEvent::Change { value } = event {
+        if let RadioGroupEvent::SelectionChanged { item_id: value, .. } = event {
             let choice = value.as_ref().map_or_else(|| "None".to_string(), ToString::to_string);
             pane.update(cx, |pane, cx| {
                 match target {
@@ -252,14 +212,14 @@ fn wire_group<T: RadioGroupItemLike + 'static>(
 
 impl Render for RadioGroupControlExposition {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl gpui::IntoElement {
-        let inspector_split = self.inspector_split.clone();
+        let left_pane = self.left_pane.clone();
         with_look(&self.look, || {
             div()
                 .id("controls-doc-radio-group-exposition")
                 .size_full()
                 .min_h(px(0.0))
                 .min_w(px(0.0))
-                .child(inspector_split)
+                .child(left_pane)
         })
     }
 }
@@ -477,7 +437,7 @@ fn delivery_window_items() -> [DeliveryWindowItem; DELIVERY_OPTION_COUNT] {
 fn delivery_window_card(
     item: &DeliveryWindowItem,
     selected: bool,
-    state: gpui_luma::infra::state::CompositeItemState,
+    state: xgpui_luma::infra::state::CompositeItemState,
     theme: &DeliveryWindowTheme,
 ) -> Div {
     let day = &item.day;
@@ -493,7 +453,8 @@ fn delivery_window_card(
         theme.muted_foreground
     };
 
-    let mut card = div()
+    let card = div()
+        .relative()
         .flex()
         .flex_col()
         .items_center()
@@ -523,11 +484,14 @@ fn delivery_window_card(
                 .child(date.clone()),
         );
 
-    if state.active {
-        card = card.border(px(DELIVERY_FOCUS_BORDER_WIDTH)).border_color(theme.focus_ring);
-    } else if selected {
-        card = card.border(px(DELIVERY_SELECTED_BORDER_WIDTH));
-    }
+    let card = card.child(
+        xgpui_luma::infra::focus_adorner::FocusAdorner::new(xgpui_luma::theme::FocusMetricTokens {
+            gap: 0.0,
+            width: DELIVERY_FOCUS_BORDER_WIDTH,
+            offset: 0.0,
+        })
+        .overlay(theme.focus_ring, state.active && !state.disabled, DELIVERY_CARD_RADIUS, true),
+    );
 
     if !state.disabled {
         card.cursor_pointer()
@@ -604,13 +568,34 @@ where
 
 fn format_radio_group_event(source: &str, event: &RadioGroupEvent) -> Option<String> {
     match event {
-        RadioGroupEvent::Change { value } => {
+        RadioGroupEvent::SelectionChanged { item_id: value, .. } => {
             let value = value.as_ref().map_or_else(|| "None".to_string(), |value| format!("\"{value}\""));
-            Some(format!("RadioGroupEvent::Change - {source} (value: {value})"))
+            Some(format!("RadioGroupEvent::SelectionChanged - {source} (value: {value})"))
         }
         RadioGroupEvent::FocusChanged { focused } => {
             Some(format!("RadioGroupEvent::FocusChanged - {source} (focused: {focused})"))
         }
-        _ => None,
+        other => Some(format!("{other:?}")),
     }
+}
+
+#[cfg(all(test, feature = "test-support"))]
+#[test]
+fn delivery_window_focus_keeps_intrinsic_card_bounds() {
+    let item = DeliveryWindowItem::new("long", "A long delivery window label", "May 15");
+    let theme = DeliveryWindowTheme::resolve(&ShadcnLook::built_in());
+    xgpui_luma::infra::focus_adorner::testing::assert_stable_layout(move |state, selected, _, _| {
+        delivery_window_card(
+            &item,
+            selected,
+            xgpui_luma::infra::state::CompositeItemState {
+                active: state.focused,
+                disabled: state.disabled,
+                selected,
+                ..Default::default()
+            },
+            &theme,
+        )
+        .into_any_element()
+    });
 }

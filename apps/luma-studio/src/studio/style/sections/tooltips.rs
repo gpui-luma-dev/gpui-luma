@@ -1,15 +1,15 @@
 use std::sync::Arc;
-use gpui_luma::prelude::HasPresenter;
+use xgpui_luma::prelude::HasPresenter;
 
 use gpui::{Context, Entity, IntoElement, Render, Window, div, prelude::*, px};
-use gpui_luma::{
+use xgpui_luma::{
     controls::{
         button::Button,
         tooltip::{Tooltip, TooltipRenderModel, bubble},
     },
     infra::attachments::TooltipEntityExt,
 };
-use gpui_luma_look_shadcn::{self as shadcn, ShadcnLook};
+use xgpui_luma_look_shadcn::{self as shadcn, ShadcnLook};
 use crate::studio::style::shared::shell::section_shell_with_width;
 
 const SAMPLES: [(&str, &str, Option<&str>); 3] = [
@@ -60,25 +60,9 @@ impl TooltipPreview {
 impl Render for TooltipPreview {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let chrome = self.look.chrome();
-        let style = shadcn::tooltip_theme(&self.look).resolve();
+        let style = xgpui_luma::controls::tooltip::resolve_tooltip(&shadcn::tooltip_theme(&self.look).style());
         let samples = SAMPLES.iter().zip(&self.buttons).map(|((title, text, hint), button)| {
-            let model = TooltipRenderModel {
-                placement: style.placement,
-                shortcut_gap: style.shortcut_gap,
-                shortcut_font_size: style.shortcut_font_size,
-                shortcut_opacity: style.shortcut_opacity,
-                text: (*text).into(),
-                shortcut: hint.map(Into::into),
-                background: style.background,
-                foreground: style.foreground,
-                padding: style.padding,
-                padding_y: style.padding_y,
-                radius: style.radius,
-                max_width: style.max_width,
-                text_size: style.text_size,
-                line_height: style.line_height,
-                shadow: style.shadow.clone(),
-            };
+            let model = TooltipRenderModel::from_resolved(&style, (*text).into(), hint.map(Into::into));
             div()
                 .w(px(280.0))
                 .max_w_full()

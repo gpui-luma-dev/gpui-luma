@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Grouped application navigation.">
+<title>Sidebar · Luma SDK</title>
+<script src="theme-init.js"></script>
+<link rel="stylesheet" href="site.css">
+<!-- Prism 1.30.0: local core and Rust/TOML grammars; MIT license in vendor/prism/LICENSE. -->
+<script src="vendor/prism/prism-core.min.js" data-manual defer></script>
+<script src="vendor/prism/prism-rust.min.js" defer></script>
+<script src="vendor/prism/prism-toml.min.js" defer></script>
+<script src="navigation.js" defer></script>
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header data-site-header></header>
+<div data-site-mobile-nav></div>
+<div class="layout">
+<aside class="sidebar" data-site-sidebar aria-label="Documentation navigation"></aside>
+<main id="main"><div class="breadcrumb"><span>SDK</span><span aria-hidden="true">/</span><span>Controls</span></div><h1>Sidebar</h1><div class="look-badges" role="group" aria-label="Available Looks"><a class="look-badge look-badge--shadcn" href="look-shadcn.html#support" aria-label="look-shadcn styling support">look-shadcn</a><a class="look-badge look-badge--radix" href="look-radix.html#support" aria-label="look-radix styling support">look-radix</a></div><p class="intro">Grouped application navigation.</p><section id="use"><h2>Basic use</h2><div class="codebox"><div class="codebar"><span>Radix · integration snippet</span><button class="copy" aria-label="Copy Radix · integration snippet">Copy</button></div><pre><code class="language-rust">use xgpui_luma_look_radix as radix;
+use gpui::{Context};
+
+struct Example {
+    control: gpui::Entity&lt;xgpui_luma::controls::sidebar::SidebarControl&gt;,
+    active_destination: String,
+}
+
+impl Example {
+    fn new(cx: &amp;mut Context&lt;Self&gt;) -&gt; Self {
+        let look = radix::Look::built_in();
+        let control = radix::sidebar_builder(&amp;look, "navigation")
+            .on_activate(cx, |app, id, cx| {
+                app.active_destination = id.to_string();
+                cx.notify();
+            })
+            .spawn(cx);
+        // Compose header, menus, and footer through the sidebar builder.
+
+        Self { control, active_destination: String::new() }
+    }
+}</code></pre></div><p class="small">Integration snippet, checked against the current SDK and Radix crates. <code>cx</code> is the initialized owner context. The control retains its callbacks; callback owners are held weakly. Render <code>self.control.clone()</code> in the owner’s view.</p></section><section id="radix"><h2>Radix styling</h2><p><code>sidebar_builder(&amp;look, id)</code> styles rows, sections, focus, drag feedback, collapsed-branch menus, and scrollbars. Configure SDK structure and presentation before spawning.</p><p>Pass an explicit <code>Look</code>, including forks. Theme adapters retain that binding; notify affected controls and their owners after palette, mode, or stylesheet edits. Resolved look values are snapshots and must be resolved again during render.</p><p>See the <a href="look-radix.html#support">Radix control support table</a> for adapter and utility status.</p></section><section id="sdk"><h2>SDK behavior & customization</h2><p>The control owns navigation presentation. The host owns pane width and visibility.</p><p>Use the module’s template contract for structural changes. Builder modifiers and item templates vary by control.</p></section><section id="events"><h2>Events</h2><p>Callbacks follow the existing SDK event stream. Registrations append, hold the owner weakly, and live until the control is released. <code>cx.notify()</code> requests an owner redraw. Compound payloads are borrowed; scalar values are passed by value.</p><div class="event-table"><table><thead><tr><th scope="col">Event / payload</th><th scope="col">Callback</th></tr></thead><tbody><tr><td><code>DragDrop(SidebarDragEvent)</code></td><td><code>.on_drag_drop(cx, |app, event, cx| { … })</code></td></tr><tr><td><code>Activate { item_id: SharedString }</code></td><td><code>.on_activate(cx, |app, item_id, cx| { … })</code></td></tr><tr><td><code>ActiveItemChanged { item_id: SharedString }</code></td><td><code>.on_active_item_changed(cx, |app, item_id, cx| { … })</code></td></tr><tr><td><code>ItemContextRequested { item_id: SharedString, position: Point&lt;Pixels&gt; }</code></td><td><code>.on_item_context_requested(cx, |app, item_id, position, cx| { … })</code></td></tr><tr><td><code>HoverChanged { item_id: Option&lt;SharedString&gt; }</code></td><td><code>.on_hover_changed(cx, |app, item_id, cx| { … })</code></td></tr><tr><td><code>ItemPressedChanged { item_id: SharedString, pressed: bool, key: Option&lt;SharedString&gt; }</code></td><td><code>.on_item_pressed_changed(cx, |app, item_id, pressed, key, cx| { … })</code></td></tr><tr><td><code>FocusChanged { focused: bool }</code></td><td><code>.on_focus_changed(cx, |app, focused, cx| { … })</code></td></tr><tr><td><code>ExpandedChanged { item_id: SharedString, expanded: bool }</code></td><td><code>.on_expanded_changed(cx, |app, item_id, expanded, cx| { … })</code></td></tr></tbody></table></div><p class="small">Use <code>.on_event(cx, |app, event, cx| { … })</code> for all events. Factory-created controls support the same callbacks through <code>SidebarEventExt</code>. Existing <code>cx.subscribe</code> observers remain supported.</p></section><section id="drag-drop"><h2>Drag and drop</h2><p>See <a href="drag-drop.html">Drag and drop</a> for lifecycle ordering, callbacks, ownership, cancellation and the <a href="drag-drop.html#coverage">coverage matrix</a>.</p><p>Enable <code>.drag_drop(SidebarDragDrop::new())</code> on the SDK, Shadcn, or Radix builder. Group <code>.id(...)</code> supplies a stable destination identity; omitting it uses the menu ID. IDs must be unique. <code>.allowed_groups(...)</code> limits both source and destination groups; <code>.draggable(false)</code> fixes an item while allowing it to remain a branch destination.</p>
+<p>Expanded rows offer before/after sibling gaps; the middle of a branch accepts a subtree as its last child. A group heading’s middle appends at the group root, including an empty menu. <code>.sub(...)</code> preserves branch identity even when empty. Collapsed branches accept children without hover expansion. Collapsed icon rails and their popovers are navigation-only. Header/footer items and structural section headings cannot be dragged; disabled items and disabled ancestor paths are rejected. Unlabelled groups remain reachable through their items; give empty destination groups a heading.</p>
+<p><code>SidebarDropLocation { group_id, parent_id, before }</code> identifies a group, optional parent, and optional next sibling. <code>before=None</code> appends. <code>SidebarDragEvent</code> uses the shared phases with this <code>location</code> in place of a flat gap. Group moves and reparenting emit a same-control reorder; removal/addition phases are available filters but are not emitted. Cycles, duplicate IDs, missing targets and stale sessions fail before mutation. Selection, expanded state, focus handles, tooltips, scroll and complete subtrees survive moves.</p>
+<p>The SDK commits automatically. Use <code>set_drop_handler</code> for synchronous policy and answer with <code>commit_drop</code> or <code>reject_drop</code>; unanswered handlers reject. Replacing data, disabling DnD or changing presentation cancels an active session. The content viewport scrolls at its edges during an admitted drag. Custom templates attach <code>RenderedNavNode.drag_drop</code> to the row only and use SDK <code>drag_boundary()</code> around embedded interactive actions.</p><div class="codebox"><div class="codebar"><span>DnD · integration snippet</span><button class="copy" aria-label="Copy DnD integration snippet">Copy</button></div><pre><code class="language-rust">mod dnd_example {
+use gpui::{Context, Entity};
+use xgpui_luma::controls::sidebar::*;
+use xgpui_luma_look_shadcn::{ShadcnLook, Sidebar};
+struct Owner;
+fn navigation(look: &amp;ShadcnLook, cx: &amp;mut Context&lt;Owner&gt;) -&gt; Entity&lt;SidebarControl&gt; {
+    Sidebar::new(&quot;nav&quot;).look(look)
+        .drag_drop(SidebarDragDrop::new().allowed_groups([&quot;properties&quot;]))
+        .sidebar(sidebar(&quot;panel&quot;).content(sidebar_content().group(
+            sidebar_group().id(&quot;properties&quot;).label(&quot;Properties&quot;).menu(
+                sidebar_menu(&quot;properties-menu&quot;)
+                    .item(sidebar_menu_item(&quot;layout&quot;, &quot;Layout&quot;).sub(sidebar_menu_sub()
+                        .item(sidebar_menu_item(&quot;width&quot;, &quot;Width&quot;))
+                        .item(sidebar_menu_item(&quot;height&quot;, &quot;Height&quot;))))
+                    .item(sidebar_menu_item(&quot;look&quot;, &quot;Look&quot;).sub(sidebar_menu_sub()))
+            )
+        )))
+        .on_dropped(cx, |_, _, _, keys, location, changed, _| {
+            let _ = (keys, &amp;location.group_id, &amp;location.parent_id, &amp;location.before, changed);
+        })
+        .spawn(cx)
+}
+}</code></pre></div><p>Committed changes also support <a href="drag-drop.html#drop-motion">shared drop-layout motion</a>, including duration settings, reduced motion and documented virtualization/transfer limits.</p></section>
+<section id="language"><h2>Navigation in both directions</h2>
+<p>The header title names the navigation region unless you supply <code>.aria_label()</code>. Descriptions remain available in the collapsed icon rail. In RTL, Left opens or enters a branch and Right closes or returns to its parent. The subtitle is available as <a href="accessibility.html#names">readable text</a>.</p>
+</section>
+<section id="style-files"><h2>Style files</h2>
+<p>Appearance comes from these <a href="style-language.html"><code>.lss</code></a> controls. A Look’s file changes only what differs from the SDK’s.</p>
+<div class="event-table"><table>
+<thead><tr><th>Style</th><th>Parts</th><th>Files</th></tr></thead>
+<tbody>
+<tr><td><code>sidebar</code></td><td><code>root</code>, <code>section</code>, <code>item</code></td><td><a href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/sdk/src/controls/navigation/sidebar/engine/sidebar.lss">SDK</a> · <a href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/look-shadcn/src/style/sidebar.lss">Shadcn</a> · <a href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/look-radix/src/style/sidebar.lss">Radix</a></td></tr>
+</tbody></table></div>
+</section>
+<section id="source"><h2>Source</h2><p><a class="source-link" href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/sdk/src/controls/navigation/sidebar/mod.rs">SDK module</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/look-radix/src/sidebar.rs">Radix adapter</a></p></section><footer data-site-footer></footer></main>
+<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#events">Events</a><a href="#use">Basic use</a><a href="#radix">Radix styling</a><a href="#sdk">SDK behavior</a><a href="#drag-drop">Drag and drop</a><a href="#language">Navigation in both directions</a><a href="#style-files">Style files</a><a href="#source">Source</a></nav>
+</div>
+</body>
+</html>

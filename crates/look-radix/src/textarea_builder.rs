@@ -1,10 +1,8 @@
-//! Look-owned text-area builder. Spawn synthesizes the SDK [`gpui_luma::controls::textarea::TextArea`].
-
-use std::sync::Arc;
+//! Look-owned text-area builder. Spawn synthesizes the SDK [`xgpui_luma::controls::textarea::TextArea`].
 
 use gpui::{App, Context, Div, Entity, SharedString, Stateful};
-use gpui_luma::controls::textarea::{TextAreaBuilder, TextAreaLook, TextAreaRenderModel, Validator};
-use gpui_luma::infra::icon::IconSource;
+use xgpui_luma::controls::textarea::{TextAreaBuilder, TextAreaRenderModel, Validator};
+use xgpui_luma::infra::icon::IconSource;
 
 use crate::look::{Look, resolve_look};
 use crate::textarea::{TextAreaSize, textarea_template};
@@ -14,13 +12,15 @@ type TextAreaModifier = Box<dyn Fn(Stateful<Div>, &TextAreaRenderModel<'_>) -> S
 
 /// Builder in the guise of a text area: Radix axes plus SDK options, until `.spawn(cx)`.
 pub struct TextArea {
-    callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::textarea::TextAreaEvent>,
+    callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::textarea::TextAreaEvent>,
 
     id: SharedString,
     look: Option<Look>,
     variant: TextFieldVariant,
     size: TextAreaSize,
-    placeholder: SharedString,
+    placeholder: xgpui_luma::prelude::UiText,
+    aria_label: Option<xgpui_luma::prelude::UiText>,
+    direction: gpui::TextDirection,
     value: SharedString,
     enabled: bool,
     full_width: bool,
@@ -30,7 +30,7 @@ pub struct TextArea {
     max_clipboard_paste_bytes: Option<usize>,
     resize_handle_icon: Option<IconSource>,
     validator: Option<Validator>,
-    look_override: Option<Arc<dyn Fn(TextAreaLook) -> TextAreaLook + Send + Sync>>,
+    overrides: xgpui_luma::style::lss::Overrides,
     modifiers: Vec<TextAreaModifier>,
 }
 
@@ -40,21 +40,47 @@ impl TextArea {
     pub fn on_event<M: 'static>(
         mut self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &gpui_luma::controls::textarea::TextAreaEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &xgpui_luma::controls::textarea::TextAreaEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.callbacks = self.callbacks.on_event(cx, callback);
         self
     }
 
-    /// Handle `TextAreaEvent::Change` through the existing event stream.
+    /// Handle `TextAreaEvent::ValueChanged` through the existing event stream.
     pub fn on_value_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &String, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::textarea::TextAreaEvent::Change { value } = event {
+            if let xgpui_luma::controls::textarea::TextAreaEvent::ValueChanged { value } = event {
                 callback(owner, value, cx);
+            }
+        })
+    }
+
+    /// Handle focus leaving after the user changed the value.
+    pub fn on_commit<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, &String, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let xgpui_luma::controls::textarea::TextAreaEvent::Commit { value } = event {
+                callback(owner, value, cx);
+            }
+        })
+    }
+
+    /// Handle the pointer moving onto or off the control.
+    pub fn on_hover_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let xgpui_luma::controls::textarea::TextAreaEvent::HoverChanged { hovered } = event {
+                callback(owner, *hovered, cx);
             }
         })
     }
@@ -66,21 +92,8 @@ impl TextArea {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::textarea::TextAreaEvent::FocusChanged { focused } = event {
+            if let xgpui_luma::controls::textarea::TextAreaEvent::FocusChanged { focused } = event {
                 callback(owner, *focused, cx);
-            }
-        })
-    }
-
-    /// Handle `TextAreaEvent::EnabledChanged` through the existing event stream.
-    pub fn on_enabled_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::textarea::TextAreaEvent::EnabledChanged { enabled } = event {
-                callback(owner, *enabled, cx);
             }
         })
     }
@@ -93,17 +106,19 @@ impl TextArea {
             look: None,
             variant: TextFieldVariant::default(),
             size: TextAreaSize::default(),
-            placeholder: SharedString::default(),
+            placeholder: xgpui_luma::prelude::UiText::from(""),
+            aria_label: None,
+            direction: gpui::TextDirection::Auto,
             value: SharedString::default(),
             enabled: true,
             full_width: false,
             rows: 4,
             clean_on_escape: false,
             select_all_on_tab_focus: false,
-            max_clipboard_paste_bytes: Some(gpui_luma::controls::text::DEFAULT_MAX_CLIPBOARD_PASTE_BYTES),
+            max_clipboard_paste_bytes: Some(xgpui_luma::controls::text::DEFAULT_MAX_CLIPBOARD_PASTE_BYTES),
             resize_handle_icon: None,
             validator: None,
-            look_override: None,
+            overrides: xgpui_luma::style::lss::Overrides::new(),
             modifiers: Vec::new(),
         }
     }
@@ -136,8 +151,21 @@ impl TextArea {
         self
     }
 
-    pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    /// Hint shown in an empty area. Localized messages resolve at render time.
+    pub fn placeholder(mut self, placeholder: impl Into<xgpui_luma::prelude::UiText>) -> Self {
         self.placeholder = placeholder.into();
+        self
+    }
+
+    /// Accessible name, independent of the hint and the editable value.
+    pub fn aria_label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.aria_label = Some(label.into());
+        self
+    }
+
+    /// Set a base direction for every paragraph. Auto follows each paragraph's first strong character.
+    pub fn direction(mut self, direction: gpui::TextDirection) -> Self {
+        self.direction = direction;
         self
     }
 
@@ -187,11 +215,9 @@ impl TextArea {
         self
     }
 
-    pub fn look_override<F>(mut self, look_override: F) -> Self
-    where
-        F: Fn(TextAreaLook) -> TextAreaLook + Send + Sync + 'static,
-    {
-        self.look_override = Some(Arc::new(look_override));
+    /// Style overrides for this control (#433): values set over its style, such as `padding_x` or `font_size`.
+    pub fn overrides(mut self, overrides: xgpui_luma::style::lss::Overrides) -> Self {
+        self.overrides = overrides;
         self
     }
 
@@ -203,7 +229,7 @@ impl TextArea {
         self
     }
 
-    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> Entity<gpui_luma::controls::textarea::TextArea> {
+    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> Entity<xgpui_luma::controls::textarea::TextArea> {
         let callbacks = std::mem::take(&mut self.callbacks);
         let control = {
             let look = self.resolve_look(cx);
@@ -218,28 +244,30 @@ impl TextArea {
     }
 
     fn into_sdk_builder(self, look: Look) -> TextAreaBuilder {
+        let look = look.with_size(self.size.control_size());
         let template = textarea_template(&look, self.variant);
-        let mut builder = gpui_luma::controls::textarea::TextArea::new(self.id)
-            .stylesheet(&look.common_stylesheet())
+        let mut builder = xgpui_luma::controls::textarea::TextArea::new(self.id)
+            .stylesheet(&look.stylesheet_snapshot())
             .template(template)
             .placeholder(self.placeholder)
+            .direction(self.direction)
             .value(self.value)
             .enabled(self.enabled)
             .full_width(self.full_width)
-            .size(self.size.control_size())
             .rows(self.rows)
             .clean_on_escape(self.clean_on_escape)
             .select_all_on_tab_focus(self.select_all_on_tab_focus)
             .max_clipboard_paste_bytes(self.max_clipboard_paste_bytes);
+        if let Some(name) = self.aria_label {
+            builder = builder.aria_label(name);
+        }
         if let Some(icon) = self.resize_handle_icon {
             builder = builder.resize_handle_icon(icon);
         }
         if let Some(validator) = self.validator {
             builder = builder.validator(validator);
         }
-        if let Some(look_override) = self.look_override {
-            builder = builder.look_override(move |look| (look_override)(look));
-        }
+        builder = builder.overrides(self.overrides);
         for modifier in self.modifiers {
             builder = builder.with_template_modifier(move |root, model| (modifier)(root, model));
         }
@@ -250,13 +278,13 @@ impl TextArea {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui_luma::theme::ControlSize;
+    use crate::RadixSize;
 
     #[test]
     fn size_maps_to_sdk_control_size() {
-        assert_eq!(TextArea::new("s").size(TextAreaSize::One).size.control_size(), ControlSize::Sm);
-        assert_eq!(TextArea::new("s").size(TextAreaSize::Two).size.control_size(), ControlSize::Md);
-        assert_eq!(TextArea::new("s").size(TextAreaSize::Three).size.control_size(), ControlSize::Lg);
+        assert_eq!(TextArea::new("s").size(TextAreaSize::One).size.control_size(), RadixSize::One);
+        assert_eq!(TextArea::new("s").size(TextAreaSize::Two).size.control_size(), RadixSize::Two);
+        assert_eq!(TextArea::new("s").size(TextAreaSize::Three).size.control_size(), RadixSize::Three);
     }
 
     #[test]
@@ -265,7 +293,7 @@ mod tests {
         assert!(matches!(area.variant, TextFieldVariant::Soft));
         assert_eq!(area.size, TextAreaSize::Three);
         assert_eq!(area.rows, 6);
-        assert_eq!(area.placeholder.as_ref(), "Bio");
+        gpui::TestAppContext::single().update(|cx| assert_eq!(area.placeholder.resolve(cx).as_ref(), "Bio"));
         assert_eq!(area.value.as_ref(), "Hello");
     }
 

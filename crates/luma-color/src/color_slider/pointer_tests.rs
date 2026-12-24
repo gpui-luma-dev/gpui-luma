@@ -3,7 +3,7 @@ use gpui::{
     Bounds, Context, Entity, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
     Render, TestAppContext, VisualTestContext, Window, div, point, prelude::*, px,
 };
-use gpui_luma::controls::slider::{
+use xgpui_luma::controls::slider::{
     SliderControl, SliderEvent, SliderRenderModel, SliderTemplate, SliderTemplateHandlers, ThumbId,
 };
 use std::{
@@ -73,6 +73,21 @@ fn drag(cx: &mut VisualTestContext, position: Point<Pixels>) {
 }
 
 #[test]
+fn explicit_stops_survive_spawn_and_a_later_value_changes_only_the_first() {
+    for (override_value, expected) in [(false, 90.), (true, 45.)] {
+        let mut app = TestAppContext::single();
+        let builder = ColorSliderBuilder::hue("stops", 180.).multi_stop().thumb_values([(90., None), (270., None)]);
+        let builder = if override_value { builder.value(45.) } else { builder };
+        let (slider, _, cx) = setup(&mut app, builder);
+        cx.update(|_, app| {
+            let slider = slider.read(app);
+            let values: Vec<_> = slider.thumbs().iter().map(|t| slider.thumb_value(t.id).unwrap()).collect();
+            assert_eq!(values, [expected, 270.]);
+        });
+    }
+}
+
+#[test]
 fn track_press_drags_immediately_and_releases_outside() {
     for reversed in [false, true] {
         let mut app = TestAppContext::single();
@@ -110,9 +125,9 @@ fn track_press_drags_immediately_and_releases_outside() {
         cx.run_until_parked();
         assert_value(cx, 1.0);
         let events = log.borrow();
-        assert_eq!(events.iter().filter(|event| matches!(event, SliderEvent::DragStart { .. })).count(), 1);
-        assert_eq!(events.iter().filter(|event| matches!(event, SliderEvent::Release { .. })).count(), 1);
-        assert_eq!(events.iter().filter(|event| matches!(event, SliderEvent::DragEnd { .. })).count(), 1);
+        assert_eq!(events.iter().filter(|event| matches!(event, SliderEvent::DragStarted { .. })).count(), 1);
+        assert_eq!(events.iter().filter(|event| matches!(event, SliderEvent::Commit { .. })).count(), 1);
+        assert_eq!(events.iter().filter(|event| matches!(event, SliderEvent::DragEnded { .. })).count(), 1);
     }
 }
 
@@ -122,7 +137,7 @@ fn track_press_inserts_one_stop_and_drags_that_same_stop() {
     let builder = ColorSliderBuilder::gradient(
         "slider",
         0.0,
-        vec![gpui::red(), gpui::blue()].into_iter().map(gpui_luma::color::gpui_bridge::from_hsla).collect(),
+        vec![gpui::red(), gpui::blue()].into_iter().map(xgpui_luma::color::gpui_bridge::from_hsla).collect(),
     )
     .expect("valid demo gradient colors")
     .multi_stop()

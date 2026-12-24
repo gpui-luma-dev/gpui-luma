@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
 use gpui::{AnyElement, App, Entity, IntoElement, SharedString, Window, div, prelude::*, px};
-use gpui_luma::controls::button_family::ButtonSize;
-use gpui_luma::controls::button::{ButtonContentContext, ButtonRenderModel};
-use gpui_luma::controls::checkbox::CheckboxData;
-use gpui_luma::controls::radio_button::RadioButtonData;
-use gpui_luma::controls::switch::SwitchData;
-use gpui_luma::controls::tabs::Tabs;
-use gpui_luma::theme::InteractionState;
-use gpui_luma_look_shadcn::{ButtonRadiusPreset, ShadcnButtonStyle, ShadcnLook};
+use xgpui_luma_look_shadcn::ShadcnSize;
+use xgpui_luma::controls::button::{ButtonContentContext, ButtonRenderModel};
+use xgpui_luma::controls::checkbox::CheckboxData;
+use xgpui_luma::controls::radio_button::RadioButtonData;
+use xgpui_luma::controls::switch::SwitchData;
+use xgpui_luma::controls::tabs::Tabs;
+use xgpui_luma::theme::InteractionState;
+use xgpui_luma_look_shadcn::{ButtonRadiusPreset, ShadcnButtonStyle, ShadcnLook};
 
 use crate::studio::style::shared::button_matrix::{
     BUTTON_SIZES, BUTTON_TABLE_RADIUS_COLUMN_WIDTH, BUTTON_TABLE_SIZE_HEADER_HEIGHT,
@@ -39,26 +39,26 @@ impl ChoiceTemplateControl {
 
     pub(crate) fn radio_content(
         self,
-    ) -> gpui_luma::controls::button::ControlPresenter<ButtonContentContext<RadioButtonData>> {
+    ) -> xgpui_luma::controls::button::ControlPresenter<ButtonContentContext<RadioButtonData>> {
         Arc::new(move |_, _| div().into_any_element())
     }
 
     pub(crate) fn checkbox_content(
         self,
-    ) -> gpui_luma::controls::button::ControlPresenter<ButtonContentContext<CheckboxData>> {
+    ) -> xgpui_luma::controls::button::ControlPresenter<ButtonContentContext<CheckboxData>> {
         Arc::new(move |_, _| div().into_any_element())
     }
 
     pub(crate) fn switch_content(
         self,
-    ) -> gpui_luma::controls::button::ControlPresenter<ButtonContentContext<SwitchData>> {
+    ) -> xgpui_luma::controls::button::ControlPresenter<ButtonContentContext<SwitchData>> {
         Arc::new(move |_, _| div().into_any_element())
     }
 
-    pub(crate) fn role(self) -> gpui_luma::controls::button_family::ButtonFamilyRole {
+    pub(crate) fn role(self) -> xgpui_luma::controls::button_family::ButtonFamilyRole {
         match self {
-            Self::Checkbox | Self::Radio => gpui_luma::controls::button_family::ButtonFamilyRole::Icon,
-            Self::Switch => gpui_luma::controls::button_family::ButtonFamilyRole::Text,
+            Self::Checkbox | Self::Radio => xgpui_luma::controls::button_family::ButtonFamilyRole::Icon,
+            Self::Switch => xgpui_luma::controls::button_family::ButtonFamilyRole::Text,
         }
     }
 }
@@ -197,11 +197,14 @@ fn render_choice_size_cell(
     look: &Arc<ShadcnLook>,
     control: ChoiceTemplateControl,
     style: ShadcnButtonStyle,
-    size: ButtonSize,
+    size: ShadcnSize,
     radius: Option<ButtonRadiusPreset>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    // Render this cell with a Look sized to its row.
+    let sized_look = Arc::new(look.with_size(size));
+    let look = &sized_look;
     let active = true;
     let id = SharedString::from(format!(
         "luma-studio-choice-size-preview-{}-{}-{}-{}",
@@ -211,9 +214,8 @@ fn render_choice_size_cell(
         radius.map(radius_label_id).unwrap_or("default"),
     ));
     let radius_override = radius.map(|preset| {
-        let tokens = look.mode_tokens();
-        let scale = gpui_luma_look_shadcn::paint::switch_scale(tokens.as_ref(), look.mode(), style, size, 1.0);
-        gpui_luma_look_shadcn::paint::resolve_switch_radius_preset(preset, &tokens.metrics, scale.track_height)
+        let switch = super::lss::shadcn_radius_style(look, "switch", size, preset);
+        super::lss::length(&switch, None, "track_radius")
     });
 
     match control {
@@ -223,13 +225,11 @@ fn render_choice_size_cell(
                 data: SwitchData::new(active),
                 content: control.switch_content(),
                 role: control.role(),
-                size,
                 state: InteractionState::default(),
                 round: false,
                 radius_override: std::cell::Cell::new(radius_override),
                 elevation: style != ShadcnButtonStyle::ContentOnly,
                 compact: false,
-                look: None,
                 ..Default::default()
             };
             div()
@@ -247,13 +247,11 @@ fn render_choice_size_cell(
                 data: CheckboxData::new(active),
                 content: control.checkbox_content(),
                 role: control.role(),
-                size,
                 state: InteractionState::default(),
                 round: false,
                 radius_override: std::cell::Cell::new(radius_override),
                 elevation: style != ShadcnButtonStyle::ContentOnly,
                 compact: false,
-                look: None,
                 ..Default::default()
             };
             div()
@@ -271,13 +269,11 @@ fn render_choice_size_cell(
                 data: RadioButtonData::new(active),
                 content: control.radio_content(),
                 role: control.role(),
-                size,
                 state: InteractionState::default(),
                 round: false,
                 radius_override: std::cell::Cell::new(radius_override),
                 elevation: style != ShadcnButtonStyle::ContentOnly,
                 compact: false,
-                look: None,
                 ..Default::default()
             };
             div()
@@ -361,13 +357,11 @@ fn render_choice_variant_state_cell(
                 data: SwitchData::new(active),
                 content: control.switch_content(),
                 role: control.role(),
-                size: ButtonSize::Md,
                 state: sample.state,
                 round: false,
                 radius_override: std::cell::Cell::new(None),
                 elevation: style != ShadcnButtonStyle::ContentOnly,
                 compact: false,
-                look: None,
                 ..Default::default()
             };
             div()
@@ -384,13 +378,11 @@ fn render_choice_variant_state_cell(
                 data: CheckboxData::new(active),
                 content: control.checkbox_content(),
                 role: control.role(),
-                size: ButtonSize::Md,
                 state: sample.state,
                 round: false,
                 radius_override: std::cell::Cell::new(None),
                 elevation: style != ShadcnButtonStyle::ContentOnly,
                 compact: false,
-                look: None,
                 ..Default::default()
             };
             div()
@@ -407,13 +399,11 @@ fn render_choice_variant_state_cell(
                 data: RadioButtonData::new(active),
                 content: control.radio_content(),
                 role: control.role(),
-                size: ButtonSize::Md,
                 state: sample.state,
                 round: false,
                 radius_override: std::cell::Cell::new(None),
                 elevation: style != ShadcnButtonStyle::ContentOnly,
                 compact: false,
-                look: None,
                 ..Default::default()
             };
             div()

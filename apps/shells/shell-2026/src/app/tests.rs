@@ -1,6 +1,6 @@
 use super::*;
 use super::titlebar::{CLOSED_TITLEBAR_WIDTH, titlebar_compartment_width};
-use gpui_luma::shell::TITLE_BAR_LEFT_PADDING;
+use xgpui_luma::shell::TITLE_BAR_LEFT_PADDING;
 use gpui::{MouseButton, MouseDownEvent, TestAppContext, VisualTestContext, point};
 
 fn assert_aligned(cx: &mut VisualTestContext) {
@@ -12,6 +12,15 @@ fn assert_aligned(cx: &mut VisualTestContext) {
         "separator {separator:?}, workspace {workspace:?}"
     );
     assert_eq!(cx.debug_bounds("shell-2026-sidebar-fill").unwrap().right(), workspace.left());
+    xgpui_luma::shell::assert_faces_centered_in_title_bar(
+        cx,
+        &[
+            "shell-2026-toggle-sidebar-face",
+            "shell-2026-back-face",
+            "shell-2026-forward-face",
+            "shell-2026-theme-face",
+        ],
+    );
     assert!(separator.bottom() < workspace.top(), "the two separators must remain disconnected");
     assert_eq!(cx.debug_bounds("shell-2026-rail-bounds").unwrap().size.width, RAIL_WIDTH);
     assert_eq!(cx.debug_bounds("shell-2026-rail-bounds").unwrap().top(), SHELL_TITLEBAR_HEIGHT);
@@ -21,7 +30,7 @@ fn assert_aligned(cx: &mut VisualTestContext) {
 fn rendered_separator_tracks_drag_and_restores_from_both_collapse_paths() {
     let mut app = TestAppContext::single();
     let (view, cx) = app.add_window_view(|window, cx| {
-        gpui_luma::init(cx).unwrap();
+        xgpui_luma::init(cx).unwrap();
         Shell2026App::new(window, cx, ShellThemeChoice::Default)
     });
     assert_aligned(cx);

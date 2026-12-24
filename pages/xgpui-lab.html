@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="XGPUI Lab: the desktop app that exercises the xgpui extension crates with Luma controls, and how to start it on a page or capture snapshots.">
+<title>XGPUI Lab App · Luma SDK</title>
+<script src="theme-init.js"></script>
+<link rel="stylesheet" href="site.css">
+<script src="navigation.js" defer></script>
+<script src="site.js" defer></script>
+<script src="image-carousel.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header data-site-header></header>
+<div data-site-mobile-nav></div>
+<div class="layout">
+<aside class="sidebar" data-site-sidebar aria-label="Documentation navigation"></aside>
+<main id="main">
+<div class="breadcrumb"><span>Overview</span><span aria-hidden="true">/</span><span>XGPUI Lab App</span></div>
+<h1>XGPUI Lab</h1>
+<p class="intro">A desktop app for testing the xgpui extension crates, with demos, diagnostics and benchmarks, built from Luma controls.</p>
+<div data-image-carousel role="group" aria-roledescription="carousel" aria-label="XGPUI Lab screenshots">
+<div class="image-carousel-track">
+<figure><img src="screenshots/xgpui-lab/1-lab-gradients-freeform.png" width="3624" height="2924" alt="XGPUI Lab: Freeform gradient editor." decoding="async"></figure>
+<figure><img src="screenshots/xgpui-lab/2-lab-canvas-spatial.png" width="3624" height="2924" alt="XGPUI Lab: Spatial canvas." loading="lazy" decoding="async"></figure>
+<figure><img src="screenshots/xgpui-lab/3-color-color-spaces.png" width="3624" height="2924" alt="XGPUI Lab: Color spaces." loading="lazy" decoding="async"></figure>
+<figure><img src="screenshots/xgpui-lab/4-gamut-chromaticity.png" width="3624" height="2924" alt="XGPUI Lab: Chromaticity and gamut." loading="lazy" decoding="async"></figure>
+<figure><img src="screenshots/xgpui-lab/5-lab-shader-typography.png" width="3624" height="2924" alt="XGPUI Lab: Shader typography." loading="lazy" decoding="async"></figure>
+<figure><img src="screenshots/xgpui-lab/6-lab-shell-shelllab.png" width="3624" height="2924" alt="XGPUI Lab: Shell Lab." loading="lazy" decoding="async"></figure>
+</div>
+</div>
+
+<section id="what"><h2>What it does</h2>
+<p>Start on <strong>Introduction</strong>. Select a crate name to reveal its folder in <strong>XGPUI Lab Explorer</strong>, then choose a page in the sidebar. Return to Introduction at the top of the sidebar to try another example.</p>
+<div class="event-table"><table>
+<thead><tr><th scope="col">Explorer folder</th><th scope="col">What to try</th></tr></thead>
+<tbody>
+<tr><th scope="row"><code>xgpui-canvas</code></th><td>Navigate Spatial Canvas, zoom into Mandelbrot or drag overlapping shapes in Shape Editor.</td></tr>
+<tr><th scope="row"><code>xgpui-color</code></th><td>Compare color spaces, interpolation, gamut mapping, CPU gradients and photos. Builds with White Balance can export ICC v4 profiles.</td></tr>
+<tr><th scope="row"><code>xgpui-curve</code></th><td>Scrub Zeta Mapping, pick a stroke, edit Bézier nodes or bend a Hermite mesh in Mesh Lattice.</td></tr>
+<tr><th scope="row"><code>xgpui-gamut</code></th><td>Compare wide color fills, gradients and overlays. Check the active output mode for Display P3 or sRGB fallback.</td></tr>
+<tr><th scope="row"><code>xgpui-gpu-interop</code></th><td>Watch a separate renderer share textures in GPU Interop Lab. Compare thread choices in Interop Boids or paint in GPU Canvas Workbench.</td></tr>
+<tr><th scope="row"><code>xgpui-media</code></th><td>Inspect mipmaps, apply image filters, zoom into tiled images or compare generated Video Frames.</td></tr>
+<tr><th scope="row"><code>xgpui-parley</code></th><td>Explore shaping, wrapping, bidirectional paragraphs, editable text, font fallback and scrolling.</td></tr>
+<tr><th scope="row"><code>xgpui-shader</code></th><td>Compare Gradient Paints and WGSL Paints, edit a mesh or try Grid, Seascape, Pastel Waves, Instancing and Layer Effects.</td></tr>
+<tr><th scope="row"><code>xgpui-shell</code></th><td>Test a custom title bar, inspect desktop preferences and compare cursors. Where available, Native Views opens an AppKit window on macOS.</td></tr>
+<tr><th scope="row"><code>xgpui-svg</code></th><td>Compare fixed and zoom-aware rendering, trim paths and inspect scheduling and cache limits.</td></tr>
+</tbody></table></div>
+<p><strong>XGPUI Demonstrations</strong> groups Color &amp; Gamut, Color Renderers, Compositions, Gradients, Standalone Benchmarks and vgpu Examples. Open Chromaticity &amp; Gamut under Color &amp; Gamut. The two Mesh Lattice pages focus on different tasks. Use Gradients to edit the fill and <code>xgpui-curve</code> to inspect geometry.</p>
+<p class="small">Run <code>just app-lab --list-pages</code> for the routes in your build. See <a href="xgpui-lab-screen-design.html">Lab Screen Design</a> for the page layout and Luma controls.</p>
+</section>
+
+<section id="run"><h2><span class="number">01</span>Run it</h2>
+<div class="codebox"><div class="codebar"><span>Shell · start the Lab</span><button class="copy" aria-label="Copy start the Lab">Copy</button></div><pre><code>just app-lab</code></pre></div>
+<p>From the repository root, run <code>just app-lab</code> or <code>cargo run -p xgpui-lab</code>. The Lab opens Introduction in dark mode and requests a 1400 × 1000 window in logical pixels. Use the title bar to switch themes, change between English and Arabic or hide the sidebar.</p>
+</section>
+
+<section id="open"><h2><span class="number">02</span>Start on a page</h2>
+<p>Use <code>--open</code> to expand a folder and select a page at launch.</p>
+<div class="codebox"><div class="codebar"><span>Shell · launch options</span><button class="copy" aria-label="Copy launch options">Copy</button></div><pre><code>just app-lab --list-pages
+just app-lab --open "xgpui-curve/Zeta Mapping"
+just app-lab --open "xgpui-gpu-interop/Interop Boids" --theme light
+just app-lab --open "Color &amp; Gamut/Chromaticity &amp; Gamut" --hide-nav</code></pre></div>
+<div class="event-table"><table>
+<thead><tr><th>Option</th><th>Effect</th></tr></thead>
+<tbody>
+<tr><td><code>--open PAGE</code></td><td>Accepts the printed route or English sidebar label, ignoring case. A unique name such as <code>Typography</code> works alone. For a shared name, specify the folder, as in <code>xgpui-curve/Mesh Lattice</code> or <code>Gradients/mesh-lattice</code>.</td></tr>
+<tr><td><code>--theme light|dark</code></td><td>Starts in that theme.</td></tr>
+<tr><td><code>--size WIDTHxHEIGHT</code></td><td>Sets the requested window size in logical pixels. The minimum is <code>720x480</code> and the default is <code>1400x1000</code>.</td></tr>
+<tr><td><code>--hide-nav</code></td><td>Starts with the navigation panel closed. The titlebar's sidebar button reopens it at its normal width.</td></tr>
+<tr><td><code>--list-pages</code></td><td>Prints each section and page ID as <code>section/page</code> without opening a window.</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="capture"><h2><span class="number">03</span>Capture a page</h2>
+<p><code>--capture</code> opens the normal Lab window on the page, waits for it to settle, saves the window's rendered frame as a PNG and quits. The image is exactly what you would see, titlebar and sidebar included, at the display's scale (2× on Retina).</p>
+<div class="codebox"><div class="codebar"><span>Shell · capture one page</span><button class="copy" aria-label="Copy capture one page">Copy</button></div><pre><code>cargo run -p xgpui-lab -- --open "Color Spaces" --size 1440x900 --capture /tmp/color-spaces.png</code></pre></div>
+<div class="event-table"><table>
+<thead><tr><th>Option</th><th>Effect</th></tr></thead>
+<tbody>
+<tr><td><code>--capture PNG</code></td><td>Saves the window after it settles, then quits. Requires <code>--open</code>.</td></tr>
+<tr><td><code>--settle MS</code></td><td>How long to wait before the capture, in milliseconds. Default 3000.</td></tr>
+</tbody></table></div>
+<p><img style="display:block;width:100%;height:auto" src="screenshots/xgpui-lab/lab-color-spaces-hide-nav.png" width="1440" height="900" alt="Color Spaces captured with --hide-nav: the sidebar is hidden."></p>
+<p class="small">Above: <code>--open "Color Spaces" --hide-nav</code>.</p>
+</section>
+
+<section id="snapshots"><h2><span class="number">04</span>Regression snapshots</h2>
+<p><code>apps/xgpui-lab/scripts/lab_snapshots.py</code> builds the Lab once, captures pages in dark and light, and compares two runs. Take one set before a change and one after.</p>
+<div class="codebox"><div class="codebar"><span>Shell · before and after</span><button class="copy" aria-label="Copy before and after">Copy</button></div><pre><code>python3 apps/xgpui-lab/scripts/lab_snapshots.py capture target/lab-snapshots/before
+# change code
+python3 apps/xgpui-lab/scripts/lab_snapshots.py capture target/lab-snapshots/after
+python3 apps/xgpui-lab/scripts/lab_snapshots.py compare target/lab-snapshots/before target/lab-snapshots/after</code></pre></div>
+<ul class="notes">
+<li><strong>capture</strong> uses a curated page list, a 1440 × 900 window and a 4000 ms delay by default. Use <code>--page</code> (repeatable), <code>--theme</code>, <code>--size</code>, <code>--settle</code> and <code>--hide-nav</code> to change what it takes.</li>
+<li><strong>compare</strong> prints <code>same</code>, <code>CHANGED</code> or <code>MISSING</code> for each snapshot and exits non-zero when anything differs, so it can gate a check. With ImageMagick installed it also counts the differing pixels and writes highlighted diffs to <code>after/diff/</code>.</li>
+<li>The script compares PNG files byte for byte. Animation, display scale and font differences can change the output.</li>
+</ul>
+<div class="callout"><p><strong>Compare like with like.</strong> Use the same size, theme and <code>--hide-nav</code> setting for both runs. Animated pages (waves, video, sweeps) can differ from run to run. Use a paused view or exclude them. Each capture opens a real window.</p></div>
+</section>
+
+<section id="workshop"><h2>Control Workshop</h2>
+<p>The Workshop, which shows Luma’s own controls rather than the extension crates, is now part of <code>app-luma</code>. Run <code>just app-luma</code>. Its sidebar lists controls, and a control’s work pane puts the live control beside a style inspector for its <a href="style-language.html"><code>.lss</code> file</a>.</p>
+<div class="event-table"><table>
+<thead><tr><th>Inspector tab</th><th>What it shows</th></tr></thead>
+<tbody>
+<tr><td>Properties</td><td>Each part’s properties with the resolved value, the rule that set it and the expression as written. A property opens to every rule for it (winning, beaten or inactive) and what the winning value read. Filter by <em>All</em>, <em>Has states</em> or <em>By state now</em>.</td></tr>
+<tr><td>Source</td><td>The style file, with each rule line marked for the current variant, size and states.</td></tr>
+<tr><td>Palette</td><td>The palette file, marking the colors the current key uses, those the control reads in any state and those it doesn’t read.</td></tr>
+</tbody>
+</table></div>
+<p>The inspector is read-only and has no per-control code: it is built from what the style resolver reports.</p>
+</section>
+
+<section id="language"><h2>Language and accessibility</h2>
+<p>Run <code>just app-luma</code> and switch between English and <span dir="rtl" lang="ar">العربية</span> with the <strong>EN</strong>/<strong>AR</strong> button in the title bar. In <strong>Control Workshop</strong>, use <strong>Design</strong> for content and placement options and <strong>Test</strong> for interaction.</p>
+<div class="event-table"><table>
+<thead><tr><th scope="col">Workspace</th><th scope="col">Try this</th><th scope="col">Check</th></tr></thead>
+<tbody>
+<tr><th scope="row">Checkbox</th><td>Choose Label + description. Compare a direction map and a fixed side. Then try No label.</td><td>The title and description move together. The checked value survives a language change. No label still has an accessible name.</td></tr>
+<tr><th scope="row">Selector</th><td>Set the chevron and checkmark independently. Select an option with a description.</td><td>The popup shows both lines. The trigger shows the selected title in the current language.</td></tr>
+<tr><th scope="row">Popup Menu</th><td>Focus a submenu parent and use Right in English or Left in Arabic.</td><td>The opposite arrow returns to the parent. Escape closes the submenu first.</td></tr>
+<tr><th scope="row">Text Field and Text Area</th><td>Enter <bdi>Order 42 — مرحبا — café</bdi> in the SDK and Parley editors. Change language and select across scripts.</td><td>The prompt and name update. Your text remains editable. Use the default Parley backend for full bidi layout.</td></tr>
+<tr><th scope="row">Paging Table</th><td>Compare Automatic and Manual page sizing. Toggle Selection summary.</td><td>The page fits the viewport in Automatic. Manual restores the page-size picker. The summary reports selection across pages.</td></tr>
+<tr><th scope="row">Dialog</th><td>Switch languages inside an open modal or modeless dialog. Compare Start and Left.</td><td>Start follows reading direction. Left remains physical. The panel fits the translated content.</td></tr>
+</tbody></table></div>
+<p>Continue with the <a href="localization.html">Fluent example</a> or the <a href="accessibility.html#test">native screen reader checklist</a>. To compare platform text layout, launch <code>just app-lab-nativetext</code>.</p>
+</section>
+<section id="other"><h2>Rendering and text</h2>
+<p><strong>Shader examples.</strong> Pastel Waves uses Metal on macOS, D3D11 on Windows and wgpu on Linux for its native renderer. Brushes and Layer Effects request SDR for backdrop capture. If your build lists Continuous Corners, use it to compare corner smoothing with the circular fallback for backdrop blur.</p>
+<p><strong>Video Frames.</strong> The page generates BGRA frames using Metal on macOS and D3D11 on Windows. macOS also supports NV12. On Linux, playback requires a build with the Vulkan DMA-BUF source and a compatible device and driver. The page can still appear when the source is unavailable.</p>
+<p><strong>Text.</strong> Parley is the default. The Lab falls back to native text if Parley cannot start. To compare text systems on the same page, run <code>just app-lab-nativetext --open "xgpui-parley/Text Field"</code>.</p>
+</section>
+
+<section id="benchmarks"><h2>Benchmarks</h2>
+<p>Use a release build for measurements. Only two Explorer folders have a dedicated Benchmarks page.</p>
+<div class="event-table"><table>
+<thead><tr><th scope="col">Where to look</th><th scope="col">Measurements</th></tr></thead>
+<tbody>
+<tr><th scope="row"><code>xgpui-gamut/Benchmarks</code></th><td>Wide-gamut rendering and SDR comparisons.</td></tr>
+<tr><th scope="row"><code>xgpui-svg/Benchmarks</code></th><td>SVG parsing and rasterization times.</td></tr>
+<tr><th scope="row">Standalone Benchmarks</th><td>Quad Composition and Color Field. Their command-line page IDs are <code>Quad Benchmark</code> and <code>Color Field Benchmark</code>.</td></tr>
+<tr><th scope="row">Color Renderers</th><td>Compare renderers in Color Fields and Rings &amp; Arcs.</td></tr>
+<tr><th scope="row"><code>xgpui-parley</code></th><td>Run CPU diagnostics in Text Shaping and Scrolling.</td></tr>
+</tbody></table></div>
+<p>For command-line runs, pass a case and an output directory to <code>--media-benchmark</code>, <code>--gamut-benchmark</code>, <code>--parley-benchmark</code>, <code>--shader-benchmark</code>, <code>--svg-benchmark</code> or <code>--standalone-benchmark</code>. Some cases open native windows.</p>
+<div class="codebox"><div class="codebar"><span>Shell · Grid benchmark</span><button class="copy" aria-label="Copy Grid benchmark">Copy</button></div><pre><code>just app-lab --release --shader-benchmark grid --output target/lab-grid</code></pre></div>
+</section>
+
+<section id="source"><h2>Where things live</h2>
+<p class="small">Paths are relative to <code>apps/xgpui-lab/</code>.</p>
+<div class="event-table"><table>
+<thead><tr><th>Path</th><th>Contents</th></tr></thead>
+<tbody>
+<tr><td><code>src/app.rs</code></td><td>The explorer: sections, pages and routes.</td></tr>
+<tr><td><code>src/launch.rs</code></td><td>Launch options and <code>--capture</code>.</td></tr>
+<tr><td><code>src/screen/</code></td><td><code>LabScreen</code> and its parts: hero, cards, panels, text roles, metrics.</td></tr>
+<tr><td><code>src/theme.rs</code></td><td>The Lab's look-radix <code>Look</code> and the bundled IBM Plex Mono.</td></tr>
+<tr><td><code>scripts/lab_snapshots.py</code></td><td>Snapshot capture and compare.</td></tr>
+<tr><td><code>docs/</code></td><td>Design document, <code>LabScreen</code> API notes and mockups.</td></tr>
+</tbody></table></div>
+</section>
+<footer data-site-footer></footer></main>
+<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#what">What it does</a><a href="#run">Run it</a><a href="#open">Start on a page</a><a href="#capture">Capture a page</a><a href="#snapshots">Regression snapshots</a><a href="#workshop">Control Workshop</a><a href="#language">Language and accessibility</a><a href="#other">Rendering and text</a><a href="#benchmarks">Benchmarks</a><a href="#source">Where things live</a></nav>
+</div>
+</body>
+</html>

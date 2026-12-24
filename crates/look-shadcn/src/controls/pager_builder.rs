@@ -1,15 +1,16 @@
-//! Look-owned pager builder. Spawn synthesizes the SDK [`gpui_luma::controls::pager::Pager`].
+//! Look-owned pager builder. Spawn synthesizes the SDK [`xgpui_luma::controls::pager::Pager`].
 
 use gpui::{App, Context, Entity, SharedString};
-use gpui_luma::controls::pager::{
+use xgpui_luma::controls::pager::{
     PagerBuilder, PagerControl, PagerIcons, PagerInfoSlot, PagerStyle, PagerTemplateParameters,
 };
 
+use xgpui_luma::prelude::UiText;
 use crate::look::{ShadcnLook, resolve_look_from};
 
 /// Builder in the guise of a pager: Shadcn theme plus SDK options, until `.spawn(cx)`.
 pub struct Pager {
-    callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::pager::PagerEvent>,
+    callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::pager::PagerEvent>,
 
     look: Option<ShadcnLook>,
     builder: PagerBuilder,
@@ -21,7 +22,7 @@ impl Pager {
     pub fn on_event<M: 'static>(
         mut self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &gpui_luma::controls::pager::PagerEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &xgpui_luma::controls::pager::PagerEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.callbacks = self.callbacks.on_event(cx, callback);
         self
@@ -34,7 +35,7 @@ impl Pager {
         callback: impl Fn(&mut M, usize, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::pager::PagerEvent::PageChanged { page } = event {
+            if let xgpui_luma::controls::pager::PagerEvent::PageChanged { page } = event {
                 callback(owner, *page, cx);
             }
         })
@@ -47,7 +48,7 @@ impl Pager {
         callback: impl Fn(&mut M, usize, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::pager::PagerEvent::PageSizeChanged { page_size } = event {
+            if let xgpui_luma::controls::pager::PagerEvent::PageSizeChanged { page_size } = event {
                 callback(owner, *page_size, cx);
             }
         })
@@ -60,27 +61,14 @@ impl Pager {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::pager::PagerEvent::PageSizeOpenChanged { open } = event {
+            if let xgpui_luma::controls::pager::PagerEvent::PageSizeOpenChanged { open } = event {
                 callback(owner, *open, cx);
             }
         })
     }
 
-    /// Handle `PagerEvent::EnabledChanged` through the existing event stream.
-    pub fn on_enabled_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::pager::PagerEvent::EnabledChanged { enabled } = event {
-                callback(owner, *enabled, cx);
-            }
-        })
-    }
-
     pub fn new(id: impl Into<SharedString>) -> Self {
-        Self { callbacks: Default::default(), look: None, builder: gpui_luma::controls::pager::new(id) }
+        Self { callbacks: Default::default(), look: None, builder: xgpui_luma::controls::pager::new(id) }
     }
 
     /// Bind a look. Draft / fork paths must call this; ambient Global is not enough.
@@ -124,7 +112,7 @@ impl Pager {
         self
     }
 
-    pub fn info_text(mut self, info_text: impl Into<SharedString>) -> Self {
+    pub fn info_text(mut self, info_text: impl Into<UiText>) -> Self {
         self.builder = self.builder.info_text(info_text);
         self
     }
@@ -139,15 +127,36 @@ impl Pager {
         self
     }
 
-    pub fn page_indicator_formatter<F>(mut self, formatter: F) -> Self
-    where
-        F: Fn(usize, usize) -> SharedString + Send + Sync + 'static,
-    {
-        self.builder = self.builder.page_indicator_formatter(formatter);
+    /// Format the one-based page and total in the active locale. Omit to hide the indicator.
+    pub fn page_indicator<U: Into<UiText>>(
+        mut self,
+        formatter: impl Fn(usize, usize) -> U + Send + Sync + 'static,
+    ) -> Self {
+        self.builder = self.builder.page_indicator(formatter);
         self
     }
 
-    pub fn page_size_label(mut self, label: impl Into<SharedString>) -> Self {
+    /// A literal formatter retained for existing callers.
+    pub fn page_indicator_formatter<F>(self, formatter: F) -> Self
+    where
+        F: Fn(usize, usize) -> SharedString + Send + Sync + 'static,
+    {
+        self.page_indicator(formatter)
+    }
+
+    /// Name the navigation group for assistive technology.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.builder = self.builder.aria_label(label);
+        self
+    }
+
+    /// Hide visible navigation text while retaining the names on icon buttons.
+    pub fn show_navigation_labels(mut self, show: bool) -> Self {
+        self.builder = self.builder.show_navigation_labels(show);
+        self
+    }
+
+    pub fn page_size_label(mut self, label: impl Into<UiText>) -> Self {
         self.builder = self.builder.page_size_label(label);
         self
     }
@@ -157,22 +166,22 @@ impl Pager {
         self
     }
 
-    pub fn first_label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn first_label(mut self, label: impl Into<UiText>) -> Self {
         self.builder = self.builder.first_label(label);
         self
     }
 
-    pub fn previous_label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn previous_label(mut self, label: impl Into<UiText>) -> Self {
         self.builder = self.builder.previous_label(label);
         self
     }
 
-    pub fn next_label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn next_label(mut self, label: impl Into<UiText>) -> Self {
         self.builder = self.builder.next_label(label);
         self
     }
 
-    pub fn last_label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn last_label(mut self, label: impl Into<UiText>) -> Self {
         self.builder = self.builder.last_label(label);
         self
     }
@@ -205,7 +214,7 @@ impl Pager {
     }
 
     fn into_sdk_builder_with(self, look: ShadcnLook) -> PagerBuilder {
-        self.builder.stylesheet(&look.stylesheet().common).theme(look.pager_theme())
+        self.builder.stylesheet(look.mode_tokens().common()).theme(look.pager_theme())
     }
 }
 

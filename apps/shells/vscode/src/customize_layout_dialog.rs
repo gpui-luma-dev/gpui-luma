@@ -1,24 +1,27 @@
-use gpui_luma::controls::overlay_window::OverlayWindowEventExt;
+use xgpui_luma_look_shadcn::ShadcnButtonStyle;
+use xgpui_luma::style::PartRead;
+use xgpui_luma::infra::popup_dismiss::PopupDismiss;
+use xgpui_luma::controls::overlay_window::OverlayWindowEventExt;
 use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Context, EventEmitter, FocusHandle, Hsla, IntoElement, Render, SharedString, Window, div,
     prelude::*, px,
 };
-use gpui_luma::controls::icon_button::IconButton;
-use gpui_luma::controls::button::{ButtonContentContext, ControlIcon, ControlPresenter};
-use gpui_luma::controls::button_family::ButtonFamilyRole;
-use gpui_luma::controls::overlay_window::{
-    OverlayWindow, OverlayWindowDismissPolicy, OverlayWindowEvent, OverlayWindowMode, OverlayWindowPosition,
-    OverlayWindowRenderModel,
+use xgpui_luma::controls::icon_button::IconButton;
+use xgpui_luma::controls::button::{ButtonContentContext, ControlIcon, ControlPresenter};
+use xgpui_luma::controls::button_family::ButtonFamilyRole;
+use xgpui_luma::controls::overlay_window::{
+    OverlayWindow, OverlayWindowEvent, OverlayWindowMode, OverlayWindowPosition, OverlayWindowRenderModel,
 };
-use gpui_luma::controls::control_group::{
+use xgpui_luma::controls::control_group::{
     ControlGroup, ControlGroupItem, ControlGroupItemLike, ControlGroupItemRenderModel, ControlGroupItemVisualContext,
 };
-use gpui_luma::theme::{ControlSize, InteractionState, LumaTextStyle, observe_theme_revision};
-use gpui_luma::{GridTrack, grid_layout, hstack, vstack};
-use gpui_luma_look_shadcn::{LumaTypographyExt, ShadcnLook, ShadcnTextRole};
-use gpui_luma_look_shadcn as shadcn;
+use xgpui_luma_look_shadcn::ShadcnSize;
+use xgpui_luma::theme::{InteractionState, LumaTextStyle, observe_theme_revision};
+use xgpui_luma::{GridTrack, grid_layout, hstack, vstack};
+use xgpui_luma_look_shadcn::{LumaTypographyExt, ShadcnLook, ShadcnTextRole};
+use xgpui_luma_look_shadcn as shadcn;
 use lucide_svg_static::Icon as LucideIcon;
 
 use crate::layout_config::{LayoutConfig, LayoutRegion, PanelAlignment, PrimarySideBarPosition};
@@ -117,17 +120,24 @@ impl CustomizeLayoutDialog {
         let overlay_look = look.clone();
 
         let overlay = look
+            .with_size(ShadcnSize::Sm)
             .overlay_window("customize-layout")
             .mode(OverlayWindowMode::Modeless)
             .position(OverlayWindowPosition::Center)
             .draggable(true)
-            .size(ControlSize::Sm)
-            .dismiss_policy(OverlayWindowDismissPolicy::KeepOpen)
+            .dismiss(PopupDismiss::ESCAPE)
             .width(DIALOG_W)
             .with_template_modifier(move |shell, _| {
                 let dialog_background = overlay_look
-                    .resolve_secondary_button(Default::default(), ControlSize::Sm, InteractionState::default())
-                    .background;
+                    .button_face_style(
+                        ShadcnButtonStyle::Secondary,
+                        Default::default(),
+                        ShadcnSize::Sm,
+                        None,
+                        InteractionState::default(),
+                    )
+                    .root()
+                    .color("background");
                 shell.p_0().overflow_hidden().bg(dialog_background)
             })
             .content(move |overlay_model, window, app| dialog.read(app).render_body(overlay_model, window, app))
@@ -301,8 +311,15 @@ fn dialog_header(look: &ShadcnLook, reset_button: IconButton, close_button: Icon
 
 fn sync_header_icon_presenters(close_button: &IconButton, reset_button: &IconButton, look: &ShadcnLook, cx: &mut App) {
     let color = look
-        .resolve_ghost_button(ButtonFamilyRole::Icon, ControlSize::Sm, InteractionState::default())
-        .foreground;
+        .button_face_style(
+            ShadcnButtonStyle::Ghost,
+            ButtonFamilyRole::Icon,
+            ShadcnSize::Sm,
+            None,
+            InteractionState::default(),
+        )
+        .root()
+        .color("foreground");
     close_button.update(cx, |button, cx| {
         button.set_presenter(header_icon_presenter(ControlIcon::Lucide(LucideIcon::X), color), cx);
     });
@@ -313,7 +330,7 @@ fn sync_header_icon_presenters(close_button: &IconButton, reset_button: &IconBut
 
 fn header_icon_presenter(icon: ControlIcon, color: Hsla) -> ControlPresenter<ButtonContentContext<()>> {
     Arc::new(move |_, _| match &icon {
-        ControlIcon::Lucide(icon) => gpui_luma::infra::icon::lucide_icon(*icon, color, 14.0),
+        ControlIcon::Lucide(icon) => xgpui_luma::infra::icon::lucide_icon(*icon, color, 14.0),
         ControlIcon::SvgPath(path) => {
             gpui::svg().size(px(14.0)).text_color(color).path(path.clone()).into_any_element()
         }
@@ -493,7 +510,7 @@ fn selected_check(selected: bool, color: Hsla) -> impl IntoElement {
         .text_size(px(15.0))
         .text_color(color)
         .child(if selected {
-            gpui_luma::infra::icon::lucide_icon(LucideIcon::Check, color, 15.0)
+            xgpui_luma::infra::icon::lucide_icon(LucideIcon::Check, color, 15.0)
         } else {
             div().into_any_element()
         })
@@ -510,7 +527,7 @@ fn visibility_eye(visible: bool, muted_text: Hsla) -> impl IntoElement {
         .justify_center()
         .text_size(px(13.0))
         .text_color(muted_text)
-        .child(gpui_luma::infra::icon::lucide_icon(eye_icon, muted_text, 13.0))
+        .child(xgpui_luma::infra::icon::lucide_icon(eye_icon, muted_text, 13.0))
 }
 
 fn shortcut_column(

@@ -1,12 +1,14 @@
+use crate::infra::focus_report::ReportsFocus as _;
 use gpui::{
-    Bounds, Context, DragMoveEvent, FocusOutEvent, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Window,
+    Bounds, Context, DragMoveEvent, FocusOutEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
+    Point, Window,
 };
 
 use super::super::input::{
     angle_for_percentage, angle_from_position, percentage_from_angle, percentage_from_position, unwrap_angle_near,
     SliderInputStrategy,
 };
-use super::super::model::ThumbId;
+use super::super::model::{ThumbId, value_for_position};
 use super::super::thumbs::{insert_thumb, nearest_thumb, normalized_hit_radius};
 use super::{SliderControl, SliderDrag, SliderEvent};
 use crate::key_handling::{
@@ -28,8 +30,7 @@ impl SliderControl {
             return false;
         };
 
-        let Some(percentage) = percentage_from_position(self.model.strategy, self.model.reversed, bounds, position)
-        else {
+        let Some(percentage) = percentage_from_position(self.model.strategy, self.reversed(), bounds, position) else {
             return false;
         };
 
@@ -62,7 +63,7 @@ impl SliderControl {
             let value = self.thumb_value(thumb_id).unwrap_or(self.model.range.start);
             if emit {
                 cx.emit(SliderEvent::ThumbAdded { thumb_id, value });
-                cx.emit(SliderEvent::Change { thumb_id, value });
+                cx.emit(SliderEvent::ValueChanged { thumb_id, value });
             }
             cx.notify();
         } else if let Some((thumb, _)) = nearest_thumb(&self.model.thumbs, percentage, f32::MAX) {
@@ -80,10 +81,10 @@ impl SliderControl {
     }
 
     pub(super) fn thumb_size_px(&self) -> f32 {
-        self.model
-            .template
-            .resolve_look(self.model.size, self.model.thumb_size, Default::default())
-            .thumb_size
+        {
+            use crate::style::PartRead;
+            self.model.template.resolve_style(Default::default()).root().number("thumb_size")
+        }
     }
 
     pub(super) fn handle_track_bounds(
@@ -114,13 +115,49 @@ impl SliderControl {
         }
     }
 
+    pub(super) fn request_thumb_context(&self, id: ThumbId, cx: &mut Context<Self>) {
+        if !self.model.enabled {
+            return;
+        }
+        let Some(bounds) = self.track_bounds else { return };
+        let Some(thumb) = self.model.thumbs.iter().find(|thumb| thumb.id == id) else {
+            return;
+        };
+        let Some(value) = self.thumb_value(id) else { return };
+        let fraction = super::super::display_position(thumb.position, self.reversed());
+        let center = bounds.center();
+        let position = match self.model.strategy {
+            SliderInputStrategy::Horizontal => gpui::point(bounds.left() + bounds.size.width * fraction, center.y),
+            SliderInputStrategy::Vertical => gpui::point(center.x, bounds.bottom() - bounds.size.height * fraction),
+            SliderInputStrategy::Angular { min_angle, max_angle } => {
+                let radius = bounds.size.width.min(bounds.size.height).as_f32() * 0.5;
+                super::super::template::polar_point(
+                    center,
+                    radius,
+                    angle_for_percentage(min_angle, max_angle, fraction),
+                )
+            }
+        };
+        cx.emit(SliderEvent::ContextRequested { thumb_id: Some(id), value, position });
+    }
+
     pub(super) fn handle_thumb_mouse_down(
         &mut self,
         thumb_id: &ThumbId,
-        _event: &MouseDownEvent,
+        event: &MouseDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if event.button == MouseButton::Right
+            && self.model.enabled
+            && let Some(value) = self.thumb_value(*thumb_id)
+        {
+            self.thumb_context_at = Some(event.position);
+            cx.emit(SliderEvent::ContextRequested { thumb_id: Some(*thumb_id), value, position: event.position });
+        }
+        if event.button != MouseButton::Left || !self.model.enabled {
+            return;
+        }
         let was_pressed = self.interaction.is_pressed();
         let interaction_changed = self.interaction.handle_mouse_down(self.model.enabled, window, cx);
         let selection_changed = self.select_thumb(*thumb_id, true, cx);
@@ -132,7 +169,33 @@ impl SliderControl {
         }
     }
 
+    /// A secondary press on the track; one on a thumb has already been reported.
+    fn request_track_context(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        if self.thumb_context_at.take() == Some(position) || !self.model.enabled {
+            return;
+        }
+        let Some(bounds) = self.track_bounds else {
+            return;
+        };
+        if matches!(self.model.strategy, SliderInputStrategy::Angular { .. })
+            && !self.angular_accepts_pointer(bounds, position)
+        {
+            return;
+        }
+        let Some(raw) = percentage_from_position(self.model.strategy, self.reversed(), bounds, position) else {
+            return;
+        };
+        let value = value_for_position(&self.model, self.constrained_position_for_raw_position(raw));
+        cx.emit(SliderEvent::ContextRequested { thumb_id: None, value, position });
+    }
+
     pub(super) fn handle_mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if event.button == MouseButton::Right {
+            self.request_track_context(event.position, cx);
+        }
+        if event.button != MouseButton::Left || !self.model.enabled {
+            return;
+        }
         match self.model.strategy {
             SliderInputStrategy::Angular { min_angle, max_angle } => {
                 let Some(bounds) = self.track_bounds else {
@@ -150,7 +213,7 @@ impl SliderControl {
                 {
                     self.select_thumb(thumb_id, false, cx);
                     if let Some(percentage) =
-                        percentage_from_position(self.model.strategy, self.model.reversed, bounds, event.position)
+                        percentage_from_position(self.model.strategy, self.reversed(), bounds, event.position)
                     {
                         let constrained = self.constrained_position_for_raw_position(percentage);
                         changed |= self.set_thumb_position_internal(thumb_id, constrained, true, false, cx);
@@ -163,7 +226,8 @@ impl SliderControl {
                         .find(|thumb| thumb.id == thumb_id)
                         .map(|thumb| thumb.position)
                         .unwrap_or(0.0);
-                    let handle_angle = angle_for_percentage(min_angle, max_angle, handle_position);
+                    let display = super::super::display_position(handle_position, self.reversed());
+                    let handle_angle = angle_for_percentage(min_angle, max_angle, display);
                     let pointer_angle = angle_from_position(bounds, event.position)
                         .map(|pointer_angle| unwrap_angle_near(handle_angle, pointer_angle));
                     self.angular_drag_angle_offset = Some(0.0);
@@ -198,7 +262,7 @@ impl SliderControl {
             .or_else(|| self.model.thumbs.first())
             .map(|thumb| thumb.position)
             .unwrap_or(0.0);
-        target.accepts_pointer(bounds, pointer, thumb_position, self.model.reversed)
+        target.accepts_pointer(bounds, pointer, thumb_position, self.reversed())
     }
 
     pub(super) fn handle_mouse_up(&mut self, _event: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
@@ -206,8 +270,8 @@ impl SliderControl {
         if self.interaction.handle_mouse_up() {
             if let Some(thumb_id) = self.active_thumb_id {
                 let value = self.thumb_value(thumb_id).unwrap_or(self.model.range.start);
-                cx.emit(SliderEvent::Release { thumb_id, value });
-                cx.emit(SliderEvent::DragEnd { thumb_id, value });
+                cx.emit(SliderEvent::Commit { thumb_id, value });
+                cx.emit(SliderEvent::DragEnded { thumb_id });
             }
             cx.notify();
         }
@@ -227,7 +291,7 @@ impl SliderControl {
         };
         let SliderInputStrategy::Angular { min_angle, max_angle } = self.model.strategy else {
             if let Some(percentage) =
-                percentage_from_position(self.model.strategy, self.model.reversed, bounds, event.position)
+                percentage_from_position(self.model.strategy, self.reversed(), bounds, event.position)
             {
                 let constrained = self.constrained_position_for_raw_position(percentage);
                 if self.set_thumb_position_internal(thumb_id, constrained, true, false, cx) {
@@ -242,7 +306,7 @@ impl SliderControl {
             self.angular_drag_pointer_angle = Some(pointer_angle);
             let offset = self.angular_drag_angle_offset.unwrap_or(0.0);
             if let Some(raw_percentage) = percentage_from_angle(pointer_angle - offset, min_angle, max_angle)
-                .map(|raw| if self.model.reversed { 1.0 - raw } else { raw })
+                .map(|raw| if self.reversed() { 1.0 - raw } else { raw })
             {
                 let constrained = self.constrained_position_for_raw_position(raw_percentage);
                 if self.set_thumb_position_internal(thumb_id, constrained, true, false, cx) {
@@ -259,7 +323,7 @@ impl SliderControl {
         cx: &mut Context<Self>,
     ) {
         let drag = event.drag(cx);
-        if drag.id != self.model.id {
+        if !self.model.enabled || drag.id != self.model.id {
             return;
         }
 
@@ -277,7 +341,7 @@ impl SliderControl {
                     let pointer_angle = unwrap_angle_near(previous_pointer_angle, pointer_angle);
                     self.angular_drag_pointer_angle = Some(pointer_angle);
                     if let Some(raw_percentage) = percentage_from_angle(pointer_angle - offset, min_angle, max_angle)
-                        .map(|raw| if self.model.reversed { 1.0 - raw } else { raw })
+                        .map(|raw| if self.reversed() { 1.0 - raw } else { raw })
                     {
                         let constrained = self.constrained_position_for_raw_position(raw_percentage);
                         self.set_thumb_position_internal(thumb_id, constrained, true, false, cx);
@@ -292,7 +356,7 @@ impl SliderControl {
                 let bounds = self.track_bounds.unwrap_or(event.bounds);
 
                 if let Some(percentage) =
-                    percentage_from_position(self.model.strategy, self.model.reversed, bounds, event.event.position)
+                    percentage_from_position(self.model.strategy, self.reversed(), bounds, event.event.position)
                 {
                     let constrained = self.constrained_position_for_raw_position(percentage);
                     self.set_thumb_position_internal(thumb_id, constrained, true, false, cx);
@@ -348,16 +412,6 @@ impl SliderControl {
         }
     }
 
-    pub(super) fn emit_focus_changed(&mut self, focused: bool, cx: &mut Context<Self>) -> bool {
-        if self.emitted_focused == focused {
-            return false;
-        }
-
-        self.emitted_focused = focused;
-        cx.emit(SliderEvent::FocusChanged { focused });
-        true
-    }
-
     pub(super) fn emit_drag_start_if_needed(
         &mut self,
         was_pressed: bool,
@@ -369,7 +423,7 @@ impl SliderControl {
         }
 
         if let Some(thumb_id) = thumb_id {
-            cx.emit(SliderEvent::DragStart { thumb_id });
+            cx.emit(SliderEvent::DragStarted { thumb_id });
         }
     }
 }
@@ -459,5 +513,58 @@ mod tests {
                 assert!((slider.read(app).value() - expected).abs() < 0.01);
             });
         }
+    }
+
+    /// A vertical slider fills the height its parent gives it (#545): the control's wrapper passes the height on to
+    /// a template whose vertical root is `h_full` (the color slider's), rather than collapsing it to nothing, even in
+    /// a parent that isn't a flex container.
+    #[cfg(feature = "test-support")]
+    #[test]
+    fn vertical_slider_fills_its_parents_height() {
+        use std::sync::Arc;
+
+        use super::SliderControl;
+        use crate::controls::slider::{
+            SliderBuilder, SliderRenderModel, SliderTemplate, SliderTemplateHandlers, ThumbId, track_bounds_canvas,
+        };
+        use gpui::{App, Div, Entity, Render, Stateful, TestAppContext, Window, div, prelude::*};
+
+        /// A template whose vertical root fills its parent's height, with the track over all of it.
+        struct FullHeight;
+        impl SliderTemplate for FullHeight {
+            fn render(
+                &self,
+                model: &SliderRenderModel<'_>,
+                handlers: SliderTemplateHandlers,
+                _: ThumbId,
+                _: &mut Window,
+                _: &mut App,
+            ) -> Stateful<Div> {
+                div()
+                    .id(model.id.clone())
+                    .relative()
+                    .w(px(20.0))
+                    .h_full()
+                    .child(track_bounds_canvas(handlers.track_bounds))
+            }
+        }
+
+        struct Column(Entity<SliderControl>);
+        impl Render for Column {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                div().h(px(240.0)).child(self.0.clone())
+            }
+        }
+
+        let mut app = TestAppContext::single();
+        let (column, cx) = app.add_window_view(|window, cx| {
+            window.activate_window();
+            let builder = SliderBuilder::new("tall").vertical().template(Arc::new(FullHeight));
+            Column(cx.new(|cx| SliderControl::from_builder(builder, cx)))
+        });
+        cx.run_until_parked();
+        let slider = cx.update(|_, app| column.read(app).0.clone());
+        let bounds = cx.update(|_, app| slider.read(app).track_bounds).expect("the track was laid out");
+        assert_eq!(bounds.size.height, px(240.0), "the track fills the 240px column: {bounds:?}");
     }
 }

@@ -1,3 +1,4 @@
+use crate::style::PartRead;
 use std::sync::Arc;
 
 use gpui::{SharedString, Styled, px};
@@ -69,23 +70,12 @@ where
 {
     let base = control_group_template_with_theme(theme.clone());
     Arc::new(move |model, handlers, window, cx| {
-        let mut look = theme.resolve_list(model.enabled);
-        if let Some(stylesheet) = model.shell_stylesheet {
-            look = look.with_stylesheet(&stylesheet.control_group);
-        }
-        let geometry = model.stylesheet.icon_group.resolve_geometry(
-            "toolbar",
-            crate::theme::stylesheet::IconGroupGeometry {
-                padding_x: look.padding_x,
-                padding_y: look.padding_y,
-                gap: look.gap,
-                radius: theme.metrics().radius.pill,
-            },
-        );
+        let style = theme.resolve_list_style(model.enabled);
+        let look = style.root();
         base(model, handlers, window, cx)
-            .rounded(px(geometry.radius))
-            .gap(px(geometry.gap))
-            .px(px(geometry.padding_x))
-            .py(px(geometry.padding_y))
+            .rounded(px(crate::theme::FULL_RADIUS_PX))
+            .gap(px(look.number("gap")))
+            .px(px(look.number("padding_x")))
+            .py(px(look.number("padding_y")))
     })
 }

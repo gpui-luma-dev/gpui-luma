@@ -5,11 +5,11 @@ use gpui::{
     Bounds, ClipboardItem, Context, Entity, Hsla, IntoElement, PathBuilder, Pixels, Point, Render, Subscription,
     WeakEntity, Window, canvas, div, point, prelude::*, px,
 };
-use gpui_luma::controls::button::ButtonEventExt;
-use gpui_luma::{vstack, hstack};
-use gpui_luma::controls::button::Button;
-use gpui_luma::infra::presenter::HasPresenter;
-use gpui_luma_look_radix::{self as radix, Look, SemanticRole};
+use xgpui_luma::controls::button::ButtonEventExt;
+use xgpui_luma::{vstack, hstack};
+use xgpui_luma::controls::button::Button;
+use xgpui_luma::infra::presenter::HasPresenter;
+use xgpui_luma_look_radix::{self as radix, Look, SemanticRole};
 use crate::assets::{ICON_GROUPS, icon_named, react_icon};
 use crate::assets::Icon;
 
@@ -35,7 +35,7 @@ impl State {
                         let button = radix::Button::new(format!("inspect-icon-{name}"))
                             .look(look)
                             .ghost_quiet()
-                            .content(move |model, _| react_icon(icon, model.look.foreground, 15.0))
+                            .content(move |model, _| react_icon(icon, model.foreground(), 15.0))
                             .with_template_modifier({
                                 let name = *name;
                                 move |root, _| root.debug_selector(move || format!("inspect-icon-{name}"))
@@ -117,7 +117,7 @@ impl IconDetails {
             .with_template_modifier(|root, _| root.debug_selector(|| "icon-details-copy".into()))
             .spawn(cx);
 
-        copy.clone().on_click(cx, |this, cx| {
+        copy.clone().on_activate(cx, |this, cx| {
             if let Some((_, _, icon)) = this.selected {
                 match std::str::from_utf8(icon.svg_bytes()) {
                     Ok(svg) => {

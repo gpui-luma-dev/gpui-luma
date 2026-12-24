@@ -1,25 +1,27 @@
-use gpui_luma::controls::textfield::TextFieldEventExt;
-use gpui_luma::controls::slider::SliderEventExt;
+use xgpui_color::GamutMapping;
+use xgpui_luma::controls::textfield::TextFieldEventExt;
+use xgpui_luma::controls::slider::SliderEventExt;
 use crate::color_hex::format_hex;
-use gpui_luma::controls::button::ButtonEventExt;
-use gpui_luma::color::{ColorValue, GamutMapping, gpui_bridge};
+use xgpui_luma::controls::button::ButtonEventExt;
+use xgpui_luma::color::{ColorValue, gpui_bridge};
 use std::sync::Arc;
 
 use gpui::{Context, Entity, EventEmitter, IntoElement, Render, SharedString, Subscription, Window, div, prelude::*, px};
-use gpui_luma::controls::button::{Button, ButtonEvent};
-use gpui_luma::controls::popover_button::{PopoverButton, PopoverDismissPolicy, PopoverPlacement};
-use gpui_luma::controls::slider::{SliderControl, SliderEvent};
-use gpui_luma::controls::textfield::{TextField, TextFieldEvent};
-use gpui_luma::prelude::{TooltipEntityExt, HasPresenter};
-use gpui_luma::theme::{ControlSize, InteractionState};
-use gpui_luma::infra::attachments::{AttachmentHost, AttachmentTarget};
-use gpui_luma_color::color_field::{ColorFieldEvent, ColorFieldState};
-use gpui_luma_color::color_slider::color_spec::{Hsv, ColorSpecification};
-use gpui_luma_color::color_slider::{ColorSliderBuilder, primary_slider_value, sizing};
-use gpui_luma_color::composition::ColorCompositionSync;
-use gpui_luma_color::{ColorSwatchButtonTemplate, ColorSwatchData};
-use gpui_luma_look_radix::{Look, SemanticRole};
-use gpui_luma_look_radix as radix;
+use xgpui_luma::controls::button::{Button, ButtonEvent};
+use xgpui_luma::infra::popup_dismiss::PopupDismiss;
+use xgpui_luma::controls::popover_button::{PopoverButton, PopoverPlacement};
+use xgpui_luma::controls::slider::{SliderControl, SliderEvent};
+use xgpui_luma::controls::textfield::{TextField, TextFieldEvent};
+use xgpui_luma::prelude::{TooltipEntityExt, HasPresenter};
+use xgpui_luma::theme::InteractionState;
+use xgpui_luma::infra::attachments::{AttachmentHost, AttachmentTarget};
+use xgpui_luma_color::color_field::{ColorFieldEvent, ColorFieldState};
+use xgpui_luma_color::color_slider::color_spec::{Hsv, ColorSpecification};
+use xgpui_luma_color::color_slider::{ColorSliderBuilder, primary_slider_value, sizing};
+use xgpui_luma_color::composition::ColorCompositionSync;
+use xgpui_luma_color::{ColorSwatchButtonTemplate, ColorSwatchData};
+use xgpui_luma_look_radix::{Look, SemanticRole};
+use xgpui_luma_look_radix as radix;
 
 const SWATCH_SIZE: f32 = 16.0;
 const SWATCH_RADIUS: f32 = 2.0;
@@ -77,7 +79,8 @@ impl ColorTextField {
                 .rounded(px(0.0))
         });
         let hue_builder = ColorSliderBuilder::hue(format!("{id}-picker-hue"), hsv.h)
-            .size(ControlSize::Sm)
+            .track_thickness(14.0)
+            .thumb_small()
             .thumb_medium()
             .edge_to_edge();
         let hue_slider = hue_builder.spawn(cx);
@@ -105,10 +108,10 @@ impl ColorTextField {
                     .into_any_element()
             })
             .placement(PopoverPlacement::Smart)
-            .dismiss_policy(PopoverDismissPolicy::CloseOnClickAway)
+            .dismiss(PopupDismiss::CLICK_OUTSIDE)
             .offset_y(px(4.0))
             .initial_content_size(gpui::size(px(384.0), px(264.0)))
-            .trigger_on_pointer_down(false)
+            .open_on(xgpui_luma::infra::trigger::TriggerOpenOn::Never)
             .spawn(cx);
 
         let mut subscriptions = Vec::new();
@@ -117,16 +120,16 @@ impl ColorTextField {
                 this.focused = *focused;
                 cx.notify();
             }
-            TextFieldEvent::Change { value } => this.apply_hex(value, cx),
+            TextFieldEvent::ValueChanged { value } => this.apply_hex(value, cx),
             _ => {}
         });
         picker_hex.clone().on_event(cx, |this, event: &TextFieldEvent, cx| {
-            if let TextFieldEvent::Change { value } = event {
+            if let TextFieldEvent::ValueChanged { value } = event {
                 this.apply_hex(value, cx);
             }
         });
         subscriptions.push(cx.subscribe(&picker_field, |this, _, event: &ColorFieldEvent, cx| {
-            let (ColorFieldEvent::Change(hsv) | ColorFieldEvent::Release(hsv)) = event else {
+            let (ColorFieldEvent::ValueChanged(hsv) | ColorFieldEvent::Commit(hsv)) = event else {
                 return;
             };
             this.hsv.s = hsv.s;
@@ -141,13 +144,13 @@ impl ColorTextField {
             this.apply_hsv(cx);
         });
         let popover_for_swatch = popover.downgrade();
-        swatch.clone().on_click(cx, move |this, cx| {
+        swatch.clone().on_activate(cx, move |this, cx| {
             let Some(popover_for_swatch) = popover_for_swatch.upgrade() else {
                 return;
             };
 
             popover_for_swatch.update(cx, |popover, cx| popover.toggle_guarded(cx));
-            cx.emit(ButtonEvent::Click);
+            cx.emit(ButtonEvent::Activate);
             this.focused = false;
             cx.notify();
         });
@@ -178,14 +181,14 @@ impl ColorTextField {
         let button = super::icon_button::ghost_no_hover(format!("{}-link", self.id), &self.look, true)
             .content(|model, _| {
                 crate::assets::icon_named(if model.data { "link-2" } else { "link-break-2" })
-                    .map(|icon| crate::assets::react_icon(icon, model.look.foreground, 15.0))
+                    .map(|icon| crate::assets::react_icon(icon, model.foreground(), 15.0))
                     .unwrap_or_else(|| div().into_any_element())
             })
             .spawn(cx)
             .help("Link accent edits across light and dark palettes", cx);
         {
             let callback_button = (&button).downgrade();
-            button.clone().on_click(cx, move |_, cx| {
+            button.clone().on_activate(cx, move |_, cx| {
                 let Some(button) = callback_button.upgrade() else {
                     return;
                 };
@@ -302,21 +305,29 @@ fn embedded_textfield(
     radix::TextField::new(id)
         .look(look)
         .value(value.into())
-        .look_override(|mut field| {
-            field.background = gpui::transparent_black();
-            field.border = gpui::transparent_black();
-            field.focus_border = None;
-            field.shadow = None;
-            field.padding_x = 0.0;
-            field.padding_y = 0.0;
-            // The enclosing color field supplies the chrome and vertical spacing.
-            // Center the text line itself alongside the 16px swatch.
-            field.min_height = field.typography.line_height;
-            field.radius = 0.0;
-            field.border_width = 0.0;
-            field
-        })
+        .overrides(embedded_overrides(look))
         .spawn(cx)
+}
+
+/// The enclosing color field supplies the chrome and vertical spacing, so the field draws bare: no fill, edge,
+/// focus ring, shadow, padding or corner, and its box is the text line, centered alongside the 16px swatch.
+fn embedded_overrides(look: &Look) -> xgpui_luma::style::lss::Overrides {
+    use xgpui_luma::style::PartRead;
+    use xgpui_luma::style::lss::{Color, Overrides, PartId, Prop, ShadowLayer};
+    let theme = radix::textfield_theme(look);
+    let line_height = theme.resolve_style(Default::default(), true).root().typography(14.0, 20.0).line_height;
+    let (root, clear) = (PartId::ROOT, xgpui_luma::style::lss_color(gpui::transparent_black()));
+    let no_shadow: Arc<[ShadowLayer]> = Arc::from(Vec::new());
+    Overrides::new()
+        .set(root, Prop::<Color>::new("background"), clear)
+        .set(root, Prop::<Color>::new("border"), clear)
+        .set(root, Prop::<Color>::new("focus_border"), clear)
+        .set(root, Prop::<Arc<[ShadowLayer]>>::new("shadow"), no_shadow)
+        .set(root, Prop::<f32>::new("padding_x"), 0.0)
+        .set(root, Prop::<f32>::new("padding_y"), 0.0)
+        .set(root, Prop::<f32>::new("height"), line_height)
+        .set(root, Prop::<f32>::new("radius"), 0.0)
+        .set(root, Prop::<f32>::new("border_width"), 0.0)
 }
 
 impl AttachmentTarget for ColorTextField {

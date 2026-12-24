@@ -25,9 +25,10 @@ fn quit(_: &Quit, cx: &mut App) {
 
 fn main() {
     let theme_choice = ShellThemeChoice::from_args();
-    let app = gpui_platform::application().with_assets(Assets);
+    let app = luma_app_parley::application().with_assets(Assets);
 
     app.run(move |cx| {
+        luma_app_parley::install(cx);
         cx.on_action(quit);
         let layout_bindings = [
             KeyBinding::new(
@@ -40,9 +41,9 @@ fn main() {
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
         cx.bind_keys(layout_bindings);
         cx.set_menus([Menu::new("Shell: VS Code").items([MenuItem::action("Quit", Quit)])]);
-        if let Err(error) = gpui_luma::init(cx).and_then(|_| {
-            gpui_luma::focus::bind_default_focus_keys(cx);
-            gpui_luma::key_handling::bind_default_control_keys(cx);
+        if let Err(error) = xgpui_luma::init(cx).and_then(|_| {
+            xgpui_luma::focus::bind_default_focus_keys(cx);
+            xgpui_luma::key_handling::bind_default_control_keys(cx);
             fonts::register_all(cx)?;
             app_shell::open(cx, theme_choice);
             Ok(())

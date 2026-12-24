@@ -1,7 +1,8 @@
-//! Look-owned progress builder. Spawn synthesizes the SDK [`gpui_luma::controls::progress::Progress`].
+//! Look-owned progress builder. Spawn synthesizes the SDK [`xgpui_luma::controls::progress::Progress`].
 
-use gpui_luma::controls::progress::{ProgressBuilder, ProgressDirection, ProgressOrientation};
-use gpui_luma::infra::value::ControlRange;
+use xgpui_luma::controls::progress::{ProgressBuilder, ProgressDirection, ProgressOrientation};
+use xgpui_luma::infra::value::ControlRange;
+use xgpui_luma::prelude::UiText;
 use gpui::{Context, SharedString};
 
 use crate::look::{ShadcnLook, resolve_look_from};
@@ -16,17 +17,17 @@ pub struct Progress {
 }
 
 impl Progress {
-    gpui_luma::forward_motion!(gpui_luma::controls::progress::ProgressMotion, builder builder);
+    xgpui_luma::forward_motion!(xgpui_luma::controls::progress::ProgressMotion, builder builder);
 
     pub fn new(id: impl Into<SharedString>) -> Self {
-        Self { look: None, linear: false, builder: gpui_luma::controls::progress::new(id), size: ShadcnSize::Md }
+        Self { look: None, linear: false, builder: xgpui_luma::controls::progress::new(id), size: ShadcnSize::Md }
     }
 
     pub fn linear(id: impl Into<SharedString>) -> Self {
         Self {
             look: None,
             linear: true,
-            builder: gpui_luma::controls::progress::new(id).linear(),
+            builder: xgpui_luma::controls::progress::new(id).linear(),
             size: ShadcnSize::Md,
         }
     }
@@ -34,6 +35,18 @@ impl Progress {
     /// Bind a look. Draft / fork paths must call this; ambient Global is not enough.
     pub fn look(mut self, look: &ShadcnLook) -> Self {
         self.look = Some(look.clone());
+        self
+    }
+
+    /// A literal or localized name for assistive technology.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.builder = self.builder.aria_label(label);
+        self
+    }
+
+    /// Describe a determinate value in application units.
+    pub fn value_text<T: Into<UiText>>(mut self, text: impl Fn(f32) -> T + 'static) -> Self {
+        self.builder = self.builder.value_text(text);
         self
     }
 
@@ -94,19 +107,20 @@ impl Progress {
         self
     }
 
-    pub fn spawn<M: 'static>(self, cx: &mut Context<M>) -> gpui_luma::controls::progress::Progress {
+    pub fn spawn<M: 'static>(self, cx: &mut Context<M>) -> xgpui_luma::controls::progress::Progress {
         let look = resolve_look_from(self.look.as_ref(), cx);
         self.into_sdk_builder(look).spawn(cx)
     }
 
     fn into_sdk_builder(self, look: ShadcnLook) -> ProgressBuilder {
+        let look = look.with_size(self.size);
         let self_builder = self.builder.motion_defaults(look.motion_defaults().progress);
         let template = if self.linear {
             look.linear_progress_template()
         } else {
             look.progress_template()
         };
-        self_builder.size(self.size.control_size()).template(template)
+        self_builder.template(template)
     }
 }
 

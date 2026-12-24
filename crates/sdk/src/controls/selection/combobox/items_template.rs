@@ -1,10 +1,12 @@
+use crate::infra::template::RootModifiers;
+use crate::infra::template::{ModifiedTemplate, RenderModel};
 use std::sync::{Arc, OnceLock};
 
-use gpui::{App, SharedString, Stateful, div, prelude::*, px};
+use gpui::{App, SharedString, Stateful};
 
 use super::behavior::SelectionItem;
 use super::item_template::ComboBoxItemTemplate;
-use crate::controls::selector_list::{SelectorItemsPanelLook, SelectorPanelClickHandler, SelectorPanelHoverHandler};
+use crate::controls::selector_list::{SelectorPanelClickHandler, SelectorPanelHoverHandler};
 
 pub struct ComboBoxItemsRenderModel<'a> {
     pub menu_id: &'a SharedString,
@@ -16,7 +18,8 @@ pub struct ComboBoxItemsRenderModel<'a> {
     pub open: bool,
     pub enabled: bool,
     pub item_template: Option<&'a ComboBoxItemTemplate<SelectionItem>>,
-    pub look: SelectorItemsPanelLook,
+    /// The panel's style (a `floating_menu` binding, #433): the template resolves it and draws from its parts.
+    pub menu: crate::style::StyleBinding,
 }
 
 pub struct ComboBoxItemsTemplateHandlers {
@@ -37,13 +40,17 @@ pub trait ComboBoxItemsTemplate: Send + Sync {
     ) -> Stateful<gpui::Div>;
 }
 
+impl RenderModel for dyn ComboBoxItemsTemplate {
+    type Model<'a> = ComboBoxItemsRenderModel<'a>;
+}
+
 pub struct DefaultComboBoxItemsTemplate {
-    modifiers: Vec<ComboBoxItemsTemplateModifier>,
+    modifiers: RootModifiers<dyn ComboBoxItemsTemplate>,
 }
 
 impl DefaultComboBoxItemsTemplate {
     pub fn new() -> Self {
-        Self { modifiers: Vec::new() }
+        Self { modifiers: RootModifiers::default() }
     }
 
     #[allow(dead_code)]
@@ -54,49 +61,11 @@ impl DefaultComboBoxItemsTemplate {
         self.modifiers.push(Box::new(modifier));
         self
     }
-
-    fn apply_modifiers(
-        &self,
-        mut root: Stateful<gpui::Div>,
-        model: &ComboBoxItemsRenderModel<'_>,
-    ) -> Stateful<gpui::Div> {
-        for modifier in &self.modifiers {
-            root = (modifier)(root, model);
-        }
-        root
-    }
 }
 
 impl Default for DefaultComboBoxItemsTemplate {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-struct ModifiedComboBoxItemsTemplate {
-    base: Arc<dyn ComboBoxItemsTemplate>,
-    modifiers: Vec<ComboBoxItemsTemplateModifier>,
-}
-
-impl ModifiedComboBoxItemsTemplate {
-    fn new(base: Arc<dyn ComboBoxItemsTemplate>) -> Self {
-        Self { base, modifiers: Vec::new() }
-    }
-
-    fn with_modifier(mut self, modifier: ComboBoxItemsTemplateModifier) -> Self {
-        self.modifiers.push(modifier);
-        self
-    }
-
-    fn apply_modifiers(
-        &self,
-        mut root: Stateful<gpui::Div>,
-        model: &ComboBoxItemsRenderModel<'_>,
-    ) -> Stateful<gpui::Div> {
-        for modifier in &self.modifiers {
-            root = (modifier)(root, model);
-        }
-        root
     }
 }
 
@@ -112,7 +81,7 @@ pub fn combobox_items_template_with_modifier<F>(
 where
     F: Fn(Stateful<gpui::Div>, &ComboBoxItemsRenderModel<'_>) -> Stateful<gpui::Div> + Send + Sync + 'static,
 {
-    Arc::new(ModifiedComboBoxItemsTemplate::new(template).with_modifier(Box::new(modifier)))
+    Arc::new(ModifiedTemplate::new(template, Box::new(modifier)))
 }
 
 impl ComboBoxItemsTemplate for DefaultComboBoxItemsTemplate {
@@ -123,84 +92,38 @@ impl ComboBoxItemsTemplate for DefaultComboBoxItemsTemplate {
         cx: &mut App,
     ) -> Stateful<gpui::Div> {
         let ComboBoxItemsTemplateHandlers { item_hovers, item_clicks } = handlers;
-        let look = &model.look;
-
-        let mut root =
-            div().id((model.menu_id.clone(), 0usize)).relative().flex().flex_col().w_full().p(px(look.padding));
-        let mut clicks = item_clicks.into_iter();
-
-        for (visible_index, (source_index, hover)) in model.visible_indices.iter().copied().zip(item_hovers).enumerate()
-        {
-            let click = clicks.next();
-            let Some(item) = model.items.get(source_index) else {
-                continue;
+        use super::super::filtered_list::{self, FilteredList};
+        let list = FilteredList {
+            id: model.combobox_id,
+            menu_id: model.menu_id,
+            menu: &model.menu,
+            items: model.items,
+            visible_indices: model.visible_indices,
+            selected_source_index: model.selected_source_index,
+            active_visible_index: model.active_visible_index,
+            enabled: model.enabled,
+            trailing_icon_size: None,
+            open: model.open,
+        };
+        let root = filtered_list::render(list, item_hovers, item_clicks, cx, |row, cx| {
+            let template = model.item_template.as_ref()?;
+            let item = super::item_template::ComboBoxItemRenderModel {
+                combobox_id: model.combobox_id,
+                item: row.item,
+                source_index: row.source_index,
+                visible_index: row.visible_index,
+                selected: row.selected,
+                active: row.active,
+                enabled: row.enabled,
+                open: model.open,
             };
-
-            let enabled_item = model.enabled && item.enabled;
-            let color = if enabled_item {
-                look.foreground
-            } else {
-                look.item_disabled_foreground
-            };
-            let selected = model.selected_source_index == Some(source_index);
-            let active = enabled_item && model.active_visible_index == Some(visible_index);
-            let content = if let Some(item_template) = model.item_template {
-                item_template(
-                    &super::item_template::ComboBoxItemRenderModel {
-                        combobox_id: model.combobox_id,
-                        item,
-                        source_index,
-                        visible_index,
-                        selected,
-                        active,
-                        open: model.open,
-                        enabled: enabled_item,
-                    },
-                    cx,
-                )
-            } else {
-                div().flex_1().child(item.label.clone()).into_any_element()
-            };
-
-            let mut row = div()
-                .id(("row", visible_index))
-                .flex()
-                .items_center()
-                .min_h(px(look.item_height))
-                .px(px(look.item_padding_x))
-                .rounded(px(look.item_radius))
-                .text_color(color)
-                .text_size(px(look.item_typography.size))
-                .line_height(px(look.item_typography.line_height))
-                .font_weight(look.item_typography.weight)
-                .child(content);
-
-            if enabled_item {
-                row = row.cursor_pointer().on_hover(hover).hover({
-                    let hover_background = look.item_hover_background;
-                    let hover_foreground = look.item_hover_foreground;
-                    move |style| style.bg(hover_background).text_color(hover_foreground)
-                });
-
-                if active {
-                    row = row.bg(look.item_hover_background).text_color(look.item_hover_foreground);
-                }
-
-                if let Some(click) = click {
-                    row = row.on_click(click);
-                }
-            } else {
-                row = row.opacity(look.disabled_opacity);
-            }
-
-            root = root.child(row);
-        }
-
-        self.apply_modifiers(root, model)
+            Some(template(&item, cx))
+        });
+        self.modifiers.apply(root, model)
     }
 }
 
-impl ComboBoxItemsTemplate for ModifiedComboBoxItemsTemplate {
+impl ComboBoxItemsTemplate for ModifiedTemplate<dyn ComboBoxItemsTemplate> {
     fn render(
         &self,
         model: &ComboBoxItemsRenderModel<'_>,
@@ -208,7 +131,7 @@ impl ComboBoxItemsTemplate for ModifiedComboBoxItemsTemplate {
         cx: &mut App,
     ) -> Stateful<gpui::Div> {
         let root = self.base.render(model, handlers, cx);
-        self.apply_modifiers(root, model)
+        self.apply(root, model)
     }
 }
 

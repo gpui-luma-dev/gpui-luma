@@ -1,14 +1,17 @@
+use xgpui_luma_look_shadcn::ShadcnButtonStyle;
+use xgpui_luma::style::PartRead;
 use std::sync::Arc;
 
 use gpui::{AnyElement, Context, FocusHandle, IntoElement, MouseButton, ParentElement, Render, div, prelude::*};
-use gpui_luma::controls::button::{ButtonContentContext, ControlPresenter};
-use gpui_luma::controls::icon_button::IconButton;
-use gpui_luma::controls::button_family::ButtonFamilyRole;
-use gpui_luma::focus::LumaFocusScopeExt;
-use gpui_luma::shell::TitleBar;
-use gpui_luma::theme::{ControlSize, InteractionState, ThemeMode};
-use gpui_luma_look_shadcn::{ShadcnLook};
-use gpui_luma_look_shadcn as shadcn;
+use xgpui_luma::controls::button::{ButtonContentContext, ControlPresenter};
+use xgpui_luma::controls::icon_button::IconButton;
+use xgpui_luma::controls::button_family::ButtonFamilyRole;
+use xgpui_luma::focus::LumaFocusScopeExt;
+use xgpui_luma::shell::TitleBar;
+use xgpui_luma_look_shadcn::ShadcnSize;
+use xgpui_luma::theme::{InteractionState, ThemeMode};
+use xgpui_luma_look_shadcn::{ShadcnLook};
+use xgpui_luma_look_shadcn as shadcn;
 use lucide_svg_static::Icon as LucideIcon;
 
 use crate::theme::toggle_shell_theme;
@@ -72,6 +75,7 @@ pub fn render_title_bar<T: Render + HasShellTheme>(title: &str, app: &T, _cx: &m
     let sans_family = look.mode_tokens().typography.font.sans.family.clone();
 
     TitleBar::new()
+        .window_control_labels("Minimize", "Maximize", "Restore", "Close")
         .background_color(chrome.panel_background)
         .border_color(chrome.border)
         .text_color(chrome.title_text)
@@ -92,7 +96,7 @@ pub fn render_title_bar<T: Render + HasShellTheme>(title: &str, app: &T, _cx: &m
         )
 }
 
-fn theme_toggle_icon(mode: ThemeMode) -> LucideIcon {
+pub fn theme_toggle_icon(mode: ThemeMode) -> LucideIcon {
     match mode {
         ThemeMode::Light => LucideIcon::Moon,
         ThemeMode::Dark => LucideIcon::Sun,
@@ -100,12 +104,19 @@ fn theme_toggle_icon(mode: ThemeMode) -> LucideIcon {
 }
 
 fn theme_toggle_presenter(icon: LucideIcon, color: gpui::Hsla) -> ControlPresenter<ButtonContentContext<()>> {
-    Arc::new(move |_, _| div().child(gpui_luma::infra::icon::lucide_icon(icon, color, 14.0)).into_any_element())
+    Arc::new(move |_, _| div().child(xgpui_luma::infra::icon::lucide_icon(icon, color, 14.0)).into_any_element())
 }
 
 fn shell_icon_color(look: &ShadcnLook) -> gpui::Hsla {
-    look.resolve_content_only_button(ButtonFamilyRole::Icon, ControlSize::Sm, InteractionState::default())
-        .foreground
+    look.button_face_style(
+        ShadcnButtonStyle::ContentOnly,
+        ButtonFamilyRole::Icon,
+        ShadcnSize::Sm,
+        None,
+        InteractionState::default(),
+    )
+    .root()
+    .color("foreground")
 }
 
 pub fn render_app_root(

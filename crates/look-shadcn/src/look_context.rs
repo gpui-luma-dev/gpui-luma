@@ -1,4 +1,4 @@
-use gpui_luma::theme::{InteractionLayer, InteractionState, LumaTypography, MetricTokens, ThemeMode};
+use xgpui_luma::theme::{InteractionLayer, InteractionState, LumaTypography, MetricTokens, ThemeMode};
 
 use super::catalog::CssTokenMap;
 use super::mode::ShadcnModeTokens;
@@ -27,6 +27,16 @@ impl<'a> LookContext<'a> {
 
     pub fn metrics(&self) -> &MetricTokens {
         &self.tokens.metrics
+    }
+
+    /// Shadcn control metrics for each size.
+    pub fn controls(&self) -> &crate::ShadcnControlMetrics {
+        &self.tokens.control_sizes
+    }
+
+    /// Shadcn's named corner radii in pixels.
+    pub fn radii(&self) -> &crate::ShadcnRadii {
+        &self.tokens.radii
     }
 
     pub fn typography(&self) -> &LumaTypography {

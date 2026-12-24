@@ -1,6 +1,6 @@
 use crate::color_slider::color_spec::Hsv;
 use gpui::Hsla;
-use std::f32::consts::TAU;
+use super::wheel_models::{apply_wheel_uv, wheel_hs_from_uv, wheel_uv_from_hs};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColorFieldModelKind {
@@ -155,27 +155,15 @@ pub struct HueSaturationWheelModel;
 
 impl ColorFieldModel2D for HueSaturationWheelModel {
     fn apply_uv(&self, hsv: &mut Hsv, uv: (f32, f32)) {
-        let dx = uv.0 - 0.5;
-        let dy = 0.5 - uv.1;
-        let hue = dy.atan2(dx).rem_euclid(TAU).to_degrees();
-        let saturation = ((dx * dx + dy * dy).sqrt() / 0.5).clamp(0.0, 1.0);
-
-        hsv.h = hue;
-        hsv.s = saturation;
+        apply_wheel_uv(hsv, uv);
     }
 
     fn uv_from_hsv(&self, hsv: &Hsv) -> (f32, f32) {
-        let angle = hsv.h.rem_euclid(360.0).to_radians();
-        let radius = hsv.s.clamp(0.0, 1.0) * 0.5;
-        ((0.5 + radius * angle.cos()).clamp(0.0, 1.0), (0.5 - radius * angle.sin()).clamp(0.0, 1.0))
+        wheel_uv_from_hs(hsv.h, hsv.s)
     }
 
     fn color_at_uv(&self, hsv: &Hsv, uv: (f32, f32)) -> Hsla {
-        let dx = uv.0 - 0.5;
-        let dy = 0.5 - uv.1;
-        let hue = dy.atan2(dx).rem_euclid(TAU).to_degrees();
-        let saturation = ((dx * dx + dy * dy).sqrt() / 0.5).clamp(0.0, 1.0);
-
+        let (hue, saturation) = wheel_hs_from_uv(uv);
         Hsv { h: hue, s: saturation, v: hsv.v.clamp(0.0, 1.0), a: 1.0 }.to_hsla_ext()
     }
 

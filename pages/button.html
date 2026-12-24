@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Build an XGPUI-Luma button, handle activation, and choose a look. A practical SDK guide.">
+<title>Button · Luma SDK</title>
+<script src="theme-init.js"></script>
+<link rel="stylesheet" href="site.css">
+<!-- Prism 1.30.0: local core and Rust/TOML grammars; MIT license in vendor/prism/LICENSE. -->
+<script src="vendor/prism/prism-core.min.js" data-manual defer></script>
+<script src="vendor/prism/prism-rust.min.js" defer></script>
+<script src="vendor/prism/prism-toml.min.js" defer></script>
+<script src="navigation.js" defer></script>
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header data-site-header></header>
+<div data-site-mobile-nav></div>
+<div class="layout">
+<aside class="sidebar" data-site-sidebar aria-label="Documentation navigation"></aside>
+<main id="main">
+<div class="breadcrumb"><span>SDK</span><span aria-hidden="true">/</span><span>Controls</span></div>
+<h1>Button</h1><div class="look-badges" role="group" aria-label="Available Looks"><a class="look-badge look-badge--shadcn" href="look-shadcn.html#support" aria-label="look-shadcn styling support">look-shadcn</a><a class="look-badge look-badge--radix" href="look-radix.html#support" aria-label="look-radix styling support">look-radix</a></div>
+<p class="intro">One action, clearly expressed. Create a button, respond to activation, and give it a look.</p>
+<div class="meta"><code>xgpui_luma::controls::button</code><span>Native GPUI control</span></div>
+<section id="preview"><h2>Try it</h2>
+<p>Run the Radix code sample below. Click Save, or focus it and press Enter or Space, to update the save count.</p>
+<div class="live-example"><iframe data-luma-example src="examples/embed.html?id=button-basic" title="Live Radix Save button code sample" loading="lazy"></iframe></div>
+<p class="small">Live GPUI rendering in your browser. <a href="examples/embed.html?id=button-basic" target="_blank" rel="noopener">Open example separately ↗</a></p>
+</section>
+<section id="create"><h2><span class="number">01</span>Create a button</h2>
+<p>Use the SDK builder to keep the label and its accessible name together. The Radix template supplies presentation.</p>
+<div class="codebox"><div class="codebar"><span>Rust · SDK button via Radix</span><button class="copy" aria-label="Copy SDK button example">Copy</button></div><pre><code class="language-rust" data-live-example="button-basic">use gpui::{Context, Entity};
+use xgpui_luma::controls::button::Button;
+use xgpui_luma_look_radix as radix;
+
+struct Example {
+    control: Entity&lt;Button&gt;,
+    save_requests: usize,
+    focused: bool,
+}
+
+impl Example {
+    fn new(cx: &amp;mut Context&lt;Self&gt;) -&gt; Self {
+        let look = cx.try_global::&lt;radix::Look&gt;().cloned().unwrap_or_else(radix::Look::built_in);
+        let control = Button::new(&quot;save&quot;)
+            .template(radix::button_template(&amp;look, radix::ButtonVariant::Solid, radix::Paint::accent()))
+            .label(&quot;Save&quot;)
+            .on_activate(cx, |app: &amp;mut Self, cx| {
+                app.save_requests += 1;
+                cx.notify();
+            })
+            .on_focus_changed(cx, |app, focused, cx| {
+                app.focused = focused;
+                cx.notify();
+            })
+            .spawn(cx);
+        Self { control, save_requests: 0, focused: false }
+    }
+}</code></pre></div>
+<p class="small">The live preview compiles this exact code block. Its host initializes Luma, fonts, the Radix look, and keyboard bindings, then renders <code>self.control.clone()</code> with the save count and focus state.</p>
+<div class="callout"><p><strong>Behavior lives in the SDK.</strong> A look supplies styling and templates. Its builder still creates the same SDK button entity.</p></div>
+</section>
+<section id="factory"><h2>Buttons from shared factories</h2><p>Import <code>ButtonEventExt</code> to attach the same callbacks to an existing SDK Button entity. The methods return that entity and retain the callbacks automatically.</p><div class="codebox"><div class="codebar"><span>Rust · Existing Button entity</span><button class="copy" aria-label="Copy factory callback example">Copy</button></div><pre><code class="language-rust">use xgpui_luma::controls::button::ButtonEventExt;
+
+// A shared factory has already created this SDK Button entity.
+fn bind_factory_button(control: Entity&lt;Button&gt;, cx: &amp;mut Context&lt;Example&gt;) -&gt; Entity&lt;Button&gt; {
+    control.on_activate(cx, |app, cx| {
+        app.save_requests += 1;
+        cx.notify();
+    })
+}</code></pre></div><p class="small">When a captured entity can own this Button, capture it weakly to avoid an ownership cycle.</p></section>
+<section id="events"><h2>Events</h2><p>Builder callbacks update the owning app through its <code>Context</code>. The Button retains them automatically; no application subscription field is needed. <code>cx.notify()</code> requests an owner redraw. Use <code>.on_event(cx, ...)</code> for the complete event enum; ordinary <code>cx.subscribe</code> observers still work.</p><div class="event-table"><table><thead><tr><th scope="col">Event / payload</th><th scope="col">Callback</th></tr></thead><tbody><tr><td><code>Activate</code></td><td><code>.on_activate(cx, |app, cx| { … })</code></td></tr><tr><td><code>FocusChanged { focused: bool }</code></td><td><code>.on_focus_changed(cx, |app, focused, cx| { … })</code></td></tr><tr><td><code>HoverChanged { hovered: bool }</code></td><td><code>.on_hover_changed(cx, |app, hovered, cx| { … })</code></td></tr><tr><td><code>PressedChanged { pressed: bool, key: Option&lt;SharedString&gt; }</code></td><td><code>.on_pressed_changed(cx, |app, pressed, key, cx| { … })</code></td></tr></tbody></table></div><p class="small">Builder callbacks append and run in registration order. They hold the owner weakly: after it is released they do nothing. Captures are released when the Button or unspawned builder is dropped. Separate entity bindings and subscribers follow GPUI ordering. Callback-triggered state changes use the same event queue; <code>set_enabled</code> emits only when state changes.</p><p class="small"><code>ButtonEvent</code> · <a class="source-link" href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/sdk/src/controls/button/core.rs">Event definitions</a>. Match the events you need; allow for other variants.</p></section>
+<section id="disabled"><h2><span class="number">03</span>Disable an unavailable action</h2>
+<p>Update the entity when application state changes. Disabling the control prevents activation; changing its appearance alone does not.</p>
+<div class="codebox"><div class="codebar"><span>Rust · After creation</span><button class="copy" aria-label="Copy disabled state example">Copy</button></div><pre><code class="language-rust">self.control.update(cx, |button, cx| {
+    button.set_enabled(false, cx);
+});</code></pre></div>
+<p class="small">Pass <code>true</code> to enable it again. To start disabled, add <code>.enabled(false)</code> to the builder before <code>.spawn(cx)</code>.</p>
+</section>
+<section id="behavior"><h2>Interaction notes</h2><ul class="notes"><li>The button participates in focus navigation by default.</li><li>Keyboard activation uses the SDK’s command key profile. Keep Luma’s initialization and key bindings in place.</li><li>Use a unique, stable control ID within the containing view.</li><li>These are focused integration snippets, not a complete runnable application.</li></ul>
+<p class="small">Explore the implementation: <a class="source-link" href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/sdk/src/controls/button/control.rs">SDK button</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/look-shadcn/src/controls/button_builder.rs">Shadcn builder</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/look-radix/src/button_builder.rs">Radix builder</a></p>
+</section>
+
+<section id="language"><h2>Names and descriptions</h2>
+<p>The SDK builder accepts a literal, a <a href="localization.html#switch">message</a> or a <code>Label</code> with a description. The title names the button. An explicit <code>.aria_label()</code> overrides the name. With custom content, provide that name yourself. The last call to <code>.label()</code> or <code>.content()</code> wins. Distinct tooltip help follows the description.</p>
+</section>
+<section id="style-files"><h2>Style files</h2>
+<p>Appearance comes from these <a href="style-language.html"><code>.lss</code></a> controls. A Look’s file changes only what differs from the SDK’s.</p>
+<div class="event-table"><table>
+<thead><tr><th>Style</th><th>Parts</th><th>Files</th></tr></thead>
+<tbody>
+<tr><td><code>button</code></td><td><code>root</code></td><td><a href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/sdk/src/controls/button/button.lss">SDK</a> · <a href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/look-shadcn/src/style/button.lss">Shadcn</a> · <a href="https://github.com/gpui-luma-dev/xgpui-luma/blob/main/crates/look-radix/src/style/button.lss">Radix</a></td></tr>
+</tbody></table></div>
+</section>
+<footer data-site-footer></footer>
+</main>
+<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#preview">Try it</a><a href="#create">Create a button</a><a href="#factory">Factory Buttons</a><a href="#events">Events</a><a href="#disabled">Disable an action</a><a href="#behavior">Interaction notes</a><a href="#language">Names and descriptions</a><a href="#style-files">Style files</a></nav>
+</div>
+</body>
+</html>

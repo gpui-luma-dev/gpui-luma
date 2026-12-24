@@ -1,32 +1,24 @@
 //! Color arc control exposition — channel arcs, renderer compare, and thickness variants.
 
-use gpui_luma::controls::slider::SliderEventExt;
+use xgpui_luma::controls::slider::SliderEventExt;
 use std::sync::Arc;
 
 use gpui::{App, AppContext, Context, Entity, Render, Subscription, Window, div, prelude::*, px};
-use gpui_luma_color::color_arc::{
+use xgpui_luma_color::color_arc::{
     ColorArcBuilder, ColorArcDomainRenderer, ColorArcRenderer, ColorArcTrackContext, HueArcDelegate,
     LightnessArcDelegate, RasterArcDelegate, SaturationArcDelegate, refresh_color_arc, update_arc_delegate,
 };
-use gpui_luma_color::color_slider::color_spec::Hsv;
-use gpui_luma_color::style::Size;
-use gpui_luma::controls::slider::{SliderControl, SliderEvent};
-use gpui_luma_look_shadcn::prelude::*;
-use gpui_luma_look_shadcn::ShadcnLook;
+use xgpui_luma_color::color_slider::color_spec::Hsv;
+use xgpui_luma::controls::slider::{SliderControl, SliderEvent};
+use xgpui_luma_look_shadcn::prelude::*;
+use xgpui_luma_look_shadcn::ShadcnLook;
 
 use crate::studio::controls::catalog::{ControlDocEntry, catalog_entry};
-use super::color_chrome_exposition::{
-    color_chrome_set_viewport_size, spawn_color_chrome_viewport, sync_color_chrome_viewport, ColorChromeViewportPane,
-};
-use super::color_chrome_inspector::ColorChromeInspector;
 use super::color_exposition_common::{
     centered_field, detail_row, format_compact_hsla, format_hex_color, format_slider_event, render_demo_section,
     render_field_card,
 };
 use super::event_stream::ControlEventStream;
-use super::inspector::color_chrome::COLOR_ARC_CHROME_PROFILES;
-use super::inspector::slider_motion_report;
-use super::inspector_split::InspectorSplitShell;
 use super::model::{ControlExpositionLayout};
 use super::template::render_control_exposition_card;
 
@@ -91,8 +83,6 @@ pub struct ColorArcControlExposition {
     look: Arc<ShadcnLook>,
     entry: ControlDocEntry,
     left_pane: Entity<ColorArcExpositionLeftPane>,
-    chrome_inspector: Entity<ColorChromeInspector>,
-    inspector_split: Entity<InspectorSplitShell>,
 }
 
 struct ColorArcExpositionLeftPane {
@@ -114,12 +104,12 @@ struct ColorArcExpositionLeftPane {
 impl ColorArcExpositionLeftPane {
     fn handle_event(&mut self, event: &SliderEvent, cx: &mut Context<Self>) {
         let hue = match event {
-            SliderEvent::Change { value, .. } => {
+            SliderEvent::ValueChanged { value, .. } => {
                 self.last_event = format!("Change {:.1}", value);
                 *value
             }
-            SliderEvent::Release { value, .. } => {
-                self.last_event = format!("Release {:.1}", value);
+            SliderEvent::Commit { value, .. } => {
+                self.last_event = format!("Commit {:.1}", value);
                 *value
             }
             _ => return,
@@ -304,21 +294,18 @@ impl ColorArcControlExposition {
 
         let hue_arc = ArcDemo::spawn(
             ColorArcBuilder::hue("controls-doc-color-arc-hue", hsv.h, hsv.s, lightness)
-                .size(Size::Medium)
                 .start_degrees(-45.0)
                 .sweep_degrees(270.0),
             cx,
         );
         let saturation_arc = ArcDemo::spawn(
             ColorArcBuilder::saturation("controls-doc-color-arc-saturation", hsv.s, hsv.h, hsv.v)
-                .size(Size::Medium)
                 .start_degrees(-45.0)
                 .sweep_degrees(270.0),
             cx,
         );
         let lightness_arc = ArcDemo::spawn(
             ColorArcBuilder::lightness("controls-doc-color-arc-lightness", lightness, hsv.h, hsv.s)
-                .size(Size::Medium)
                 .start_degrees(-45.0)
                 .sweep_degrees(270.0),
             cx,
@@ -331,7 +318,6 @@ impl ColorArcControlExposition {
                 lightness,
                 ColorArcRenderer::Vector,
             )
-            .size(Size::Medium)
             .start_degrees(0.0)
             .sweep_degrees(180.0),
             cx,
@@ -344,23 +330,20 @@ impl ColorArcControlExposition {
                 lightness,
                 ColorArcRenderer::Raster,
             )
-            .size(Size::Medium)
             .start_degrees(0.0)
             .sweep_degrees(180.0),
             cx,
         );
         let thickness_small_arc = ArcDemo::spawn(
             ColorArcBuilder::hue("controls-doc-color-arc-thickness-small", hsv.h, hsv.s, lightness)
-                .size(Size::Medium)
-                .arc_thickness_size(Size::Small)
+                .arc_thickness(14.0)
                 .start_degrees(0.0)
                 .sweep_degrees(180.0),
             cx,
         );
         let thickness_large_arc = ArcDemo::spawn(
             ColorArcBuilder::hue("controls-doc-color-arc-thickness-large", hsv.h, hsv.s, lightness)
-                .size(Size::Medium)
-                .arc_thickness_size(Size::Large)
+                .arc_thickness(28.0)
                 .start_degrees(0.0)
                 .sweep_degrees(180.0),
             cx,
@@ -403,38 +386,13 @@ impl ColorArcControlExposition {
                 thickness_small_arc,
                 thickness_large_arc,
                 hsv,
-                last_event: "Release".to_string(),
+                last_event: "Commit".to_string(),
                 event_stream,
                 _subscriptions: subscriptions,
             }
         });
 
-        let ColorChromeViewportPane { chrome_inspector, inspector_split } = spawn_color_chrome_viewport(
-            cx,
-            look.clone(),
-            "controls-doc-color-arc-pane",
-            "controls-doc-color-arc-chrome",
-            COLOR_ARC_CHROME_PROFILES,
-            {
-                let left_pane = left_pane.clone();
-                move || left_pane.clone().into_any_element()
-            },
-        );
-        chrome_inspector.update(cx, |inspector, cx| {
-            let pane = left_pane.read(cx);
-            let samples = [
-                ("Hue Arc", pane.hue_arc.slider.clone()),
-                ("Saturation Arc", pane.saturation_arc.slider.clone()),
-                ("Lightness Arc", pane.lightness_arc.slider.clone()),
-                ("Vector", pane.vector_arc.slider.clone()),
-                ("Raster", pane.raster_arc.slider.clone()),
-                ("Thickness small", pane.thickness_small_arc.slider.clone()),
-                ("Thickness large", pane.thickness_large_arc.slider.clone()),
-            ];
-            inspector.set_motion_report(slider_motion_report(samples), cx);
-        });
-
-        Self { look, entry, left_pane, chrome_inspector, inspector_split }
+        Self { look, entry, left_pane }
     }
 
     pub fn entry(&self) -> ControlDocEntry {
@@ -445,18 +403,9 @@ impl ColorArcControlExposition {
         true
     }
 
-    pub fn request_layout_refresh(&mut self, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.request_layout_refresh(cx));
-    }
-
-    pub fn set_viewport_size(&mut self, size: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) {
-        color_chrome_set_viewport_size(&self.inspector_split, size, cx);
-    }
-
     pub fn sync_look(&mut self, look: Arc<ShadcnLook>, cx: &mut Context<Self>) {
         self.look = look.clone();
         self.left_pane.update(cx, |pane, cx| pane.sync_look(look.clone(), cx));
-        sync_color_chrome_viewport(look, &self.chrome_inspector, &self.inspector_split, cx);
         cx.notify();
     }
 }
@@ -469,7 +418,7 @@ impl Render for ColorArcControlExposition {
                 .size_full()
                 .min_h(px(0.0))
                 .min_w(px(0.0))
-                .child(self.inspector_split.clone())
+                .child(self.left_pane.clone())
         })
     }
 }

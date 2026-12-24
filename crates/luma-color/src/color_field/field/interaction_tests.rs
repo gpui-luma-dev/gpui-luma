@@ -1,12 +1,14 @@
 use super::state::{ColorFieldEvent, ColorFieldState};
-use crate::color_field::{CircleDomain, PolygonDomain, RectDomain, TriangleDomain, SvAtHueModel};
+use crate::color_field::{
+    CircleDomain, ColorFieldModel2D, FieldDomain2D, PolygonDomain, RectDomain, SvAtHueModel, TriangleDomain,
+};
 use crate::color_slider::color_spec::Hsv;
 use gpui::{
     prelude::*, Context, Entity, FocusHandle, Focusable, ScrollHandle, Render, Window, div, px, point, TestAppContext,
     VisualTestContext, Keystroke, KeyDownEvent, KeyUpEvent, Subscription, MouseMoveEvent, ScrollEvent, ScrollDelta,
 };
-use gpui_luma::focus::LumaFocusScopeExt;
-use gpui_luma::interaction::PointerFocusPolicy;
+use xgpui_luma::focus::LumaFocusScopeExt;
+use xgpui_luma::interaction::PointerFocusPolicy;
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 struct Page {
@@ -17,7 +19,7 @@ struct Page {
     scroll: ScrollHandle,
     ancestor_keys: usize,
     block_bubble_pointer: bool,
-    hue: Option<Entity<gpui_luma::controls::slider::SliderControl>>,
+    hue: Option<Entity<xgpui_luma::controls::slider::SliderControl>>,
     bubbled_moves: usize,
 }
 impl Render for Page {
@@ -63,7 +65,7 @@ fn setup(
 ) -> (Entity<Page>, &mut VisualTestContext, Entity<ColorFieldState>) {
     let (page, cx) = app.add_window_view(|window, cx| {
         window.activate_window();
-        gpui_luma::focus::bind_default_focus_keys(cx);
+        xgpui_luma::focus::bind_default_focus_keys(cx);
         let before = cx.focus_handle().tab_stop(true);
         before.focus(window, cx);
         Page {
@@ -109,10 +111,10 @@ fn events(
     (log, sub)
 }
 fn changes(log: &[ColorFieldEvent]) -> usize {
-    log.iter().filter(|e| matches!(e, ColorFieldEvent::Change(_))).count()
+    log.iter().filter(|e| matches!(e, ColorFieldEvent::ValueChanged(_))).count()
 }
 fn releases(log: &[ColorFieldEvent]) -> usize {
-    log.iter().filter(|e| matches!(e, ColorFieldEvent::Release(_))).count()
+    log.iter().filter(|e| matches!(e, ColorFieldEvent::Commit(_))).count()
 }
 
 #[test]
@@ -124,7 +126,7 @@ fn arrows_repeat_shift_and_release_without_drag_events_or_ancestor_keys() {
     // Consumers commonly mirror Change back into the field; that must not end a gesture.
     let _mirror = cx.update(|_, app| {
         app.subscribe(&field, |field, event: &ColorFieldEvent, app| {
-            if let ColorFieldEvent::Change(hsv) = event {
+            if let ColorFieldEvent::ValueChanged(hsv) = event {
                 field.update(app, |state, cx| state.set_hsv(*hsv, cx));
             }
         })
@@ -144,7 +146,7 @@ fn arrows_repeat_shift_and_release_without_drag_events_or_ancestor_keys() {
     assert!(
         !log.borrow()
             .iter()
-            .any(|e| matches!(e, ColorFieldEvent::DragStart { .. } | ColorFieldEvent::DragEnd { .. }))
+            .any(|e| matches!(e, ColorFieldEvent::DragStarted { .. } | ColorFieldEvent::DragEnded { .. }))
     );
     cx.update(|_, app| {
         let hsv = field.read(app).hsv;
@@ -212,8 +214,8 @@ fn pointer_focus_override_and_wheel_preserve_mouse_lifecycle() {
             assert!((field.read(app).hsv.s - 0.75).abs() < 0.00001);
         });
         assert_eq!(releases(&log.borrow()), 1);
-        assert_eq!(log.borrow().iter().filter(|e| matches!(e, ColorFieldEvent::DragStart { .. })).count(), 1);
-        assert_eq!(log.borrow().iter().filter(|e| matches!(e, ColorFieldEvent::DragEnd { .. })).count(), 1);
+        assert_eq!(log.borrow().iter().filter(|e| matches!(e, ColorFieldEvent::DragStarted { .. })).count(), 1);
+        assert_eq!(log.borrow().iter().filter(|e| matches!(e, ColorFieldEvent::DragEnded { .. })).count(), 1);
         let value = cx.update(|_, app| field.read(app).hsv);
         cx.simulate_event(ScrollEvent {
             position: point(px(100.0), px(100.0)),
@@ -274,6 +276,33 @@ fn custom_steps_clamp_to_each_domain_and_boundary_does_not_emit_changes() {
     key(cx, "left", true);
     key(cx, "left", false);
     cx.update(|_, app| assert!((field.read(app).hsv.s - 0.99).abs() < 0.00001));
+}
+
+#[test]
+fn triangle_projects_the_stored_color_on_creation_and_updates() {
+    let outside = Hsv { s: 0.7, v: 0.85, ..initial() };
+    let check = |field: &ColorFieldState| {
+        let hsv = field.hsv;
+        assert!((hsv.s - 0.6).abs() < 0.00001 && (hsv.v - 0.8).abs() < 0.00001, "{hsv:?}");
+        assert_eq!((hsv.h, hsv.a), (outside.h, outside.a));
+    };
+    let mut app = TestAppContext::single();
+    let (_, cx, field) = setup(&mut app, ColorFieldState::saturation_value_triangle("triangle", outside, 16.));
+    let (log, _sub) = events(&field, cx);
+    field.update(cx, |field, cx| {
+        check(field);
+        field.set_hsv(initial(), cx);
+        assert_eq!(field.hsv, initial());
+        field.set_hsv(outside, cx);
+        check(field);
+        field.set_domain(Arc::new(RectDomain), cx);
+        field.set_hsv(outside, cx);
+        assert_eq!(field.hsv, outside);
+        field.set_domain(Arc::new(TriangleDomain::up()), cx);
+        check(field);
+    });
+    assert_eq!(changes(&log.borrow()), 0);
+    assert_eq!(releases(&log.borrow()), 0);
 }
 
 #[test]
@@ -400,4 +429,137 @@ fn field_drag_over_hue_slider_owns_moves_and_release() {
     });
     cx.run_until_parked();
     cx.update(|_, app| assert_ne!(hue.read(app).value(), 120.0));
+}
+
+/// A field reads `color_field.lss` (#545): the thumb size only with its own binding (else the size it was built
+/// with), the rectangle's radius by its `shape`, pinned states in place of live ones, and focus as events.
+#[test]
+fn field_style_follows_its_binding_shape_pinned_states_and_focus() {
+    use xgpui_luma::style::lss::{Overrides, PartId, Prop};
+    use xgpui_luma::style::{PartRead, StyleBinding};
+    use xgpui_luma::theme::InteractionState;
+
+    let mut app = TestAppContext::single();
+    let (_, cx, field) = setup(&mut app, ColorFieldState::saturation_value_rect("field", initial(), 22.0).vector());
+    let (log, _subscription) = events(&field, cx);
+    cx.run_until_parked();
+    cx.update(|_, app| assert_eq!(field.read(app).drawn_thumb_size(), 22.0, "unbound: the built thumb size"));
+
+    let binding = StyleBinding::sdk(super::state::COLOR_FIELD_STYLE).overrides(Overrides::new().set(
+        PartId::ROOT,
+        Prop::new("thumb_size"),
+        30.0,
+    ));
+    field.update(cx, |field, cx| field.set_style_binding(Some(binding), cx));
+    cx.run_until_parked();
+    cx.update(|_, app| assert_eq!(field.read(app).drawn_thumb_size(), 30.0, "bound: the .lss thumb size"));
+
+    cx.update(|_, app| {
+        let field = field.read(app);
+        let rest = field.resolve_style(InteractionState::default());
+        assert_eq!(
+            rest.part(PartId::new("field")).number_opt("radius"),
+            Some(0.0),
+            "a rectangle has square corners by default"
+        );
+        let width = |style: &xgpui_luma::style::lss::Resolved| style.part(PartId::new("thumb")).number("border_width");
+        let hovered = field.resolve_style(InteractionState { hovered: true, ..Default::default() });
+        assert!(width(&hovered) > width(&rest), "hover thickens the thumb's ring");
+    });
+    field.update(cx, |field, cx| {
+        field.set_pinned_states(Some(InteractionState { disabled: true, ..Default::default() }), cx)
+    });
+    cx.update(|_, app| {
+        let style = field.read(app).resolve_style(InteractionState::default());
+        assert!(style.part(PartId::new("field")).opacity() < 1.0, "pinned disabled fades the field");
+    });
+    field.update(cx, |field, cx| field.set_pinned_states(None, cx));
+
+    let wheel = ColorFieldState::hue_saturation_wheel("wheel", initial(), 16.0);
+    let style = wheel.resolve_style(InteractionState::default());
+    assert_eq!(style.part(PartId::new("field")).number_opt("radius"), None, "a wheel has no corners");
+
+    focus(&field, cx);
+    cx.run_until_parked();
+    assert!(log.borrow().contains(&ColorFieldEvent::FocusChanged { focused: true }), "{:?}", log.borrow());
+}
+
+/// A turned field is the same field, picture, thumb, pointer and arrows together (#545): turned a quarter clockwise,
+/// the field's top-left corner is drawn top-right.
+#[test]
+fn a_rotated_field_turns_its_pointer_thumb_and_arrows() {
+    let mut app = TestAppContext::single();
+    let (_, cx, field) = setup(&mut app, state().rotation(90.0));
+    cx.run_until_parked();
+
+    // The box is x 0..200, y 10..210. A press near its top-right corner is near the field's top-left: low
+    // saturation, high value.
+    cx.simulate_click(point(px(190.0), px(20.0)), Default::default());
+    cx.run_until_parked();
+    cx.update(|_, app| {
+        let hsv = field.read(app).hsv;
+        assert!((hsv.s - 0.05).abs() < 1e-3 && (hsv.v - 0.95).abs() < 1e-3, "{hsv:?}");
+        let field = field.read(app);
+        let (u, v) = field.thumb_uv(field.domain.as_ref(), field.model.as_ref());
+        assert!(
+            (u - 0.95).abs() < 1e-3 && (v - 0.05).abs() < 1e-3,
+            "the thumb is drawn at the pressed point: {u} {v}"
+        );
+    });
+
+    // Right on screen is up in the field (higher value), not along the field's own horizontal axis.
+    field.update(cx, |field, cx| field.set_hsv(initial(), cx));
+    focus(&field, cx);
+    key(cx, "right", true);
+    key(cx, "right", false);
+    cx.update(|_, app| {
+        let hsv = field.read(app).hsv;
+        assert!((hsv.s - 0.5).abs() < 1e-4 && (hsv.v - 0.51).abs() < 1e-4, "{hsv:?}");
+    });
+
+    // Turned back to none, the same press is the old one.
+    field.update(cx, |field, cx| field.set_rotation(0.0, cx));
+    cx.simulate_click(point(px(150.0), px(60.0)), Default::default());
+    cx.run_until_parked();
+    cx.update(|_, app| assert!((field.read(app).hsv.s - 0.75).abs() < 1e-4));
+}
+
+/// The raster picture is turned like the field is: a quarter turn of the rectangle moves white to the top-right
+/// corner, and of the wheel moves the color at its left to its top.
+#[test]
+fn the_raster_picture_follows_the_rotation() {
+    use super::paint_raster::rasterize_domain_image;
+    use crate::color_field::{FieldRotation, HueSaturationWheelModel};
+    use gpui::size;
+
+    let hsv = Hsv { h: 0.0, s: 1.0, v: 1.0, a: 1.0 };
+    let pixel = |image: &gpui::RenderImage, x: usize, y: usize| -> [u8; 4] {
+        let side = (image.size(0).width.0) as usize;
+        let bytes = image.as_bytes(0).expect("pixels");
+        let at = (y * side + x) * 4;
+        [bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]
+    };
+    let image = |domain: &dyn FieldDomain2D, model: &dyn ColorFieldModel2D, degrees: f32| {
+        rasterize_domain_image(size(px(100.0), px(100.0)), domain, model, hsv, 0, FieldRotation::from_degrees(degrees))
+            .expect("an image")
+    };
+
+    // The field is drawn at 3× (300 px). Saturation/value at hue 0: its top-left is white, its bottom-left black.
+    let turned = image(&RectDomain, &SvAtHueModel, 90.0);
+    let near = |actual: [u8; 4], expected: [u8; 4]| actual.iter().zip(&expected).all(|(a, e)| a.abs_diff(*e) <= 12);
+    assert!(
+        near(pixel(&turned, 297, 2), [255, 255, 255, 255]),
+        "white is top-right: {:?}",
+        pixel(&turned, 297, 2)
+    );
+    assert!(near(pixel(&turned, 2, 2), [0, 0, 0, 255]), "black is top-left: {:?}", pixel(&turned, 2, 2));
+
+    // The wheel's color at its left (75, 150) is drawn at its top (149, 75) after a quarter turn.
+    let (still, turned) = (
+        image(&CircleDomain, &HueSaturationWheelModel, 0.0),
+        image(&CircleDomain, &HueSaturationWheelModel, 90.0),
+    );
+    let (was, now) = (pixel(&still, 75, 150), pixel(&turned, 149, 75));
+    assert!(was.iter().zip(&now).all(|(a, b)| a.abs_diff(*b) <= 6), "{was:?} vs {now:?}");
+    assert_ne!(pixel(&still, 149, 75), now, "the wheel's top is not the same color any more");
 }

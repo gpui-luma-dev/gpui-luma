@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
-use gpui::{AnyElement, App, IntoElement, SharedString};
+use gpui::{AnyElement, App, IntoElement, SharedString, ParentElement, Styled, div};
+
+use super::SelectionItem;
 
 pub struct SearchSelectorItemRenderModel<'a, T> {
     pub search_selector_id: &'a SharedString,
@@ -28,38 +30,12 @@ where
     Arc::new(move |model, cx| template(model, cx).into_any_element())
 }
 
-struct ModifiedSearchSelectorItemTemplate<T> {
-    base: SearchSelectorItemTemplate<T>,
-    modifiers: Vec<SearchSelectorItemTemplateModifier<T>>,
+pub(super) fn label_content(item: &SelectionItem) -> gpui::Div {
+    div().flex_1().child(item.label_text().clone())
 }
 
-impl<T: 'static> ModifiedSearchSelectorItemTemplate<T> {
-    fn new(base: SearchSelectorItemTemplate<T>) -> Self {
-        Self { base, modifiers: Vec::new() }
-    }
-
-    fn with_modifier<F>(mut self, modifier: F) -> Self
-    where
-        F: for<'a> Fn(AnyElement, &SearchSelectorItemRenderModel<'a, T>, &mut App) -> AnyElement
-            + Send
-            + Sync
-            + 'static,
-    {
-        self.modifiers.push(Box::new(modifier));
-        self
-    }
-
-    fn into_template(self) -> SearchSelectorItemTemplate<T> {
-        let base = self.base;
-        let modifiers = self.modifiers;
-        Arc::new(move |model, cx| {
-            let mut element = base(model, cx);
-            for modifier in &modifiers {
-                element = modifier(element, model, cx);
-            }
-            element
-        })
-    }
+pub(super) fn default_item_template() -> SearchSelectorItemTemplate<SelectionItem> {
+    make_search_selector_item_template(|model, _| label_content(model.item))
 }
 
 pub(super) fn item_template_with_modifier<T, F>(
@@ -70,5 +46,8 @@ where
     T: 'static,
     F: for<'a> Fn(AnyElement, &SearchSelectorItemRenderModel<'a, T>, &mut App) -> AnyElement + Send + Sync + 'static,
 {
-    ModifiedSearchSelectorItemTemplate::new(template).with_modifier(modifier).into_template()
+    Arc::new(move |model, cx| {
+        let element = template(model, cx);
+        modifier(element, model, cx)
+    })
 }

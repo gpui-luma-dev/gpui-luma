@@ -1,17 +1,17 @@
 //! One runtime selection policy shared by every ListBox exposition example.
 
-use gpui_luma::controls::selector::SelectorEventExt;
-use gpui_luma::controls::checkbox::CheckboxEventExt;
+use xgpui_luma::controls::selector::SelectorEventExt;
+use xgpui_luma::controls::checkbox::CheckboxEventExt;
 use std::sync::Arc;
 
 use gpui::{Context, Entity, Render, Subscription, Window, div, prelude::*, px};
-use gpui_luma::controls::checkbox::{Checkbox};
-use gpui_luma::controls::listbox::{SelectionMode, SelectionPolicy};
-use gpui_luma::controls::selector::{Selector, SelectorEvent, SelectorItem};
-use gpui_luma::infra::presenter::HasPresenter;
-use gpui_luma::vstack;
-use gpui_luma_look_shadcn::{self as shadcn, ShadcnLook, LumaTypographyExt, ShadcnTextSize};
-use gpui_luma_look_shadcn::prelude::*;
+use xgpui_luma::controls::checkbox::{Checkbox};
+use xgpui_luma::controls::listbox::{SelectionMode, SelectionPolicy};
+use xgpui_luma::controls::selector::{Selector, SelectorEvent, SelectorItem};
+use xgpui_luma::infra::presenter::HasPresenter;
+use xgpui_luma::vstack;
+use xgpui_luma_look_shadcn::{self as shadcn, ShadcnLook, LumaTypographyExt, ShadcnTextSize};
+use xgpui_luma_look_shadcn::prelude::*;
 
 pub(super) const DEFAULT_POLICY: SelectionPolicy =
     SelectionPolicy { mode: SelectionMode::Extended, toggle_off: true, selection_follows_active: false };
@@ -61,7 +61,7 @@ impl SelectionControls {
         let subscriptions = {
             let retained_subscriptions = Vec::new();
             mode.clone().on_event(cx, |this, event, cx| {
-                if let SelectorEvent::Change { item_id, .. } = event
+                if let SelectorEvent::SelectionChanged { item_id, .. } = event
                     && let Some((_, _, mode)) = MODES.iter().find(|(id, _, _)| *id == item_id.as_ref())
                 {
                     this.policy.mode = *mode;
@@ -147,7 +147,7 @@ impl Render for SelectionControls {
 
 #[cfg(all(test, feature = "test-support"))]
 mod tests {
-    use gpui_luma::controls::checkbox::CheckboxEvent;
+    use xgpui_luma::controls::checkbox::CheckboxEvent;
     use super::*;
     use std::{cell::RefCell, rc::Rc};
     use gpui::TestAppContext;
@@ -169,16 +169,15 @@ mod tests {
             view.read(app)
                 .toggle_off
                 .clone()
-                .update(app, |_, cx| cx.emit(CheckboxEvent::Change { checked: false }));
+                .update(app, |_, cx| cx.emit(CheckboxEvent::ValueChanged { checked: false }));
         });
         cx.run_until_parked();
         assert_eq!(policies.borrow().last(), Some(&SelectionPolicy { toggle_off: false, ..DEFAULT_POLICY }));
         for (id, label, mode) in MODES {
             cx.update(|_, app| {
-                view.read(app)
-                    .mode
-                    .clone()
-                    .update(app, |_, cx| cx.emit(SelectorEvent::Change { item_id: id.into(), label: label.into() }));
+                view.read(app).mode.clone().update(app, |_, cx| {
+                    cx.emit(SelectorEvent::SelectionChanged { item_id: id.into(), label: label.into() })
+                });
             });
             cx.run_until_parked();
             assert_eq!(policies.borrow().last().unwrap().mode, mode);
@@ -187,7 +186,7 @@ mod tests {
             view.read(app)
                 .toggle_off
                 .clone()
-                .update(app, |_, cx| cx.emit(CheckboxEvent::Change { checked: true }));
+                .update(app, |_, cx| cx.emit(CheckboxEvent::ValueChanged { checked: true }));
         });
         cx.run_until_parked();
         assert_eq!(policies.borrow().last(), Some(&DEFAULT_POLICY));

@@ -6,8 +6,7 @@
 //! - radius from `--radius-{size}` × `--radius-factor`, or pill when `full`
 
 use gpui::FontWeight;
-use gpui_luma::controls::button_family::{ButtonFamilyLook, ButtonFamilyPalette, ButtonFamilyRole};
-use gpui_luma::theme::{ControlSize, ControlMetricTokens, LumaTextStyle, MetricTokens, RadiusTokens};
+use xgpui_luma::theme::{ControlMetricTokens, LumaTextStyle, MetricTokens};
 
 /// Radix `size` prop on Button. Default is [`Self::Two`].
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -40,13 +39,13 @@ impl ButtonSize {
         }
     }
 
-    /// Nearest SDK [`ControlSize`] for layout-cache paths (size 4 maps to [`ControlSize::Lg`]
+    /// Nearest SDK [`RadixSize`] for layout-cache paths (size 4 maps to [`RadixSize::Three`]
     /// and must still override geometry via [`button_box_for`]).
-    pub fn control_size(self) -> ControlSize {
+    pub fn control_size(self) -> crate::RadixSize {
         match self {
-            Self::One => ControlSize::Sm,
-            Self::Two => ControlSize::Md,
-            Self::Three | Self::Four => ControlSize::Lg,
+            Self::One => crate::RadixSize::One,
+            Self::Two => crate::RadixSize::Two,
+            Self::Three | Self::Four => crate::RadixSize::Three,
         }
     }
 }
@@ -110,16 +109,13 @@ pub struct ButtonBox {
     pub typography: LumaTextStyle,
 }
 
-/// Metrics for Sm/Md/Lg mapped to Radix sizes 1/2/3 (default look tokens).
+/// Default look metrics; the control scale is Radix size 2. Sizes 1 and 3 live in
+/// [`crate::RadixControlMetrics`].
 pub fn metric_tokens() -> MetricTokens {
     let mut metrics = MetricTokens::default();
-    for (size, control) in [
-        (ButtonSize::One, &mut metrics.control.sm),
-        (ButtonSize::Two, &mut metrics.control.md),
-        (ButtonSize::Three, &mut metrics.control.lg),
-    ] {
-        let geometry = button_box_for(size, Radius::Medium);
-        *control = ControlMetricTokens::new(
+    {
+        let geometry = button_box_for(ButtonSize::Two, Radius::Medium);
+        metrics.control = ControlMetricTokens::new(
             geometry.height,
             geometry.padding_x,
             geometry.padding_y,
@@ -128,49 +124,70 @@ pub fn metric_tokens() -> MetricTokens {
             geometry.icon_size,
         );
     }
-    metrics.radius = RadiusTokens { none: 0.0, sm: 3.0, md: 4.0, lg: 6.0, xl: 8.0, pill: 999.0 };
     metrics
 }
 
-pub fn button_box_for(size: ButtonSize, radius: Radius) -> ButtonBox {
-    button_box_with_stylesheet(crate::look::embedded_common_stylesheet(), size, radius)
+/// Radix chrome corner radii in pixels (Radix `--radius-1..4`, plus full).
+///
+/// The SDK has no radius vocabulary; Radix names radii with [`Radius`] and these
+/// steps, and hands SDK controls the resulting pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RadixRadii {
+    pub none: f32,
+    /// `--radius-1`.
+    pub small: f32,
+    /// `--radius-2`.
+    pub medium: f32,
+    /// `--radius-3`.
+    pub large: f32,
+    /// `--radius-4`, used by window-scale chrome (overlay windows).
+    pub xl: f32,
+    /// Fully rounded (pill / circle).
+    pub full: f32,
 }
 
-pub(crate) fn button_box_with_stylesheet(
-    stylesheet: &gpui_luma::theme::stylesheet::CommonStylesheet,
-    size: ButtonSize,
-    radius: Radius,
-) -> ButtonBox {
-    let metrics = MetricTokens::default();
-    let control = metrics.for_size(size.control_size());
-    let typography = gpui_luma::theme::ThemeTokens::default().typography.text.label;
-    let geometry = stylesheet.button.resolve_geometry(
-        size.as_str(),
-        gpui_luma::theme::stylesheet::ButtonGeometry {
-            height: control.height,
-            padding_x: control.padding_x,
-            padding_y: control.padding_y,
-            gap: control.gap,
-            icon_size: control.icon_size,
-            font_size: typography.size,
-            line_height: typography.line_height,
-        },
-    );
+impl RadixRadii {
+    pub const DEFAULT: Self =
+        Self { none: 0.0, small: 3.0, medium: 4.0, large: 6.0, xl: 8.0, full: xgpui_luma::theme::FULL_RADIUS_PX };
 
+    /// Pixels for a named [`Radius`].
+    pub fn get(&self, radius: Radius) -> f32 {
+        match radius {
+            Radius::None => self.none,
+            Radius::Small => self.small,
+            Radius::Medium => self.medium,
+            Radius::Large => self.large,
+            Radius::Full => self.full,
+        }
+    }
+}
+
+impl Default for RadixRadii {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+/// The button box at `size` and `radius`, from the built-in look's `button.lss` (size 2 is the base).
+pub fn button_box_for(size: ButtonSize, radius: Radius) -> ButtonBox {
+    let sized = [("size", size.as_str())];
+    let attrs: &[(&str, &str)] = if size == ButtonSize::Two { &[] } else { &sized };
+    let number = |property| crate::style::lss_number("button", attrs, property);
+    let height = number("height");
     ButtonBox {
-        height: geometry.height,
-        padding_x: geometry.padding_x,
-        padding_y: geometry.padding_y,
-        gap: geometry.gap,
+        height,
+        padding_x: number("padding_x"),
+        padding_y: number("padding_y"),
+        gap: number("gap"),
         radius: if radius == Radius::Full {
-            geometry.height / 2.0
+            height / 2.0
         } else {
             resolve_button_radius(size, radius)
         },
-        icon_size: geometry.icon_size,
+        icon_size: number("icon_size"),
         typography: LumaTextStyle {
-            size: geometry.font_size,
-            line_height: geometry.line_height,
+            size: number("font_size"),
+            line_height: number("line_height"),
             weight: FontWeight::MEDIUM,
         },
     }
@@ -191,38 +208,7 @@ pub fn resolve_button_radius(size: ButtonSize, radius: Radius) -> f32 {
 }
 
 fn button_box_height(size: ButtonSize) -> f32 {
-    crate::look::embedded_common_stylesheet()
-        .button
-        .resolve_geometry(size.as_str(), Default::default())
-        .height
-}
-
-/// Applies Radix size/radius geometry onto a resolved color palette.
-pub fn apply_button_box(palette: &ButtonFamilyPalette, role: ButtonFamilyRole, box_: ButtonBox) -> ButtonFamilyLook {
-    ButtonFamilyLook {
-        background: palette.background,
-        foreground: palette.foreground,
-        muted_foreground: palette.muted_foreground,
-        border: palette.border,
-        typography: box_.typography,
-        font_family: palette.font_family.clone(),
-        radius: box_.radius,
-        padding_x: match role {
-            ButtonFamilyRole::Icon => 0.0,
-            _ => box_.padding_x,
-        },
-        padding_y: match role {
-            ButtonFamilyRole::Icon => 0.0,
-            _ => box_.padding_y,
-        },
-        gap: box_.gap,
-        height: box_.height,
-        icon_size: match role {
-            ButtonFamilyRole::Icon => box_.icon_size,
-            _ => box_.typography.size,
-        },
-        shadow: None,
-    }
+    button_box_for(size, Radius::None).height
 }
 
 #[cfg(test)]
@@ -249,11 +235,12 @@ mod tests {
     }
 
     #[test]
-    fn metric_tokens_map_sm_md_lg_to_sizes_1_2_3() {
+    fn control_metrics_map_to_sizes_1_2_3() {
         let metrics = metric_tokens();
-        assert_eq!(metrics.control.sm.height, 24.0);
-        assert_eq!(metrics.control.md.height, 32.0);
-        assert_eq!(metrics.control.lg.height, 40.0);
-        assert_eq!(metrics.control.md.radius, 4.0);
+        let controls = crate::RadixControlMetrics::from_button_boxes(metrics.control);
+        assert_eq!(controls.one.height, 24.0);
+        assert_eq!(metrics.control.height, 32.0);
+        assert_eq!(controls.three.height, 40.0);
+        assert_eq!(metrics.control.radius, 4.0);
     }
 }

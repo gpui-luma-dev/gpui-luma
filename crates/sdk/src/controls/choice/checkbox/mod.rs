@@ -1,16 +1,10 @@
-crate::motion_profile!(CheckboxMotion => checkbox {
-    state: crate::motion::Transition,
-});
-
 mod callback;
 pub use callback::{CheckboxCallbacks, CheckboxEventExt};
 
-mod template;
-pub(crate) mod theme;
-
-pub use template::{ThemedCheckboxTemplate, default_template as default_checkbox_template};
-
-pub use theme::{CheckboxLook, CheckboxPalette, CheckboxScale, CheckboxTheme, DefaultCheckboxTheme, default_checkbox_theme};
+mod styled;
+/// The checkbox renders from `.lss` (issue #285): the SDK's files, plus a look's.
+pub use super::styled::ThemeProvider;
+pub use styled::{StyledCheckboxTemplate, default_template as default_checkbox_template};
 
 use std::sync::Arc;
 
@@ -19,12 +13,13 @@ use gpui::{
     Render, SharedString, Subscription, Window, div,
 };
 
-use crate::motion::VisualTransition;
+use crate::motion::{Transition, VisualTransition};
 use crate::controls::button_family::ButtonFamilyRole;
 use crate::controls::button::{Button, ButtonBuilder, ButtonContentContext, ButtonEvent, ButtonTemplate};
 use crate::infra::presenter::{ControlPresenter, HasPresenter};
 use crate::infra::icon::SelectionStatusIcons;
-use crate::theme::ControlSize;
+use crate::infra::label::{Label, UiText};
+use super::ChoiceContent;
 
 pub type Checkbox = Entity<CheckboxControl>;
 
@@ -57,50 +52,82 @@ impl Default for CheckboxData {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum CheckboxEvent {
-    Change { checked: bool },
-    FocusChanged { focused: bool },
-    EnabledChanged { enabled: bool },
-    HoverChanged { hovered: bool },
+    ValueChanged {
+        checked: bool,
+    },
+    FocusChanged {
+        focused: bool,
+    },
+    HoverChanged {
+        hovered: bool,
+    },
+    /// The control went down (`pressed`) or up; `key` as in `ButtonEvent::PressedChanged`.
+    PressedChanged {
+        pressed: bool,
+        key: Option<SharedString>,
+    },
 }
 
 pub struct CheckboxControl {
     checked: bool,
     motion_enabled: bool,
     transition: VisualTransition,
-    motion: CheckboxMotion,
+    /// Set on this instance; replaces the template's `transition`.
+    transition_override: Option<Transition>,
+    /// The button's template, kept here so transitions resolve without reading the button.
+    template: Arc<dyn ButtonTemplate<CheckboxData>>,
     button: Entity<Button<CheckboxData>>,
+    // Restore the configured role if a bare control later receives a presenter.
+    content_role: ButtonFamilyRole,
     _subscriptions: Vec<Subscription>,
 }
 
 impl EventEmitter<CheckboxEvent> for CheckboxControl {}
 
 impl CheckboxControl {
-    /// Motion roles captured when this control was created.
-    pub fn motion_profile(&self) -> &CheckboxMotion {
-        &self.motion
+    /// The transition toward `checked`: this instance's override, else the template's `transition`
+    /// (`.lss`), else the SDK checkbox's.
+    fn transition_toward(
+        template: &dyn ButtonTemplate<CheckboxData>,
+        transition_override: Option<&Transition>,
+        checked: bool,
+    ) -> Transition {
+        super::styled::choice_transition(template, default_checkbox_template().as_ref(), transition_override, checked)
+    }
+
+    /// The transition the next check change animates with.
+    pub fn current_transition(&self) -> Transition {
+        Self::transition_toward(self.template.as_ref(), self.transition_override.as_ref(), self.checked)
     }
 
     fn from_builder(builder: CheckboxBuilder, cx: &mut Context<Self>) -> Self {
         let checked = builder.button.model.data.checked;
         let motion_enabled = builder.motion_enabled;
-        let motion = builder.motion_profile();
+        let transition_override = builder.transition;
         let progress = if checked { 1.0 } else { 0.0 };
-        let transition = VisualTransition::with_transition(progress, motion.state.enabled(motion_enabled));
+        let template = builder.button.model.template.clone();
+        let initial = Self::transition_toward(template.as_ref(), transition_override.as_ref(), checked);
+        let transition = VisualTransition::with_transition(progress, initial.enabled(motion_enabled));
 
         let mut button_builder = builder.button;
         button_builder.model.data = CheckboxData { checked, progress, icons: button_builder.model.data.icons.clone() };
-        let button = button_builder.spawn(cx);
-        button.update(cx, |button, _| {
-            let host = crate::infra::attachments::AttachmentTarget::attachments_mut(button);
-            host.set_accessible_role(gpui::Role::CheckBox);
-            host.set_checked(checked);
-        });
+        let content_role = button_builder.model.role;
+        let button = builder.content.spawn(button_builder, gpui::Role::CheckBox, checked, cx);
         let subscription = cx.subscribe(&button, Self::handle_button_event);
 
-        Self { checked, motion_enabled, transition, motion, button, _subscriptions: vec![subscription] }
+        Self {
+            checked,
+            motion_enabled,
+            transition,
+            transition_override,
+            template,
+            button,
+            content_role,
+            _subscriptions: vec![subscription],
+        }
     }
 
     fn push_button_data(&mut self, cx: &mut Context<Self>) {
@@ -120,6 +147,7 @@ impl CheckboxControl {
             return;
         }
         self.checked = checked;
+        self.transition.set_transition(self.current_transition().enabled(self.motion_enabled));
         self.transition.set_target(if checked { 1.0 } else { 0.0 });
         self.push_button_data(cx);
         cx.notify();
@@ -138,7 +166,7 @@ impl CheckboxControl {
             return;
         }
         self.motion_enabled = motion_enabled;
-        self.transition.set_transition(self.motion.state.enabled(motion_enabled));
+        self.transition.set_transition(self.current_transition().enabled(motion_enabled));
         self.transition.set_target(if self.checked { 1.0 } else { 0.0 });
         self.push_button_data(cx);
         cx.notify();
@@ -154,28 +182,35 @@ impl CheckboxControl {
         content: ControlPresenter<ButtonContentContext<CheckboxData>>,
         cx: &mut Context<Self>,
     ) {
-        self.button.update(cx, |button, cx| button.set_presenter(content, cx));
+        self.button.update(cx, |button, cx| {
+            button.model.role = self.content_role;
+            button.set_presenter(content, cx);
+        });
         cx.notify();
     }
 
     pub fn set_template(&mut self, template: Arc<dyn ButtonTemplate<CheckboxData>>, cx: &mut Context<Self>) {
+        self.template = template.clone();
+        self.transition.set_transition(self.current_transition().enabled(self.motion_enabled));
         self.button.update(cx, |button, cx| button.set_template(template, cx));
         cx.notify();
     }
 
     fn handle_button_event(&mut self, _: Entity<Button<CheckboxData>>, event: &ButtonEvent, cx: &mut Context<Self>) {
         match event {
-            ButtonEvent::Click => {
+            ButtonEvent::Activate => {
                 let checked = !self.checked;
                 self.checked = checked;
                 self.transition.set_target(if checked { 1.0 } else { 0.0 });
                 self.push_button_data(cx);
-                cx.emit(CheckboxEvent::Change { checked });
+                cx.emit(CheckboxEvent::ValueChanged { checked });
                 cx.notify();
             }
             ButtonEvent::FocusChanged { focused } => cx.emit(CheckboxEvent::FocusChanged { focused: *focused }),
-            ButtonEvent::EnabledChanged { enabled } => cx.emit(CheckboxEvent::EnabledChanged { enabled: *enabled }),
             ButtonEvent::HoverChanged { hovered } => cx.emit(CheckboxEvent::HoverChanged { hovered: *hovered }),
+            ButtonEvent::PressedChanged { pressed, key } => {
+                cx.emit(CheckboxEvent::PressedChanged { pressed: *pressed, key: key.clone() })
+            }
         }
     }
 }
@@ -211,19 +246,30 @@ impl IntoElement for CheckboxControl {
 /// Builder for [`Checkbox`] controls.
 ///
 /// Apps should spawn through a look-owned builder (for example
-/// `gpui_luma_look_shadcn::Checkbox::new(...)`) rather than constructing this type
+/// `xgpui_luma_look_shadcn::Checkbox::new(...)`) rather than constructing this type
 /// directly or styling [`ButtonBuilder<CheckboxData>`] as a switch.
 pub struct CheckboxBuilder {
     callbacks: CheckboxCallbacks,
     button: ButtonBuilder<CheckboxData>,
+    content: ChoiceContent<CheckboxData>,
     motion_enabled: bool,
-    motion: crate::motion::MotionConfig<CheckboxMotion>,
+    transition: Option<Transition>,
     icons_explicit: bool,
     icons: SelectionStatusIcons,
 }
 
 impl CheckboxBuilder {
-    crate::motion_methods!(CheckboxMotion, motion);
+    /// A literal, localized message or title with supporting text. The last label or content wins.
+    pub fn label(mut self, label: impl Into<Label>) -> Self {
+        self.content = ChoiceContent::Label(Box::new(label.into()));
+        self
+    }
+
+    /// Animate check changes with `transition` instead of the template's `transition` (`.lss`).
+    pub fn transition(mut self, transition: Transition) -> Self {
+        self.transition = Some(transition);
+        self
+    }
 
     /// Append an owner-bound callback; registrations are additive and owners are weak.
     pub fn on_event<M: 'static>(
@@ -265,13 +311,13 @@ impl CheckboxBuilder {
         self
     }
 
-    /// Append an owner-bound callback; registrations are additive and owners are weak.
-    pub fn on_enabled_changed<M: 'static>(
+    /// Handle presses: down or up, and the key (`None` for the mouse).
+    pub fn on_pressed_changed<M: 'static>(
         mut self,
         cx: &Context<M>,
-        callback: impl Fn(&mut M, bool, &mut Context<M>) + 'static,
+        callback: impl Fn(&mut M, bool, &Option<gpui::SharedString>, &mut Context<M>) + 'static,
     ) -> Self {
-        self.callbacks = self.callbacks.on_enabled_changed(cx, callback);
+        self.callbacks = self.callbacks.on_pressed_changed(cx, callback);
         self
     }
 
@@ -286,16 +332,17 @@ impl CheckboxBuilder {
         Self { button: self.button.with_data(CheckboxData::new(checked)), ..self }
     }
 
+    /// Name an indicator-only or custom choice, or override its visible title.
+    pub fn aria_label(self, name: impl Into<UiText>) -> Self {
+        Self { button: self.button.aria_label(name), ..self }
+    }
+
     pub fn enabled(self, enabled: bool) -> Self {
         Self { button: self.button.enabled(enabled), ..self }
     }
 
     pub fn tab_stop(self, tab_stop: bool) -> Self {
         Self { button: self.button.tab_stop(tab_stop), ..self }
-    }
-
-    pub fn size(self, size: ControlSize) -> Self {
-        Self { button: self.button.size(size), ..self }
     }
 
     /// Renders only the checkbox indicator (no label slot). Use in tables and list rows.
@@ -345,16 +392,22 @@ impl CheckboxBuilder {
 
 impl HasPresenter<ButtonContentContext<CheckboxData>> for CheckboxBuilder {
     fn set_presenter(&mut self, content: ControlPresenter<ButtonContentContext<CheckboxData>>) {
-        self.button.set_presenter(content);
+        self.content = ChoiceContent::Custom(content);
+    }
+
+    fn label(self, text: impl Into<SharedString>) -> Self {
+        CheckboxBuilder::label(self, text)
     }
 }
 
+/// Without a label or custom content, only the checkbox indicator is drawn. The id is never a label.
 pub fn new(id: impl Into<SharedString>) -> CheckboxBuilder {
     CheckboxBuilder {
         callbacks: CheckboxCallbacks::default(),
+        content: ChoiceContent::Empty,
         button: ButtonBuilder::new(id).typed(CheckboxData::default()).template(default_checkbox_template()),
         motion_enabled: true,
-        motion: Default::default(),
+        transition: None,
         icons_explicit: false,
         icons: SelectionStatusIcons::default(),
     }

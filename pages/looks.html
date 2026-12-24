@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Separate control behavior from presentation with templates and optional Look crates.">
+<title>Lookless · Luma SDK</title>
+<script src="theme-init.js"></script>
+<link rel="stylesheet" href="site.css">
+<!-- Prism 1.30.0: local core and Rust/TOML grammars; MIT license in vendor/prism/LICENSE. -->
+<script src="vendor/prism/prism-core.min.js" data-manual defer></script>
+<script src="vendor/prism/prism-rust.min.js" defer></script>
+<script src="vendor/prism/prism-toml.min.js" defer></script>
+<script src="navigation.js" defer></script>
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header data-site-header></header>
+<div data-site-mobile-nav></div>
+<div class="layout">
+<aside class="sidebar" data-site-sidebar aria-label="Documentation navigation"></aside>
+<main id="main">
+<div class="breadcrumb"><span>Luma</span><span aria-hidden="true">/</span><span>Lookless</span></div>
+<h1>Lookless</h1>
+<p class="intro">Control behavior belongs to the SDK. Presentation belongs to the template.</p>
+<section id="why"><h2>Similar controls, distinct visual systems</h2>
+<p>Luma separates interaction from visual design. SDK controls manage state, keyboard and pointer input, focus, and semantic events. Templates define the rendered structure and appearance. This lets applications change a control’s presentation while preserving its interaction contract.</p>
+<p>A Look packages templates, <a href="style-language.html">style files</a>, colors, typography, and metrics into a consistent design system. Look-shadcn and Look-radix provide similar controls, each shaped by its own design conventions. Their control coverage and configuration APIs can differ.</p>
+</section>
+<section id="how"><h2>Customize a template</h2>
+<p>Implement the control’s template trait and install it with <code>.template(...)</code>. The template receives a render model containing the current state. This small button template reuses the built-in renderer for state and focus feedback, then adjusts its geometry:</p>
+<div class="codebox"><div class="codebar"><span>Rust · Custom button template</span><button class="copy" aria-label="Copy custom button template">Copy</button></div><pre><code class="language-rust">use std::sync::Arc;
+use gpui::{App, Div, Stateful, Window, prelude::*, px};
+use xgpui_luma::controls::button::{
+    Button, ButtonRenderModel, ButtonTemplate, default_button_template,
+};
+use xgpui_luma::infra::presenter::HasPresenter;
+
+struct CompactButtonTemplate;
+
+impl ButtonTemplate for CompactButtonTemplate {
+    fn render(
+        &amp;self,
+        model: &amp;ButtonRenderModel&lt;()&gt;,
+        window: &amp;mut Window,
+        cx: &amp;mut App,
+    ) -&gt; Stateful&lt;Div&gt; {
+        // Retain the default state and focus visuals; adjust the geometry.
+        default_button_template().render(model, window, cx)
+            .min_w(px(96.0))
+            .rounded(px(6.0))
+    }
+}
+
+let save = Button::new(&quot;save&quot;)
+    .label(&quot;Save&quot;)
+    .template(Arc::new(CompactButtonTemplate))
+    .on_activate(cx, |app, cx| { app.save_requests += 1; cx.notify(); })
+    .spawn(cx);</code></pre></div>
+<p class="small">Integration snippet: <code>cx</code> is the owning view’s context; the view has a <code>save_requests: usize</code> field.</p>
+<p>The click callback remains application logic. The template controls presentation; add behavior functions only when the interaction itself needs to change. See <a href="control-specialization.html">control specialization</a> for a fuller example.</p>
+</section>
+<section id="choose"><h2>Use a shared Look</h2>
+<p>For a complete visual system, start with <a href="look-shadcn.html">Look-shadcn</a> or <a href="look-radix.html">Look-radix</a>, or <a href="create-look.html">create your own Look</a>. For light and dark with only the SDK, use the <a href="look-sdk.html">SDK look</a>. Look builders resolve the application’s global Look; <code>.look(&amp;custom_look)</code> provides an explicit override.</p>
+<p><strong>A Look is optional.</strong> The SDK renders controls on its own using a monochrome light/dark baseline. What each control paints is written in a <code>.lss</code> file beside it, together with the shared tokens and palette. A Look compiles its own <code>.lss</code> files over those and sets only what differs. Use SDK controls directly, restyle them with a style layer or a template, or adopt a Look.</p>
+<p>See the <a href="style-language.html">style language</a>, <a href="architecture.html#styling">how the layers fit together</a>, and the <a href="plots.html">SDK-only Plot Viz application</a>.</p>
+</section>
+<footer data-site-footer></footer></main>
+<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#why">Similar controls, distinct visual systems</a><a href="#how">Customize a template</a><a href="#choose">Use a shared Look</a></nav>
+</div>
+</body>
+</html>

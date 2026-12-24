@@ -1,15 +1,16 @@
-//! Look-owned autocomplete builder. Spawn synthesizes the SDK [`gpui_luma::controls::autocomplete::Autocomplete`].
+//! Look-owned autocomplete builder. Spawn synthesizes the SDK [`xgpui_luma::controls::autocomplete::Autocomplete`].
 
 use std::sync::Arc;
 
 use gpui::{Context, Entity, SharedString};
-use gpui_luma::controls::autocomplete::{AutocompleteBuilder, AutocompleteControl, SelectionItem};
+use xgpui_luma::controls::autocomplete::{AutocompleteBuilder, AutocompleteControl, SelectionItem};
 use crate::look::{ShadcnLook, resolve_look_from};
 use crate::size::ShadcnSize;
+use xgpui_luma::prelude::UiText;
 
 /// Builder in the guise of an autocomplete: Shadcn templates plus SDK options, until `.spawn(cx)`.
 pub struct Autocomplete {
-    callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::autocomplete::AutocompleteEvent>,
+    callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::autocomplete::AutocompleteEvent>,
 
     look: Option<ShadcnLook>,
     builder: AutocompleteBuilder,
@@ -17,7 +18,7 @@ pub struct Autocomplete {
 }
 
 impl Autocomplete {
-    gpui_luma::forward_motion!(gpui_luma::controls::autocomplete::AutocompleteMotion, builder builder);
+    xgpui_luma::forward_motion!(xgpui_luma::controls::autocomplete::AutocompleteMotion, builder builder);
     pub fn motion_enabled(mut self, enabled: bool) -> Self {
         self.builder = self.builder.motion_enabled(enabled);
         self
@@ -28,20 +29,20 @@ impl Autocomplete {
     pub fn on_event<M: 'static>(
         mut self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &gpui_luma::controls::autocomplete::AutocompleteEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &xgpui_luma::controls::autocomplete::AutocompleteEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.callbacks = self.callbacks.on_event(cx, callback);
         self
     }
 
-    /// Handle `AutocompleteEvent::Change` through the existing event stream.
-    pub fn on_value_changed<M: 'static>(
+    /// Handle `AutocompleteEvent::QueryChanged` through the existing event stream.
+    pub fn on_query_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::autocomplete::AutocompleteEvent::Change { query } = event {
+            if let xgpui_luma::controls::autocomplete::AutocompleteEvent::QueryChanged { query } = event {
                 callback(owner, query, cx);
             }
         })
@@ -54,7 +55,7 @@ impl Autocomplete {
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::autocomplete::AutocompleteEvent::Select { item_id, label } = event {
+            if let xgpui_luma::controls::autocomplete::AutocompleteEvent::Select { item_id, label } = event {
                 callback(owner, item_id, label, cx);
             }
         })
@@ -67,7 +68,7 @@ impl Autocomplete {
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::autocomplete::AutocompleteEvent::Complete { item_id, label } = event {
+            if let xgpui_luma::controls::autocomplete::AutocompleteEvent::Complete { item_id, label } = event {
                 callback(owner, item_id, label, cx);
             }
         })
@@ -80,8 +81,34 @@ impl Autocomplete {
         callback: impl Fn(&mut M, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::autocomplete::AutocompleteEvent::Clear = event {
+            if let xgpui_luma::controls::autocomplete::AutocompleteEvent::Clear = event {
                 callback(owner, cx);
+            }
+        })
+    }
+
+    /// Handle the highlight moving in the open list.
+    pub fn on_active_item_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, Option<&gpui::SharedString>, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let xgpui_luma::controls::autocomplete::AutocompleteEvent::ActiveItemChanged { item_id } = event {
+                callback(owner, item_id.as_ref(), cx);
+            }
+        })
+    }
+
+    /// Handle the pointer moving onto or off the control.
+    pub fn on_hover_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let xgpui_luma::controls::autocomplete::AutocompleteEvent::HoverChanged { hovered } = event {
+                callback(owner, *hovered, cx);
             }
         })
     }
@@ -93,7 +120,7 @@ impl Autocomplete {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::autocomplete::AutocompleteEvent::FocusChanged { focused } = event {
+            if let xgpui_luma::controls::autocomplete::AutocompleteEvent::FocusChanged { focused } = event {
                 callback(owner, *focused, cx);
             }
         })
@@ -106,7 +133,7 @@ impl Autocomplete {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::autocomplete::AutocompleteEvent::OpenChanged { open } = event {
+            if let xgpui_luma::controls::autocomplete::AutocompleteEvent::OpenChanged { open } = event {
                 callback(owner, *open, cx);
             }
         })
@@ -119,7 +146,7 @@ impl Autocomplete {
         callback: impl Fn(&mut M, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::autocomplete::AutocompleteEvent::Dismiss = event {
+            if let xgpui_luma::controls::autocomplete::AutocompleteEvent::Dismiss = event {
                 callback(owner, cx);
             }
         })
@@ -129,7 +156,7 @@ impl Autocomplete {
         Self {
             callbacks: Default::default(),
             look: None,
-            builder: gpui_luma::controls::autocomplete::new(id, items),
+            builder: xgpui_luma::controls::autocomplete::new(id, items),
             size: ShadcnSize::Md,
         }
     }
@@ -145,25 +172,43 @@ impl Autocomplete {
         self
     }
 
-    pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    /// Name the editable field independently of its value and placeholder.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.builder = self.builder.aria_label(label);
+        self
+    }
+
+    /// Name the clear button when it is visible.
+    pub fn clear_aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.builder = self.builder.clear_aria_label(label);
+        self
+    }
+
+    /// Localized status for a query with no matching options.
+    pub fn no_matches_text(mut self, message: impl Into<UiText>) -> Self {
+        self.builder = self.builder.no_matches_text(message);
+        self
+    }
+
+    pub fn placeholder(mut self, placeholder: impl Into<UiText>) -> Self {
         self.builder = self.builder.placeholder(placeholder);
         self
     }
 
     /// Configure popup wheel routing independently.
-    pub fn wheel_scroll_policy(mut self, policy: gpui_luma::interaction::WheelScrollPolicy) -> Self {
+    pub fn wheel_scroll_policy(mut self, policy: xgpui_luma::interaction::WheelScrollPolicy) -> Self {
         self.builder = self.builder.wheel_scroll_policy(policy);
         self
     }
 
     /// Configure popup wheel routing independently.
-    pub fn scroll_boundary_policy(mut self, policy: gpui_luma::interaction::ScrollBoundaryPolicy) -> Self {
+    pub fn scroll_boundary_policy(mut self, policy: xgpui_luma::interaction::ScrollBoundaryPolicy) -> Self {
         self.builder = self.builder.scroll_boundary_policy(policy);
         self
     }
 
     /// Configure popup wheel routing independently.
-    pub fn wheel_focus_scope(mut self, policy: gpui_luma::interaction::WheelFocusScope) -> Self {
+    pub fn wheel_focus_scope(mut self, policy: xgpui_luma::interaction::WheelFocusScope) -> Self {
         self.builder = self.builder.wheel_focus_scope(policy);
         self
     }
@@ -209,19 +254,17 @@ impl Autocomplete {
     }
 
     fn into_sdk_builder(self, look: ShadcnLook) -> AutocompleteBuilder {
+        let look = look.with_size(self.size);
         let self_builder = self
             .builder
-            .stylesheet(&look.mode_tokens().stylesheet().common)
+            .stylesheet(look.mode_tokens().common())
             .motion_defaults(look.motion_defaults().autocomplete);
         let theme = look.clone();
         self_builder
-            .size(self.size.control_size())
             .textfield_template(theme.primary_textfield_template())
             .autocomplete_theme(theme.autocomplete_theme())
             .scrollbar_template(theme.scrollbar_template())
-            .popup_look_provider(Arc::new(move |size| {
-                theme.selector_items_panel_look(ShadcnSize::from_control_size(size))
-            }))
+            .popup_menu(Arc::new(move || theme.selector_items_panel_style(theme.size())))
     }
 }
 

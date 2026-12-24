@@ -3,31 +3,39 @@ use std::sync::Arc;
 use gpui::{AnyElement, App, Context, Entity, IntoElement, Pixels, SharedString, Window, div, prelude::*, px};
 
 use super::control::PopoverButton;
+use crate::infra::label::UiText;
 
 pub type PopoverTrigger<D> = Arc<dyn for<'a> Fn(&PopoverRenderModel<'a, D>, &mut App) -> AnyElement + 'static>;
 pub type PopoverContent<D> = Arc<dyn Fn(&PopoverRenderModel<'_, D>, &mut Window, &mut App) -> AnyElement + 'static>;
 
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub enum PopoverButtonEvent {
-    OpenChanged { open: bool },
+    /// The pointer moved onto (`hovered`) or off the control.
+    HoverChanged {
+        hovered: bool,
+    },
+    OpenChanged {
+        open: bool,
+    },
+    /// The person cancelled the panel.
+    Dismiss,
+    /// Focus entered or left the panel.
+    FocusChanged {
+        focused: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum PopoverPlacement {
+    /// Align with the reading start of the trigger, flipping above if needed.
     #[default]
     Smart,
+    /// Below, aligned left in LTR and right in RTL.
     BelowStart,
     BelowCenter,
+    /// Above, aligned left in LTR and right in RTL.
     AboveStart,
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum PopoverDismissPolicy {
-    #[default]
-    CloseOnClickAway,
-    CloseOnFocusLoss,
-    CloseOnClickAwayOrFocusLoss,
-    KeepOpen,
 }
 
 pub struct PopoverRenderModel<'a, D> {
@@ -42,19 +50,22 @@ pub struct PopoverButtonBuilder<D = ()> {
     pub(super) motion: crate::motion::MotionConfig<super::PopoverMotion>,
     pub(super) id: SharedString,
     pub(super) data: D,
+    pub(super) aria_label: Option<UiText>,
+    pub(super) panel_aria_label: Option<UiText>,
     pub(super) trigger: PopoverTrigger<D>,
     pub(super) content: PopoverContent<D>,
     pub(super) placement: PopoverPlacement,
-    pub(super) dismiss_policy: PopoverDismissPolicy,
-    explicit_offset_y: bool,
-    explicit_window_margin: bool,
+    pub(super) dismiss: crate::infra::popup_dismiss::PopupDismiss,
+    pub(super) explicit_offset_y: bool,
+    pub(super) explicit_window_margin: bool,
     pub(super) offset_y: Pixels,
     pub(super) window_margin: Pixels,
     pub(super) initial_content_size: Option<gpui::Size<Pixels>>,
     pub(super) focus_on_open: bool,
     pub(super) motion_enabled: bool,
-    pub(super) trigger_on_pointer_down: bool,
+    pub(super) open_on: crate::infra::trigger::TriggerOpenOn,
     pub(super) measure_trigger: bool,
+    pub(super) panel_style: crate::style::StyleBinding,
 }
 
 impl<D: Default + 'static> PopoverButtonBuilder<D> {
@@ -77,52 +88,97 @@ impl<D: Default + 'static> PopoverButtonBuilder<D> {
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            let crate::controls::popover_button::PopoverButtonEvent::OpenChanged { open } = event;
+            let crate::controls::popover_button::PopoverButtonEvent::OpenChanged { open } = event else {
+                return;
+            };
             callback(owner, *open, cx);
+        })
+    }
+
+    /// Handle the user dismissing the popover.
+    pub fn on_dismiss<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let crate::controls::popover_button::PopoverButtonEvent::Dismiss = event {
+                callback(owner, cx);
+            }
+        })
+    }
+
+    /// Handle focus entering or leaving the popover.
+    pub fn on_focus_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let crate::controls::popover_button::PopoverButtonEvent::FocusChanged { focused } = event {
+                callback(owner, *focused, cx);
+            }
+        })
+    }
+
+    /// Handle the pointer moving onto or off the trigger.
+    pub fn on_hover_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let crate::controls::popover_button::PopoverButtonEvent::HoverChanged { hovered } = event {
+                callback(owner, *hovered, cx);
+            }
         })
     }
 
     pub fn new(id: impl Into<SharedString>) -> Self {
         let id = id.into();
-        let geometry = crate::theme::stylesheet::CommonStylesheet::sdk_default().popover.authored_geometry("button");
+        let geometry = crate::theme::stylesheet::PopoverGeometry::sdk();
         Self {
             motion: Default::default(),
             callbacks: Default::default(),
 
             id: id.clone(),
             data: D::default(),
+            aria_label: None,
+            panel_aria_label: None,
             trigger: Arc::new(|_, _| div().into_any_element()),
             content: Arc::new(|_, _, _| div().into_any_element()),
             placement: PopoverPlacement::default(),
-            dismiss_policy: PopoverDismissPolicy::default(),
+            dismiss: crate::infra::popup_dismiss::PopupDismiss::CLICK_OUTSIDE,
             explicit_offset_y: false,
             explicit_window_margin: false,
-            offset_y: px(geometry.offset_y.unwrap_or_default()),
-            window_margin: px(geometry.window_margin.unwrap_or_default()),
+            offset_y: px(geometry.button_offset_y),
+            window_margin: px(geometry.window_margin),
             initial_content_size: None,
             focus_on_open: true,
             motion_enabled: true,
-            trigger_on_pointer_down: true,
+            open_on: crate::infra::trigger::TriggerOpenOn::Press,
             measure_trigger: true,
+            panel_style: crate::style::StyleBinding::sdk("popover"),
         }
-    }
-    /// Capture placement defaults; explicit builder offsets and margins win in either order.
-    pub fn stylesheet(mut self, stylesheet: &crate::theme::stylesheet::CommonStylesheet) -> Self {
-        let baseline = crate::theme::stylesheet::CommonStylesheet::sdk_default().popover.authored_geometry("button");
-        let geometry = stylesheet.popover.authored_geometry("button").with_fallback(&baseline);
-        if !self.explicit_offset_y {
-            self.offset_y = px(geometry.offset_y.unwrap_or_default());
-        }
-        if !self.explicit_window_margin {
-            self.window_margin = px(geometry.window_margin.unwrap_or_default());
-        }
-        self
     }
 
     pub fn typed(mut self, data: D) -> Self {
         self.data = data;
         self
     }
+    /// Accessible name for the managed trigger. Resolved in the current language on each render.
+    /// With `TriggerOpenOn::Never`, the app owns the trigger and its accessibility.
+    pub fn aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.aria_label = Some(name.into());
+        self
+    }
+
+    /// Accessible name for the panel. Defaults to the trigger's explicit accessible name.
+    pub fn panel_aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.panel_aria_label = Some(name.into());
+        self
+    }
+
     pub fn trigger<F>(mut self, trigger: F) -> Self
     where
         F: for<'a> Fn(&PopoverRenderModel<'a, D>, &mut App) -> AnyElement + 'static,
@@ -141,8 +197,9 @@ impl<D: Default + 'static> PopoverButtonBuilder<D> {
         self.placement = value;
         self
     }
-    pub fn dismiss_policy(mut self, value: PopoverDismissPolicy) -> Self {
-        self.dismiss_policy = value;
+    /// What closes the popover; an outside click or Escape by default.
+    pub fn dismiss(mut self, value: crate::infra::popup_dismiss::PopupDismiss) -> Self {
+        self.dismiss = value;
         self
     }
     pub fn offset_y(mut self, value: impl Into<Pixels>) -> Self {
@@ -153,6 +210,23 @@ impl<D: Default + 'static> PopoverButtonBuilder<D> {
     pub fn window_margin(mut self, value: impl Into<Pixels>) -> Self {
         self.explicit_window_margin = true;
         self.window_margin = value.into();
+        self
+    }
+    /// Where the popover opens (a look's `popover.lss`); the SDK's by default. An explicit
+    /// [`offset_y`](Self::offset_y) or [`window_margin`](Self::window_margin) still wins.
+    pub fn with_geometry(mut self, geometry: crate::theme::stylesheet::PopoverGeometry) -> Self {
+        if !self.explicit_offset_y {
+            self.offset_y = px(geometry.button_offset_y);
+        }
+        if !self.explicit_window_margin {
+            self.window_margin = px(geometry.window_margin);
+        }
+        self
+    }
+    /// The panel drawn around the content: a `popover` style (a look's `popover.lss` `panel` part, #433); off in
+    /// the SDK.
+    pub fn panel_style(mut self, style: crate::style::StyleBinding) -> Self {
+        self.panel_style = style;
         self
     }
     pub fn initial_content_size(mut self, value: gpui::Size<Pixels>) -> Self {
@@ -167,8 +241,10 @@ impl<D: Default + 'static> PopoverButtonBuilder<D> {
         self.motion_enabled = value;
         self
     }
-    pub fn trigger_on_pointer_down(mut self, value: bool) -> Self {
-        self.trigger_on_pointer_down = value;
+    /// What on the trigger opens the popover: a press by default. `Never`
+    /// leaves opening to the app (for hover cards and custom triggers).
+    pub fn open_on(mut self, value: crate::infra::trigger::TriggerOpenOn) -> Self {
+        self.open_on = value;
         self
     }
     /// Uses bounds supplied by the host instead of measuring the trigger child.
@@ -187,27 +263,27 @@ impl<D: Default + 'static> PopoverButtonBuilder<D> {
 #[cfg(test)]
 mod stylesheet_tests {
     use super::*;
-    use crate::theme::stylesheet::CommonStylesheet;
-
+    /// Placement defaults are `popover.lss`'s (#287), and explicit builder values replace them.
     #[test]
-    fn button_placement_captures_defaults_and_explicit_values_win_in_either_order() {
+    fn button_placement_reads_popover_lss_and_explicit_values_win() {
+        let sdk = |name| crate::style::sdk_number("popover", name);
         let baseline = PopoverButtonBuilder::<()>::new("baseline");
-        assert_eq!((baseline.offset_y, baseline.window_margin), (px(0.0), px(8.0)));
-        let mut sheet = CommonStylesheet::resolve_layers(&[
-            "[common.popover.geometry]\nwindow_margin=19\n[common.popover.sizes.button]\noffset_y=6",
-        ])
-        .unwrap();
-        let captured = PopoverButtonBuilder::<()>::new("captured").stylesheet(&sheet);
-        sheet.popover.geometry.window_margin = Some(37.0);
-        assert_eq!((captured.offset_y, captured.window_margin), (px(6.0), px(19.0)));
-        for builder in [
-            PopoverButtonBuilder::<()>::new("before")
-                .offset_y(px(0.0))
-                .window_margin(px(0.0))
-                .stylesheet(&sheet),
-            PopoverButtonBuilder::<()>::new("after").stylesheet(&sheet).offset_y(px(0.0)).window_margin(px(0.0)),
-        ] {
-            assert_eq!((builder.offset_y, builder.window_margin), (px(0.0), px(0.0)));
-        }
+        assert_eq!((baseline.offset_y, baseline.window_margin), (px(sdk("button_offset_y")), px(sdk("window_margin"))));
+        let explicit = PopoverButtonBuilder::<()>::new("explicit").offset_y(px(0.0)).window_margin(px(0.0));
+        assert_eq!((explicit.offset_y, explicit.window_margin), (px(0.0), px(0.0)));
+    }
+
+    /// A look's geometry replaces the SDK's, but not an explicit builder value (#397).
+    #[test]
+    fn with_geometry_rebinds_placement_except_explicit_values() {
+        let geometry = crate::theme::stylesheet::PopoverGeometry {
+            button_offset_y: 6.0,
+            panel_offset_y: 7.0,
+            window_margin: 12.0,
+        };
+        let themed = PopoverButtonBuilder::<()>::new("themed").with_geometry(geometry);
+        assert_eq!((themed.offset_y, themed.window_margin), (px(6.0), px(12.0)));
+        let explicit = PopoverButtonBuilder::<()>::new("explicit").offset_y(px(1.0)).with_geometry(geometry);
+        assert_eq!((explicit.offset_y, explicit.window_margin), (px(1.0), px(12.0)));
     }
 }

@@ -1,27 +1,28 @@
 //! Color picker composition shared by Studio and browser documentation demos.
 
-use gpui_luma::controls::slider::SliderEventExt;
-use gpui_luma::controls::button::ButtonEventExt;
-use gpui_luma::color::{ColorValue, GamutMapping, gpui_bridge};
+use xgpui_color::GamutMapping;
+use xgpui_luma::controls::slider::SliderEventExt;
+use xgpui_luma::controls::button::ButtonEventExt;
+use xgpui_luma::color::{ColorValue, gpui_bridge};
 use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, ClipboardItem, Context, Entity, EventEmitter, IntoElement, Render, Subscription, Window, div,
     prelude::*, px, size,
 };
-use gpui_luma_color::{ColorSwatchButtonTemplate, ColorSwatchData};
-use gpui_luma::controls::button::{Button, HasPresenter};
-use gpui_luma_color::color_field::{ColorFieldEvent, ColorFieldState};
-use gpui_luma_color::color_slider::color_spec::{Hsv, ColorSpecification};
-use gpui_luma_color::color_slider::{
+use xgpui_luma_color::{ColorSwatchButtonTemplate, ColorSwatchData};
+use xgpui_luma::controls::button::{Button, HasPresenter};
+use xgpui_luma_color::color_field::{ColorFieldEvent, ColorFieldState};
+use xgpui_luma_color::color_slider::color_spec::{Hsv, ColorSpecification};
+use xgpui_luma_color::color_slider::{
     AlphaDelegate, ColorSliderBuilder, ColorSliderDomainRenderer, primary_slider_value, sizing,
 };
-use gpui_luma_color::composition::ColorCompositionSync;
-use gpui_luma::controls::popover_button::{PopoverButton, PopoverDismissPolicy, PopoverPlacement};
-use gpui_luma::controls::slider::{SliderControl, SliderEvent};
-use gpui_luma::theme::ControlSize;
-use gpui_luma_look_shadcn::{ShadcnLook, ShadcnSize};
-use gpui_luma_look_shadcn as shadcn;
+use xgpui_luma_color::composition::ColorCompositionSync;
+use xgpui_luma::infra::popup_dismiss::PopupDismiss;
+use xgpui_luma::controls::popover_button::{PopoverButton, PopoverPlacement};
+use xgpui_luma::controls::slider::{SliderControl, SliderEvent};
+use xgpui_luma_look_shadcn::{ShadcnLook, ShadcnSize};
+use xgpui_luma_look_shadcn as shadcn;
 
 #[derive(Clone, Debug)]
 pub enum ColorPickerEvent {
@@ -97,12 +98,14 @@ impl ColorPickerPopover {
                 .rounded(px(0.0))
         });
         let hue_slider = ColorSliderBuilder::hue(format!("{instance_id}-hue"), hsv.h)
-            .size(ControlSize::Sm)
+            .track_thickness(14.0)
+            .thumb_small()
             .thumb_medium()
             .edge_to_edge()
             .spawn(cx);
         let alpha_builder = ColorSliderBuilder::alpha(format!("{instance_id}-alpha"), hsv.a, hsv)
-            .size(ControlSize::Sm)
+            .track_thickness(14.0)
+            .thumb_small()
             .thumb_medium()
             .edge_to_edge();
         let alpha_domain = alpha_builder.domain_renderer();
@@ -154,7 +157,7 @@ impl ColorPickerPopover {
         let subscriptions = {
             let mut retained_subscriptions = Vec::new();
             retained_subscriptions.push(cx.subscribe(&field, |picker, _, event: &ColorFieldEvent, cx| {
-                let (ColorFieldEvent::Change(hsv) | ColorFieldEvent::Release(hsv)) = event else {
+                let (ColorFieldEvent::ValueChanged(hsv) | ColorFieldEvent::Commit(hsv)) = event else {
                     return;
                 };
                 picker.hsv.a = picker.color.alpha();
@@ -187,7 +190,7 @@ impl ColorPickerPopover {
             retained_subscriptions
         };
         if let (Some(copy_button), Some(format_color_readout)) = (&copy_button, copy_format) {
-            copy_button.clone().on_click(cx, move |picker, cx| {
+            copy_button.clone().on_activate(cx, move |picker, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(format_color_readout(picker.color)));
             });
         }
@@ -205,10 +208,10 @@ impl ColorPickerPopover {
                 (content_for_popover)(color, on_change, window, cx)
             })
             .placement(PopoverPlacement::Smart)
-            .dismiss_policy(PopoverDismissPolicy::CloseOnClickAway)
+            .dismiss(PopupDismiss::CLICK_OUTSIDE)
             .offset_y(px(0.0))
             .initial_content_size(size(px(260.0), px(254.0)))
-            .trigger_on_pointer_down(false)
+            .open_on(xgpui_luma::infra::trigger::TriggerOpenOn::Never)
             .on_open_changed(cx, |picker: &mut Self, open, cx| {
                 picker.button.update(cx, |button, cx| {
                     let mut data = button.data().clone();
@@ -219,7 +222,7 @@ impl ColorPickerPopover {
             .spawn(cx);
 
         let popover_for_button = popover.downgrade();
-        button.clone().on_click(cx, move |_, cx| {
+        button.clone().on_activate(cx, move |_, cx| {
             let Some(popover_for_button) = popover_for_button.upgrade() else {
                 return;
             };

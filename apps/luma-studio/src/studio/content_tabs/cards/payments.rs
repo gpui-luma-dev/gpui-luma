@@ -1,21 +1,21 @@
-use gpui_luma::controls::table::TableEventExt;
-use gpui_luma::controls::checkbox::CheckboxEventExt;
+use xgpui_luma::controls::table::TableEventExt;
+use xgpui_luma::controls::checkbox::CheckboxEventExt;
 use std::sync::Arc;
 
 use gpui::{Context, Entity, Render, SharedString, Window, div, prelude::*, px};
 use lucide_svg_static::Icon as LucideIcon;
-use gpui_luma::column_numeric;
-use gpui_luma::column_text;
-use gpui_luma::controls::checkbox::{Checkbox, CheckboxEvent};
-use gpui_luma::controls::button::Button;
-use gpui_luma::controls::table::{TableColumn, TableColumnCellTemplate, TableControl, TableEvent, TableRowRenderModel};
-use gpui_luma::infra::menu_item::MenuItem;
-use gpui_luma::infra::drag_drop::DragDropElementExt;
-use gpui_luma::controls::popup_menu::PopupMenu;
-use gpui_luma::infra::presenter::HasPresenter;
-use gpui_luma_look_shadcn as shadcn;
-use gpui_luma_look_shadcn::ShadcnLook;
-use gpui_luma::{hstack, vstack};
+use xgpui_luma::column_numeric;
+use xgpui_luma::column_text;
+use xgpui_luma::controls::checkbox::{Checkbox, CheckboxEvent};
+use xgpui_luma::controls::button::Button;
+use xgpui_luma::controls::table::{TableColumn, TableColumnCellTemplate, TableControl, TableEvent, TableRowRenderModel};
+use xgpui_luma::infra::menu_item::MenuItem;
+use xgpui_luma::infra::drag_drop::DragDropElementExt;
+use xgpui_luma::controls::popup_menu::PopupMenu;
+use xgpui_luma::infra::presenter::HasPresenter;
+use xgpui_luma_look_shadcn as shadcn;
+use xgpui_luma_look_shadcn::ShadcnLook;
+use xgpui_luma::{hstack, vstack};
 
 use super::common::titled_card;
 
@@ -88,7 +88,7 @@ impl PaymentsPanel {
 
         for (id, checkbox) in row_checkboxes.iter().enumerate() {
             checkbox.clone().on_event(cx, move |panel, event, cx| {
-                if matches!(event, CheckboxEvent::Change { .. }) {
+                if matches!(event, CheckboxEvent::ValueChanged { .. }) {
                     panel.toggle_row_selection(id, cx);
                 }
             });
@@ -98,7 +98,7 @@ impl PaymentsPanel {
             .look(look.as_ref())
             .outline()
             .label("Previous")
-            .on_click(cx, |panel, cx| {
+            .on_activate(cx, |panel, cx| {
                 panel.table.update(cx, |list, cx| list.prev_page(cx));
             })
             .size(size)
@@ -107,7 +107,7 @@ impl PaymentsPanel {
             .look(look.as_ref())
             .outline()
             .label("Next")
-            .on_click(cx, |panel, cx| {
+            .on_activate(cx, |panel, cx| {
                 panel.table.update(cx, |list, cx| list.next_page(cx));
             })
             .size(size)
@@ -255,7 +255,7 @@ fn status_icon_cell(status: &'static str) -> impl IntoElement {
         .flex()
         .items_center()
         .justify_center()
-        .child(gpui_luma::infra::icon::lucide_icon(icon, color, 16.0))
+        .child(xgpui_luma::infra::icon::lucide_icon(icon, color, 16.0))
 }
 
 fn selection_checkbox_column(row_checkboxes: Arc<Vec<Checkbox>>) -> TableColumnCellTemplate<PaymentRow> {
@@ -319,10 +319,12 @@ mod tests {
         let mut app = TestAppContext::single();
         let (panel, cx) = app
             .add_window_view(|_, cx| PaymentsPanel::new(cx, Arc::new(ShadcnLook::built_in()), shadcn::ShadcnSize::Sm));
-        cx.update(|window, app| {
-            window.activate_window();
-            // Rows cross each other while a drop animates, so a press could land on the wrong one.
-            app.set_reduce_motion(true);
+        cx.update(|window, _| window.activate_window());
+        // Rows slide into place after a drop on the real clock; settle them at once so the clicks below land
+        // on each row's final position, however fast the test runs.
+        cx.update(|_, app| {
+            let table = panel.read(app).table.clone();
+            table.update(app, |table, cx| table.set_motion_enabled(false, cx));
         });
         cx.run_until_parked();
         for selector in ["payments-checkbox-1", "payments-checkbox-2"] {

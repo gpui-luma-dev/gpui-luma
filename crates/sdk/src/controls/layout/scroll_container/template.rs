@@ -8,7 +8,7 @@ use super::model::{ScrollbarAutoHideActivate, ScrollbarPlacement, ScrollbarVisib
 
 pub(crate) const AUTO_HIDE_TIMEOUT: Duration = Duration::from_millis(1250);
 
-pub(super) fn viewport_right_inset(
+pub(super) fn viewport_inset(
     scrollable: bool,
     placement: ScrollbarPlacement,
     visibility: ScrollbarVisibility,
@@ -91,37 +91,28 @@ mod tests {
     #[test]
     fn overlay_placement_never_reserves_gutter() {
         assert_eq!(
-            viewport_right_inset(true, ScrollbarPlacement::Overlay, ScrollbarVisibility::AlwaysVisible, px(12.0)),
+            viewport_inset(true, ScrollbarPlacement::Overlay, ScrollbarVisibility::AlwaysVisible, px(12.0)),
             px(0.0)
         );
-        assert_eq!(
-            viewport_right_inset(true, ScrollbarPlacement::Overlay, ScrollbarVisibility::AutoHide, px(12.0)),
-            px(0.0)
-        );
+        assert_eq!(viewport_inset(true, ScrollbarPlacement::Overlay, ScrollbarVisibility::AutoHide, px(12.0)), px(0.0));
     }
 
     #[test]
     fn inset_placement_reserves_gutter_when_scrollable() {
         assert_eq!(
-            viewport_right_inset(true, ScrollbarPlacement::Inset, ScrollbarVisibility::AlwaysVisible, px(12.0)),
+            viewport_inset(true, ScrollbarPlacement::Inset, ScrollbarVisibility::AlwaysVisible, px(12.0)),
             px(12.0)
         );
+        assert_eq!(viewport_inset(true, ScrollbarPlacement::Inset, ScrollbarVisibility::AutoHide, px(12.0)), px(12.0));
         assert_eq!(
-            viewport_right_inset(true, ScrollbarPlacement::Inset, ScrollbarVisibility::AutoHide, px(12.0)),
-            px(12.0)
-        );
-        assert_eq!(
-            viewport_right_inset(false, ScrollbarPlacement::Inset, ScrollbarVisibility::AlwaysVisible, px(12.0)),
+            viewport_inset(false, ScrollbarPlacement::Inset, ScrollbarVisibility::AlwaysVisible, px(12.0)),
             px(0.0)
         );
     }
 
     #[test]
     fn hidden_visibility_never_reserves_gutter() {
-        assert_eq!(
-            viewport_right_inset(true, ScrollbarPlacement::Inset, ScrollbarVisibility::Hidden, px(12.0)),
-            px(0.0)
-        );
+        assert_eq!(viewport_inset(true, ScrollbarPlacement::Inset, ScrollbarVisibility::Hidden, px(12.0)), px(0.0));
     }
 
     #[test]

@@ -1,25 +1,25 @@
 mod button;
 
-use gpui_luma::controls::textfield::TextFieldEventExt;
-use gpui_luma::controls::slider::SliderEventExt;
-use gpui_luma::controls::toggle::ToggleEventExt;
+use xgpui_luma::controls::textfield::TextFieldEventExt;
+use xgpui_luma::controls::slider::SliderEventExt;
+use xgpui_luma::controls::toggle::ToggleEventExt;
 use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, Hsla, IntoElement, Render, SharedString, Window, div, prelude::*, px,
 };
-use gpui_luma::controls::button::ButtonEventExt;
-use gpui_luma::controls::button_family::{ButtonFamilyRole, ButtonSize};
-use gpui_luma::controls::button::{Button, ButtonContentContext, ButtonEvent, ButtonRenderModel, ButtonTemplate};
-use gpui_luma::infra::presenter::HasPresenter;
-use gpui_luma::controls::slider::{Slider, SliderEvent};
-use gpui_luma::controls::textfield::{TextField, TextFieldEvent, Validator};
-use gpui_luma::controls::toggle::{Toggle, ToggleEvent};
-use gpui_luma::theme::{InteractionState, LumaChrome};
-use gpui_luma::{hstack, vstack};
-use gpui_luma_look_shadcn::prelude::*;
-use gpui_luma_look_shadcn as shadcn;
-use gpui_luma_look_shadcn::ShadcnLook;
+use xgpui_luma::controls::button::ButtonEventExt;
+use xgpui_luma::controls::button_family::ButtonFamilyRole;
+use xgpui_luma::controls::button::{Button, ButtonContentContext, ButtonEvent, ButtonRenderModel, ButtonTemplate};
+use xgpui_luma::infra::presenter::HasPresenter;
+use xgpui_luma::controls::slider::{Slider, SliderEvent};
+use xgpui_luma::controls::textfield::{TextField, TextFieldEvent, Validator};
+use xgpui_luma::controls::toggle::{Toggle, ToggleEvent};
+use xgpui_luma::theme::{InteractionState, LumaChrome};
+use xgpui_luma::{hstack, vstack};
+use xgpui_luma_look_shadcn::prelude::*;
+use xgpui_luma_look_shadcn as shadcn;
+use xgpui_luma_look_shadcn::ShadcnLook;
 
 use crate::studio::controls::catalog::{ControlDocEntry, catalog_entry};
 use super::color_exposition_common::format_compact_hsla;
@@ -201,7 +201,7 @@ impl ShadowButtonControlExposition {
         if self.suppress_control_events {
             return;
         }
-        if matches!(event, ButtonEvent::Click) {
+        if matches!(event, ButtonEvent::Activate) {
             self.demo_clicks += 1;
             let label = format!("Floating Action ({})", self.demo_clicks);
             self.demo_button.update(cx, |button, cx| button.set_label(label, cx));
@@ -212,7 +212,7 @@ impl ShadowButtonControlExposition {
         if self.suppress_control_events {
             return;
         }
-        if matches!(event, ButtonEvent::Click) {
+        if matches!(event, ButtonEvent::Activate) {
             self.shadow = ShadowButtonControls::default();
             self.color_input = SharedString::default();
             self.color_override = None;
@@ -229,7 +229,7 @@ impl ShadowButtonControlExposition {
         if self.suppress_control_events {
             return;
         }
-        if let ToggleEvent::Change { selected } = event {
+        if let ToggleEvent::ValueChanged { selected } = event {
             self.show_bounds = *selected;
             cx.notify();
         }
@@ -240,7 +240,7 @@ impl ShadowButtonControlExposition {
             return;
         }
         match event {
-            TextFieldEvent::Change { value } | TextFieldEvent::Submit { value } => {
+            TextFieldEvent::ValueChanged { value } | TextFieldEvent::Submit { value } => {
                 self.color_input = value.clone().into();
                 let trimmed = value.trim();
 
@@ -267,7 +267,7 @@ impl ShadowButtonControlExposition {
             return;
         }
         let value = match event {
-            SliderEvent::Change { value, .. } | SliderEvent::Release { value, .. } => *value,
+            SliderEvent::ValueChanged { value, .. } | SliderEvent::Commit { value, .. } => *value,
             _ => return,
         };
         match field {
@@ -732,20 +732,18 @@ fn render_button_state_sample(
 ) -> AnyElement {
     let id = SharedString::from(format!("controls-doc-shadow-preview-{}", sample.id));
     let label = SharedString::from("Button");
-    let content: gpui_luma::controls::button::ControlPresenter<ButtonContentContext<()>> =
+    let content: xgpui_luma::controls::button::ControlPresenter<ButtonContentContext<()>> =
         Arc::new(move |_: &ButtonContentContext<()>, _| div().child(label.clone()).into_any_element());
     let model = ButtonRenderModel {
         id,
         data: (),
         content,
         role: ButtonFamilyRole::Text,
-        size: ButtonSize::Md,
         state: sample.state,
         round: false,
         radius_override: std::cell::Cell::new(None),
         elevation: true,
         compact: false,
-        look: None,
         ..Default::default()
     };
 

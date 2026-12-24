@@ -4,6 +4,7 @@ crate::motion_profile!(AccordionMotion => accordion {
 });
 
 use std::sync::Arc;
+use gpui::prelude::*;
 
 use gpui::{AnyElement, App, AppContext, Div, Entity, IntoElement, SharedString, Stateful, Window};
 use lucide_svg_static::Icon as LucideIcon;
@@ -11,7 +12,8 @@ use lucide_svg_static::Icon as LucideIcon;
 use super::{AccordionControl, AccordionTemplate, default_accordion_template};
 use super::template::modified_accordion_template;
 use crate::infra::icon::DisclosureIcons;
-use crate::theme::ControlSize;
+use crate::infra::label::{Label, ReadingDirection, ResolvedLabel, UiText, edge_alignment};
+use crate::infra::popup_placement::LayoutDirection;
 
 pub type AccordionElementRenderer = Arc<dyn Fn(&mut Window, &mut App) -> AnyElement + Send + Sync>;
 
@@ -27,14 +29,40 @@ pub enum AccordionSelectionMode {
 /// Represents the header/trigger area of an accordion item.
 #[derive(Clone)]
 pub struct AccordionTrigger {
-    pub(crate) label: Option<SharedString>,
+    label: Label,
+    aria_label: Option<UiText>,
     pub(crate) icon: Option<LucideIcon>,
     pub(crate) custom_element: Option<AccordionElementRenderer>,
 }
 
 impl AccordionTrigger {
-    pub fn new(label: impl Into<SharedString>) -> Self {
-        Self { label: Some(label.into()), icon: None, custom_element: None }
+    /// Use a literal or localized title with an optional supporting description.
+    pub fn new(label: impl Into<Label>) -> Self {
+        Self { label: label.into(), aria_label: None, icon: None, custom_element: None }
+    }
+
+    /// Name a custom trigger or override its visible title for assistive technology.
+    pub fn aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.aria_label = Some(name.into());
+        self
+    }
+
+    /// Resolve the trigger for a custom template in the active language.
+    pub fn resolve_label(&self, cx: &App) -> ResolvedLabel {
+        self.label.resolve(cx)
+    }
+
+    pub(super) fn accessible_name(&self, label: &ResolvedLabel, cx: &App) -> SharedString {
+        self.aria_label.as_ref().map_or_else(|| label.title.clone(), |name| name.resolve(cx))
+    }
+
+    pub(super) fn drag_label(&self, cx: &App) -> SharedString {
+        let label = self.resolve_label(cx);
+        if label.title.is_empty() {
+            self.accessible_name(&label, cx)
+        } else {
+            label.title
+        }
     }
 
     pub fn icon(mut self, icon: LucideIcon) -> Self {
@@ -43,23 +71,44 @@ impl AccordionTrigger {
     }
 
     pub fn custom(custom: impl Fn(&mut Window, &mut App) -> AnyElement + Send + Sync + 'static) -> Self {
-        Self { label: None, icon: None, custom_element: Some(Arc::new(custom)) }
+        Self { custom_element: Some(Arc::new(custom)), ..Self::new("") }
     }
 }
 
 /// Represents the collapsible panel content.
 #[derive(Clone)]
-pub struct AccordionContent {
-    pub(crate) element: Option<AccordionElementRenderer>,
+pub struct AccordionContent(pub(super) Content);
+
+#[derive(Clone)]
+pub(super) enum Content {
+    Element(AccordionElementRenderer),
+    Text(UiText),
 }
 
 impl AccordionContent {
     pub fn new(element: impl IntoElement + Clone + Send + Sync + 'static) -> Self {
-        Self { element: Some(Arc::new(move |_, _| element.clone().into_any_element())) }
+        Self::custom(move |_, _| element.clone().into_any_element())
+    }
+
+    /// Resolve plain panel text when the panel is rendered.
+    pub fn text(text: impl Into<UiText>) -> Self {
+        Self(Content::Text(text.into()))
     }
 
     pub fn custom(custom: impl Fn(&mut Window, &mut App) -> AnyElement + Send + Sync + 'static) -> Self {
-        Self { element: Some(Arc::new(custom)) }
+        Self(Content::Element(Arc::new(custom)))
+    }
+
+    /// Draw the panel body in a custom accordion template.
+    pub fn render(&self, window: &mut Window, cx: &mut App) -> AnyElement {
+        match &self.0 {
+            Content::Element(renderer) => renderer(window, cx),
+            Content::Text(text) => {
+                let text = text.resolve(cx);
+                let right = ReadingDirection::of(cx) == LayoutDirection::RightToLeft;
+                gpui::div().text_align(edge_alignment(&text, right, cx)).child(gpui::text!(text)).into_any_element()
+            }
+        }
     }
 }
 
@@ -104,7 +153,8 @@ pub struct AccordionModel {
     pub(crate) enabled: bool,
     pub(crate) motion_enabled: bool,
     pub(crate) reordering: bool,
-    pub(crate) size: ControlSize,
+    pub(crate) aria_label: Option<UiText>,
+    pub(crate) drag_handle_label: Option<UiText>,
     pub(crate) item_dividers: bool,
     /// When set, overrides themed vertical padding inside expanded item panels (both edges).
     pub(crate) content_padding_y: Option<f32>,
@@ -140,7 +190,6 @@ pub struct AccordionRenderModel<'a> {
     pub selection_mode: AccordionSelectionMode,
     pub collapsible: bool,
     pub enabled: bool,
-    pub size: ControlSize,
     pub item_dividers: bool,
     pub content_padding_y: Option<f32>,
     pub content_padding_top: Option<f32>,
@@ -190,7 +239,7 @@ impl AccordionBuilder {
         callback: impl Fn(&mut M, gpui::EntityId, &Vec<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let crate::infra::drag_drop::DragDropEvent::DragStarted { source, keys } = event {
+            if let crate::infra::drag_drop::DragDropEvent::DragStarted { source, item_keys: keys } = event {
                 callback(owner, *source, keys, cx);
             }
         })
@@ -203,7 +252,7 @@ impl AccordionBuilder {
         callback: impl Fn(&mut M, gpui::EntityId, gpui::EntityId, &Vec<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let crate::infra::drag_drop::DragDropEvent::ItemsRemoved { source, target, keys } = event {
+            if let crate::infra::drag_drop::DragDropEvent::ItemsRemoved { source, target, item_keys: keys } = event {
                 callback(owner, *source, *target, keys, cx);
             }
         })
@@ -223,7 +272,9 @@ impl AccordionBuilder {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let crate::infra::drag_drop::DragDropEvent::ItemsAdded { source, target, keys, before } = event {
+            if let crate::infra::drag_drop::DragDropEvent::ItemsAdded { source, target, item_keys: keys, before } =
+                event
+            {
                 callback(owner, *source, *target, keys, before, cx);
             }
         })
@@ -242,7 +293,7 @@ impl AccordionBuilder {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let crate::infra::drag_drop::DragDropEvent::ItemsReordered { target, keys, before } = event {
+            if let crate::infra::drag_drop::DragDropEvent::ItemsReordered { target, item_keys: keys, before } = event {
                 callback(owner, *target, keys, before, cx);
             }
         })
@@ -263,7 +314,14 @@ impl AccordionBuilder {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let crate::infra::drag_drop::DragDropEvent::Dropped { source, target, keys, before, changed } = event {
+            if let crate::infra::drag_drop::DragDropEvent::Dropped {
+                source,
+                target,
+                item_keys: keys,
+                before,
+                changed,
+            } = event
+            {
                 callback(owner, *source, *target, keys, before, *changed, cx);
             }
         })
@@ -284,7 +342,13 @@ impl AccordionBuilder {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let crate::infra::drag_drop::DragDropEvent::DropRejected { source, target, keys, before, error } = event
+            if let crate::infra::drag_drop::DragDropEvent::DropRejected {
+                source,
+                target,
+                item_keys: keys,
+                before,
+                error,
+            } = event
             {
                 callback(owner, *source, *target, keys, before, error, cx);
             }
@@ -304,7 +368,7 @@ impl AccordionBuilder {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let crate::infra::drag_drop::DragDropEvent::DragEnded { source, keys, reason } = event {
+            if let crate::infra::drag_drop::DragDropEvent::DragEnded { source, item_keys: keys, reason } = event {
                 callback(owner, *source, keys, *reason, cx);
             }
         })
@@ -336,15 +400,28 @@ impl AccordionBuilder {
         })
     }
 
-    /// Handle `AccordionEvent::ItemFocused` through the existing event stream.
-    pub fn on_item_focused<M: 'static>(
+    /// Handle `AccordionEvent::ActiveItemChanged` through the existing event stream.
+    pub fn on_active_item_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::accordion::AccordionEvent::ItemFocused { item_id } = event {
+            if let crate::controls::accordion::AccordionEvent::ActiveItemChanged { item_id } = event {
                 callback(owner, item_id, cx);
+            }
+        })
+    }
+
+    /// Handle item presses: which item, down or up, and the key (`None` for the mouse).
+    pub fn on_item_pressed_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, &gpui::SharedString, bool, &Option<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let crate::controls::accordion::AccordionEvent::ItemPressedChanged { item_id, pressed, key } = event {
+                callback(owner, item_id, *pressed, key, cx);
             }
         })
     }
@@ -362,19 +439,6 @@ impl AccordionBuilder {
         })
     }
 
-    /// Handle `AccordionEvent::EnabledChanged` through the existing event stream.
-    pub fn on_enabled_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::accordion::AccordionEvent::EnabledChanged { enabled } = event {
-                callback(owner, *enabled, cx);
-            }
-        })
-    }
-
     pub fn new(id: impl Into<SharedString>) -> Self {
         Self {
             callbacks: Default::default(),
@@ -388,7 +452,8 @@ impl AccordionBuilder {
                 enabled: true,
                 motion_enabled: true,
                 reordering: false,
-                size: ControlSize::Md,
+                aria_label: None,
+                drag_handle_label: None,
                 item_dividers: true,
                 content_padding_y: None,
                 content_padding_top: None,
@@ -419,6 +484,18 @@ impl AccordionBuilder {
         self
     }
 
+    /// Give the accordion a localized group name.
+    pub fn aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(name.into());
+        self
+    }
+
+    /// Set the accessible name and tooltip for the optional reorder handles.
+    pub fn drag_handle_label(mut self, label: impl Into<UiText>) -> Self {
+        self.model.drag_handle_label = Some(label.into());
+        self
+    }
+
     pub fn single(self) -> Self {
         self.mode(AccordionSelectionMode::Single)
     }
@@ -444,11 +521,6 @@ impl AccordionBuilder {
 
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.model.enabled = enabled;
-        self
-    }
-
-    pub fn size(mut self, size: ControlSize) -> Self {
-        self.model.size = size;
         self
     }
 
@@ -529,5 +601,67 @@ mod tests {
 
         let builder_opt_out = AccordionBuilder::new("accordion").motion_enabled(false);
         assert!(!builder_opt_out.model.motion_enabled);
+    }
+}
+
+#[cfg(all(test, feature = "test-support"))]
+#[test]
+fn multiline_body_uses_the_reading_edge_in_both_text_engines() {
+    use gpui::{Context, Render, TestAppContext, div, px};
+    use crate::controls::text::parley::test_backend;
+
+    struct Body;
+    impl Render for Body {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let label = Label::new("Delivery update\nDetails").description("حالة التوصيل\nتفاصيل").resolve(cx);
+            let right = label.direction == LayoutDirection::RightToLeft;
+            let detail = div().debug_selector(|| "description".into());
+            div()
+                .debug_selector(|| "column".into())
+                .w(px(300.))
+                .font(test_backend::font())
+                .underline()
+                .child(label.aligned_block(detail, 0., right, cx))
+                .child(
+                    div()
+                        .debug_selector(|| "body".into())
+                        .child(AccordionContent::text("حالة التوصيل\nتفاصيل").render(window, cx)),
+                )
+        }
+    }
+
+    let backend = test_backend::backend();
+    let parley = TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, backend.clone());
+    parley.update(|cx| xgpui_parley::install_text_layout(backend, cx));
+    for mut app in [TestAppContext::single(), parley] {
+        let (_, cx) = app.add_window_view(|_, _| Body);
+        for direction in [LayoutDirection::RightToLeft, LayoutDirection::LeftToRight] {
+            cx.update(|_, app| {
+                app.set_global(direction);
+                app.refresh_windows();
+            });
+            cx.run_until_parked();
+            let column = cx.debug_bounds("column").unwrap();
+            let description = cx.debug_bounds("description").unwrap();
+            let body = cx.debug_bounds("body").unwrap();
+            cx.update(|window, _| {
+                let scale = window.scale_factor();
+                let bounds = column.scale(scale);
+                let lines = window.painted_underlines();
+                // Check the short last line of each field. Parley may split or omit
+                // underline segments on lines ending in a hard break.
+                for (top, bottom) in
+                    [(column.top(), description.top()), (description.top(), body.top()), (body.top(), body.bottom())]
+                {
+                    let range = top.scale(scale)..bottom.scale(scale);
+                    let line = lines.iter().rfind(|line| range.contains(&line.bounds.top())).unwrap().bounds;
+                    let offset = match direction {
+                        LayoutDirection::LeftToRight => line.left() - bounds.left(),
+                        LayoutDirection::RightToLeft => bounds.right() - line.right(),
+                    };
+                    assert!(f64::from(offset).abs() <= 1., "{direction:?} {line:?} in {bounds:?}");
+                }
+            });
+        }
     }
 }

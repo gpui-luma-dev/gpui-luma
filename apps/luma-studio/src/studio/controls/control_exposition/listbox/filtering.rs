@@ -1,9 +1,9 @@
 //! Host-owned query/sort, SDK-owned projection and selection.
-use gpui_luma::controls::textfield::TextFieldEventExt;
-use gpui_luma::controls::selector::SelectorEventExt;
+use xgpui_luma::controls::textfield::TextFieldEventExt;
+use xgpui_luma::controls::selector::SelectorEventExt;
 use std::sync::Arc;
 use gpui::{Context, Div, Entity, Render, SharedString, Subscription, Window, div, prelude::*, px};
-use gpui_luma::controls::{
+use xgpui_luma::controls::{
     listbox::{
         ListBoxControl, ListBoxInput, ListBoxItemRenderModel, ListBoxState, ListBoxVirtualization, SelectionMode,
         SelectionPolicy,
@@ -11,8 +11,8 @@ use gpui_luma::controls::{
     selector::{Selector, SelectorEvent, SelectorItem},
     textfield::{TextField, TextFieldEvent},
 };
-use gpui_luma::{hstack, vstack};
-use gpui_luma_look_shadcn::{self as shadcn, LumaTypographyExt, ShadcnLook, ShadcnTextSize};
+use xgpui_luma::{hstack, vstack};
+use xgpui_luma_look_shadcn::{self as shadcn, LumaTypographyExt, ShadcnLook, ShadcnTextSize};
 use super::{
     VERTICAL_LIST_WIDTH,
     markup::listbox,
@@ -78,10 +78,6 @@ pub(super) struct FilteringExample {
 }
 
 impl FilteringExample {
-    pub(super) fn captured_motion(&self) -> (bool, gpui_luma::controls::listbox::ListBoxMotion) {
-        (self.list.is_motion_enabled(), self.list.motion_profile())
-    }
-
     pub(super) fn new(look: Arc<ShadcnLook>, events: Entity<ControlEventStream>, cx: &mut Context<Self>) -> Self {
         let search = shadcn::TextField::new("listbox-filter-query")
             .look(&look)
@@ -100,13 +96,13 @@ impl FilteringExample {
             .spawn(cx);
         let subscriptions = {
             search.clone().on_event(cx, |this, event, cx| {
-                if let TextFieldEvent::Change { value } = event {
+                if let TextFieldEvent::ValueChanged { value } = event {
                     this.query = value.trim().to_lowercase();
                     this.update_projection(cx);
                 }
             });
             sort.clone().on_event(cx, |this, event, cx| {
-                if let SelectorEvent::Change { item_id, .. } = event {
+                if let SelectorEvent::SelectionChanged { item_id, .. } = event {
                     this.sort_order = item_id.clone();
                     this.update_projection(cx);
                 }
@@ -241,7 +237,7 @@ mod tests {
             });
             view.read(app).search.clone().update(app, |field, cx| {
                 field.set_value("DESIGN", cx);
-                cx.emit(TextFieldEvent::Change { value: "DESIGN".into() });
+                cx.emit(TextFieldEvent::ValueChanged { value: "DESIGN".into() });
             });
         });
         settle(cx);
@@ -252,7 +248,7 @@ mod tests {
             assert_eq!(state.visible_index(&0), None);
             assert_eq!(state.snapshot().items().len(), 12);
             view.read(app).sort.clone().update(app, |_, cx| {
-                cx.emit(SelectorEvent::Change { item_id: "descending".into(), label: "Title Z–A".into() })
+                cx.emit(SelectorEvent::SelectionChanged { item_id: "descending".into(), label: "Title Z–A".into() })
             });
         });
         settle(cx);
@@ -263,7 +259,7 @@ mod tests {
             );
             view.read(app).search.clone().update(app, |field, cx| {
                 field.set_value("no matches here", cx);
-                cx.emit(TextFieldEvent::Change { value: "no matches here".into() });
+                cx.emit(TextFieldEvent::ValueChanged { value: "no matches here".into() });
             });
         });
         settle(cx);
@@ -275,7 +271,7 @@ mod tests {
             assert_eq!(state.selected_key(), Some(&0));
             view.read(app).search.clone().update(app, |field, cx| {
                 field.set_value("", cx);
-                cx.emit(TextFieldEvent::Change { value: "".into() });
+                cx.emit(TextFieldEvent::ValueChanged { value: "".into() });
             });
         });
         settle(cx);

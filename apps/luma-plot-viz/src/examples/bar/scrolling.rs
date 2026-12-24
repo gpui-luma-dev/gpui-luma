@@ -1,7 +1,7 @@
-use gpui_luma::controls::scrollbar;
-use gpui_luma::controls::scrollbar::ScrollbarEventExt;
+use xgpui_luma::controls::scrollbar;
+use xgpui_luma::controls::scrollbar::ScrollbarEventExt;
 use gpui::{App, Context, Entity, FocusHandle, Render, Window, ScrollEvent, MouseButton, div, prelude::*, px};
-use gpui_luma::{
+use xgpui_luma::{
     vstack,
     controls::scrollbar::{Scrollbar, ScrollbarEvent},
     key_handling::{
@@ -9,7 +9,7 @@ use gpui_luma::{
     },
 };
 use crate::theme::AppTheme;
-use gpui_luma_plot::{BarLayer, BarLayout, CartesianChartBuilder, Dataset, DatasetError, NumericScale, Sample, Series};
+use xgpui_luma_plot::{BarLayer, BarLayout, CartesianChartBuilder, Dataset, DatasetError, NumericScale, Sample, Series};
 use crate::theme::{self, TypographyExt};
 
 const COUNT: usize = 100_000;
@@ -38,12 +38,10 @@ impl ScrollingBars {
                 .step(0.1)
                 .page_step(SPAN * 0.8)
                 .viewport(MIN, MAX, MIN, MIN + SPAN)
-                .template(std::sync::Arc::new(scrollbar::ThemedScrollbarTemplate::new(std::sync::Arc::new(
-                    look.clone(),
-                ))))
+                .template(std::sync::Arc::new(scrollbar::ThemedScrollbarTemplate::new(look.scrollbar_theme())))
                 .spawn(cx);
             scrollbar.clone().on_event(cx, |this, event: &ScrollbarEvent, cx| {
-                if let ScrollbarEvent::Change { value } = event {
+                if let ScrollbarEvent::ValueChanged { value } = event {
                     this.start = f64::from(*value);
                     this.wheel_position = this.start;
                     cx.notify();
@@ -145,13 +143,13 @@ impl Render for ScrollingBars {
                 // Reserve fixed label slots without changing the theme typography.
                 style.metrics.plot_padding = px(34.0);
                 for axis in &mut style.axes {
-                    axis.presentation.label_width = Some(px(if axis.side == gpui_luma_plot::AxisSide::Bottom {
+                    axis.presentation.label_width = Some(px(if axis.side == xgpui_luma_plot::AxisSide::Bottom {
                         68.0
                     } else {
                         40.0
                     }));
                     axis.presentation.label_align = gpui::TextAlign::Right;
-                    if axis.side == gpui_luma_plot::AxisSide::Bottom {
+                    if axis.side == xgpui_luma_plot::AxisSide::Bottom {
                         axis.presentation.inset_end_labels = true;
                         axis.presentation.gutter = px(32.0);
                         axis.presentation.label_gap = px(6.0);

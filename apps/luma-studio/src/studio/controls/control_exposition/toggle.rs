@@ -1,32 +1,26 @@
 //! Toggle control exposition — gallery-aligned primary/secondary text and round-icon toggles.
 
-use gpui_luma::controls::toggle::ToggleEventExt;
+use xgpui_luma::controls::toggle::ToggleEventExt;
 use std::sync::Arc;
 
 use gpui::{Context, Entity, Render, Window, div, prelude::*, px};
-use gpui_luma::infra::icon::lucide_icon;
-use gpui_luma::infra::presenter::HasPresenter;
-use gpui_luma::controls::toggle::{Toggle, ToggleEvent};
-use gpui_luma_look_shadcn::prelude::*;
-use gpui_luma_look_shadcn as shadcn;
-use gpui_luma_look_shadcn::ShadcnLook;
+use xgpui_luma::infra::icon::lucide_icon;
+use xgpui_luma::infra::presenter::HasPresenter;
+use xgpui_luma::controls::toggle::{Toggle, ToggleEvent};
+use xgpui_luma_look_shadcn::prelude::*;
+use xgpui_luma_look_shadcn as shadcn;
+use xgpui_luma_look_shadcn::ShadcnLook;
 use lucide_svg_static::Icon as LucideIcon;
 
 use crate::studio::controls::catalog::{ControlDocEntry, catalog_entry};
 use super::event_stream::ControlEventStream;
-use super::exposition_inspector::{spawn_viewport_inspector, sync_viewport_inspector, ViewportInspectorPane};
-use super::inspector_split::InspectorSplitShell;
 use super::model::{ControlExpositionLayout};
 use super::template::render_control_exposition_card;
-use super::inspector::StateMotionReport;
-use super::toggle_theme_inspector::ToggleThemeInspector;
 
 pub struct ToggleControlExposition {
     look: Arc<ShadcnLook>,
     entry: ControlDocEntry,
     left_pane: Entity<ToggleExpositionLeftPane>,
-    theme_inspector: Entity<ToggleThemeInspector>,
-    inspector_split: Entity<InspectorSplitShell>,
 }
 
 struct ToggleExpositionLeftPane {
@@ -157,14 +151,14 @@ impl ToggleControlExposition {
             .secondary()
             .with_data(false)
             .round(true)
-            .content(|model, _| round_icon_glyph(false, model.look.foreground).into_any_element())
+            .content(|model, _| round_icon_glyph(false, model.foreground()).into_any_element())
             .spawn(cx);
         let primary_round_icon_toggle = shadcn::Toggle::new("controls-doc-toggle-primary-round-icon")
             .look(look.as_ref())
             .primary()
             .with_data(true)
             .round(true)
-            .content(|model, _| round_icon_glyph(true, model.look.foreground).into_any_element())
+            .content(|model, _| round_icon_glyph(true, model.foreground()).into_any_element())
             .spawn(cx);
 
         let event_stream = cx.new(|cx| {
@@ -176,12 +170,6 @@ impl ToggleControlExposition {
             )
         });
 
-        let motion_toggles = [
-            ("Primary", primary_toggle.clone()),
-            ("Secondary", secondary_toggle.clone()),
-            ("Primary icon", primary_round_icon_toggle.clone()),
-            ("Secondary icon", secondary_round_icon_toggle.clone()),
-        ];
         let left_pane = cx.new(|cx| {
             wire_toggle(cx, &secondary_toggle, "secondary", ToggleTarget::Secondary, event_stream.clone());
             wire_toggle(cx, &primary_toggle, "primary", ToggleTarget::Primary, event_stream.clone());
@@ -214,31 +202,8 @@ impl ToggleControlExposition {
                 primary_round_icon_selected: true,
             }
         });
-        let ViewportInspectorPane { theme_inspector, inspector_split } = spawn_viewport_inspector(
-            cx,
-            look.clone(),
-            "controls-doc-toggle-pane",
-            {
-                let left_pane = left_pane.clone();
-                move || left_pane.clone().into_any_element()
-            },
-            &super::inspector::TOGGLE_INSPECTOR_SPEC,
-            super::inspector::ToggleInspectorAdapter::shared(),
-        );
-        theme_inspector.update(cx, |inspector, cx| {
-            inspector.set_motion_report(
-                Arc::new(StateMotionReport::new(
-                    "State",
-                    motion_toggles,
-                    |toggle| toggle.motion_enabled(),
-                    |toggle| toggle.motion_profile().state.clone(),
-                    |look| look.motion_defaults().toggle.state.clone(),
-                )),
-                cx,
-            );
-        });
 
-        Self { look, entry, left_pane, theme_inspector, inspector_split }
+        Self { look, entry, left_pane }
     }
 
     pub fn entry(&self) -> ControlDocEntry {
@@ -249,18 +214,9 @@ impl ToggleControlExposition {
         true
     }
 
-    pub fn request_layout_refresh(&mut self, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.request_layout_refresh(cx));
-    }
-
-    pub fn set_viewport_size(&mut self, size: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.set_viewport_size(size, cx));
-    }
-
     pub fn sync_look(&mut self, look: Arc<ShadcnLook>, cx: &mut Context<Self>) {
         self.look = look.clone();
         self.left_pane.update(cx, |pane, cx| pane.sync_look(look.clone(), cx));
-        sync_viewport_inspector(look, &self.theme_inspector, &self.inspector_split, cx);
         cx.notify();
     }
 }
@@ -281,7 +237,7 @@ fn wire_toggle(
     event_stream: Entity<ControlEventStream>,
 ) {
     toggle.clone().on_event(cx, move |this, event: &ToggleEvent, cx| {
-        if let ToggleEvent::Change { selected } = event {
+        if let ToggleEvent::ValueChanged { selected } = event {
             match target {
                 ToggleTarget::Secondary => this.secondary_selected = *selected,
                 ToggleTarget::Primary => this.primary_selected = *selected,
@@ -290,7 +246,7 @@ fn wire_toggle(
                     this.secondary_round_icon_toggle.update(cx, |toggle, cx| {
                         toggle.set_presenter(
                             Arc::new(move |model, _| {
-                                let foreground = model.look.foreground;
+                                let foreground = model.foreground();
                                 round_icon_glyph(selected, foreground).into_any_element()
                             }),
                             cx,
@@ -303,7 +259,7 @@ fn wire_toggle(
                     this.primary_round_icon_toggle.update(cx, |toggle, cx| {
                         toggle.set_presenter(
                             Arc::new(move |model, _| {
-                                let foreground = model.look.foreground;
+                                let foreground = model.foreground();
                                 round_icon_glyph(selected, foreground).into_any_element()
                             }),
                             cx,
@@ -322,31 +278,30 @@ fn wire_toggle(
 
 impl Render for ToggleControlExposition {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl gpui::IntoElement {
-        let inspector_split = self.inspector_split.clone();
+        let left_pane = self.left_pane.clone();
         with_look(&self.look, || {
             div()
                 .id("controls-doc-toggle-exposition")
                 .size_full()
                 .min_h(px(0.0))
                 .min_w(px(0.0))
-                .child(inspector_split)
+                .child(left_pane)
         })
     }
 }
 
 fn format_toggle_event(source: &str, event: &ToggleEvent) -> Option<String> {
     match event {
-        ToggleEvent::Change { selected } => Some(format!("ToggleEvent::Change - {source} (selected: {selected})")),
+        ToggleEvent::ValueChanged { selected } => {
+            Some(format!("ToggleEvent::ValueChanged - {source} (selected: {selected})"))
+        }
         ToggleEvent::FocusChanged { focused } => {
             Some(format!("ToggleEvent::FocusChanged - {source} (focused: {focused})"))
         }
         ToggleEvent::HoverChanged { hovered } => {
             Some(format!("ToggleEvent::HoverChanged - {source} (hovered: {hovered})"))
         }
-        ToggleEvent::EnabledChanged { enabled } => {
-            Some(format!("ToggleEvent::EnabledChanged - {source} (enabled: {enabled})"))
-        }
-        _ => None,
+        other => Some(format!("{other:?}")),
     }
 }
 

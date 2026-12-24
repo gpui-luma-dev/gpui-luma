@@ -26,6 +26,7 @@ use super::{
 /// not choose the axis, dimensions, spacing, item content, or appearance.
 pub struct ListBoxScrollHandle<K> {
     scroll: ScrollHandle,
+    rtl: Cell<bool>,
     pending_reveal: RefCell<Option<K>>,
     pending_position: RefCell<Option<(K, bool)>>,
     positioned: Cell<bool>,
@@ -44,6 +45,7 @@ impl<K> Default for ListBoxScrollHandle<K> {
     fn default() -> Self {
         Self {
             scroll: ScrollHandle::new(),
+            rtl: Cell::new(false),
             pending_reveal: RefCell::new(None),
             pending_position: RefCell::new(None),
             positioned: Cell::new(false),
@@ -226,7 +228,7 @@ impl<K: Clone + Eq + Hash + 'static> ListBoxScrollHandle<K> {
     /// Changes are read on the next drag-scroll frame, including during a drag.
     ///
     /// ```
-    /// use gpui_luma::controls::listbox::ListBoxScrollHandle;
+    /// use xgpui_luma::controls::listbox::ListBoxScrollHandle;
     /// let scroll = ListBoxScrollHandle::<u32>::default();
     /// scroll.set_drag_auto_scroll_speed(720.0);
     /// ```
@@ -273,6 +275,15 @@ impl<K: Clone + Eq + Hash + 'static> ListBoxScrollHandle<K> {
         }
     }
 
+    pub(super) fn set_horizontal_rtl(&self, rtl: bool) {
+        if self.rtl.replace(rtl) != rtl {
+            self.motion.cancel();
+            let mut offset = self.scroll.offset();
+            offset.x = -self.scroll.max_offset().x - offset.x;
+            self.scroll.set_offset(offset);
+        }
+    }
+
     /// Compute a uniform-item render window using the retained viewport and offset.
     /// Invalid dimensions return `None`; callers should use eager composition.
     /// Render only `range`, with the returned spacers as direct stack children.
@@ -285,14 +296,27 @@ impl<K: Clone + Eq + Hash + 'static> ListBoxScrollHandle<K> {
         gap: f32,
         overscan: usize,
     ) -> Option<ListBoxVirtualWindow> {
-        let metrics = UniformMetrics::new(axis, state.visible_items().len(), item_extent, gap, overscan)?;
+        self.uniform_window(state, axis, item_extent, gap, Some(overscan))
+    }
+
+    // Eager RTL lists use the same fixed-width geometry with all cards mounted.
+    pub(super) fn uniform_window<T>(
+        &self,
+        state: &ListBoxState<T, K>,
+        axis: ListBoxAxis,
+        item_extent: f32,
+        gap: f32,
+        overscan: Option<usize>,
+    ) -> Option<ListBoxVirtualWindow> {
+        let metrics =
+            UniformMetrics::new(axis, state.visible_items().len(), item_extent, gap, overscan, self.rtl.get())?;
         let viewport = metrics.viewport_extent(self.viewport_size.get());
-        let reveal = if viewport > 0.0 && (state.is_focused()) {
+        let reveal = if viewport > 0.0 && state.is_focused() {
             self.take_reveal_index(state)
         } else {
             None
         };
-        metrics.update_scroll(&self.scroll, viewport, reveal);
+        let mut offset = metrics.offset(&self.scroll);
         if viewport > 0.0
             && let Some((key, center)) = self.pending_position.borrow_mut().take()
             && let Some(index) = state.visible_index(&key)
@@ -300,11 +324,12 @@ impl<K: Clone + Eq + Hash + 'static> ListBoxScrollHandle<K> {
             if self.smooth_requested.replace(false) {
                 *self.pending_animation.borrow_mut() = Some((key, center));
             } else {
-                metrics.position_item(&self.scroll, viewport, index, center);
+                offset = metrics.position_offset(offset, viewport, index, center);
             }
             self.positioned.set(true);
         }
-        Some(metrics.window(metrics.offset(&self.scroll), viewport))
+        let offset = metrics.update_scroll(&self.scroll, viewport, offset, reveal);
+        Some(metrics.window(offset, viewport))
     }
 
     /// Attach a uniform or measured stack. Reveals use collection geometry,
@@ -363,18 +388,21 @@ impl<K: Clone + Eq + Hash + 'static> ListBoxScrollHandle<K> {
         let motion = self.motion.clone();
         let wheel_motion = motion.clone();
         let pointer_motion = motion.clone();
-        let animation_metrics = rendered.as_ref().and_then(|window| window.metrics);
+        let uniform = rendered.as_ref().and_then(|window| window.metrics);
         let animation_geometry =
             rendered.as_ref().filter(|window| window.metrics.is_none()).map(|_| self.measured.clone());
         let positioned =
             self.positioned.replace(false) || explicit.is_some() || animation_request.is_some() || motion.is_active();
-        self.rendered_window.replace(rendered.clone());
+        self.rendered_window.replace(
+            rendered.as_ref().filter(|_| uniform.is_none_or(|(metrics, _)| metrics.overscan.is_some())).cloned(),
+        );
         let (viewport, _accepts_wheel) = if rendered.is_some() {
             self.track_viewport(viewport, state)
         } else {
             self.bind_viewport(viewport, state)
         };
-        let active_index = state.active_key().filter(|_| state.is_focused()).and_then(|key| state.visible_index(key));
+        let active_index = state.active_key().and_then(|key| state.visible_index(key));
+        let focused_index = active_index.filter(|_| state.is_focused());
         let scroll = self.scroll.clone();
         let viewport_size = self.viewport_size.clone();
         let content_geometry = rendered.as_ref().filter(|window| window.metrics.is_none()).map(|window| {
@@ -388,19 +416,24 @@ impl<K: Clone + Eq + Hash + 'static> ListBoxScrollHandle<K> {
             .on_children_prepainted(move |bounds, window, cx| {
                 let Some(bounds) = bounds.first() else { return };
                 let previous = viewport_size.replace(bounds.size);
-                let reveal = resize_reveal(previous, bounds.size, active_index.filter(|_| !positioned));
+                let reveal = resize_reveal(previous, bounds.size, focused_index.filter(|_| !positioned));
                 let needs_frame = if let Some(rendered) = &rendered
-                    && let Some(metrics) = rendered.metrics
+                    && let Some((metrics, render_offset)) = uniform
                 {
                     let extent = metrics.viewport_extent(bounds.size);
                     let previous_offset = scroll.offset();
-                    metrics.update_scroll(&scroll, extent, reveal);
+                    let offset = if metrics.rtl {
+                        render_offset
+                    } else {
+                        metrics.offset(&scroll)
+                    };
+                    let offset = metrics.update_scroll(&scroll, extent, offset, reveal);
                     // Measurement is retained for the next render. Wheel input
                     // already notifies the owning view; this also covers first
                     // layout, resizing, and GPUI's post-layout offset clamping.
                     previous != bounds.size
                         || previous_offset != scroll.offset()
-                        || metrics.window(metrics.offset(&scroll), extent).range != rendered.range
+                        || metrics.window(offset, extent).range != rendered.range
                 } else if let Some((geometry, keys, skip, render_offset)) = &content_geometry {
                     let actual_offset = -f32::from(scroll.offset().y);
                     let mut geometry = geometry.borrow_mut();
@@ -411,6 +444,7 @@ impl<K: Clone + Eq + Hash + 'static> ListBoxScrollHandle<K> {
                         f32::from(bounds.size.width),
                         *render_offset,
                         f32::from(bounds.size.height),
+                        active_index.filter(|_| !positioned),
                     );
                     // GPUI may already have clamped a shrinking collection.
                     // Anchor against the pre-layout geometry, then apply the
@@ -468,8 +502,9 @@ impl<K: Clone + Eq + Hash + 'static> ListBoxScrollHandle<K> {
                             };
                             let target = if let Some(geometry) = &geometry {
                                 geometry.borrow().position_for_key(&key, offset, visible, center)?
-                            } else if let Some(metrics) = animation_metrics {
-                                metrics.position_offset(offset, visible, index, center)
+                            } else if let Some((metrics, logical)) = uniform {
+                                let target = metrics.position_offset(logical, visible, index, center);
+                                metrics.physical(target, visible)
                             } else {
                                 let row = scroll.bounds_for_item(index)?;
                                 let (start, extent) = match axis {

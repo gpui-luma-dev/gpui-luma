@@ -3,21 +3,17 @@
 use std::sync::Arc;
 
 use gpui::{App, Context, Entity, Render, SharedString, Window, div, prelude::*, px};
-use gpui_luma::controls::button::ButtonEventExt;
-use gpui_luma::controls::button::{Button, HasPresenter};
-use gpui_luma::controls::progress::{Progress, ProgressDirection, ProgressRenderModel, ProgressTemplate};
-use gpui_luma::infra::value::ControlRange;
-use gpui_luma::theme::ControlSize;
-use gpui_luma_look_shadcn::prelude::*;
-use gpui_luma_look_shadcn as shadcn;
-use gpui_luma_look_shadcn::ShadcnLook;
+use xgpui_luma::controls::button::ButtonEventExt;
+use xgpui_luma::controls::button::{Button, HasPresenter};
+use xgpui_luma::controls::progress::{Progress, ProgressDirection, ProgressRenderModel, ProgressTemplate};
+use xgpui_luma::infra::value::ControlRange;
+use xgpui_luma_look_shadcn::ShadcnSize;
+use xgpui_luma_look_shadcn::prelude::*;
+use xgpui_luma_look_shadcn as shadcn;
+use xgpui_luma_look_shadcn::ShadcnLook;
 
 use crate::studio::controls::catalog::{ControlDocEntry, catalog_entry};
-use super::exposition_inspector::{spawn_viewport_inspector, sync_viewport_inspector, ViewportInspectorPane};
-use super::inspector_split::InspectorSplitShell;
 use super::model::{ControlExpositionLayout};
-use super::inspector::{ProgressInspectorAdapter, PROGRESS_INSPECTOR_SPEC, progress_motion_report};
-use super::standalone_theme_inspectors::ProgressThemeInspector;
 use super::template::render_control_exposition_card;
 
 const LINEAR_DEMO_WIDTH: f32 = 420.0;
@@ -25,14 +21,12 @@ const LINEAR_VERTICAL_HEIGHT: f32 = 200.0;
 const LINEAR_VERTICAL_WIDTH: f32 = 48.0;
 const LINEAR_TWO_COLUMN_GAP: f32 = 32.0;
 const LINEAR_SECTION_MAX_WIDTH: f32 = LINEAR_DEMO_WIDTH + LINEAR_TWO_COLUMN_GAP + 160.0;
-const LINEAR_DEMO_SIZE: ControlSize = ControlSize::Lg;
+const LINEAR_DEMO_SIZE: ShadcnSize = ShadcnSize::Lg;
 
 pub struct ProgressControlExposition {
     look: Arc<ShadcnLook>,
     entry: ControlDocEntry,
     left_pane: Entity<ProgressExpositionLeftPane>,
-    theme_inspector: Entity<ProgressThemeInspector>,
-    inspector_split: Entity<InspectorSplitShell>,
 }
 
 struct ProgressExpositionLeftPane {
@@ -73,7 +67,7 @@ impl Render for ProgressExpositionLeftPane {
             let look = &self.look;
             let chrome = look.chrome();
             let circular_template = look.progress_template();
-            let linear_template = look.linear_progress_template();
+            let linear_template = look.with_size(LINEAR_DEMO_SIZE).linear_progress_template();
 
             let preview = div()
                 .w_full()
@@ -225,7 +219,7 @@ impl ProgressControlExposition {
             animate_button: animate_button.clone(),
         });
 
-        animate_button.clone().on_click(cx, {
+        animate_button.clone().on_activate(cx, {
             let left_pane = left_pane.downgrade();
             move |_, cx| {
                 let Some(left_pane) = left_pane.upgrade() else {
@@ -235,29 +229,8 @@ impl ProgressControlExposition {
                 left_pane.update(cx, |pane, cx| pane.toggle_animated_value(cx));
             }
         });
-        let ViewportInspectorPane { theme_inspector, inspector_split } = spawn_viewport_inspector(
-            cx,
-            look.clone(),
-            "controls-doc-progress-pane",
-            {
-                let left_pane = left_pane.clone();
-                move || left_pane.clone().into_any_element()
-            },
-            &PROGRESS_INSPECTOR_SPEC,
-            ProgressInspectorAdapter::shared(),
-        );
-        theme_inspector.update(cx, |inspector, cx| {
-            inspector.set_motion_report(
-                progress_motion_report([
-                    ("Linear", linear_progress),
-                    ("Indeterminate", indeterminate_linear),
-                    ("Indeterminate circular", indeterminate_circular),
-                ]),
-                cx,
-            );
-        });
 
-        Self { look, entry, left_pane, theme_inspector, inspector_split }
+        Self { look, entry, left_pane }
     }
 
     pub fn entry(&self) -> ControlDocEntry {
@@ -268,18 +241,9 @@ impl ProgressControlExposition {
         true
     }
 
-    pub fn request_layout_refresh(&mut self, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.request_layout_refresh(cx));
-    }
-
-    pub fn set_viewport_size(&mut self, size: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.set_viewport_size(size, cx));
-    }
-
     pub fn sync_look(&mut self, look: Arc<ShadcnLook>, cx: &mut Context<Self>) {
         self.look = look.clone();
         self.left_pane.update(cx, |pane, cx| pane.sync_look(look.clone(), cx));
-        sync_viewport_inspector(look, &self.theme_inspector, &self.inspector_split, cx);
         cx.notify();
     }
 }
@@ -292,7 +256,7 @@ impl Render for ProgressControlExposition {
                 .size_full()
                 .min_h(px(0.0))
                 .min_w(px(0.0))
-                .child(self.inspector_split.clone())
+                .child(self.left_pane.clone())
         })
     }
 }
@@ -326,7 +290,6 @@ fn render_progress_sample(sample: ProgressSample<'_>, window: &mut Window, cx: &
         range,
         value,
         percentage: range.percentage(value),
-        size: ControlSize::Md,
         enabled,
         direction,
         show_thumb,
@@ -393,7 +356,6 @@ fn render_linear_direction_sample_with_label(
         range,
         value,
         percentage: range.percentage(value),
-        size: LINEAR_DEMO_SIZE,
         enabled: true,
         direction,
         show_thumb,
@@ -401,7 +363,7 @@ fn render_linear_direction_sample_with_label(
         phase: 0.0,
     };
 
-    let track = if direction.orientation() == gpui_luma::controls::progress::ProgressOrientation::Vertical {
+    let track = if direction.orientation() == xgpui_luma::controls::progress::ProgressOrientation::Vertical {
         div()
             .w(px(LINEAR_VERTICAL_WIDTH))
             .h(px(LINEAR_VERTICAL_HEIGHT))

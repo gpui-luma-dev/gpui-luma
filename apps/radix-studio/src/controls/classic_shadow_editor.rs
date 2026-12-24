@@ -4,7 +4,7 @@
 //! whole app retunes as you drag. The readout under the preview is the literal to paste
 //! back into `ClassicButtonParams::default` once the numbers look right.
 
-use gpui_luma::controls::slider::SliderEventExt;
+use xgpui_luma::controls::slider::SliderEventExt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -12,13 +12,13 @@ use gpui::{
     AnyElement, ClipboardItem, Context, Entity, EventEmitter, FontWeight, Hsla, IntoElement, Render, Window, div,
     prelude::*, px,
 };
-use gpui_luma::controls::button::ButtonEventExt;
-use gpui_luma::controls::button::Button;
-use gpui_luma::controls::slider::{Slider, SliderEvent};
-use gpui_luma::infra::presenter::HasPresenter;
-use gpui_luma::{hstack, vstack};
-use gpui_luma_look_radix as radix;
-use gpui_luma_look_radix::{ClassicButtonParams, ButtonSize, Look, SemanticRole};
+use xgpui_luma::controls::button::ButtonEventExt;
+use xgpui_luma::controls::button::Button;
+use xgpui_luma::controls::slider::{Slider, SliderEvent};
+use xgpui_luma::infra::presenter::HasPresenter;
+use xgpui_luma::{hstack, vstack};
+use xgpui_luma_look_radix as radix;
+use xgpui_luma_look_radix::{ClassicButtonParams, ButtonSize, Look, SemanticRole};
 
 use crate::assets::{icon_named, react_icon};
 
@@ -314,7 +314,7 @@ impl ClassicShadowEditor {
                 .spawn(cx);
             control.clone().on_event(cx, move |this, event: &SliderEvent, cx| {
                 let value = match event {
-                    SliderEvent::Change { value, .. } | SliderEvent::Release { value, .. } => *value,
+                    SliderEvent::ValueChanged { value, .. } | SliderEvent::Commit { value, .. } => *value,
                     _ => return,
                 };
                 this.set_field(field, value, cx);
@@ -330,7 +330,7 @@ impl ClassicShadowEditor {
             .with_template_modifier(|button, _| button.h(px(PREVIEW_HEIGHT)).w(px(PREVIEW_WIDTH)))
             .spawn(cx);
         let reset = radix::Button::new("classic-shadow-reset").look(look).soft().label("Reset").spawn(cx);
-        reset.clone().on_click(cx, |this, cx| {
+        reset.clone().on_activate(cx, |this, cx| {
             this.reset(cx);
         });
 
@@ -340,7 +340,7 @@ impl ClassicShadowEditor {
             .look(look)
             .ghost_quiet()
             .content(move |model, _| {
-                let color = model.look.foreground;
+                let color = model.foreground();
                 let name = if copy_state.load(Ordering::Relaxed) {
                     "check"
                 } else {
@@ -351,7 +351,7 @@ impl ClassicShadowEditor {
                     .unwrap_or_else(|| div().into_any_element())
             })
             .spawn(cx)
-            .on_click(cx, |this, cx| {
+            .on_activate(cx, |this, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(this.snippet()));
                 this.copied.store(true, Ordering::Relaxed);
                 cx.notify();

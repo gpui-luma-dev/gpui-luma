@@ -1,38 +1,37 @@
+use xgpui_luma::style::PartRead;
 use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Entity, FontWeight, IntoElement, SharedString, TextRun, Window, div, font, prelude::*, px, svg,
 };
-use gpui_luma::controls::autocomplete::{
+use xgpui_luma::controls::autocomplete::{
     AutocompleteItemsRenderModel, AutocompleteItemsTemplateHandlers, AutocompleteRenderModel,
     AutocompleteTemplateHandlers, default_autocomplete_items_template, default_autocomplete_template,
 };
-use gpui_luma::controls::combobox::{
+use xgpui_luma::controls::combobox::{
     ComboBoxItemsRenderModel, ComboBoxItemsTemplate, ComboBoxItemsTemplateHandlers, ComboBoxPanelRenderModel,
     ComboBoxPanelTemplate, ComboBoxRenderModel, ComboBoxTemplateHandlers, SelectionItem as ComboBoxSelectionItem,
     default_combobox_items_template, default_combobox_panel_template, default_combobox_template,
 };
-use gpui_luma::controls::search_selector::{
+use xgpui_luma::controls::search_selector::{
     SearchSelectorItemsRenderModel, SearchSelectorItemsTemplate, SearchSelectorItemsTemplateHandlers,
     SearchSelectorPanelRenderModel, SearchSelectorPanelTemplate, SearchSelectorRenderModel,
     SearchSelectorTemplateHandlers, SelectionItem as SearchSelectorSelectionItem,
     default_search_selector_items_template, default_search_selector_panel_template, default_search_selector_template,
 };
-use gpui_luma::controls::selector::{
+use xgpui_luma::controls::selector::{
     ControlFocusState, SelectorIcons, SelectorItem, SelectorPath, SelectorPlacement, SelectorRenderModel,
     SelectorTemplateHandlers, SelectorVisualState,
 };
-use gpui_luma::motion::overlay_presence::OverlayPresence;
-use gpui_luma::controls::selector_list::{
-    SelectorItem as SelectorPanelItem, SelectorItemsPanelLook, SelectorItemsRenderModel, SelectorItemsTemplateHandlers,
+use xgpui_luma::motion::overlay_presence::OverlayPresence;
+use xgpui_luma::controls::selector_list::{
+    SelectorItem as SelectorPanelItem, SelectorItemsRenderModel, SelectorItemsTemplateHandlers,
     SelectorPanelClickHandler, SelectorPanelHoverHandler, default_selector_items_template,
 };
-use gpui_luma::controls::tabs::Tabs;
-use gpui_luma::controls::textfield::{TextFieldRenderModel, TextFieldState, TextFieldTemplate, TextFieldTheme};
-use gpui_luma::controls::textfield::TextFieldLook;
-use gpui_luma::theme::{ControlSize, InteractionState, LumaTextStyle, StandardBoxScale};
-use gpui_luma_look_shadcn::stylesheet::{embedded_stylesheet, resolve_button_metrics_rule};
-use gpui_luma_look_shadcn::{ShadcnLook, ShadcnSize};
+use xgpui_luma::controls::tabs::Tabs;
+use xgpui_luma::controls::textfield::{TextFieldRenderModel, TextFieldState, TextFieldTemplate, TextFieldTheme};
+use xgpui_luma::theme::InteractionState;
+use xgpui_luma_look_shadcn::{ShadcnLook, ShadcnSize};
 use lucide_svg_static::Icon as LucideIcon;
 
 use crate::studio::style::shared::preview_handlers::{input_noop_click, input_noop_hover, input_textfield_handlers};
@@ -77,14 +76,12 @@ const SELECTOR_TRIGGER_WIDTH: f32 = 168.0;
 const SELECTOR_CELL_WIDTH: f32 = 180.0;
 
 struct SelectorPreviewTextfieldRequest<'a> {
-    look: &'a Arc<ShadcnLook>,
     template: &'a Arc<dyn TextFieldTemplate>,
     theme: &'a Arc<dyn TextFieldTheme>,
     id: &'a SharedString,
     placeholder: &'a SharedString,
     value: &'a SharedString,
     state: &'a SelectorTemplateStateSample,
-    size: ControlSize,
 }
 
 struct SelectorPopupHandlers {
@@ -98,7 +95,7 @@ struct ComboBoxPopupTemplates<'a> {
 }
 
 struct SearchSelectorPopupTemplates<'a> {
-    geometry: gpui_luma::theme::stylesheet::SearchSelectorGeometry,
+    geometry: xgpui_luma::theme::stylesheet::SearchSelectorGeometry,
     items: &'a Arc<dyn SearchSelectorItemsTemplate>,
     panel: &'a Arc<dyn SearchSelectorPanelTemplate>,
 }
@@ -151,33 +148,6 @@ pub(crate) fn render_selector_templates_section(
         chrome.panel_background,
         render_selector_preview_tabbed_content(look, preview_tabs, active_tab, chrome.border, scroll_wheel, window, cx),
     )
-}
-
-fn selector_preview_typography_for_size(
-    look: &Arc<ShadcnLook>,
-    base: LumaTextStyle,
-    size: ControlSize,
-) -> LumaTextStyle {
-    let mut typography = base;
-    if let Some(rule) = embedded_stylesheet().button.metrics_for_size(size) {
-        let tokens = look.mode_tokens();
-        let metrics = resolve_button_metrics_rule(rule, &tokens.metrics, size);
-        let base_size = typography.size;
-        typography.size = metrics.font_size;
-        if base_size > 0.0 {
-            typography.line_height = metrics.font_size * (typography.line_height / base_size);
-        }
-    }
-    typography
-}
-
-fn apply_selector_preview_textfield_size(
-    look: &Arc<ShadcnLook>,
-    mut textfield_look: TextFieldLook,
-    size: ControlSize,
-) -> TextFieldLook {
-    textfield_look.typography = selector_preview_typography_for_size(look, textfield_look.typography, size);
-    textfield_look
 }
 
 fn render_selector_preview_tabbed_content(
@@ -279,7 +249,7 @@ fn render_selector_state_row(
                 look,
                 *control,
                 state,
-                ControlSize::Md,
+                ShadcnSize::Md,
                 state.id == "pressed" || state.selector_open,
                 scroll_wheel.clone(),
                 window,
@@ -297,7 +267,7 @@ fn render_selector_sizes_body(
 ) -> AnyElement {
     let chrome = look.chrome();
     let controls = selector_template_controls();
-    let sizes = [(ControlSize::Sm, "Sm"), (ControlSize::Md, "Md"), (ControlSize::Lg, "Lg")];
+    let sizes = [(ShadcnSize::Sm, "Sm"), (ShadcnSize::Md, "Md"), (ShadcnSize::Lg, "Lg")];
     let state = SelectorTemplateStateSample {
         id: "size",
         label: "Size",
@@ -348,7 +318,7 @@ fn render_selector_control_cell(
     look: &Arc<ShadcnLook>,
     control: SelectorTemplateControl,
     state: &SelectorTemplateStateSample,
-    size: ControlSize,
+    size: ShadcnSize,
     show_popup: bool,
     scroll_wheel: SelectorPreviewScrollWheelHandler,
     window: &mut Window,
@@ -422,41 +392,44 @@ fn render_selector_autocomplete_trigger(
     id: &SharedString,
     placeholder: &'static str,
     state: &SelectorTemplateStateSample,
-    size: ControlSize,
+    size: ShadcnSize,
     scroll_wheel: SelectorPreviewScrollWheelHandler,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    let sized_look = Arc::new(look.with_size(size));
+    let look = &sized_look;
     let textfield_template = look.primary_textfield_template();
     let textfield_theme = look.primary_textfield_theme();
     let autocomplete_template = default_autocomplete_template();
     let value = SharedString::from(if state.selector_selected { "California" } else { "" });
     let placeholder = SharedString::from(placeholder);
-    let status_theme = look.autocomplete_theme().resolve(size);
-    let popup_look = look.selector_items_panel_look(shadcn_size(size));
+    let status_style = look.autocomplete_theme().style().resolve(&[], 1.0);
+    let status_root = status_style.root();
+    let status_typography = xgpui_luma::controls::autocomplete::status_typography(status_root);
+    let (status_color, muted_text_color) = {
+        use xgpui_luma::style::PartRead;
+        (status_root.color("status"), status_root.color("muted_text"))
+    };
+    let popup_look = look.selector_items_panel_style(size);
 
     let model = AutocompleteRenderModel {
         icons: look.stylesheet().common.icons.clone(),
-        geometry: look.stylesheet().common.autocomplete.resolve_geometry(
-            size.stylesheet_key(),
-            gpui_luma::theme::stylesheet::AutocompleteGeometry {
-                status_font_size: status_theme.status_typography.size,
-                status_line_height: status_theme.status_typography.line_height,
-                ..Default::default()
-            },
-        ),
-        status_typography: status_theme.status_typography,
+        geometry: xgpui_luma::theme::stylesheet::AutocompleteGeometry {
+            status_font_size: status_typography.size,
+            status_line_height: status_typography.line_height,
+            ..xgpui_luma::theme::stylesheet::AutocompleteGeometry::sdk()
+        },
+        status_typography,
         id: id.clone(),
         textfield: render_selector_preview_textfield(
             SelectorPreviewTextfieldRequest {
-                look,
                 template: &textfield_template,
                 theme: &textfield_theme,
                 id,
                 placeholder: &placeholder,
                 value: &value,
                 state,
-                size,
             },
             window,
             cx,
@@ -465,10 +438,10 @@ fn render_selector_autocomplete_trigger(
         popup_width: px(SELECTOR_TRIGGER_WIDTH),
         status_label: SharedString::from(""),
         status_detail: SharedString::from(""),
-        status_color: status_theme.status_color,
-        muted_text_color: status_theme.muted_text_color,
-        popup_bounds: None,
-        popup_look,
+        status_color: status_color,
+        muted_text_color: muted_text_color,
+        popup_placement: None,
+        popup_menu: popup_look,
         popup_content: None,
         presence: OverlayPresence::new(state.selector_open, true),
     };
@@ -493,35 +466,40 @@ fn render_selector_combobox_trigger(
     id: &SharedString,
     placeholder: &'static str,
     state: &SelectorTemplateStateSample,
-    size: ControlSize,
+    size: ShadcnSize,
     scroll_wheel: SelectorPreviewScrollWheelHandler,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    let sized_look = Arc::new(look.with_size(size));
+    let look = &sized_look;
     let textfield_template = look.primary_textfield_template();
     let textfield_theme = look.primary_textfield_theme();
     let combobox_template = default_combobox_template();
     let value = SharedString::from(if state.selector_selected { "California" } else { "" });
     let placeholder = SharedString::from(placeholder);
-    let status_theme = look.autocomplete_theme().resolve(size);
-    let popup_look = look.selector_items_panel_look(shadcn_size(size));
+    let status_style = look.autocomplete_theme().style().resolve(&[], 1.0);
+    let status_root = status_style.root();
+    let (status_color, muted_text_color) = {
+        use xgpui_luma::style::PartRead;
+        (status_root.color("status"), status_root.color("muted_text"))
+    };
+    let popup_look = look.selector_items_panel_style(size);
     let popup_bounds = (state.id == "pressed" || state.selector_open)
         .then(|| gpui::Bounds::new(gpui::point(px(0.0), px(0.0)), gpui::size(px(SELECTOR_TRIGGER_WIDTH), px(32.0))));
     let popup_open = popup_bounds.is_some();
 
     let model = ComboBoxRenderModel {
         icons: look.stylesheet().common.icons.clone(),
-        geometry: look.stylesheet().common.combobox.resolve_geometry(size.stylesheet_key(), Default::default()),
+        geometry: xgpui_luma::theme::stylesheet::ComboBoxGeometry::sdk(),
         textfield: render_selector_preview_textfield(
             SelectorPreviewTextfieldRequest {
-                look,
                 template: &textfield_template,
                 theme: &textfield_theme,
                 id,
                 placeholder: &placeholder,
                 value: &value,
                 state,
-                size,
             },
             window,
             cx,
@@ -533,10 +511,10 @@ fn render_selector_combobox_trigger(
         minimum_trigger_width: px(SELECTOR_TRIGGER_WIDTH),
         status_label: SharedString::from(""),
         status_detail: SharedString::from(""),
-        status_color: status_theme.status_color,
-        muted_text_color: status_theme.muted_text_color,
+        status_color: status_color,
+        muted_text_color: muted_text_color,
         popup_bounds,
-        popup_look,
+        popup_menu: popup_look,
         popup_content: None,
         presence: OverlayPresence::new(popup_open, true),
     };
@@ -561,11 +539,13 @@ fn render_selector_search_selector_trigger(
     id: &SharedString,
     placeholder: &'static str,
     state: &SelectorTemplateStateSample,
-    size: ControlSize,
+    size: ShadcnSize,
     scroll_wheel: SelectorPreviewScrollWheelHandler,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    let sized_look = Arc::new(look.with_size(size));
+    let look = &sized_look;
     let search_selector_template = default_search_selector_template();
     let selector_theme = look.selector_theme();
     let interaction = InteractionState {
@@ -574,7 +554,8 @@ fn render_selector_search_selector_trigger(
         disabled: !state.textfield_enabled,
         ..InteractionState::default()
     };
-    let trigger_look = selector_theme.resolve_visual_look(
+    let trigger = xgpui_luma::controls::selector::resolve_selector_trigger(
+        &selector_theme.style(),
         Default::default(),
         SelectorVisualState {
             interaction,
@@ -582,13 +563,11 @@ fn render_selector_search_selector_trigger(
             selected: state.selector_selected,
             invalid: state.selector_state.invalid,
         },
-        size,
-        &StandardBoxScale::compute(size, &selector_theme.metrics(), window.scale_factor()),
-        false,
+        1.0,
     );
     let model = SearchSelectorRenderModel {
         icons: look.stylesheet().common.icons.clone(),
-        geometry: look.stylesheet().common.search_selector.resolve_geometry(size.stylesheet_key(), Default::default()),
+        geometry: xgpui_luma::theme::stylesheet::SearchSelectorGeometry::sdk(),
         id: id.clone(),
         trigger_label: if state.selector_selected {
             SharedString::from("California")
@@ -597,14 +576,10 @@ fn render_selector_search_selector_trigger(
         },
         trigger_label_is_placeholder: !state.selector_selected,
         trigger_state: state.textfield_state,
-        trigger_look,
-        trigger_typography_override: Some(selector_preview_typography_for_size(
-            look,
-            look.mode_tokens().typography.text.body,
-            size,
-        )),
+        trigger,
+        without_elevation: false,
+        trigger_typography_override: Some(look.mode_tokens().typography.text.body),
         enabled: state.textfield_enabled,
-        size,
         full_width: true,
         minimum_trigger_width: px(SELECTOR_TRIGGER_WIDTH),
         status_label: SharedString::from(""),
@@ -634,10 +609,12 @@ fn render_selector_selector_trigger(
     look: &Arc<ShadcnLook>,
     id: &SharedString,
     state: &SelectorTemplateStateSample,
-    size: ControlSize,
+    size: ShadcnSize,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    let sized_look = Arc::new(look.with_size(size));
+    let look = &sized_look;
     let selector_template = look.selector_template();
     let label = SharedString::from("Select state");
     let items = selector_trigger_items().into_iter().collect::<Vec<_>>();
@@ -658,7 +635,6 @@ fn render_selector_selector_trigger(
         initialize_popup_scroll: false,
         active_path: None,
         enabled: state.selector_enabled,
-        size,
         trigger_style: Default::default(),
         icons: &SelectorIcons::default(),
         without_elevation: false,
@@ -666,7 +642,7 @@ fn render_selector_selector_trigger(
         panel_template: None,
         focus: state.selector_focus,
         state: state.selector_state,
-        visual_state: gpui_luma::controls::selector::SelectorVisualState {
+        visual_state: xgpui_luma::controls::selector::SelectorVisualState {
             interaction: state.selector_state,
             open: state.selector_open,
             selected: state.selector_selected,
@@ -686,25 +662,21 @@ fn render_selector_preview_textfield(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let SelectorPreviewTextfieldRequest { look, template, theme, id, placeholder, value, state, size } = request;
+    let SelectorPreviewTextfieldRequest { template, theme, id, placeholder, value, state } = request;
     let character_offsets = selector_textfield_character_offsets(
-        look,
         value.as_ref(),
         theme.clone(),
         state.textfield_state,
         state.textfield_enabled,
-        size,
         window,
     );
 
-    let look =
-        selector_preview_textfield_look(look, theme, state.textfield_state, state.textfield_enabled, size, window);
+    let look = selector_preview_textfield_look(theme, state.textfield_state, state.textfield_enabled, window);
     let text_model = TextFieldRenderModel {
         id,
         placeholder,
         value,
         prefix_icon: None,
-        size,
         enabled: state.textfield_enabled,
         full_width: true,
         state: state.textfield_state,
@@ -712,7 +684,7 @@ fn render_selector_preview_textfield(
         caret_visible: false,
         horizontal_scroll: 0.0,
         character_offsets,
-        look,
+        style: look,
     };
 
     template.render(&text_model, input_textfield_handlers(), window, cx).into_any_element()
@@ -723,12 +695,14 @@ fn render_selector_popup_preview(
     id: &SharedString,
     control: SelectorTemplateControl,
     selected: bool,
-    size: ControlSize,
+    size: ShadcnSize,
     scroll_wheel: SelectorPreviewScrollWheelHandler,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let popup_look = look.selector_items_panel_look(shadcn_size(size));
+    let sized_look = Arc::new(look.with_size(size));
+    let look = &sized_look;
+    let popup_look = look.selector_items_panel_style(size);
     let popup_id = SharedString::from(format!("{id}-popup-preview"));
     let items = selector_popup_items_for_control(control);
     let item_hovers = (0..items.len())
@@ -744,7 +718,7 @@ fn render_selector_popup_preview(
                 &AutocompleteItemsRenderModel {
                     id: &popup_id,
                     items: &items,
-                    look: popup_look.clone(),
+                    menu: popup_look.clone(),
                     highlighted_index: Some(0),
                 },
                 AutocompleteItemsTemplateHandlers { item_hovers, item_clicks },
@@ -779,7 +753,7 @@ fn render_selector_popup_preview(
                     enabled: true,
                     focus: ControlFocusState { focused: true, focus_visible: true },
                     item_template: None,
-                    look: popup_look.clone(),
+                    menu: popup_look.clone(),
                     max_height: px(240.0),
                     scrolling: true,
                     selection_icon: &SelectorIcons::default().selected,
@@ -797,23 +771,20 @@ fn render_selector_popup_preview(
             let search_placeholder = SharedString::from("Selection search");
             let search_value = SharedString::from("");
             let search_offsets = selector_textfield_character_offsets(
-                look,
                 search_value.as_ref(),
                 look.input_textfield_theme(),
                 TextFieldState { focused: true, focus_visible: true, ..TextFieldState::default() },
                 true,
-                size,
                 window,
             );
             let search_state = TextFieldState { focused: true, focus_visible: true, ..TextFieldState::default() };
             let search_look =
-                selector_preview_textfield_look(look, &look.input_textfield_theme(), search_state, true, size, window);
+                selector_preview_textfield_look(&look.input_textfield_theme(), search_state, true, window);
             let search_model = TextFieldRenderModel {
                 id: &search_id,
                 placeholder: &search_placeholder,
                 value: &search_value,
                 prefix_icon: None,
-                size,
                 enabled: true,
                 full_width: true,
                 state: search_state,
@@ -821,7 +792,7 @@ fn render_selector_popup_preview(
                 caret_visible: false,
                 horizontal_scroll: 0.0,
                 character_offsets: search_offsets,
-                look: search_look,
+                style: search_look,
             };
 
             let search_content = look
@@ -838,11 +809,7 @@ fn render_selector_popup_preview(
                 &items,
                 popup_look.clone(),
                 SearchSelectorPopupTemplates {
-                    geometry: look
-                        .stylesheet()
-                        .common
-                        .search_selector
-                        .resolve_geometry(size.stylesheet_key(), Default::default()),
+                    geometry: xgpui_luma::theme::stylesheet::SearchSelectorGeometry::sdk(),
                     items: &default_search_selector_items_template(),
                     panel: &default_search_selector_panel_template(),
                 },
@@ -855,7 +822,10 @@ fn render_selector_popup_preview(
     };
 
     div()
-        .w(px(popup_look.min_width))
+        .w(px({
+            use xgpui_luma::style::PartRead;
+            popup_look.resolve(&[], 1.0).root().number("min_width")
+        }))
         .on_scroll(move |event, window, cx| scroll_wheel(event, window, cx))
         .child(rows)
         .into_any_element()
@@ -993,29 +963,29 @@ fn selector_popup_items_for_control(control: SelectorTemplateControl) -> Vec<Sel
 }
 
 fn selector_textfield_character_offsets(
-    look: &Arc<ShadcnLook>,
     value: &str,
     theme: Arc<dyn TextFieldTheme>,
     state: TextFieldState,
     enabled: bool,
-    size: ControlSize,
     window: &mut Window,
 ) -> Vec<f32> {
-    let look = selector_preview_textfield_look(look, &theme, state, enabled, size, window);
+    let style = selector_preview_textfield_look(&theme, state, enabled, window);
+    let root = style.root();
+    let typography = root.typography(14.0, 20.0);
     let value_shared = SharedString::from(value.to_string());
     let run = TextRun {
         len: value_shared.len(),
         font: {
             let mut font = font(".SystemUIFont");
-            font.weight = look.typography.weight;
+            font.weight = typography.weight;
             font
         },
-        color: look.foreground,
+        color: root.color("foreground"),
         background_color: None,
         underline: None,
         strikethrough: None,
     };
-    let line = window.text_system().shape_line(value_shared, px(look.typography.size), &[run], None);
+    let line = window.text_system().shape_line(value_shared, px(typography.size), &[run], None);
     let chars = value.chars().count();
 
     let mut offsets = Vec::with_capacity(chars + 1);
@@ -1036,29 +1006,19 @@ fn selector_char_to_byte_offset(text: &str, char_offset: usize) -> usize {
 }
 
 fn selector_preview_textfield_look(
-    look: &Arc<ShadcnLook>,
     theme: &Arc<dyn TextFieldTheme>,
     state: TextFieldState,
     enabled: bool,
-    size: ControlSize,
     window: &Window,
-) -> gpui_luma::controls::textfield::TextFieldLook {
-    let scale = StandardBoxScale::compute(size, &theme.metrics(), window.scale_factor());
-    apply_selector_preview_textfield_size(look, theme.resolve_look(state, enabled, size, &scale), size)
-}
-
-fn shadcn_size(size: ControlSize) -> ShadcnSize {
-    match size {
-        ControlSize::Sm => ShadcnSize::Sm,
-        ControlSize::Md => ShadcnSize::Md,
-        ControlSize::Lg => ShadcnSize::Lg,
-    }
+) -> std::sync::Arc<xgpui_luma::style::lss::Resolved> {
+    let _ = window;
+    theme.resolve_style(state, enabled)
 }
 
 fn render_selector_combobox_popup_preview_from_templates(
     popup_id: &SharedString,
     items: &[SelectorPanelItem],
-    look: SelectorItemsPanelLook,
+    look: xgpui_luma::style::StyleBinding,
     templates: ComboBoxPopupTemplates<'_>,
     handlers: SelectorPopupHandlers,
     scroll_wheel: SelectorPreviewScrollWheelHandler,
@@ -1087,7 +1047,7 @@ fn render_selector_combobox_popup_preview_from_templates(
                 open: true,
                 enabled: true,
                 item_template: None,
-                look: look.clone(),
+                menu: look.clone(),
             },
             ComboBoxItemsTemplateHandlers { item_hovers, item_clicks },
             cx,
@@ -1108,7 +1068,8 @@ fn render_selector_combobox_popup_preview_from_templates(
             enabled: true,
             item_template: None,
             popup_bounds: None,
-            popup_look: look,
+            popup_placement: None,
+            popup_menu: look,
             list_content: list.into_any_element(),
         },
         cx,
@@ -1119,7 +1080,7 @@ fn render_selector_combobox_popup_preview_from_templates(
 fn render_selector_search_selector_popup_preview_from_templates(
     popup_id: &SharedString,
     items: &[SelectorPanelItem],
-    look: SelectorItemsPanelLook,
+    look: xgpui_luma::style::StyleBinding,
     templates: SearchSelectorPopupTemplates<'_>,
     search_content: AnyElement,
     handlers: SelectorPopupHandlers,
@@ -1150,7 +1111,7 @@ fn render_selector_search_selector_popup_preview_from_templates(
                 open: true,
                 enabled: true,
                 item_template: None,
-                look: look.clone(),
+                menu: look.clone(),
             },
             SearchSelectorItemsTemplateHandlers { item_hovers, item_clicks },
             cx,
@@ -1173,7 +1134,8 @@ fn render_selector_search_selector_popup_preview_from_templates(
             enabled: true,
             item_template: None,
             popup_bounds: None,
-            popup_look: look,
+            popup_placement: None,
+            popup_menu: look,
             search_content: Some(search_content),
             list_content: rows,
         },

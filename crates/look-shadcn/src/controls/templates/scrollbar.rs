@@ -1,36 +1,31 @@
 use std::sync::Arc;
 
-use gpui_luma::controls::scrollbar::{ScrollbarTheme, ThemedScrollbarTemplate};
-use gpui_luma::theme::InteractionState;
+use xgpui_luma::controls::scrollbar::{ScrollbarTemplate, ScrollbarTheme, StyledScrollbarTheme, ThemedScrollbarTemplate};
+use xgpui_luma::theme::MetricTokens;
 
-use crate::controls::scrollbar::scrollbar_look;
 use crate::look::ShadcnLook;
 
+/// The Shadcn scrollbar from `.lss` (`style/scrollbar.lss`) with the look's live control metrics.
 pub fn scrollbar_theme(theme: ShadcnLook) -> Arc<dyn ScrollbarTheme> {
-    Arc::new(ShadcnScrollbarTheme { theme: theme.clone() })
+    let styled = StyledScrollbarTheme::new(theme.style_binding("scrollbar"), MetricTokens::default());
+    Arc::new(ShadcnScrollbarTheme { theme, styled })
 }
 
 struct ShadcnScrollbarTheme {
     theme: ShadcnLook,
+    styled: StyledScrollbarTheme,
 }
 
 impl ScrollbarTheme for ShadcnScrollbarTheme {
-    fn resolve(
-        &self,
-        state: InteractionState,
-        orientation: gpui_luma::controls::scrollbar::ScrollbarOrientation,
-        size: gpui_luma::theme::ControlSize,
-        style: gpui_luma::controls::scrollbar::ScrollbarStyle,
-    ) -> gpui_luma::controls::scrollbar::ScrollbarLook {
-        let tokens = self.theme.mode_tokens();
-        scrollbar_look(tokens.as_ref(), state, orientation, size, style)
+    fn style(&self) -> xgpui_luma::style::StyleBinding {
+        self.styled.style()
     }
 
-    fn metrics(&self) -> gpui_luma::theme::MetricTokens {
-        self.theme.mode_tokens().metrics
+    fn metrics(&self) -> MetricTokens {
+        self.theme.mode_tokens().metrics_for(self.theme.size())
     }
 }
 
-pub fn scrollbar_template(theme: ShadcnLook) -> Arc<dyn gpui_luma::controls::scrollbar::ScrollbarTemplate> {
-    Arc::new(ThemedScrollbarTemplate::new(Arc::new(ShadcnScrollbarTheme { theme: theme.clone() })))
+pub fn scrollbar_template(theme: ShadcnLook) -> Arc<dyn ScrollbarTemplate> {
+    Arc::new(ThemedScrollbarTemplate::new(scrollbar_theme(theme)))
 }

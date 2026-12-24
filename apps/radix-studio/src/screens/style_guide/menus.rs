@@ -9,14 +9,13 @@ use std::sync::Arc;
 
 use gpui::{AnyElement, App, Bounds, ClickEvent, IntoElement, MouseDownEvent, MouseUpEvent, Pixels};
 use gpui::{Hsla, SharedString, Window, div, prelude::*, px};
-use gpui_luma::controls::button_family::ButtonSize;
-use gpui_luma::controls::popup_menu::{
+use xgpui_luma::controls::popup_menu::{
     ControlFocusState, PopupMenuPlacement, PopupMenuRenderModel, PopupMenuTemplate, PopupMenuTemplateHandlers,
     PopupMenuTriggerStyle,
 };
-use gpui_luma::infra::icon::DisclosureIcons;
-use gpui_luma::infra::menu_item::MenuItem;
-use gpui_luma_look_radix::{Look, LookControlExt, PopupMenuVariant, Tone, ScaleFamily};
+use xgpui_luma::infra::icon::DisclosureIcons;
+use xgpui_luma::infra::menu_item::MenuItem;
+use xgpui_luma_look_radix::{Look, LookControlExt, PopupMenuVariant, Tone, ScaleFamily};
 use lucide_svg_static::Icon as LucideIcon;
 
 use super::states::{self, StateSample};
@@ -137,14 +136,12 @@ fn state_cell(
         items: &items,
         open: false,
         disclosure_progress: 0.0,
-        presence: gpui_luma::OverlayPresence::new(false, false),
+        presence: xgpui_luma::OverlayPresence::new(false, false),
         submenu_transition: None,
         highlight: None,
         trigger_bounds: None,
         placement: PopupMenuPlacement::BelowStart,
         trigger_style: def.trigger_style,
-        trigger_size: ButtonSize::Md,
-        menu_size: ButtonSize::Md,
         icon_only: false,
         icon: None,
         end_icon: None,
@@ -152,6 +149,7 @@ fn state_cell(
         full_width: false,
         without_elevation: false,
         split: false,
+        split_accessibility: Default::default(),
         split_state: Default::default(),
         trigger_radius_override: None,
         open_submenu: None,
@@ -184,6 +182,7 @@ fn items() -> [MenuItem; 3] {
 
 pub(super) fn preview_handlers(item_count: usize) -> PopupMenuTemplateHandlers {
     PopupMenuTemplateHandlers {
+        menu_interaction: None,
         split_faces: None,
         trigger_bounds: Box::new(noop_bounds),
         action_click: Box::new(noop_click),
@@ -211,9 +210,9 @@ fn noop_mouse_up(_: &MouseUpEvent, _: &mut Window, _: &mut App) {}
 
 /// Always-visible popup panes use the same controlled highlight path as live popups.
 pub fn pane_preview(look: &Look, fg: Hsla) -> AnyElement {
-    use gpui_luma::controls::floating_menu::{FloatingMenuHighlight, render_floating_menu_with_submenu_hovers_and_icons};
-    use gpui_luma::infra::state::MenuPath;
-    use gpui_luma_look_radix::floating_menu_look;
+    use xgpui_luma::controls::floating_menu::{FloatingMenuHighlight, render_floating_menu_with_submenu_hovers_and_icons};
+    use xgpui_luma::infra::state::MenuPath;
+    use xgpui_luma_look_radix::{RadixSize, floating_menu_binding_for};
 
     let items = [
         MenuItem::new("copy-url").label("Copy palette URL").icon(LucideIcon::Share2),
@@ -229,7 +228,7 @@ pub fn pane_preview(look: &Look, fg: Hsla) -> AnyElement {
     let mut panels = div().w_full().flex().flex_wrap().gap(px(24.0));
     for def in &RADIX_VARIANTS {
         let id = SharedString::from(format!("guide-popup-pane-{}", def.id));
-        let palette = floating_menu_look(look, def.variant, def.tone);
+        let palette = floating_menu_binding_for(look, def.variant, def.tone, RadixSize::Two);
         let selected = MenuPath::Root(2);
         let panel = render_floating_menu_with_submenu_hovers_and_icons(
             &id,

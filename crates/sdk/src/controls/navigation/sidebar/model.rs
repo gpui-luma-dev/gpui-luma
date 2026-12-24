@@ -4,6 +4,7 @@ crate::motion_profile!(SidebarMotion => sidebar {
     popup: crate::motion::PresenceMotion,
 });
 
+use crate::infra::label::{Label, UiText};
 use std::sync::Arc;
 
 use gpui::{AppContext, Entity, SharedString};
@@ -19,11 +20,11 @@ use crate::controls::scrollbar::{ScrollbarTemplate, default_scrollbar_template};
 #[derive(Clone)]
 pub struct SidebarMenuItemModel {
     pub(crate) id: SharedString,
-    pub(crate) label: SharedString,
+    pub(crate) label: Label,
     pub(crate) tooltip: Option<crate::controls::tooltip::Tooltip>,
     pub(crate) icon: Option<LucideIcon>,
-    pub(crate) badge: Option<SharedString>,
-    pub(crate) action_label: Option<SharedString>,
+    pub(crate) badge: Option<UiText>,
+    pub(crate) action_label: Option<UiText>,
     pub(crate) active: bool,
     pub(crate) disabled: bool,
     pub(crate) draggable: bool,
@@ -42,15 +43,15 @@ pub struct SidebarMenuModel {
 #[derive(Clone)]
 pub struct SidebarGroupModel {
     pub(crate) id: Option<SharedString>,
-    pub(crate) label: Option<SharedString>,
-    pub(crate) action_label: Option<SharedString>,
+    pub(crate) label: Option<UiText>,
+    pub(crate) action_label: Option<UiText>,
     pub(crate) menu: Option<SidebarMenuModel>,
 }
 
 #[derive(Clone)]
 pub struct SidebarHeaderModel {
-    pub(crate) title: Option<SharedString>,
-    pub(crate) subtitle: Option<SharedString>,
+    pub(crate) title: Option<UiText>,
+    pub(crate) subtitle: Option<UiText>,
 }
 
 #[derive(Clone)]
@@ -80,6 +81,8 @@ pub struct SidebarControlModel {
     pub(crate) presentation: SidebarPresentation,
     pub(crate) enabled: bool,
     pub(crate) motion_enabled: bool,
+    pub(crate) rail_dismiss: crate::infra::popup_dismiss::PopupDismiss,
+    pub(crate) aria_label: Option<UiText>,
     pub(crate) selected_id: Option<SharedString>,
     pub(crate) drag_drop: Option<super::SidebarDragDrop>,
     pub(crate) sidebar: Option<SidebarPanelModel>,
@@ -106,7 +109,7 @@ pub struct SidebarMenuItemBuilder {
 }
 
 impl SidebarMenuItemBuilder {
-    pub fn new(id: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
+    pub fn new(id: impl Into<SharedString>, label: impl Into<Label>) -> Self {
         let id = id.into();
         Self {
             model: SidebarMenuItemModel {
@@ -127,7 +130,7 @@ impl SidebarMenuItemBuilder {
     }
 
     /// Attach help to this navigation item in either sidebar presentation.
-    pub fn help(self, text: impl Into<SharedString>) -> Self {
+    pub fn help(self, text: impl Into<crate::infra::label::UiText>) -> Self {
         self.tooltip(crate::controls::tooltip::Tooltip::new(text))
     }
 
@@ -142,12 +145,14 @@ impl SidebarMenuItemBuilder {
         self
     }
 
-    pub fn badge(mut self, badge: impl Into<SharedString>) -> Self {
+    /// Retain literal or localized badge text for the panel template.
+    pub fn badge(mut self, badge: impl Into<UiText>) -> Self {
         self.model.badge = Some(badge.into());
         self
     }
 
-    pub fn action(mut self, label: impl Into<SharedString>) -> Self {
+    /// Retain a literal or localized action label for the panel template.
+    pub fn action(mut self, label: impl Into<UiText>) -> Self {
         self.model.action_label = Some(label.into());
         self
     }
@@ -244,12 +249,13 @@ impl SidebarGroupBuilder {
         Self { model: SidebarGroupModel { id: None, label: None, action_label: None, menu: None } }
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn label(mut self, label: impl Into<UiText>) -> Self {
         self.model.label = Some(label.into());
         self
     }
 
-    pub fn action(mut self, label: impl Into<SharedString>) -> Self {
+    /// Retain a literal or localized action label for the panel template.
+    pub fn action(mut self, label: impl Into<UiText>) -> Self {
         self.model.action_label = Some(label.into());
         self
     }
@@ -279,12 +285,12 @@ impl SidebarHeaderBuilder {
         Self { model: SidebarHeaderModel { title: None, subtitle: None } }
     }
 
-    pub fn title(mut self, title: impl Into<SharedString>) -> Self {
+    pub fn title(mut self, title: impl Into<UiText>) -> Self {
         self.model.title = Some(title.into());
         self
     }
 
-    pub fn subtitle(mut self, subtitle: impl Into<SharedString>) -> Self {
+    pub fn subtitle(mut self, subtitle: impl Into<UiText>) -> Self {
         self.model.subtitle = Some(subtitle.into());
         self
     }
@@ -432,7 +438,7 @@ impl SidebarControlBuilder {
         callback: impl Fn(&mut M, gpui::EntityId, &Vec<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let crate::controls::sidebar::SidebarDragEvent::DragStarted { source, keys } = event {
+            if let crate::controls::sidebar::SidebarDragEvent::DragStarted { source, item_ids: keys } = event {
                 callback(owner, *source, keys, cx);
             }
         })
@@ -445,7 +451,7 @@ impl SidebarControlBuilder {
         callback: impl Fn(&mut M, gpui::EntityId, gpui::EntityId, &Vec<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let crate::controls::sidebar::SidebarDragEvent::ItemsRemoved { source, target, keys } = event {
+            if let crate::controls::sidebar::SidebarDragEvent::ItemsRemoved { source, target, item_ids: keys } = event {
                 callback(owner, *source, *target, keys, cx);
             }
         })
@@ -465,7 +471,9 @@ impl SidebarControlBuilder {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let crate::controls::sidebar::SidebarDragEvent::ItemsAdded { source, target, keys, location } = event {
+            if let crate::controls::sidebar::SidebarDragEvent::ItemsAdded { source, target, item_ids: keys, location } =
+                event
+            {
                 callback(owner, *source, *target, keys, location, cx);
             }
         })
@@ -484,7 +492,9 @@ impl SidebarControlBuilder {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let crate::controls::sidebar::SidebarDragEvent::ItemsReordered { target, keys, location } = event {
+            if let crate::controls::sidebar::SidebarDragEvent::ItemsReordered { target, item_ids: keys, location } =
+                event
+            {
                 callback(owner, *target, keys, location, cx);
             }
         })
@@ -505,8 +515,13 @@ impl SidebarControlBuilder {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let crate::controls::sidebar::SidebarDragEvent::Dropped { source, target, keys, location, changed } =
-                event
+            if let crate::controls::sidebar::SidebarDragEvent::Dropped {
+                source,
+                target,
+                item_ids: keys,
+                location,
+                changed,
+            } = event
             {
                 callback(owner, *source, *target, keys, location, *changed, cx);
             }
@@ -528,8 +543,13 @@ impl SidebarControlBuilder {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let crate::controls::sidebar::SidebarDragEvent::DropRejected { source, target, keys, location, error } =
-                event
+            if let crate::controls::sidebar::SidebarDragEvent::DropRejected {
+                source,
+                target,
+                item_ids: keys,
+                location,
+                error,
+            } = event
             {
                 callback(owner, *source, *target, keys, location, error, cx);
             }
@@ -549,7 +569,7 @@ impl SidebarControlBuilder {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let crate::controls::sidebar::SidebarDragEvent::DragEnded { source, keys, reason } = event {
+            if let crate::controls::sidebar::SidebarDragEvent::DragEnded { source, item_ids: keys, reason } = event {
                 callback(owner, *source, keys, *reason, cx);
             }
         })
@@ -566,41 +586,67 @@ impl SidebarControlBuilder {
         self
     }
 
-    /// Handle `SidebarEvent::PresentationChanged` through the existing event stream.
-    pub fn on_presentation_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &crate::controls::sidebar::SidebarPresentation, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::sidebar::SidebarEvent::PresentationChanged { presentation } = event {
-                callback(owner, presentation, cx);
-            }
-        })
-    }
-
-    /// Handle `SidebarEvent::Select` through the existing event stream.
-    pub fn on_select<M: 'static>(
+    /// Handle `SidebarEvent::Activate` through the existing event stream.
+    pub fn on_activate<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::sidebar::SidebarEvent::Select { id } = event {
+            if let crate::controls::sidebar::SidebarEvent::Activate { item_id: id } = event {
                 callback(owner, id, cx);
             }
         })
     }
 
-    /// Handle `SidebarEvent::ItemFocused` through the existing event stream.
-    pub fn on_item_focused<M: 'static>(
+    /// Handle `SidebarEvent::ActiveItemChanged` through the existing event stream.
+    pub fn on_active_item_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::sidebar::SidebarEvent::ItemFocused { id } = event {
+            if let crate::controls::sidebar::SidebarEvent::ActiveItemChanged { item_id: id } = event {
                 callback(owner, id, cx);
+            }
+        })
+    }
+
+    /// Handle item presses: which item, down or up, and the key (`None` for the mouse).
+    pub fn on_item_pressed_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, &gpui::SharedString, bool, &Option<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let crate::controls::sidebar::SidebarEvent::ItemPressedChanged { item_id, pressed, key } = event {
+                callback(owner, item_id, *pressed, key, cx);
+            }
+        })
+    }
+
+    /// Handle a right-click on an item: which one, and where in the window.
+    pub fn on_item_context_requested<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, &gpui::SharedString, gpui::Point<gpui::Pixels>, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let crate::controls::sidebar::SidebarEvent::ItemContextRequested { item_id, position } = event {
+                callback(owner, item_id, *position, cx);
+            }
+        })
+    }
+
+    /// Handle keyboard focus entering or leaving the sidebar.
+    pub fn on_focus_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let crate::controls::sidebar::SidebarEvent::FocusChanged { focused } = event {
+                callback(owner, *focused, cx);
             }
         })
     }
@@ -612,34 +658,21 @@ impl SidebarControlBuilder {
         callback: impl Fn(&mut M, &Option<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::sidebar::SidebarEvent::HoverChanged { id } = event {
+            if let crate::controls::sidebar::SidebarEvent::HoverChanged { item_id: id } = event {
                 callback(owner, id, cx);
             }
         })
     }
 
-    /// Handle `SidebarEvent::SubMenuToggle` through the existing event stream.
-    pub fn on_sub_menu_toggle<M: 'static>(
+    /// Handle `SidebarEvent::ExpandedChanged` through the existing event stream.
+    pub fn on_expanded_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::sidebar::SidebarEvent::SubMenuToggle { id, open } = event {
+            if let crate::controls::sidebar::SidebarEvent::ExpandedChanged { item_id: id, expanded: open } = event {
                 callback(owner, id, *open, cx);
-            }
-        })
-    }
-
-    /// Handle `SidebarEvent::EnabledChanged` through the existing event stream.
-    pub fn on_enabled_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::sidebar::SidebarEvent::EnabledChanged { enabled } = event {
-                callback(owner, *enabled, cx);
             }
         })
     }
@@ -654,6 +687,8 @@ impl SidebarControlBuilder {
                 presentation: SidebarPresentation::Expanded,
                 enabled: true,
                 motion_enabled: true,
+                rail_dismiss: crate::infra::popup_dismiss::PopupDismiss::CLICK_OUTSIDE,
+                aria_label: None,
                 selected_id: None,
                 drag_drop: None,
                 sidebar: None,
@@ -684,8 +719,20 @@ impl SidebarControlBuilder {
         self
     }
 
+    /// What closes the icon rail's flyout menu; an outside click or Escape by default.
+    pub fn rail_dismiss(mut self, dismiss: crate::infra::popup_dismiss::PopupDismiss) -> Self {
+        self.model.rail_dismiss = dismiss;
+        self
+    }
+
     pub fn motion_enabled(mut self, motion_enabled: bool) -> Self {
         self.model.motion_enabled = motion_enabled;
+        self
+    }
+
+    /// Localized name of the navigation region. Defaults to the header title.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(label.into());
         self
     }
 
@@ -801,7 +848,9 @@ pub(crate) fn panel_to_nav_nodes(panel: &SidebarPanelModel) -> (Vec<NavNode>, Ve
             if let Some(label) = &group.label {
                 let section_id =
                     group.id.clone().unwrap_or_else(|| SharedString::from(format!("{}-group-{group_index}", panel.id)));
-                main_nodes.push(NavNode::section(section_id, label.clone()));
+                let mut section = NavNode::section(section_id, label.clone());
+                section.action_label = group.action_label.clone();
+                main_nodes.push(section);
             }
             if let Some(menu) = &group.menu {
                 main_nodes.extend(menu.items.iter().map(menu_item_to_nav_node));
@@ -823,6 +872,8 @@ fn menu_item_to_nav_node(item: &SidebarMenuItemModel) -> NavNode {
 
     node.branch = item.branch;
     node.tooltip = item.tooltip.clone();
+    node.badge = item.badge.clone();
+    node.action_label = item.action_label.clone();
     if let Some(icon) = item.icon {
         node = node.icon(icon);
     }

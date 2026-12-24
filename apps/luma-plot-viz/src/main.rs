@@ -15,13 +15,14 @@ fn quit(_: &Quit, cx: &mut App) {
 }
 
 fn main() {
-    gpui_platform::application().with_assets(assets::Assets).run(|cx| {
+    luma_app_parley::application().with_assets(assets::Assets).run(|cx| {
+        luma_app_parley::install(cx);
         cx.on_action(quit);
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None), KeyBinding::new("ctrl-q", Quit, None)]);
         cx.set_menus([Menu::new("Plot Viz").items([MenuItem::action("Quit", Quit)])]);
-        if let Err(error) = gpui_luma::init(cx).map(|_| {
-            gpui_luma::focus::bind_default_focus_keys(cx);
-            gpui_luma::key_handling::bind_default_control_keys(cx);
+        if let Err(error) = xgpui_luma::init(cx).and_then(|_| {
+            xgpui_luma::focus::bind_default_focus_keys(cx);
+            xgpui_luma::key_handling::bind_default_control_keys(cx);
             app_shell::open(cx)
         }) {
             eprintln!("failed to open Plot Viz: {error:?}");

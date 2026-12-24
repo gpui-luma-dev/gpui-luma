@@ -1,7 +1,7 @@
-//! Look-owned selector builder. Spawn synthesizes the SDK [`gpui_luma::controls::selector::Selector`].
+//! Look-owned selector builder. Spawn synthesizes the SDK [`xgpui_luma::controls::selector::Selector`].
 
 use gpui::{App, Context, Div, Entity, IntoElement, SharedString, Stateful};
-use gpui_luma::controls::selector::{
+use xgpui_luma::controls::selector::{
     SelectorBuilder, SelectorIcons, SelectorItem, SelectorItemLike, SelectorItemRenderModel, SelectorPlacement,
     SelectorRenderModel, SelectorTriggerStyle, SelectorOpeningMode,
 };
@@ -19,17 +19,18 @@ where
     T: SelectorItemLike + 'static,
 {
     motion_enabled: bool,
-    motion: gpui_luma::motion::MotionOverrides<gpui_luma::controls::selector::SelectorMotion>,
-    callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::selector::SelectorEvent>,
+    motion: xgpui_luma::motion::MotionOverrides<xgpui_luma::controls::selector::SelectorMotion>,
+    callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::selector::SelectorEvent>,
 
     id: SharedString,
     look: Option<ShadcnLook>,
-    label: Option<SharedString>,
+    label: Option<xgpui_luma::prelude::UiText>,
+    aria_label: Option<xgpui_luma::prelude::UiText>,
     items: Vec<T>,
     selected_id: Option<SharedString>,
     size: ShadcnSize,
     enabled: bool,
-    scroll_interaction: gpui_luma::interaction::ScrollInteraction,
+    scroll_interaction: xgpui_luma::interaction::ScrollInteraction,
     invalid: bool,
     tab_stop: bool,
     placement: SelectorPlacement,
@@ -56,21 +57,34 @@ where
     pub fn on_event<M: 'static>(
         mut self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &gpui_luma::controls::selector::SelectorEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &xgpui_luma::controls::selector::SelectorEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.callbacks = self.callbacks.on_event(cx, callback);
         self
     }
 
-    /// Handle `SelectorEvent::Change` through the existing event stream.
-    pub fn on_value_changed<M: 'static>(
+    /// Handle `SelectorEvent::SelectionChanged` through the existing event stream.
+    pub fn on_selection_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::selector::SelectorEvent::Change { item_id, label } = event {
+            if let xgpui_luma::controls::selector::SelectorEvent::SelectionChanged { item_id, label } = event {
                 callback(owner, item_id, label, cx);
+            }
+        })
+    }
+
+    /// Handle the pointer moving onto or off the control.
+    pub fn on_hover_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let xgpui_luma::controls::selector::SelectorEvent::HoverChanged { hovered } = event {
+                callback(owner, *hovered, cx);
             }
         })
     }
@@ -82,7 +96,7 @@ where
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::selector::SelectorEvent::FocusChanged { focused } = event {
+            if let xgpui_luma::controls::selector::SelectorEvent::FocusChanged { focused } = event {
                 callback(owner, *focused, cx);
             }
         })
@@ -95,7 +109,7 @@ where
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::selector::SelectorEvent::OpenChanged { open } = event {
+            if let xgpui_luma::controls::selector::SelectorEvent::OpenChanged { open } = event {
                 callback(owner, *open, cx);
             }
         })
@@ -108,7 +122,7 @@ where
         callback: impl Fn(&mut M, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::selector::SelectorEvent::Dismiss = event {
+            if let xgpui_luma::controls::selector::SelectorEvent::Dismiss = event {
                 callback(owner, cx);
             }
         })
@@ -123,11 +137,12 @@ where
             motion: Default::default(),
             motion_enabled: true,
             label: None,
+            aria_label: None,
             items: Vec::new(),
             selected_id: None,
             size: ShadcnSize::Md,
             enabled: true,
-            scroll_interaction: gpui_luma::interaction::ScrollInteraction::VIEWPORT,
+            scroll_interaction: xgpui_luma::interaction::ScrollInteraction::VIEWPORT,
             invalid: false,
             tab_stop: true,
             placement: SelectorPlacement::Smart,
@@ -140,7 +155,7 @@ where
         }
     }
 
-    gpui_luma::forward_motion!(gpui_luma::controls::selector::SelectorMotion, edits motion);
+    xgpui_luma::forward_motion!(xgpui_luma::controls::selector::SelectorMotion, edits motion);
     pub fn motion_enabled(mut self, enabled: bool) -> Self {
         self.motion_enabled = enabled;
         self
@@ -152,7 +167,19 @@ where
         self
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    /// Name the selector independently of its selected value.
+    pub fn aria_label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.aria_label = Some(label.into());
+        self
+    }
+
+    /// Compatibility alias for [`Self::placeholder`].
+    pub fn label(self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.placeholder(label)
+    }
+
+    /// Show a localized hint while the selector has no selection.
+    pub fn placeholder(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
         self.label = Some(label.into());
         self
     }
@@ -196,19 +223,19 @@ where
     }
 
     /// Choose popup wheel eligibility without changing focus or boundary behavior.
-    pub fn wheel_scroll_policy(mut self, policy: gpui_luma::interaction::WheelScrollPolicy) -> Self {
+    pub fn wheel_scroll_policy(mut self, policy: xgpui_luma::interaction::WheelScrollPolicy) -> Self {
         self.scroll_interaction.wheel = policy;
         self
     }
 
     /// Choose containment or whole-event chaining independently of wheel eligibility.
-    pub fn scroll_boundary_policy(mut self, policy: gpui_luma::interaction::ScrollBoundaryPolicy) -> Self {
+    pub fn scroll_boundary_policy(mut self, policy: xgpui_luma::interaction::ScrollBoundaryPolicy) -> Self {
         self.scroll_interaction.boundary = policy;
         self
     }
 
     /// Choose which actual focus owners qualify for focus-required wheel input.
-    pub fn wheel_focus_scope(mut self, policy: gpui_luma::interaction::WheelFocusScope) -> Self {
+    pub fn wheel_focus_scope(mut self, policy: xgpui_luma::interaction::WheelFocusScope) -> Self {
         self.scroll_interaction.focus_scope = policy;
         self
     }
@@ -261,11 +288,11 @@ where
         self
     }
 
-    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> Entity<gpui_luma::controls::selector::Selector<T>> {
+    pub fn spawn<M: 'static>(mut self, cx: &mut Context<M>) -> Entity<xgpui_luma::controls::selector::Selector<T>> {
         let callbacks = std::mem::take(&mut self.callbacks);
         let control = {
             let look = self.resolve_look(cx);
-            use gpui_luma::infra::attachments::TooltipEntityExt;
+            use xgpui_luma::infra::attachments::TooltipEntityExt;
             let theme = crate::tooltip_theme(&look);
             self.into_sdk_builder(look).spawn(cx).with_tooltip_theme(theme, cx)
         };
@@ -278,14 +305,14 @@ where
     }
 
     fn into_sdk_builder(self, look: ShadcnLook) -> SelectorBuilder<T> {
-        let mut builder = gpui_luma::controls::selector::Selector::new_typed(self.id)
-            .stylesheet(&look.stylesheet().common)
+        let look = look.with_size(self.size);
+        let mut builder = xgpui_luma::controls::selector::Selector::new_typed(self.id)
+            .stylesheet(look.mode_tokens().common())
             .motion_defaults(look.motion_defaults().selector)
             .with_motion_overrides(self.motion)
             .motion_enabled(self.motion_enabled)
             .template(look.selector_template())
             .items(self.items)
-            .size(self.size.control_size())
             .enabled(self.enabled)
             .wheel_scroll_policy(self.scroll_interaction.wheel)
             .scroll_boundary_policy(self.scroll_interaction.boundary)
@@ -295,8 +322,11 @@ where
             .placement(self.placement)
             .opening_mode(self.opening_mode)
             .trigger_style(self.trigger_style);
+        if let Some(label) = self.aria_label {
+            builder = builder.aria_label(label);
+        }
         if let Some(label) = self.label {
-            builder = builder.label(label);
+            builder = builder.placeholder(label);
         }
         if let Some(selected_id) = self.selected_id {
             builder = builder.selected_id(selected_id);
@@ -326,7 +356,7 @@ mod tests {
         let selector = Selector::new("theme").ghost().size(ShadcnSize::Sm).label("Theme");
         assert_eq!(selector.trigger_style, SelectorTriggerStyle::Ghost);
         assert_eq!(selector.size, ShadcnSize::Sm);
-        assert_eq!(selector.label.as_deref(), Some("Theme"));
+        gpui::TestAppContext::single().update(|cx| assert_eq!(selector.label.unwrap().resolve(cx).as_ref(), "Theme"));
     }
 
     #[test]
@@ -366,7 +396,7 @@ mod tests {
 #[cfg(all(test, feature = "test-support"))]
 #[test]
 fn forwards_popup_wheel_overrides_after_look_synthesis() {
-    use gpui_luma::interaction::{ScrollBoundaryPolicy, WheelFocusScope, WheelScrollPolicy};
+    use xgpui_luma::interaction::{ScrollBoundaryPolicy, WheelFocusScope, WheelScrollPolicy};
     let mut app = gpui::TestAppContext::single();
     let control = Selector::new("policy")
         .wheel_scroll_policy(WheelScrollPolicy::PassThrough)

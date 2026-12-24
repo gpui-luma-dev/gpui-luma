@@ -34,10 +34,10 @@ mod tooltips;
 use std::sync::Arc;
 
 use gpui::{AnyElement, App, Entity, IntoElement, Window, div, prelude::*, px};
-use gpui_luma::controls::tabs::Tabs;
-use gpui_luma::controls::tree_view::TreeView;
-use gpui_luma::vstack;
-use gpui_luma_look_radix::{Look, ScaleFamily, SemanticRole};
+use xgpui_luma::controls::tabs::Tabs;
+use xgpui_luma::controls::tree_view::TreeView;
+use xgpui_luma::vstack;
+use xgpui_luma_look_radix::{Look, ScaleFamily, SemanticRole};
 
 use super::section::section;
 
@@ -315,6 +315,12 @@ pub fn page(
             muted,
             border,
             textfields::tabbed(look, tabs.textfields, fg, muted, border, window, cx),
+        ),
+        section(
+            "Toggle Group",
+            "Single and multiple selection with text or text + icons, across states, colors, and sizes.",
+            fg, muted, border,
+            tabs.navigation.render(navigation_previews::Kind::ToggleGroup, look, window, cx),
         ),
         section(
             "Tooltips",

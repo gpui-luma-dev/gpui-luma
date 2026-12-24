@@ -3,12 +3,13 @@ mod paint_vector;
 mod state;
 mod view;
 mod keyboard;
+mod accessibility;
 
 #[cfg(all(test, feature = "test-support"))]
 mod interaction_tests;
 
 pub use state::{
-    ColorFieldEvent, ColorFieldMouseBehavior, ColorFieldMouseContext, ColorFieldMousePreset, ColorFieldRenderer,
-    ColorFieldState, FieldThumbPosition,
+    COLOR_FIELD_STYLE, ColorFieldBackgroundPainter, ColorFieldEvent, ColorFieldMouseBehavior, ColorFieldMouseContext,
+    ColorFieldMousePreset, ColorFieldRenderer, ColorFieldState, FieldThumbPosition,
 };
 pub use view::ColorField;

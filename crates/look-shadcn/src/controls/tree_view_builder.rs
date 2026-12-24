@@ -1,11 +1,11 @@
-//! Look-owned tree-view builder. Spawn synthesizes the SDK [`gpui_luma::controls::tree_view::TreeView`].
+//! Look-owned tree-view builder. Spawn synthesizes the SDK [`xgpui_luma::controls::tree_view::TreeView`].
 
 use std::sync::Arc;
 
 use gpui::{Context, Entity, SharedString};
-use gpui_luma::controls::tree_view::{TreeNode, TreeViewBuilder, TreeViewControl, TreeViewSelectionMode, TreeViewTemplate};
-use gpui_luma::infra::icon::DisclosureIcons;
-use gpui_luma::controls::tree_view::TreeViewError;
+use xgpui_luma::controls::tree_view::{TreeNode, TreeViewBuilder, TreeViewControl, TreeViewSelectionMode, TreeViewTemplate};
+use xgpui_luma::infra::icon::DisclosureIcons;
+use xgpui_luma::controls::tree_view::TreeViewError;
 use crate::look::{ShadcnLook, resolve_look_from};
 use crate::size::ShadcnSize;
 
@@ -14,7 +14,7 @@ pub struct TreeView<T>
 where
     T: Clone + Send + Sync + 'static,
 {
-    callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::tree_view::TreeViewEvent<T>>,
+    callbacks: xgpui_luma::infra::callbacks::EventCallbacks<xgpui_luma::controls::tree_view::TreeViewEvent<T>>,
 
     look: Option<ShadcnLook>,
     builder: TreeViewBuilder<T>,
@@ -26,14 +26,14 @@ impl<T> TreeView<T>
 where
     T: Clone + Send + Sync + 'static,
 {
-    gpui_luma::forward_motion!(gpui_luma::controls::tree_view::TreeViewMotion, builder builder);
+    xgpui_luma::forward_motion!(xgpui_luma::controls::tree_view::TreeViewMotion, builder builder);
 
     /// Append an owner-bound handler for every semantic event.
     /// Registrations append in order; released owners are skipped.
     pub fn on_event<M: 'static>(
         mut self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &gpui_luma::controls::tree_view::TreeViewEvent<T>, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &xgpui_luma::controls::tree_view::TreeViewEvent<T>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.callbacks = self.callbacks.on_event(cx, callback);
         self
@@ -53,11 +53,11 @@ where
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tree_view::TreeViewDragEvent::ItemsRemoved {
+            if let xgpui_luma::controls::tree_view::TreeViewDragEvent::ItemsRemoved {
                 source,
                 target,
-                node_id,
-                node_ids,
+                item_id: node_id,
+                item_ids: node_ids,
             } = event
             {
                 callback(owner, *source, *target, node_id, node_ids, cx);
@@ -75,16 +75,16 @@ where
             gpui::EntityId,
             &gpui::SharedString,
             &Vec<gpui::SharedString>,
-            &gpui_luma::controls::tree_view::TreeDropLocation,
+            &xgpui_luma::controls::tree_view::TreeDropLocation,
             &mut gpui::Context<M>,
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tree_view::TreeViewDragEvent::ItemsAdded {
+            if let xgpui_luma::controls::tree_view::TreeViewDragEvent::ItemsAdded {
                 source,
                 target,
-                node_id,
-                node_ids,
+                item_id: node_id,
+                item_ids: node_ids,
                 location,
             } = event
             {
@@ -102,15 +102,15 @@ where
             gpui::EntityId,
             &gpui::SharedString,
             &Vec<gpui::SharedString>,
-            &gpui_luma::controls::tree_view::TreeDropLocation,
+            &xgpui_luma::controls::tree_view::TreeDropLocation,
             &mut gpui::Context<M>,
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tree_view::TreeViewDragEvent::ItemsReordered {
+            if let xgpui_luma::controls::tree_view::TreeViewDragEvent::ItemsReordered {
                 target,
-                node_id,
-                node_ids,
+                item_id: node_id,
+                item_ids: node_ids,
                 location,
             } = event
             {
@@ -127,7 +127,12 @@ where
         + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tree_view::TreeViewDragEvent::Started { source, node_id, node_ids } = event {
+            if let xgpui_luma::controls::tree_view::TreeViewDragEvent::DragStarted {
+                source,
+                item_id: node_id,
+                item_ids: node_ids,
+            } = event
+            {
                 callback(owner, *source, node_id, node_ids, cx);
             }
         })
@@ -143,17 +148,17 @@ where
             gpui::EntityId,
             &gpui::SharedString,
             &Vec<gpui::SharedString>,
-            &gpui_luma::controls::tree_view::TreeDropLocation,
+            &xgpui_luma::controls::tree_view::TreeDropLocation,
             bool,
             &mut gpui::Context<M>,
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tree_view::TreeViewDragEvent::Dropped {
+            if let xgpui_luma::controls::tree_view::TreeViewDragEvent::Dropped {
                 source,
                 target,
-                node_id,
-                node_ids,
+                item_id: node_id,
+                item_ids: node_ids,
                 location,
                 changed,
             } = event
@@ -178,11 +183,11 @@ where
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tree_view::TreeViewDragEvent::Rejected {
+            if let xgpui_luma::controls::tree_view::TreeViewDragEvent::DropRejected {
                 source,
                 target,
-                node_id,
-                node_ids,
+                item_id: node_id,
+                item_ids: node_ids,
                 error,
             } = event
             {
@@ -200,13 +205,17 @@ where
             gpui::EntityId,
             &gpui::SharedString,
             &Vec<gpui::SharedString>,
-            gpui_luma::controls::tree_view::TreeDragEndReason,
+            xgpui_luma::controls::tree_view::TreeDragEndReason,
             &mut gpui::Context<M>,
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tree_view::TreeViewDragEvent::Ended { source, node_id, node_ids, reason } =
-                event
+            if let xgpui_luma::controls::tree_view::TreeViewDragEvent::DragEnded {
+                source,
+                item_id: node_id,
+                item_ids: node_ids,
+                reason,
+            } = event
             {
                 callback(owner, *source, node_id, node_ids, *reason, cx);
             }
@@ -217,63 +226,37 @@ where
     pub fn on_drag_drop<M: 'static>(
         self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &gpui_luma::controls::tree_view::TreeViewDragEvent, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &xgpui_luma::controls::tree_view::TreeViewDragEvent, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tree_view::TreeViewEvent::DragDrop(event) = event {
+            if let xgpui_luma::controls::tree_view::TreeViewEvent::DragDrop(event) = event {
                 callback(owner, event, cx);
             }
         })
     }
 
-    /// Handle `TreeViewEvent::NodeActivated` through the existing event stream.
-    pub fn on_node_activated<M: 'static>(
+    /// Handle `TreeViewEvent::Activate` through the existing event stream.
+    pub fn on_activate<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, &T, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tree_view::TreeViewEvent::NodeActivated { node_id, data } = event {
+            if let xgpui_luma::controls::tree_view::TreeViewEvent::Activate { item_id: node_id, data } = event {
                 callback(owner, node_id, data, cx);
             }
         })
     }
 
-    /// Handle `TreeViewEvent::SelectionPolicyChanged` through the existing event stream.
-    pub fn on_selection_policy_changed<M: 'static>(
+    /// Handle `TreeViewEvent::ExpandedChanged` through the existing event stream.
+    pub fn on_expanded_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &gpui_luma::controls::tree_view::TreeViewSelectionPolicy, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui::SharedString, &T, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tree_view::TreeViewEvent::SelectionPolicyChanged { policy } = event {
-                callback(owner, policy, cx);
-            }
-        })
-    }
-
-    /// Handle `TreeViewEvent::NodeExpanded` through the existing event stream.
-    pub fn on_node_expanded<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &gpui::SharedString, &T, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tree_view::TreeViewEvent::NodeExpanded { node_id, data } = event {
-                callback(owner, node_id, data, cx);
-            }
-        })
-    }
-
-    /// Handle `TreeViewEvent::NodeCollapsed` through the existing event stream.
-    pub fn on_node_collapsed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &gpui::SharedString, &T, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tree_view::TreeViewEvent::NodeCollapsed { node_id, data } = event {
-                callback(owner, node_id, data, cx);
+            if let xgpui_luma::controls::tree_view::TreeViewEvent::ExpandedChanged { item_id, data, expanded } = event {
+                callback(owner, item_id, data, *expanded, cx);
             }
         })
     }
@@ -285,20 +268,20 @@ where
         callback: impl Fn(&mut M, &std::collections::HashSet<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tree_view::TreeViewEvent::SelectionChanged { selected_ids } = event {
+            if let xgpui_luma::controls::tree_view::TreeViewEvent::SelectionChanged { selected_ids } = event {
                 callback(owner, selected_ids, cx);
             }
         })
     }
 
-    /// Handle `TreeViewEvent::ActiveNodeChanged` through the existing event stream.
-    pub fn on_active_node_changed<M: 'static>(
+    /// Handle `TreeViewEvent::ActiveItemChanged` through the existing event stream.
+    pub fn on_active_item_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &Option<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tree_view::TreeViewEvent::ActiveNodeChanged { node_id } = event {
+            if let xgpui_luma::controls::tree_view::TreeViewEvent::ActiveItemChanged { item_id: node_id } = event {
                 callback(owner, node_id, cx);
             }
         })
@@ -311,8 +294,23 @@ where
         callback: impl Fn(&mut M, usize, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tree_view::TreeViewEvent::ScrollChanged { top_index } = event {
+            if let xgpui_luma::controls::tree_view::TreeViewEvent::ScrollChanged { top_index } = event {
                 callback(owner, *top_index, cx);
+            }
+        })
+    }
+
+    /// Handle a right-click on an item: which one, and where in the window.
+    pub fn on_item_context_requested<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, &gpui::SharedString, gpui::Point<gpui::Pixels>, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let xgpui_luma::controls::tree_view::TreeViewEvent::ItemContextRequested { item_id, position, .. } =
+                event
+            {
+                callback(owner, item_id, *position, cx);
             }
         })
     }
@@ -324,34 +322,26 @@ where
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tree_view::TreeViewEvent::FocusChanged { focused } = event {
+            if let xgpui_luma::controls::tree_view::TreeViewEvent::FocusChanged { focused } = event {
                 callback(owner, *focused, cx);
             }
         })
     }
 
-    /// Handle `TreeViewEvent::RowHoverChanged` through the existing event stream.
-    pub fn on_row_hover_changed<M: 'static>(
+    /// Handle `TreeViewEvent::ItemHoverChanged` through the existing event stream.
+    pub fn on_item_hover_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, usize, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tree_view::TreeViewEvent::RowHoverChanged { node_id, index, hovered } = event {
+            if let xgpui_luma::controls::tree_view::TreeViewEvent::ItemHoverChanged {
+                item_id: node_id,
+                index,
+                hovered,
+            } = event
+            {
                 callback(owner, node_id, *index, *hovered, cx);
-            }
-        })
-    }
-
-    /// Handle `TreeViewEvent::EnabledChanged` through the existing event stream.
-    pub fn on_enabled_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tree_view::TreeViewEvent::EnabledChanged { enabled } = event {
-                callback(owner, *enabled, cx);
             }
         })
     }
@@ -361,7 +351,7 @@ where
             callbacks: Default::default(),
 
             look: None,
-            builder: gpui_luma::controls::tree_view::new(id),
+            builder: xgpui_luma::controls::tree_view::new(id),
             custom_template: false,
             size: ShadcnSize::Md,
         }
@@ -370,6 +360,18 @@ where
     /// Bind a look. Draft / fork paths must call this; ambient Global is not enough.
     pub fn look(mut self, look: &ShadcnLook) -> Self {
         self.look = Some(look.clone());
+        self
+    }
+
+    /// Localize mounted rows by node ID and data while preserving source text.
+    pub fn display_label(mut self, label: impl Fn(&str, &T) -> xgpui_luma::prelude::Label + 'static) -> Self {
+        self.builder = self.builder.display_label(label);
+        self
+    }
+
+    /// Accessible name for the tree.
+    pub fn aria_label(mut self, label: impl Into<xgpui_luma::prelude::UiText>) -> Self {
+        self.builder = self.builder.aria_label(label);
         self
     }
 
@@ -404,31 +406,31 @@ where
     }
 
     /// Configure selection mode, repeated-click deselection and keyboard selection.
-    pub fn selection_policy(mut self, policy: gpui_luma::controls::tree_view::TreeViewSelectionPolicy) -> Self {
+    pub fn selection_policy(mut self, policy: xgpui_luma::controls::tree_view::TreeViewSelectionPolicy) -> Self {
         self.builder = self.builder.selection_policy(policy);
         self
     }
 
     /// Override the SDK interaction policy.
     /// Override focus behavior independently of wheel routing.
-    pub fn pointer_focus_policy(mut self, policy: gpui_luma::interaction::PointerFocusPolicy) -> Self {
+    pub fn pointer_focus_policy(mut self, policy: xgpui_luma::interaction::PointerFocusPolicy) -> Self {
         self.builder = self.builder.pointer_focus_policy(policy);
         self
     }
 
-    pub fn wheel_scroll_policy(mut self, policy: gpui_luma::interaction::WheelScrollPolicy) -> Self {
+    pub fn wheel_scroll_policy(mut self, policy: xgpui_luma::interaction::WheelScrollPolicy) -> Self {
         self.builder = self.builder.wheel_scroll_policy(policy);
         self
     }
 
     /// Override the SDK interaction policy.
-    pub fn scroll_boundary_policy(mut self, policy: gpui_luma::interaction::ScrollBoundaryPolicy) -> Self {
+    pub fn scroll_boundary_policy(mut self, policy: xgpui_luma::interaction::ScrollBoundaryPolicy) -> Self {
         self.builder = self.builder.scroll_boundary_policy(policy);
         self
     }
 
     /// Override the SDK interaction policy.
-    pub fn wheel_focus_scope(mut self, policy: gpui_luma::interaction::WheelFocusScope) -> Self {
+    pub fn wheel_focus_scope(mut self, policy: xgpui_luma::interaction::WheelFocusScope) -> Self {
         self.builder = self.builder.wheel_focus_scope(policy);
         self
     }
@@ -463,14 +465,14 @@ where
     }
 
     /// Set scrollbar chrome visibility. AutoHide (the default) shows while scrolling.
-    pub fn scrollbar_visibility(mut self, visibility: gpui_luma::controls::ScrollbarVisibility) -> Self {
+    pub fn scrollbar_visibility(mut self, visibility: xgpui_luma::controls::ScrollbarVisibility) -> Self {
         self.builder = self.builder.scrollbar_visibility(visibility);
         self
     }
 
     /// Enable scoped dragging and host-owned drop transactions.
     /// The configuration can opt into dragging selected groups.
-    pub fn drag_drop(mut self, config: gpui_luma::controls::tree_view::TreeViewDragDrop<T>) -> Self {
+    pub fn drag_drop(mut self, config: xgpui_luma::controls::tree_view::TreeViewDragDrop<T>) -> Self {
         self.builder = self.builder.drag_drop(config);
         self
     }
@@ -478,7 +480,7 @@ where
     /// Named or inline content inside the Shadcn branch row shell.
     pub fn branch_content<F, E>(mut self, content: F) -> Self
     where
-        F: Fn(&gpui_luma::controls::tree_view::FlatTreeNode<'_, T>, &mut gpui::Window, &mut gpui::App) -> E + 'static,
+        F: Fn(&xgpui_luma::controls::tree_view::FlatTreeNode<'_, T>, &mut gpui::Window, &mut gpui::App) -> E + 'static,
         E: gpui::IntoElement + 'static,
     {
         self.builder = self.builder.branch_content(content);
@@ -488,7 +490,7 @@ where
     /// Named or inline content inside the Shadcn leaf row shell.
     pub fn leaf_content<F, E>(mut self, content: F) -> Self
     where
-        F: Fn(&gpui_luma::controls::tree_view::FlatTreeNode<'_, T>, &mut gpui::Window, &mut gpui::App) -> E + 'static,
+        F: Fn(&xgpui_luma::controls::tree_view::FlatTreeNode<'_, T>, &mut gpui::Window, &mut gpui::App) -> E + 'static,
         E: gpui::IntoElement + 'static,
     {
         self.builder = self.builder.leaf_content(content);
@@ -523,9 +525,12 @@ where
     }
 
     fn into_sdk_builder(self, look: ShadcnLook) -> TreeViewBuilder<T> {
-        let self_builder =
-            self.builder.stylesheet(&look.stylesheet().common).motion_defaults(look.motion_defaults().tree_view);
-        let builder = self_builder.size(self.size.control_size()).scrollbar_template(look.scrollbar_template());
+        let look = look.with_size(self.size);
+        let self_builder = self
+            .builder
+            .stylesheet(look.mode_tokens().common())
+            .motion_defaults(look.motion_defaults().tree_view);
+        let builder = self_builder.scrollbar_template(look.scrollbar_template());
         if self.custom_template {
             builder
         } else {
@@ -551,7 +556,7 @@ mod tests {
 #[cfg(all(test, feature = "test-support"))]
 #[test]
 fn forwards_independent_wheel_policies_after_look_synthesis() {
-    use gpui_luma::interaction::{WheelScrollPolicy, ScrollBoundaryPolicy, WheelFocusScope};
+    use xgpui_luma::interaction::{WheelScrollPolicy, ScrollBoundaryPolicy, WheelFocusScope};
     let mut app = gpui::TestAppContext::single();
     let control = TreeView::<()>::new("policy")
         .wheel_scroll_policy(WheelScrollPolicy::PassThrough)

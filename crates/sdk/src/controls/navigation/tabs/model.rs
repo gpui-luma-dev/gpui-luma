@@ -8,9 +8,9 @@ use super::template::{tabs_control_group_template, template_with_modifier};
 use super::{TabsContentLayout, TabsContentTransition, Tabs, TabsContent, TabsTemplate, default_tabs_template};
 use crate::controls::control_group::ControlGroupItemLike;
 use crate::infra::icon::IconSource;
+use crate::infra::label::{Label, ResolvedLabel, UiText};
 use crate::infra::icon::DisclosureIcons;
 use crate::controls::tabs::{ControlFocusState, TabsItemState};
-use crate::theme::ControlSize;
 
 crate::motion_profile!(TabsMotion => tabs {
     drop_layout: crate::motion::Transition,
@@ -70,7 +70,8 @@ impl TabsItemAccessory {
 #[derive(Clone, Debug)]
 pub struct TabsItem {
     pub(crate) id: SharedString,
-    pub(crate) label: SharedString,
+    label: Label,
+    aria_label: Option<UiText>,
     pub(crate) enabled: bool,
     pub(crate) trigger_kind: TabsTriggerKind,
     pub(crate) leading_accessory: Option<TabsItemAccessory>,
@@ -83,7 +84,8 @@ impl TabsItem {
         let id = id.into();
 
         Self {
-            label: id.clone(),
+            label: Label::new(""),
+            aria_label: None,
             id,
             enabled: true,
             trigger_kind: TabsTriggerKind::Select,
@@ -93,7 +95,8 @@ impl TabsItem {
         }
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    /// Set the tab title. A description is available to assistive technology only.
+    pub fn label(mut self, label: impl Into<Label>) -> Self {
         self.label = label.into();
         self
     }
@@ -146,8 +149,25 @@ impl TabsItem {
         &self.id
     }
 
+    /// Override the accessible name, for example on an icon-only tab.
+    pub fn aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.aria_label = Some(name.into());
+        self
+    }
+
+    /// The literal title, empty for localized or omitted labels. Use `resolve_label` for display.
     pub fn label_text(&self) -> &SharedString {
-        &self.label
+        static EMPTY: SharedString = SharedString::new_static("");
+        self.label.literal_title().unwrap_or(&EMPTY)
+    }
+
+    /// Resolve the title and accessible description in the current language.
+    pub fn resolve_label(&self, cx: &App) -> ResolvedLabel {
+        self.label.resolve(cx)
+    }
+
+    pub(super) fn panel_name(&self, cx: &App) -> SharedString {
+        self.aria_label.as_ref().map_or_else(|| self.resolve_label(cx).title, |name| name.resolve(cx))
     }
 
     pub fn is_enabled(&self) -> bool {
@@ -181,7 +201,15 @@ impl ControlGroupItemLike for TabsItem {
     }
 
     fn label(&self) -> &SharedString {
-        &self.label
+        self.label_text()
+    }
+
+    fn resolve_label(&self, cx: &App) -> ResolvedLabel {
+        self.resolve_label(cx)
+    }
+
+    fn accessible_name(&self, cx: &App) -> Option<SharedString> {
+        self.aria_label.as_ref().map(|name| name.resolve(cx))
     }
 
     fn is_enabled(&self) -> bool {
@@ -192,8 +220,8 @@ impl ControlGroupItemLike for TabsItem {
 #[derive(Clone)]
 pub struct TabsModel {
     pub(crate) reordering: bool,
+    pub(crate) aria_label: Option<UiText>,
     pub(crate) id: SharedString,
-    pub(crate) size: ControlSize,
     pub(crate) width_mode: TabsWidthMode,
     pub(crate) items: Vec<TabsItem>,
     pub(crate) active_id: Option<SharedString>,
@@ -210,7 +238,12 @@ pub struct TabsModel {
 
 pub struct TabsRenderItem<'a> {
     pub id: &'a SharedString,
+    /// Resolved visible title.
     pub label: &'a SharedString,
+    /// Explicit accessible name, falling back to the visible title.
+    pub aria_label: Option<SharedString>,
+    /// Supporting text for assistive technology.
+    pub description: Option<&'a SharedString>,
     pub trigger_kind: TabsTriggerKind,
     pub leading_accessory: Option<&'a TabsItemAccessory>,
     pub trailing_accessory: Option<&'a TabsItemAccessory>,
@@ -224,7 +257,6 @@ pub struct TabsRenderModel<'a> {
     /// Native SDK binding used by themed/custom tab templates.
     pub drag_drop: Option<gpui::WeakEntity<super::Tabs>>,
     pub id: &'a SharedString,
-    pub size: ControlSize,
     pub width_mode: TabsWidthMode,
     pub items: Vec<TabsRenderItem<'a>>,
     pub active_id: Option<&'a SharedString>,
@@ -263,7 +295,7 @@ impl TabsBuilder {
         callback: impl Fn(&mut M, gpui::EntityId, &Vec<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let crate::infra::drag_drop::DragDropEvent::DragStarted { source, keys } = event {
+            if let crate::infra::drag_drop::DragDropEvent::DragStarted { source, item_keys: keys } = event {
                 callback(owner, *source, keys, cx);
             }
         })
@@ -276,7 +308,7 @@ impl TabsBuilder {
         callback: impl Fn(&mut M, gpui::EntityId, gpui::EntityId, &Vec<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let crate::infra::drag_drop::DragDropEvent::ItemsRemoved { source, target, keys } = event {
+            if let crate::infra::drag_drop::DragDropEvent::ItemsRemoved { source, target, item_keys: keys } = event {
                 callback(owner, *source, *target, keys, cx);
             }
         })
@@ -296,7 +328,9 @@ impl TabsBuilder {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let crate::infra::drag_drop::DragDropEvent::ItemsAdded { source, target, keys, before } = event {
+            if let crate::infra::drag_drop::DragDropEvent::ItemsAdded { source, target, item_keys: keys, before } =
+                event
+            {
                 callback(owner, *source, *target, keys, before, cx);
             }
         })
@@ -315,7 +349,7 @@ impl TabsBuilder {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let crate::infra::drag_drop::DragDropEvent::ItemsReordered { target, keys, before } = event {
+            if let crate::infra::drag_drop::DragDropEvent::ItemsReordered { target, item_keys: keys, before } = event {
                 callback(owner, *target, keys, before, cx);
             }
         })
@@ -336,7 +370,14 @@ impl TabsBuilder {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let crate::infra::drag_drop::DragDropEvent::Dropped { source, target, keys, before, changed } = event {
+            if let crate::infra::drag_drop::DragDropEvent::Dropped {
+                source,
+                target,
+                item_keys: keys,
+                before,
+                changed,
+            } = event
+            {
                 callback(owner, *source, *target, keys, before, *changed, cx);
             }
         })
@@ -357,7 +398,13 @@ impl TabsBuilder {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let crate::infra::drag_drop::DragDropEvent::DropRejected { source, target, keys, before, error } = event
+            if let crate::infra::drag_drop::DragDropEvent::DropRejected {
+                source,
+                target,
+                item_keys: keys,
+                before,
+                error,
+            } = event
             {
                 callback(owner, *source, *target, keys, before, error, cx);
             }
@@ -377,7 +424,7 @@ impl TabsBuilder {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let crate::infra::drag_drop::DragDropEvent::DragEnded { source, keys, reason } = event {
+            if let crate::infra::drag_drop::DragDropEvent::DragEnded { source, item_keys: keys, reason } = event {
                 callback(owner, *source, keys, *reason, cx);
             }
         })
@@ -394,14 +441,14 @@ impl TabsBuilder {
         self
     }
 
-    /// Handle `TabsEvent::Change` through the existing event stream.
-    pub fn on_value_changed<M: 'static>(
+    /// Handle `TabsEvent::SelectionChanged` through the existing event stream.
+    pub fn on_selection_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::tabs::TabsEvent::Change { tab_id, label } = event {
+            if let crate::controls::tabs::TabsEvent::SelectionChanged { item_id: tab_id, label } = event {
                 callback(owner, tab_id, label, cx);
             }
         })
@@ -414,7 +461,7 @@ impl TabsBuilder {
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::tabs::TabsEvent::Activate { tab_id, label } = event {
+            if let crate::controls::tabs::TabsEvent::Activate { item_id: tab_id, label } = event {
                 callback(owner, tab_id, label, cx);
             }
         })
@@ -427,7 +474,7 @@ impl TabsBuilder {
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::tabs::TabsEvent::Reactivate { tab_id, label } = event {
+            if let crate::controls::tabs::TabsEvent::Reactivate { item_id: tab_id, label } = event {
                 callback(owner, tab_id, label, cx);
             }
         })
@@ -446,7 +493,7 @@ impl TabsBuilder {
         ) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::tabs::TabsEvent::DropdownRequested { tab_id, label, bounds } = event {
+            if let crate::controls::tabs::TabsEvent::DropdownRequested { item_id: tab_id, label, bounds } = event {
                 callback(owner, tab_id, label, bounds, cx);
             }
         })
@@ -459,8 +506,34 @@ impl TabsBuilder {
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::Bounds<gpui::Pixels>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::tabs::TabsEvent::ItemBoundsChanged { tab_id, bounds } = event {
+            if let crate::controls::tabs::TabsEvent::ItemBoundsChanged { item_id: tab_id, bounds } = event {
                 callback(owner, tab_id, bounds, cx);
+            }
+        })
+    }
+
+    /// Handle a right-click on an item: which one, and where in the window.
+    pub fn on_item_context_requested<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, &gpui::SharedString, gpui::Point<gpui::Pixels>, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let crate::controls::tabs::TabsEvent::ItemContextRequested { item_id, position, .. } = event {
+                callback(owner, item_id, *position, cx);
+            }
+        })
+    }
+
+    /// Handle the pointer moving onto or off an item.
+    pub fn on_item_hover_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, &gpui::SharedString, bool, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let crate::controls::tabs::TabsEvent::ItemHoverChanged { item_id, hovered } = event {
+                callback(owner, item_id, *hovered, cx);
             }
         })
     }
@@ -478,15 +551,28 @@ impl TabsBuilder {
         })
     }
 
-    /// Handle `TabsEvent::ItemFocused` through the existing event stream.
-    pub fn on_item_focused<M: 'static>(
+    /// Handle `TabsEvent::ActiveItemChanged` through the existing event stream.
+    pub fn on_active_item_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::tabs::TabsEvent::ItemFocused { tab_id, label } = event {
+            if let crate::controls::tabs::TabsEvent::ActiveItemChanged { item_id: tab_id, label } = event {
                 callback(owner, tab_id, label, cx);
+            }
+        })
+    }
+
+    /// Handle item presses: which item, down or up, and the key (`None` for the mouse).
+    pub fn on_item_pressed_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, &gpui::SharedString, bool, &Option<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let crate::controls::tabs::TabsEvent::ItemPressedChanged { item_id, pressed, key } = event {
+                callback(owner, item_id, *pressed, key, cx);
             }
         })
     }
@@ -497,8 +583,8 @@ impl TabsBuilder {
 
             model: TabsModel {
                 reordering: false,
+                aria_label: None,
                 id: id.into(),
-                size: ControlSize::Md,
                 width_mode: TabsWidthMode::Intrinsic,
                 items: Vec::new(),
                 active_id: None,
@@ -532,14 +618,14 @@ impl TabsBuilder {
     pub fn tab<V: Render + 'static>(
         self,
         id: impl Into<SharedString>,
-        label: impl Into<SharedString>,
+        label: impl Into<Label>,
         view: Entity<V>,
     ) -> Self {
         self.tab_with(id, label, move |_, _| view.clone())
     }
 
     /// Add a tab with a content presenter. The callback runs only for the selected panel.
-    pub fn tab_with<F, E>(self, id: impl Into<SharedString>, label: impl Into<SharedString>, presenter: F) -> Self
+    pub fn tab_with<F, E>(self, id: impl Into<SharedString>, label: impl Into<Label>, presenter: F) -> Self
     where
         F: Fn(&mut Window, &mut App) -> E + 'static,
         E: IntoElement + 'static,
@@ -566,13 +652,14 @@ impl TabsBuilder {
         self
     }
 
-    pub fn active(mut self, active_id: impl Into<SharedString>) -> Self {
-        self.model.active_id = Some(active_id.into());
+    /// Name the tab list for assistive technology.
+    pub fn aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(name.into());
         self
     }
 
-    pub fn size(mut self, size: ControlSize) -> Self {
-        self.model.size = size;
+    pub fn active(mut self, active_id: impl Into<SharedString>) -> Self {
+        self.model.active_id = Some(active_id.into());
         self
     }
 
@@ -642,7 +729,6 @@ impl TabsBuilder {
         owner: gpui::WeakEntity<super::Tabs>,
     ) -> crate::controls::control_group::ControlGroupTemplate<TabsItem> {
         tabs_control_group_template(
-            self.model.size,
             self.model.width_mode,
             Arc::clone(&self.model.template),
             indicator_motion,

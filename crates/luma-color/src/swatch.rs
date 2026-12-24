@@ -5,14 +5,16 @@
 //! painted in one place, which avoids the corner bleeding and sub-pixel gaps
 //! caused by layered rounded `div`s in GPUI.
 
+use xgpui_color::GamutMapping;
 use gpui::{prelude::*, *};
 
 use crate::checkerboard_paint::{DEFAULT_CHECKERBOARD_SQUARE_SIZE, paint_masked_checkerboard};
 use crate::chrome_tokens::swatch_checkerboard_colors;
 use crate::style::ActiveTheme;
-use gpui_luma::controls::button::{ButtonRenderModel, ButtonTemplate};
-use gpui_luma::color::{ColorValue, GamutMapping, gpui_bridge};
-use gpui_luma::theme::ControlSize;
+use xgpui_luma::controls::button::{ButtonRenderModel, ButtonTemplate};
+use xgpui_luma::color::{ColorValue, gpui_bridge};
+use xgpui_luma::infra::label::UiText;
+use crate::size::ColorControlSize;
 
 /// Typed payload for a button-backed color swatch.
 /// The source space/components are retained; rendering resolves a cached sRGB preview.
@@ -22,6 +24,7 @@ pub struct ColorSwatchData {
     pub color: ColorValue,
     pub size: f32,
     pub radius: f32,
+    /// Whether the editor controlled by this button is expanded.
     pub open: bool,
     pub checkerboard: bool,
 }
@@ -38,7 +41,7 @@ impl Default for ColorSwatchData {
     }
 }
 
-/// Static button template for color swatches.
+/// The host button supplies the accessible name. The template exposes the editor state.
 pub struct ColorSwatchButtonTemplate;
 
 impl ButtonTemplate<ColorSwatchData> for ColorSwatchButtonTemplate {
@@ -52,7 +55,8 @@ impl ButtonTemplate<ColorSwatchData> for ColorSwatchButtonTemplate {
         let border_color = cx.theme().border;
         let checkerboard = model.data.checkerboard;
 
-        div().id(model.id.clone()).size(size).relative().cursor_pointer().child(
+        let root = div().id(model.id.clone()).aria_expanded(model.data.open).size(size).relative().cursor_pointer();
+        root.child(
             canvas(
                 move |_, _, _| (),
                 move |bounds, _, window, _| {
@@ -109,9 +113,11 @@ impl ButtonTemplate<ColorSwatchData> for ColorSwatchButtonTemplate {
 ///   antialiasing.
 #[derive(IntoElement)]
 pub struct ColorSwatch {
+    id: ElementId,
+    aria_label: Option<UiText>,
     color: ColorValue,
     mapping: GamutMapping,
-    size: ControlSize,
+    size: ColorControlSize,
     custom_height: Option<Pixels>,
     corner_radius: Option<Pixels>,
     checkerboard: bool,
@@ -121,19 +127,35 @@ pub struct ColorSwatch {
 impl ColorSwatch {
     /// Creates a swatch for the given color.
     ///
-    /// The default sizing is `ControlSize::Md`, but callers can override the
+    /// The default sizing is `ColorControlSize::Medium`, but callers can override the
     /// height or rounded radius after construction.
     /// Invalid source values render transparently; validate untrusted input before use.
+    #[track_caller]
     pub fn new(color: ColorValue) -> Self {
         Self {
+            id: std::panic::Location::caller().into(),
+            aria_label: None,
             color,
             mapping: GamutMapping::CssLocalMinde,
-            size: ControlSize::Md,
+            size: ColorControlSize::Medium,
             custom_height: None,
             corner_radius: None,
             checkerboard: false,
             bordered: true,
         }
+    }
+
+    /// Override the call-site ID for named swatches created together in a loop.
+    pub fn id(mut self, id: impl Into<ElementId>) -> Self {
+        self.id = id.into();
+        self
+    }
+
+    /// Give an informative preview a localized image name. Omit for decorative swatches
+    /// and for previews inside a button that already has an accessible name.
+    pub fn aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.aria_label = Some(name.into());
+        self
     }
 
     /// Select the preview mapping policy without changing the source color.
@@ -146,7 +168,7 @@ impl ColorSwatch {
     ///
     /// This picks a default height and corner radius from the control-size
     /// scale when the caller has not provided explicit values.
-    pub fn size(mut self, size: ControlSize) -> Self {
+    pub fn size(mut self, size: ColorControlSize) -> Self {
         self.size = size;
         self
     }
@@ -185,20 +207,23 @@ impl ColorSwatch {
         self
     }
 
-    fn height_for_size(size: ControlSize) -> Pixels {
+    fn height_for_size(size: ColorControlSize) -> Pixels {
         match size {
-            ControlSize::Sm => px(28.0),
-            ControlSize::Md => px(36.0),
-            ControlSize::Lg => px(44.0),
+            ColorControlSize::Small => px(28.0),
+            ColorControlSize::Medium => px(36.0),
         }
     }
 
-    fn default_radius(size: ControlSize) -> Pixels {
+    fn default_radius(size: ColorControlSize) -> Pixels {
         match size {
-            ControlSize::Sm => px(6.0),
-            ControlSize::Md => px(8.0),
-            ControlSize::Lg => px(12.0),
+            ColorControlSize::Small => px(6.0),
+            ColorControlSize::Medium => px(8.0),
         }
+    }
+
+    fn image_frame(&self, cx: &App) -> Option<Stateful<Div>> {
+        let name = self.aria_label.as_ref()?.resolve(cx);
+        (!name.trim().is_empty()).then(|| div().id(self.id.clone()).role(Role::Image).aria_label(name))
     }
 }
 
@@ -220,59 +245,106 @@ impl RenderOnce for ColorSwatch {
         let border_width = if self.bordered { px(1.0) } else { px(0.0) };
         let corner_radii = Corners::all(radius);
 
-        div().relative().w_full().h(height).child(
-            canvas(
-                move |_, _, _| (),
-                move |bounds, _, window, _| {
-                    let (c1, c2) = swatch_checkerboard_colors(is_dark);
+        let paint = canvas(
+            move |_, _, _| (),
+            move |bounds, _, window, _| {
+                let (c1, c2) = swatch_checkerboard_colors(is_dark);
 
-                    let inner_bounds = bounds.inset(border_width);
-                    let inner_r = (radius - border_width).max(px(0.0));
+                let inner_bounds = bounds.inset(border_width);
+                let inner_r = (radius - border_width).max(px(0.0));
 
-                    if self.checkerboard
-                        && color.a < 0.999
-                        && inner_bounds.size.width.as_f32() > 0.0
-                        && inner_bounds.size.height.as_f32() > 0.0
-                    {
-                        window.paint_quad(PaintQuad {
-                            bounds: inner_bounds,
-                            corner_radii: Corners::all(inner_r),
-                            background: c1.into(),
-                            border_widths: Edges::default(),
-                            border_color: transparent_black(),
-                            border_style: BorderStyle::default(),
-                        });
-
-                        paint_masked_checkerboard(
-                            window,
-                            inner_bounds,
-                            inner_r,
-                            c2,
-                            false,
-                            DEFAULT_CHECKERBOARD_SQUARE_SIZE,
-                        );
-                    }
-
+                if self.checkerboard
+                    && color.a < 0.999
+                    && inner_bounds.size.width.as_f32() > 0.0
+                    && inner_bounds.size.height.as_f32() > 0.0
+                {
                     window.paint_quad(PaintQuad {
-                        bounds,
-                        corner_radii,
-                        background: color.into(),
-                        border_widths: Edges::all(border_width),
-                        border_color: chrome.border,
+                        bounds: inner_bounds,
+                        corner_radii: Corners::all(inner_r),
+                        background: c1.into(),
+                        border_widths: Edges::default(),
+                        border_color: transparent_black(),
                         border_style: BorderStyle::default(),
                     });
-                },
-            )
-            .absolute()
-            .size_full(),
+
+                    paint_masked_checkerboard(
+                        window,
+                        inner_bounds,
+                        inner_r,
+                        c2,
+                        false,
+                        DEFAULT_CHECKERBOARD_SQUARE_SIZE,
+                    );
+                }
+
+                window.paint_quad(PaintQuad {
+                    bounds,
+                    corner_radii,
+                    background: color.into(),
+                    border_widths: Edges::all(border_width),
+                    border_color: chrome.border,
+                    border_style: BorderStyle::default(),
+                });
+            },
         )
+        .absolute()
+        .size_full();
+        match self.image_frame(cx) {
+            Some(frame) => frame.relative().w_full().h(height).child(paint).into_any_element(),
+            None => div().relative().w_full().h(height).child(paint).into_any_element(),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui_luma::color::gpui_bridge::SrgbRenderCache;
+    use xgpui_luma::color::gpui_bridge::SrgbRenderCache;
+
+    #[cfg(feature = "test-support")]
+    #[::core::prelude::v1::test]
+    fn named_swatches_follow_language_and_decorative_swatches_stay_silent() {
+        use xgpui_luma::infra::popup_placement::{LayoutDirection, layout_direction, set_layout_direction};
+        let app = TestAppContext::single();
+        let color = ColorValue::srgb(1., 0., 0., 0.5);
+        let swatch =
+            ColorSwatch::new(color).id("preview").aria_label(UiText::localized(|cx| match layout_direction(cx) {
+                LayoutDirection::LeftToRight => "Red".into(),
+                LayoutDirection::RightToLeft => "أحمر".into(),
+            }));
+        app.update(|cx| {
+            for (direction, name) in [(LayoutDirection::LeftToRight, "Red"), (LayoutDirection::RightToLeft, "أحمر")]
+            {
+                set_layout_direction(direction, cx);
+                let frame = swatch.image_frame(cx).unwrap();
+                assert_eq!(Element::id(&frame), Some("preview".into()));
+                assert_eq!(frame.a11y_role(), Some(Role::Image));
+                let mut node = accesskit::Node::new(Role::Image);
+                frame.write_a11y_info(&mut node);
+                assert_eq!(node.label(), Some(name));
+            }
+            for decorative in [ColorSwatch::new(color), ColorSwatch::new(color).aria_label(" ")] {
+                assert!(decorative.image_frame(cx).is_none());
+            }
+        });
+    }
+
+    #[cfg(feature = "test-support")]
+    #[::core::prelude::v1::test]
+    fn swatch_button_reports_the_editors_open_state() {
+        let mut app = TestAppContext::single();
+        let cx = app.add_empty_window();
+        cx.update(|window, cx| {
+            let mut model = ButtonRenderModel::<ColorSwatchData>::default();
+            for open in [false, true, false] {
+                model.data.open = open;
+                let root = ColorSwatchButtonTemplate.render(&model, window, cx);
+                let mut node = accesskit::Node::new(Role::Button);
+                root.write_a11y_info(&mut node);
+                assert_eq!(node.is_expanded(), Some(open));
+            }
+        });
+    }
 
     #[::core::prelude::v1::test]
     fn swatch_source_survives_clone_and_preview_resolution() {

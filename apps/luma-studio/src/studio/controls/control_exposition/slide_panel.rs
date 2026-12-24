@@ -1,33 +1,40 @@
 //! Slide panel exposition — gallery-aligned drawer prototype with edge triggers.
 
-use gpui_luma::controls::toggle::ToggleEventExt;
+use xgpui_luma::controls::toggle::ToggleEventExt;
 use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Context, Entity, FocusHandle, Focusable, FontWeight, Hsla, IntoElement, MouseDownEvent,
     MouseUpEvent, Overflow, Render, Window, div, prelude::*, px,
 };
-use gpui_luma::controls::button::ButtonEventExt;
-use gpui_luma::controls::button::{Button, HasPresenter};
-use gpui_luma::controls::slide_panel::{
-    SlidePanelEdge, SlidePanelMotion, SlidePanelOverlayHandlers, SlidePanelResizeDrag, SlidePanelResizeHandlers,
-    SlidePanelSizeConfig, SlidePanelState, SlidePanelTopAnchor, render_slide_panel_overlay,
+use xgpui_luma::controls::button::ButtonEventExt;
+use xgpui_luma::controls::button::{Button, HasPresenter};
+use xgpui_luma::controls::slide_panel::{
+    SlidePanelEdge, SlidePanelOverlayHandlers, SlidePanelResizeDrag, SlidePanelResizeHandlers, SlidePanelSizeConfig,
+    SlidePanelState, SlidePanelTopAnchor, render_slide_panel_overlay,
 };
-use gpui_luma::controls::toggle::{Toggle, ToggleEvent};
-use gpui_luma::{flow, hstack, vstack};
-use gpui_luma_look_shadcn::prelude::*;
-use gpui_luma_look_shadcn as shadcn;
-use gpui_luma_look_shadcn::{ShadcnLook, slide_panel_background, slide_panel_panels_look};
+use xgpui_luma::controls::toggle::{Toggle, ToggleEvent};
+use xgpui_luma::{flow, hstack, vstack};
+use xgpui_luma_look_shadcn::prelude::*;
+use xgpui_luma_look_shadcn as shadcn;
+use xgpui_luma_look_shadcn::{ShadcnLook, slide_panel_background, slide_panel_panels_style};
 use lucide_svg_static::Icon as LucideIcon;
 
 use crate::studio::controls::catalog::{ControlDocEntry, catalog_entry};
 use super::event_stream::ControlEventStream;
-use super::exposition_inspector::{ViewportInspectorPane, spawn_viewport_inspector, sync_viewport_inspector};
-use super::inspector::{MotionOnlyInspector, SLIDE_PANEL_INSPECTOR_SPEC, slide_panel_motion_report};
-use super::inspector_split::InspectorSplitShell;
 use super::model::{ControlExpositionLayout};
-use super::theme_inspector::ThemeInspector;
 use super::template::render_control_exposition_card;
+
+fn edge_copy(edge: SlidePanelEdge) -> (&'static str, &'static str) {
+    match edge {
+        SlidePanelEdge::Left => ("Left", "Navigation drawer pinned to the left edge."),
+        SlidePanelEdge::Right => ("Right", "Detail panel suited for inspectors and settings."),
+        SlidePanelEdge::Top => ("Top", "Command sheet for short-lived announcements or filters."),
+        SlidePanelEdge::Bottom => ("Bottom", "Mobile-style tray for actions and summaries."),
+        SlidePanelEdge::Start => ("Start", "Drawer at the start of the reading direction."),
+        SlidePanelEdge::End => ("End", "Drawer at the end of the reading direction."),
+    }
+}
 
 const SIDE_PANEL_DEFAULT_WIDTH: f32 = 360.0;
 const SIDE_PANEL_MIN_WIDTH: f32 = 280.0;
@@ -77,8 +84,6 @@ pub struct SlidePanelControlExposition {
     look: Arc<ShadcnLook>,
     entry: ControlDocEntry,
     left_pane: Entity<SlidePanelExpositionLeftPane>,
-    theme_inspector: Entity<ThemeInspector>,
-    inspector_split: Entity<InspectorSplitShell>,
 }
 
 struct SlidePanelExpositionLeftPane {
@@ -108,32 +113,8 @@ impl SlidePanelControlExposition {
             demo: demo.clone(),
             event_stream: event_stream.clone(),
         });
-        let ViewportInspectorPane { theme_inspector, inspector_split } = spawn_viewport_inspector(
-            cx,
-            look.clone(),
-            "controls-doc-slide-panel-pane",
-            {
-                let left_pane = left_pane.clone();
-                move || left_pane.clone().into_any_element()
-            },
-            &SLIDE_PANEL_INSPECTOR_SPEC,
-            MotionOnlyInspector::shared(),
-        );
-        let demo_for_motion = demo.clone();
-        theme_inspector.update(cx, |inspector, cx| {
-            inspector.set_motion_report(
-                slide_panel_motion_report([(
-                    "Drawer",
-                    Arc::new(move |cx: &App| {
-                        let demo = demo_for_motion.read(cx);
-                        (demo.state.is_motion_enabled(), demo.state.motion_profile())
-                    }) as Arc<dyn Fn(&App) -> (bool, SlidePanelMotion) + Send + Sync>,
-                )]),
-                cx,
-            );
-        });
 
-        Self { look, entry, left_pane, theme_inspector, inspector_split }
+        Self { look, entry, left_pane }
     }
 
     pub fn entry(&self) -> ControlDocEntry {
@@ -144,18 +125,9 @@ impl SlidePanelControlExposition {
         true
     }
 
-    pub fn request_layout_refresh(&mut self, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.request_layout_refresh(cx));
-    }
-
-    pub fn set_viewport_size(&mut self, size: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.set_viewport_size(size, cx));
-    }
-
     pub fn sync_look(&mut self, look: Arc<ShadcnLook>, cx: &mut Context<Self>) {
         self.look = look.clone();
         self.left_pane.update(cx, |pane, cx| pane.sync_look(look.clone(), cx));
-        sync_viewport_inspector(look, &self.theme_inspector, &self.inspector_split, cx);
         cx.notify();
     }
 }
@@ -171,14 +143,14 @@ impl SlidePanelExpositionLeftPane {
 
 impl Render for SlidePanelControlExposition {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl gpui::IntoElement {
-        let inspector_split = self.inspector_split.clone();
+        let left_pane = self.left_pane.clone();
         with_look(&self.look, || {
             div()
                 .id("controls-doc-slide-panel-exposition")
                 .size_full()
                 .min_h(px(0.0))
                 .min_w(px(0.0))
-                .child(inspector_split)
+                .child(left_pane)
         })
     }
 }
@@ -309,7 +281,7 @@ impl SlidePanelDemo {
         this.wire_trigger(&trigger_top, SlidePanelEdge::Top, cx);
         this.wire_trigger(&trigger_bottom, SlidePanelEdge::Bottom, cx);
 
-        close_button.clone().on_click(cx, {
+        close_button.clone().on_activate(cx, {
             let event_stream = event_stream.downgrade();
             move |this, cx| {
                 let Some(event_stream) = event_stream.upgrade() else {
@@ -328,13 +300,13 @@ impl SlidePanelDemo {
         ] {
             let event_stream = event_stream.clone();
             let label = label.to_string();
-            button.clone().on_click(cx, move |this, cx| {
+            button.clone().on_activate(cx, move |this, cx| {
                 this.set_action(&label, &event_stream, cx);
             });
         }
 
         backdrop_toggle.clone().on_event(cx, move |this, event: &ToggleEvent, cx| {
-            let ToggleEvent::Change { selected } = event else {
+            let ToggleEvent::ValueChanged { selected } = event else {
                 return;
             };
             let enabled = *selected;
@@ -352,9 +324,11 @@ impl SlidePanelDemo {
 
     fn wire_trigger(&self, button: &Entity<Button>, edge: SlidePanelEdge, cx: &mut Context<Self>) {
         let event_stream = self.event_stream.clone();
-        button.clone().on_click(cx, move |this, cx| {
-            this.open_from_trigger(edge, cx);
-            this.set_action(&format!("Opened the {} slide panel.", edge.label()), &event_stream, cx);
+        let opener = button.read(cx).focus_handle(cx);
+        button.clone().on_activate(cx, move |this, cx| {
+            this.configure_size_for_edge(edge);
+            this.state.open(edge, opener.clone());
+            this.set_action(&format!("Opened the {} slide panel.", edge_copy(edge).0), &event_stream, cx);
         });
     }
 
@@ -381,20 +355,9 @@ impl SlidePanelDemo {
         cx.notify();
     }
 
-    fn open_from_trigger(&mut self, edge: SlidePanelEdge, cx: &mut Context<Self>) {
-        let opener = match edge {
-            SlidePanelEdge::Left => self.trigger_left.read(cx).focus_handle(cx),
-            SlidePanelEdge::Right => self.trigger_right.read(cx).focus_handle(cx),
-            SlidePanelEdge::Top => self.trigger_top.read(cx).focus_handle(cx),
-            SlidePanelEdge::Bottom => self.trigger_bottom.read(cx).focus_handle(cx),
-        };
-        self.configure_size_for_edge(edge);
-        self.state.open(edge, opener);
-    }
-
     fn configure_size_for_edge(&mut self, edge: SlidePanelEdge) {
         let config = match edge {
-            SlidePanelEdge::Left | SlidePanelEdge::Right => {
+            SlidePanelEdge::Left | SlidePanelEdge::Right | SlidePanelEdge::Start | SlidePanelEdge::End => {
                 SlidePanelSizeConfig::new(SIDE_PANEL_DEFAULT_WIDTH, SIDE_PANEL_MIN_WIDTH, SIDE_PANEL_MAX_WIDTH)
             }
             SlidePanelEdge::Top | SlidePanelEdge::Bottom => {
@@ -444,11 +407,7 @@ impl SlidePanelDemo {
     }
 
     fn handle_resize_mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(edge) = self.state.active_edge() else {
-            return;
-        };
-
-        if self.state.begin_resize(event.position, edge) {
+        if self.state.begin_resize(event.position, window.viewport_size(), cx) {
             window.prevent_default();
             cx.stop_propagation();
             cx.notify();
@@ -458,14 +417,10 @@ impl SlidePanelDemo {
     fn handle_resize_drag_move(
         &mut self,
         event: &gpui::DragMoveEvent<SlidePanelResizeDrag>,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(edge) = self.state.active_edge() else {
-            return;
-        };
-
-        if self.state.update_resize(event.event.position, edge) {
+        if self.state.update_resize(event.event.position, window.viewport_size(), cx) {
             cx.notify();
         }
     }
@@ -492,7 +447,9 @@ impl SlidePanelDemo {
         let muted = look.token_color("muted-foreground").unwrap_or(chrome.muted_text);
         let border = look.token_color("border").unwrap_or(chrome.border);
         let content_padding_top = px(match edge {
-            SlidePanelEdge::Left | SlidePanelEdge::Right => PANEL_SIDE_TOP_PADDING,
+            SlidePanelEdge::Left | SlidePanelEdge::Right | SlidePanelEdge::Start | SlidePanelEdge::End => {
+                PANEL_SIDE_TOP_PADDING
+            }
             SlidePanelEdge::Top | SlidePanelEdge::Bottom => PANEL_VERTICAL_TOP_PADDING,
         });
 
@@ -601,12 +558,13 @@ impl Render for SlidePanelDemo {
             };
             let overlay = render_slide_panel_overlay(
                 slide_panel_background(&self.look),
-                &slide_panel_panels_look(&self.look),
+                &slide_panel_panels_style(&self.look),
                 &self.state,
                 viewport,
                 self.render_panel_content(edge, &self.look),
                 handlers,
                 resize_handlers,
+                cx,
             );
             root = root.child(gpui::deferred(overlay).with_priority(10));
         }
@@ -645,7 +603,7 @@ fn render_status_card(
                 "Open progress: {:>3.0}%{}",
                 open_progress * PROGRESS_PERCENT_SCALE,
                 active_edge
-                    .map(|edge| format!(" | active edge: {}", edge.label()))
+                    .map(|edge| format!(" | active edge: {}", edge_copy(edge).0))
                     .unwrap_or_else(|| " | panel closed".to_string())
             )),
     }
@@ -668,7 +626,7 @@ fn render_panel_header(edge: SlidePanelEdge, close_button: AnyElement, foregroun
                 .line_height(px(LABEL_LINE_HEIGHT))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(muted)
-                .child(format!("{} Edge", edge.label())),
+                .child(format!("{} Edge", edge_copy(edge).0)),
             div()
                 .text_size(px(PANEL_TITLE_TEXT_SIZE))
                 .line_height(px(PANEL_TITLE_LINE_HEIGHT))
@@ -679,7 +637,7 @@ fn render_panel_header(edge: SlidePanelEdge, close_button: AnyElement, foregroun
                 .text_size(px(DETAIL_TEXT_SIZE))
                 .line_height(px(DETAIL_LINE_HEIGHT))
                 .text_color(muted)
-                .child(edge.description()),
+                .child(edge_copy(edge).1),
         },
         close_button,
     }
@@ -696,7 +654,7 @@ fn render_panel_stats_card(
 ) -> AnyElement {
     vstack! {
         gap=PANEL_ACTION_GAP;
-        render_stat_row("Edge", edge.label(), foreground, muted),
+        render_stat_row("Edge", edge_copy(edge).0, foreground, muted),
         render_stat_row(
             "Backdrop click",
             if backdrop_click_closes { "Enabled" } else { "Disabled" },

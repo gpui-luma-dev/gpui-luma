@@ -2,9 +2,9 @@ use std::sync::{Arc, RwLock};
 
 use gpui::{AbsoluteLength, AppContext, CornersRefinement, Entity, SharedString};
 
-use gpui_luma::controls::slider::{SliderBuilder, SliderControl, SliderThumbSize, new as new_slider};
-use gpui_luma::infra::value::{ControlRange, value_from_input};
-use gpui_luma::theme::ControlSize;
+use xgpui_luma::controls::slider::{SliderBuilder, SliderControl, new as new_slider};
+use xgpui_luma::infra::label::UiText;
+use xgpui_luma::infra::value::{ControlRange, value_from_input};
 
 use super::color_spec::{ColorSpecification, slider_step_for_channel};
 use super::color_thumb::ThumbShape;
@@ -13,7 +13,7 @@ use super::domain_renderer::ColorSliderDomainRenderer;
 use super::types::{Axis, ColorInterpolation, ColorSliderDelegate, ThumbPosition, ThumbSize};
 use super::template::{ColorSliderTemplateConfig, color_slider_template};
 use super::track_context::ColorSliderTrackContext;
-use gpui_luma::controls::slider::SliderThumbPolicy;
+use xgpui_luma::controls::slider::SliderThumbPolicy;
 
 /// Builder for a unified [`Slider`] entity configured as a color spectrum slider.
 pub struct ColorSliderBuilder {
@@ -21,7 +21,7 @@ pub struct ColorSliderBuilder {
     template_config: Arc<RwLock<ColorSliderTemplateConfig>>,
     domain_renderer: Arc<ColorSliderDomainRenderer>,
     track_context: ColorSliderTrackContext,
-    initial_value: f32,
+    initial_value: Option<f32>,
 }
 
 impl ColorSliderBuilder {
@@ -38,6 +38,12 @@ impl ColorSliderBuilder {
         let domain_renderer =
             Arc::new(ColorSliderDomainRenderer::new(delegate, track_context.clone(), Arc::clone(&template_config)));
 
+        let weak = Arc::downgrade(&domain_renderer);
+        {
+            let mut config = template_config.write().expect("color slider template config");
+            config.renderer = Some(weak.clone());
+            config.thumb_painter = Some(Arc::new(move |position| weak.upgrade()?.thumb_painter(position)));
+        }
         Self {
             slider: new_slider(id)
                 .domain()
@@ -46,7 +52,7 @@ impl ColorSliderBuilder {
             template_config,
             domain_renderer,
             track_context,
-            initial_value: value,
+            initial_value: Some(value),
         }
     }
 
@@ -57,9 +63,27 @@ impl ColorSliderBuilder {
     pub fn gradient(
         id: impl Into<SharedString>,
         value: f32,
-        colors: Vec<gpui_luma::color::ColorValue>,
+        colors: Vec<xgpui_luma::color::ColorValue>,
     ) -> anyhow::Result<Self> {
         Ok(Self::new(id, value, Arc::new(GradientDelegate::from_colors(colors)?)).range(0.0..1.0).step(0.01))
+    }
+
+    /// Accessible channel name, or group name for a multi-stop slider.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.slider = self.slider.aria_label(label);
+        self
+    }
+
+    /// Label each stop by its zero-based index in insertion order.
+    pub fn thumb_label<T: Into<UiText>>(mut self, label: impl Fn(usize) -> T + 'static) -> Self {
+        self.slider = self.slider.thumb_label(label);
+        self
+    }
+
+    /// Describe the current channel value in the application's language and units.
+    pub fn value_text<T: Into<UiText>>(mut self, text: impl Fn(f32) -> T + 'static) -> Self {
+        self.slider = self.slider.value_text(text);
+        self
     }
 
     pub fn multi_stop(mut self) -> Self {
@@ -85,7 +109,9 @@ impl ColorSliderBuilder {
         self
     }
 
+    /// Set all stops, superseding the initial value. A later `value` sets the first stop.
     pub fn thumb_values(mut self, values: impl IntoIterator<Item = (impl Into<f64>, Option<gpui::Hsla>)>) -> Self {
+        self.initial_value = None;
         self.slider = self.slider.thumb_values(values);
         self
     }
@@ -170,7 +196,7 @@ impl ColorSliderBuilder {
     }
 
     pub fn value(mut self, value: impl Into<f64>) -> Self {
-        self.initial_value = value_from_input(value);
+        self.initial_value = Some(value_from_input(value));
         self
     }
 
@@ -185,38 +211,32 @@ impl ColorSliderBuilder {
         self
     }
 
-    pub fn size(mut self, size: ControlSize) -> Self {
-        self.template_config.write().expect("color slider template config").size = size;
-        self.slider = self.slider.size(size);
+    /// The track's thickness in pixels, in place of the `.lss` `track_thickness`.
+    pub fn track_thickness(self, thickness: f32) -> Self {
+        self.template_config.write().expect("color slider template config").track_thickness = Some(thickness.max(1.0));
         self
     }
 
-    pub fn thumb_size(mut self, size: SliderThumbSize) -> Self {
-        let mapped = match size {
-            SliderThumbSize::Sm => ThumbSize::Small,
-            SliderThumbSize::Md => ThumbSize::Medium,
-            SliderThumbSize::Lg => ThumbSize::Large,
-        };
-        self.template_config.write().expect("color slider template config").thumb.size = mapped;
-        self.slider = self.slider.thumb_size(size);
+    pub fn thumb_size(self, size: ThumbSize) -> Self {
+        self.template_config.write().expect("color slider template config").thumb.size = Some(size);
         self
     }
 
     pub fn thumb_xsmall(self) -> Self {
-        self.template_config.write().expect("color slider template config").thumb.size = ThumbSize::XSmall;
+        self.template_config.write().expect("color slider template config").thumb.size = Some(ThumbSize::XSmall);
         self
     }
 
     pub fn thumb_small(self) -> Self {
-        self.thumb_size(SliderThumbSize::Sm)
+        self.thumb_size(ThumbSize::Small)
     }
 
     pub fn thumb_medium(self) -> Self {
-        self.thumb_size(SliderThumbSize::Md)
+        self.thumb_size(ThumbSize::Medium)
     }
 
     pub fn thumb_large(self) -> Self {
-        self.thumb_size(SliderThumbSize::Lg)
+        self.thumb_size(ThumbSize::Large)
     }
 
     pub fn edge_to_edge(self) -> Self {
@@ -231,6 +251,12 @@ impl ColorSliderBuilder {
 
     pub fn thumb_bar(self) -> Self {
         self.template_config.write().expect("color slider template config").thumb.shape = ThumbShape::Bar;
+        self
+    }
+
+    /// Where the slider's `.lss` (`color_slider`) comes from; by default the active look's theme, or the SDK alone.
+    pub fn style(self, binding: xgpui_luma::style::StyleBinding) -> Self {
+        self.template_config.write().expect("color slider template config").style = Some(binding);
         self
     }
 
@@ -271,6 +297,10 @@ impl ColorSliderBuilder {
 
     pub fn spawn(self, cx: &mut impl AppContext) -> Entity<SliderControl> {
         self.domain_renderer.set_context(self.track_context);
-        self.slider.value(self.initial_value).spawn(cx)
+        let slider = match self.initial_value {
+            Some(value) => self.slider.value(value),
+            None => self.slider,
+        };
+        slider.spawn(cx)
     }
 }

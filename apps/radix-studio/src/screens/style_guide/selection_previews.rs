@@ -1,13 +1,14 @@
 //! Forced-state SDK template previews, with palette and size tabs like other controls.
+use xgpui_luma_look_radix::RadixSize;
 use std::sync::Arc;
 use gpui::{AnyElement, App, Entity, Hsla, SharedString, Window, div, prelude::*, px};
-use gpui_luma::controls::{autocomplete, combobox, search_selector, selection_panel, scrollbar, selector};
-use gpui_luma::controls::tabs::Tabs;
-use gpui_luma::controls::textfield::TextFieldState;
-use gpui_luma::infra::{icon::SelectionStatusIcons, state::ControlFocusState, value::ControlRange};
-use gpui_luma::motion::overlay_presence::OverlayPresence;
-use gpui_luma::theme::{ControlSize, InteractionState, StandardBoxScale};
-use gpui_luma_look_radix::{self as radix, Accent, Gray, Look, PopupMenuVariant, Tone};
+use xgpui_luma::controls::{autocomplete, combobox, search_selector, selection_panel, scrollbar, selector};
+use xgpui_luma::controls::tabs::Tabs;
+use xgpui_luma::controls::textfield::TextFieldState;
+use xgpui_luma::infra::{icon::SelectionStatusIcons, state::ControlFocusState, value::ControlRange};
+use xgpui_luma::motion::overlay_presence::OverlayPresence;
+use xgpui_luma::theme::InteractionState;
+use xgpui_luma_look_radix::{self as radix, Accent, Gray, Look, PopupMenuVariant, Tone};
 use super::{preview_handlers, states};
 use super::matrix_grid::{centered, column_header, empty_corner, equal_data_columns, fixed_grid, preview_tabbed, row_label};
 
@@ -67,20 +68,6 @@ pub(super) fn tabbed(
 ) -> AnyElement {
     let [fg, muted, border] = colors;
     let active = tabs.read(cx).active_id().cloned().unwrap_or_else(|| "template-preview".into());
-    // Preview-only typography experiment; keep control geometry and other sections intact.
-    let compact_look = (kind == Kind::Autocomplete && active.as_ref() == "template-preview").then(|| {
-        let fork = look.fork();
-        let mut sheet = fork.common_stylesheet();
-        let field = sheet.textfield.sizes.custom.entry("2".into()).or_default();
-        field.font_size = Some(12.0);
-        field.line_height = Some(16.0);
-        let items = sheet.selector_list.sizes.custom.entry("2".into()).or_default();
-        items.font_size = Some(12.0);
-        items.line_height = Some(16.0);
-        fork.set_common_stylesheet(sheet);
-        Arc::new(fork)
-    });
-    let look = compact_look.as_ref().unwrap_or(look);
     let rows = variants(kind);
     let samples = samples(kind);
     let mut grid = fixed_grid(
@@ -123,7 +110,7 @@ pub(super) fn tabbed(
                             Preview {
                                 kind,
                                 variant: *variant,
-                                size: ControlSize::Md,
+                                size: RadixSize::Two,
                                 state: InteractionState {
                                     hovered: true,
                                     focused: kind != Kind::Scrollbar,
@@ -141,7 +128,7 @@ pub(super) fn tabbed(
             }
         }
         "all-sizes" => {
-            let sizes = [(ControlSize::Sm, "Size 1"), (ControlSize::Md, "Size 2"), (ControlSize::Lg, "Size 3")];
+            let sizes = [(RadixSize::One, "Size 1"), (RadixSize::Two, "Size 2"), (RadixSize::Three, "Size 3")];
             for (col, (_, label)) in sizes.iter().enumerate() {
                 grid = grid.child(column_header(*label, muted), 0, col + 1);
             }
@@ -180,7 +167,7 @@ pub(super) fn tabbed(
                             Preview {
                                 kind,
                                 variant: *variant,
-                                size: ControlSize::Md,
+                                size: RadixSize::Two,
                                 state: state.state,
                                 id: format!("state-{row}-{col}"),
                             },
@@ -208,12 +195,15 @@ fn preview_width(kind: Kind) -> f32 {
 struct Preview {
     kind: Kind,
     variant: Variant,
-    size: ControlSize,
+    size: RadixSize,
     state: InteractionState,
     id: String,
 }
 fn sample(look: &Look, preview: Preview, window: &mut Window, cx: &mut App) -> AnyElement {
     let Preview { kind, variant, size, state, id } = preview;
+    // Render this cell with a Look sized to its row.
+    let sized_look = look.with_size(size);
+    let look = &sized_look;
     let kind_id = match kind {
         Kind::Autocomplete => "autocomplete",
         Kind::ComboBox => "combobox",
@@ -233,7 +223,6 @@ fn sample(look: &Look, preview: Preview, window: &mut Window, cx: &mut App) -> A
             percentage: 0.4,
             thumb_fraction: 0.3,
             length: Some(140.0),
-            size,
             style: if variant.ghost {
                 scrollbar::ScrollbarStyle::Ghost
             } else {
@@ -252,7 +241,12 @@ fn sample(look: &Look, preview: Preview, window: &mut Window, cx: &mut App) -> A
     if kind == Kind::SelectionPanel {
         return panel(look, &id, size, state, cx);
     }
-    let chrome = radix::autocomplete_theme(look).resolve(size);
+    let chrome = radix::autocomplete_theme(look).style().resolve(&[], 1.0);
+    let chrome = chrome.root();
+    let (status_color, muted_text_color) = {
+        use xgpui_luma::style::PartRead;
+        (chrome.color("status"), chrome.color("muted_text"))
+    };
     let field_state = TextFieldState {
         hovered: state.hovered,
         focused: state.focused,
@@ -261,13 +255,13 @@ fn sample(look: &Look, preview: Preview, window: &mut Window, cx: &mut App) -> A
         ..Default::default()
     };
     let sheet = look.common_stylesheet();
-    let popup_look = radix::selector_items_panel_look_for(look, PopupMenuVariant::Solid, Tone::Accent, size);
+    let popup_look = radix::selector_items_panel_style_for(look, PopupMenuVariant::Solid, Tone::Accent, size);
     let trigger = match kind {
         Kind::Autocomplete => autocomplete::default_autocomplete_template()
             .render(
                 autocomplete::AutocompleteRenderModel {
                     icons: sheet.icons.clone(),
-                    geometry: sheet.autocomplete.resolve_geometry(size.stylesheet_key(), Default::default()),
+                    geometry: xgpui_luma::theme::stylesheet::AutocompleteGeometry::sdk(),
                     id: id.clone(),
                     textfield: super::textfields::selection_field(
                         look,
@@ -282,11 +276,11 @@ fn sample(look: &Look, preview: Preview, window: &mut Window, cx: &mut App) -> A
                     popup_width: px(preview_width(kind)),
                     status_label: "Searching".into(),
                     status_detail: "3 options".into(),
-                    status_color: chrome.status_color,
-                    status_typography: chrome.status_typography,
-                    muted_text_color: chrome.muted_text_color,
-                    popup_bounds: None,
-                    popup_look,
+                    status_color: status_color,
+                    status_typography: xgpui_luma::controls::autocomplete::status_typography(chrome),
+                    muted_text_color: muted_text_color,
+                    popup_placement: None,
+                    popup_menu: popup_look,
                     popup_content: None,
                     presence: OverlayPresence::new(false, false),
                 },
@@ -298,7 +292,7 @@ fn sample(look: &Look, preview: Preview, window: &mut Window, cx: &mut App) -> A
         Kind::ComboBox => combobox::default_combobox_template().render(
             combobox::ComboBoxRenderModel {
                 icons: sheet.icons.clone(),
-                geometry: sheet.combobox.resolve_geometry(size.stylesheet_key(), Default::default()),
+                geometry: xgpui_luma::theme::stylesheet::ComboBoxGeometry::sdk(),
                 textfield: super::textfields::selection_field(
                     look,
                     &id,
@@ -315,10 +309,10 @@ fn sample(look: &Look, preview: Preview, window: &mut Window, cx: &mut App) -> A
                 minimum_trigger_width: px(preview_width(kind)),
                 status_label: "".into(),
                 status_detail: "".into(),
-                status_color: chrome.status_color,
-                muted_text_color: chrome.muted_text_color,
+                status_color: status_color,
+                muted_text_color: muted_text_color,
                 popup_bounds: None,
-                popup_look,
+                popup_menu: popup_look,
                 popup_content: None,
                 presence: OverlayPresence::new(false, false),
             },
@@ -333,7 +327,8 @@ fn sample(look: &Look, preview: Preview, window: &mut Window, cx: &mut App) -> A
             } else {
                 selector::SelectorTriggerStyle::Outline
             };
-            let trigger_look = theme.resolve_visual_look(
+            let trigger = selector::resolve_selector_trigger(
+                &theme.style(),
                 trigger_style,
                 selector::SelectorVisualState {
                     interaction: state,
@@ -341,29 +336,27 @@ fn sample(look: &Look, preview: Preview, window: &mut Window, cx: &mut App) -> A
                     selected: true,
                     invalid: state.invalid,
                 },
-                size,
-                &StandardBoxScale::compute(size, &theme.metrics(), window.scale_factor()),
-                false,
+                1.0,
             );
             search_selector::default_search_selector_template()
                 .render(
                     search_selector::SearchSelectorRenderModel {
                         icons: sheet.icons.clone(),
-                        geometry: sheet.search_selector.resolve_geometry(size.stylesheet_key(), Default::default()),
+                        geometry: xgpui_luma::theme::stylesheet::SearchSelectorGeometry::sdk(),
                         id: id.clone(),
                         trigger_label: "Option one".into(),
                         trigger_label_is_placeholder: false,
                         trigger_state: field_state,
-                        trigger_look,
+                        trigger,
+                        without_elevation: false,
                         trigger_typography_override: None,
                         enabled: !state.disabled,
-                        size,
                         full_width: true,
                         minimum_trigger_width: px(preview_width(kind)),
                         status_label: "".into(),
                         status_detail: "".into(),
-                        status_color: chrome.status_color,
-                        muted_text_color: chrome.muted_text_color,
+                        status_color: status_color,
+                        muted_text_color: muted_text_color,
                         popup_content: None,
                         presence: OverlayPresence::new(false, false),
                         disclosure_progress: 0.0,
@@ -391,7 +384,7 @@ fn sample(look: &Look, preview: Preview, window: &mut Window, cx: &mut App) -> A
         .into_any_element()
 }
 
-fn panel(look: &Look, id: &SharedString, size: ControlSize, state: InteractionState, cx: &mut App) -> AnyElement {
+fn panel(look: &Look, id: &SharedString, size: RadixSize, state: InteractionState, cx: &mut App) -> AnyElement {
     let items = [
         selection_panel::SelectionPanelItem::new("one").label("Option one"),
         selection_panel::SelectionPanelItem::new("two").label("Option two"),
@@ -411,7 +404,7 @@ fn panel(look: &Look, id: &SharedString, size: ControlSize, state: InteractionSt
         enabled: !state.disabled,
         focus: ControlFocusState { focused: state.focused, focus_visible: state.focused },
         item_template: None,
-        look: radix::selection_panel_look(look, size),
+        menu: radix::selection_panel_style(look, size),
         show_selection_marker: true,
         icons: &icons,
         show_panel_chrome: true,
@@ -431,7 +424,7 @@ fn expanded_panel(
     kind: Kind,
     look: &Look,
     id: &SharedString,
-    size: ControlSize,
+    size: RadixSize,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -441,13 +434,16 @@ fn expanded_panel(
         autocomplete::SelectionItem::new("disabled", "Unavailable").enabled(false),
     ];
     let indices = [0, 1, 2];
-    let mut panel_look = radix::selector_items_panel_look_for(look, PopupMenuVariant::Solid, Tone::Accent, size);
+    let mut panel_look = radix::selector_items_panel_style_for(look, PopupMenuVariant::Solid, Tone::Accent, size);
     if compact_selection(kind) {
-        panel_look.min_width = preview_width(kind);
+        panel_look = panel_look.overrides(xgpui_luma::style::lss::Overrides::new().set(
+            xgpui_luma::style::lss::PartId::ROOT,
+            xgpui_luma::style::lss::Prop::<f32>::new("min_width"),
+            preview_width(kind),
+        ));
     }
-    let sheet = look.common_stylesheet();
     if kind == Kind::SearchSelector {
-        let geometry = sheet.search_selector.resolve_geometry(size.stylesheet_key(), Default::default());
+        let geometry = xgpui_luma::theme::stylesheet::SearchSelectorGeometry::sdk();
         let list = search_selector::default_search_selector_items_template().render(
             &search_selector::SearchSelectorItemsRenderModel {
                 trailing_icon_size: geometry.trailing_icon_size,
@@ -460,7 +456,7 @@ fn expanded_panel(
                 open: true,
                 enabled: true,
                 item_template: None,
-                look: panel_look.clone(),
+                menu: panel_look.clone(),
             },
             search_selector::SearchSelectorItemsTemplateHandlers {
                 item_hovers: (0..items.len())
@@ -487,7 +483,8 @@ fn expanded_panel(
                 enabled: true,
                 item_template: None,
                 popup_bounds: None,
-                popup_look: panel_look,
+                popup_placement: None,
+                popup_menu: panel_look,
                 search_content: Some(field),
                 list_content: list.into_any_element(),
             },
@@ -504,7 +501,7 @@ fn expanded_panel(
                 &autocomplete::AutocompleteItemsRenderModel {
                     id,
                     items: &selector_items,
-                    look: panel_look.clone(),
+                    menu: panel_look.clone(),
                     highlighted_index: Some(1),
                 },
                 autocomplete::AutocompleteItemsTemplateHandlers {
@@ -530,7 +527,7 @@ fn expanded_panel(
                     open: true,
                     enabled: true,
                     item_template: None,
-                    look: panel_look.clone(),
+                    menu: panel_look.clone(),
                 },
                 combobox::ComboBoxItemsTemplateHandlers {
                     item_hovers: (0..items.len())
@@ -555,7 +552,8 @@ fn expanded_panel(
             enabled: true,
             item_template: None,
             popup_bounds: None,
-            popup_look: panel_look,
+            popup_placement: None,
+            popup_menu: panel_look,
             list_content: list,
         },
         cx,

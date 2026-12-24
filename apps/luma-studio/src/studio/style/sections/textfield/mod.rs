@@ -1,13 +1,13 @@
+use xgpui_luma::style::PartRead;
 use std::sync::Arc;
 
 use gpui::{AnyElement, App, Entity, FontWeight, IntoElement, SharedString, TextRun, Window, div, font, prelude::*, px};
-use gpui_luma::controls::button::ControlIcon;
-use gpui_luma::controls::tabs::Tabs;
-use gpui_luma::controls::textfield::{
+use xgpui_luma::controls::button::ControlIcon;
+use xgpui_luma::controls::tabs::Tabs;
+use xgpui_luma::controls::textfield::{
     TextFieldRenderModel, TextFieldState, TextFieldTemplate, TextFieldTheme, ThemedTextFieldTemplate,
 };
-use gpui_luma::theme::{ControlSize, StandardBoxScale};
-use gpui_luma_look_shadcn::ShadcnLook;
+use xgpui_luma_look_shadcn::ShadcnLook;
 use lucide_svg_static::Icon as LucideIcon;
 
 use crate::studio::style::shared::button_matrix::button_size_id;
@@ -116,7 +116,15 @@ fn render_textfield_template_body(look: &Arc<ShadcnLook>, window: &mut Window, c
                 .iter()
                 .copied()
                 .map(|sample| {
-                    render_textfield_cell(&template, theme.clone(), sample, style.id, ControlSize::Md, window, cx)
+                    render_textfield_cell(
+                        &template,
+                        theme.clone(),
+                        sample,
+                        style.id,
+                        xgpui_luma_look_shadcn::ShadcnSize::Md,
+                        window,
+                        cx,
+                    )
                 })
                 .collect(),
         }
@@ -128,7 +136,11 @@ fn render_textfield_template_body(look: &Arc<ShadcnLook>, window: &mut Window, c
 
 fn render_textfield_sizes_body(look: &Arc<ShadcnLook>, window: &mut Window, cx: &mut App) -> AnyElement {
     let chrome = look.chrome();
-    let sizes = [(ControlSize::Sm, "Sm"), (ControlSize::Md, "Md"), (ControlSize::Lg, "Lg")];
+    let sizes = [
+        (xgpui_luma_look_shadcn::ShadcnSize::Sm, "Sm"),
+        (xgpui_luma_look_shadcn::ShadcnSize::Md, "Md"),
+        (xgpui_luma_look_shadcn::ShadcnSize::Lg, "Lg"),
+    ];
     let sample = InputTextFieldSample { id: "size", label: "Size", state: TextFieldState::default(), enabled: true };
 
     VariantStateTable::new(
@@ -141,14 +153,17 @@ fn render_textfield_sizes_body(look: &Arc<ShadcnLook>, window: &mut Window, cx: 
     )
     .column_headers(sizes.iter().map(|(_, label)| render_textfield_size_header_cell(label, chrome.muted_text)))
     .rows(TEXTFIELD_STYLE_VARIANTS.iter().map(|style| {
-        let (template, theme) = textfield_style_pair(look, style.id);
         VariantStateTableRow {
             label: SharedString::from(style.label),
             description: SharedString::from(""),
             cells: sizes
                 .iter()
                 .copied()
-                .map(|(size, _)| render_textfield_cell(&template, theme.clone(), sample, style.id, size, window, cx))
+                .map(|(size, _)| {
+                    // Each size column renders with a Look sized to that column.
+                    let (template, theme) = textfield_style_pair(&Arc::new(look.with_size(size)), style.id);
+                    render_textfield_cell(&template, theme, sample, style.id, size, window, cx)
+                })
                 .collect(),
         }
     }))
@@ -204,7 +219,7 @@ fn render_textfield_cell(
     theme: Arc<dyn TextFieldTheme>,
     sample: InputTextFieldSample,
     style_id: &str,
-    size: ControlSize,
+    size: xgpui_luma_look_shadcn::ShadcnSize,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -216,16 +231,15 @@ fn render_textfield_cell(
     ));
     let placeholder = SharedString::from("Placeholder");
     let value = SharedString::from(TEXTFIELD_SAMPLE_TEXT);
-    let look = input_textfield_look(&theme, sample.state, sample.enabled, size, window);
+    let look = input_textfield_look(&theme, sample.state, sample.enabled, window);
     let character_offsets =
-        input_textfield_character_offsets(value.as_ref(), theme, sample.state, sample.enabled, size, window);
+        input_textfield_character_offsets(value.as_ref(), theme, sample.state, sample.enabled, window);
     let prefix_icon = ControlIcon::Lucide(LucideIcon::Search);
     let model = TextFieldRenderModel {
         id: &id,
         placeholder: &placeholder,
         value: &value,
         prefix_icon: Some(&prefix_icon),
-        size,
         enabled: sample.enabled,
         full_width: true,
         state: sample.state,
@@ -233,7 +247,7 @@ fn render_textfield_cell(
         caret_visible: sample.state.focused && sample.enabled,
         horizontal_scroll: 0.0,
         character_offsets,
-        look,
+        style: look,
     };
 
     div()
@@ -292,11 +306,10 @@ fn input_textfield_look(
     theme: &Arc<dyn TextFieldTheme>,
     state: TextFieldState,
     enabled: bool,
-    size: ControlSize,
     window: &Window,
-) -> gpui_luma::controls::textfield::TextFieldLook {
-    let scale = StandardBoxScale::compute(size, &theme.metrics(), window.scale_factor());
-    theme.resolve_look(state, enabled, size, &scale)
+) -> std::sync::Arc<xgpui_luma::style::lss::Resolved> {
+    let _ = window;
+    theme.resolve_style(state, enabled)
 }
 
 fn input_textfield_character_offsets(
@@ -304,26 +317,26 @@ fn input_textfield_character_offsets(
     theme: Arc<dyn TextFieldTheme>,
     state: TextFieldState,
     enabled: bool,
-    size: ControlSize,
     window: &mut Window,
 ) -> Vec<f32> {
-    let look = input_textfield_look(&theme, state, enabled, size, window);
+    let style = input_textfield_look(&theme, state, enabled, window);
+    let root = style.root();
+    let typography = root.typography(14.0, 20.0);
     let run = TextRun {
         len: value.len(),
         font: {
             let mut font = font(".SystemUIFont");
-            font.weight = look.typography.weight;
+            font.weight = typography.weight;
             font
         },
-        color: look.foreground,
+        color: root.color("foreground"),
         background_color: None,
         underline: None,
         strikethrough: None,
     };
-    let line =
-        window
-            .text_system()
-            .shape_line(SharedString::from(value.to_owned()), px(look.typography.size), &[run], None);
+    let line = window
+        .text_system()
+        .shape_line(SharedString::from(value.to_owned()), px(typography.size), &[run], None);
     let chars = value.chars().count();
     let mut character_offsets = Vec::with_capacity(chars + 1);
     for char_offset in 0..=chars {

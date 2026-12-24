@@ -1,20 +1,21 @@
-use gpui_luma::controls::textfield::TextFieldEventExt;
+use xgpui_luma::controls::textfield::TextFieldEventExt;
 use crate::studio::color_format::{format_color_readout, parse_color_input};
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui::{AnyElement, Context, Entity, IntoElement, Render, Subscription, Window, div, prelude::*, px};
-use gpui_luma::controls::accordion::{AccordionContent, AccordionControl, AccordionItem, AccordionTrigger};
-use gpui_luma::controls::textfield::{TextField, TextFieldEvent, TextFieldLook, TextFieldLookOverride};
-use gpui_luma::vstack;
-use gpui_luma_look_shadcn::{ShadcnFont, ShadcnLook};
-use gpui_luma_look_shadcn as shadcn;
+use xgpui_luma::controls::accordion::{AccordionContent, AccordionControl, AccordionItem, AccordionTrigger};
+use xgpui_luma::controls::textfield::{TextField, TextFieldEvent};
+use xgpui_luma::style::lss::{Overrides, PartId, Prop};
+use xgpui_luma::vstack;
+use xgpui_luma_look_shadcn::{ShadcnFont, ShadcnLook};
+use xgpui_luma_look_shadcn as shadcn;
 
 use super::super::model::TOKEN_CATEGORIES;
 use super::super::parsing::effective_token_color;
 use super::{category_item_id, spawn_compact_textfield};
 use crate::studio::app::LumaStudioApp;
-use gpui_luma::color::ColorValue;
+use xgpui_luma::color::ColorValue;
 use crate::studio::controls::color_picker::{ColorPickerEvent, ColorPickerPopover};
 use crate::studio::overrides::StudioOverrides;
 use crate::studio::token_color_row::token_color_row;
@@ -71,7 +72,7 @@ impl ColorsPanel {
                 let field = panel.read(cx).token_fields.get(*token).expect("token field").clone();
                 let token_key = token.to_string();
                 field.clone().on_event(cx, move |app, event: &TextFieldEvent, cx| {
-                    if let TextFieldEvent::Change { value } = event {
+                    if let TextFieldEvent::ValueChanged { value } = event {
                         let Some(color) = parse_color_input(value) else {
                             return;
                         };
@@ -236,26 +237,24 @@ impl Render for ColorsPanel {
 const TOKEN_FIELD_FONT_SIZE: f32 = 12.0;
 const TOKEN_FIELD_LINE_HEIGHT: f32 = 16.0;
 
-pub(super) fn token_field_look_override_arc(theme: &ShadcnLook) -> TextFieldLookOverride {
+/// The compact token fields' mono text: its family and a small size, over the field's style.
+pub(super) fn token_field_overrides(theme: &ShadcnLook) -> Overrides {
     let font_family = theme.font(ShadcnFont::Mono);
-    Arc::new(move |mut look: TextFieldLook| {
-        look.font_family = font_family.clone();
-        look.typography.size = TOKEN_FIELD_FONT_SIZE;
-        look.typography.line_height = TOKEN_FIELD_LINE_HEIGHT;
-        look
-    })
+    Overrides::new()
+        .set(PartId::ROOT, Prop::<Arc<str>>::new("font_family"), Arc::<str>::from(font_family.as_ref()))
+        .set(PartId::ROOT, Prop::<f32>::new("font_size"), TOKEN_FIELD_FONT_SIZE)
+        .set(PartId::ROOT, Prop::<f32>::new("line_height"), TOKEN_FIELD_LINE_HEIGHT)
 }
 
 pub(super) fn apply_token_field_style(theme: &ShadcnLook, builder: shadcn::TextField) -> shadcn::TextField {
-    let override_fn = token_field_look_override_arc(theme);
-    builder.compact().look_override(move |look| override_fn(look))
+    builder.compact().overrides(token_field_overrides(theme))
 }
 
 /// Keep compact token fields on the same Primary template used by `shadcn::TextField::new().look(look.as_ref())`.
 pub(super) fn sync_token_field_template<T>(theme: &Arc<ShadcnLook>, field: &TextField, cx: &mut Context<T>) {
     field.update(cx, |field, cx| {
         field.set_template(theme.primary_textfield_template(), cx);
-        field.set_look_override(Some(token_field_look_override_arc(theme)), cx);
+        field.set_overrides(token_field_overrides(theme), cx);
     });
 }
 
@@ -316,7 +315,7 @@ mod drag_tests {
         }
         struct Page {
             panel: Entity<ColorsPanel>,
-            tabs: Entity<gpui_luma::controls::tabs::Tabs>,
+            tabs: Entity<xgpui_luma::controls::tabs::Tabs>,
         }
         impl Render for Page {
             fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -326,7 +325,7 @@ mod drag_tests {
         let mut app = TestAppContext::single();
         let (page, cx) = app.add_window_view(|window, cx| {
             window.activate_window();
-            gpui_luma::key_handling::bind_default_control_keys(cx);
+            xgpui_luma::key_handling::bind_default_control_keys(cx);
             let look = Arc::new(ShadcnLook::built_in());
             let panel = cx.new(|cx| ColorsPanel::new(look.clone(), &StudioOverrides::default(), cx));
             let content = panel.clone();
@@ -374,7 +373,7 @@ mod drag_tests {
         panel.update(cx, |p, cx| {
             p.set_all_categories_expanded(false, cx);
             let look = Arc::new(ShadcnLook::built_in());
-            look.set_mode(gpui_luma::theme::ThemeMode::Dark);
+            look.set_mode(xgpui_luma::theme::ThemeMode::Dark);
             p.apply_theme_snapshot(look, &StudioOverrides::default(), cx);
             assert_eq!(p.token_accordion.entity_id(), accordion.entity_id());
             assert_eq!(p.token_fields["background"].entity_id(), field.entity_id());

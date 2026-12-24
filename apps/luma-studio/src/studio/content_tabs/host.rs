@@ -1,15 +1,15 @@
 use gpui::Subscription;
-use gpui_luma::controls::tabs::TabsEventExt;
-use gpui_luma::controls::popover_button::PopoverButtonEventExt;
+use xgpui_luma::controls::tabs::TabsEventExt;
+use xgpui_luma::infra::popup_dismiss::PopupDismiss;
+use xgpui_luma::controls::popover_button::PopoverButtonEventExt;
 use std::sync::Arc;
 
 use gpui::{AnyElement, App, Bounds, Context, Entity, Focusable, Pixels, Render, Window, div, prelude::*, px};
-use gpui_luma::controls::popover_button::{PopoverButton, PopoverButtonEvent, PopoverDismissPolicy, PopoverPlacement};
-use gpui_luma::controls::tabs::{Tabs, TabsContent, TabsEvent, TabsItem, TabsTemplate, TabsWidthMode};
-use gpui_luma::theme::ControlSize;
-use gpui_luma_look_shadcn::paint::floating_menu_look;
-use gpui_luma_look_shadcn as shadcn;
-use gpui_luma_look_shadcn::ShadcnLook;
+use xgpui_luma::controls::popover_button::{PopoverButton, PopoverButtonEvent, PopoverPlacement};
+use xgpui_luma::controls::tabs::{Tabs, TabsContent, TabsEvent, TabsItem, TabsTemplate, TabsWidthMode};
+use xgpui_luma_look_shadcn::ShadcnSize;
+use xgpui_luma_look_shadcn as shadcn;
+use xgpui_luma_look_shadcn::ShadcnLook;
 
 use super::cards::render_demo_board;
 use super::controls;
@@ -56,7 +56,7 @@ impl ContentPaneHost {
             .trigger(|_, _| div().w(px(0.0)).h(px(0.0)).into_any_element())
             .content(move |_, _, cx| picker_host.update(cx, |host, cx| host.render_catalog_picker(cx)))
             .placement(PopoverPlacement::BelowCenter)
-            .dismiss_policy(PopoverDismissPolicy::CloseOnClickAwayOrFocusLoss)
+            .dismiss(PopupDismiss::LIGHT)
             .offset_y(px(-36.0))
             .window_margin(px(8.0))
             .measure_trigger(false)
@@ -64,7 +64,7 @@ impl ContentPaneHost {
         let content_host = host.downgrade();
         let tabs = content_tabs_builder(
             board.look.as_ref(),
-            luma_studio_tabs_template(board.look.clone(), ControlSize::Lg),
+            luma_studio_tabs_template(board.look.clone(), ShadcnSize::Lg),
             move |tab, _, cx| {
                 content_host
                     .upgrade()
@@ -78,25 +78,27 @@ impl ContentPaneHost {
         let picker_for_sub = catalog_picker.clone();
 
         tabs_for_sub.clone().on_event(cx, |host, event: &TabsEvent, cx| match event {
-            TabsEvent::Change { tab_id, .. } => {
+            TabsEvent::SelectionChanged { item_id: tab_id, .. } => {
                 let Some(tab) = ContentTab::from_id(tab_id.as_ref()) else {
                     return;
                 };
                 host.set_active_tab(tab, cx);
             }
-            TabsEvent::DropdownRequested { tab_id, bounds, .. } => {
+            TabsEvent::DropdownRequested { item_id: tab_id, bounds, .. } => {
                 if tab_id.as_ref() != "controls" {
                     return;
                 }
                 host.toggle_catalog_picker(*bounds, cx);
             }
-            TabsEvent::ItemBoundsChanged { tab_id, bounds } if tab_id.as_ref() == "controls" => {
+            TabsEvent::ItemBoundsChanged { item_id: tab_id, bounds } if tab_id.as_ref() == "controls" => {
                 host.set_catalog_picker_anchor(*bounds, cx);
             }
             _ => {}
         });
         picker_for_sub.clone().on_event(cx, |host, event: &PopoverButtonEvent, cx| {
-            let PopoverButtonEvent::OpenChanged { open } = event;
+            let PopoverButtonEvent::OpenChanged { open } = event else {
+                return;
+            };
             host.tabs.update(cx, |tabs, cx| {
                 tabs.set_item_disclosure_open("controls", *open, cx);
             });
@@ -140,7 +142,6 @@ impl ContentPaneHost {
             let look = self.board.look.clone();
             self.controls_panel.update(cx, |panel, cx| {
                 panel.sync_snapshot(look, cx);
-                panel.request_layout_refresh(cx);
             });
         }
 
@@ -180,8 +181,9 @@ impl ContentPaneHost {
     }
 
     pub(super) fn render_catalog_picker(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let menu_look =
-            floating_menu_look(self.board.look.mode_tokens().as_ref(), self.board.look.mode(), ControlSize::Sm);
+        let menu_look = xgpui_luma::controls::floating_menu::MenuStyle::resolve(
+            &self.board.look.with_size(ShadcnSize::Sm).floating_menu_theme().style(),
+        );
         let selected_entry_id = self.controls_panel.read(cx).selected_entry_id();
         render_control_catalog_picker(&menu_look, Some(selected_entry_id), true, cx, |host, exposition_id, _, cx| {
             host.controls_panel.update(cx, |panel, cx| panel.select_entry(exposition_id, cx));
@@ -193,28 +195,13 @@ impl ContentPaneHost {
         self.tabs.update(cx, |_, cx| cx.notify());
     }
 
-    pub fn request_controls_layout_refresh(&self, cx: &mut Context<Self>) {
-        if self.active_tab != ContentTab::Controls {
-            return;
-        }
-        self.controls_panel.update(cx, |panel, cx| panel.request_layout_refresh(cx));
-    }
-
-    pub fn sync_controls_host_content_width(&self, width: gpui::Pixels, cx: &mut Context<Self>) {
-        if self.active_tab != ContentTab::Controls {
-            return;
-        }
-        self.controls_panel.update(cx, |panel, cx| panel.set_host_content_width(width, cx));
-    }
-
     pub fn sync_board_snapshot(&mut self, board: BoardSnapshot, cx: &mut Context<Self>) {
         let look = board.look.clone();
         let overrides = board.overrides.clone();
         self.board = board;
         self.tabs.update(cx, |tabs, cx| {
-            tabs.set_size(ControlSize::Lg, cx);
             tabs.set_width_mode(TabsWidthMode::Uniform, cx);
-            tabs.set_template(luma_studio_tabs_template(look.clone(), ControlSize::Lg), cx);
+            tabs.set_template(luma_studio_tabs_template(look.clone(), ShadcnSize::Lg), cx);
         });
         self.style_guide_panel.update(cx, |panel, cx| panel.sync_snapshot(look.clone(), cx));
         self.controls_panel.update(cx, |panel, cx| panel.sync_snapshot(look.clone(), cx));
@@ -302,7 +289,7 @@ fn scrollable_body() -> gpui::Div {
 mod tests {
     use super::*;
     use std::time::Duration;
-    use gpui_luma::motion::{Transition, Easing};
+    use xgpui_luma::motion::{Transition, Easing};
 
     #[test]
     fn main_tabs_route_panels_through_the_inherited_content_role() {
@@ -323,7 +310,7 @@ mod tests {
         let look = Arc::new(ShadcnLook::built_in());
         let (page, cx) = app.add_window_view(|_, cx| {
             let builder =
-                content_tabs_builder(&look, luma_studio_tabs_template(look.clone(), ControlSize::Lg), |tab, _, _| {
+                content_tabs_builder(&look, luma_studio_tabs_template(look.clone(), ShadcnSize::Lg), |tab, _, _| {
                     div().debug_selector(move || format!("panel-{tab:?}")).child("Panel").into_any_element()
                 });
             Page { tabs: builder.spawn(cx) }

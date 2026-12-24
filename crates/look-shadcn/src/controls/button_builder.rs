@@ -1,12 +1,12 @@
-//! Look-owned button builder. Spawn synthesizes the SDK [`gpui_luma::controls::button::Button`].
+//! Look-owned button builder. Spawn synthesizes the SDK [`xgpui_luma::controls::button::Button`].
 
 use gpui::{App, Context, Div, Entity, SharedString, Stateful};
-use gpui_luma::controls::button::{
+use xgpui_luma::controls::button::{
     ButtonCallbacks, ButtonEvent, ButtonBuilder, ButtonContentContext, ButtonRenderModel, ButtonTemplateModifier,
-    ControlIcon, ControlPresenter, DefaultButtonTemplate, HasPresenter,
+    ControlIcon, ControlPresenter, HasPresenter,
 };
-use gpui_luma::controls::button_family::ButtonFamilyRole;
-use super::button::{ButtonRadiusPreset, ShadcnButtonStyle, button_look_with_stylesheet};
+use xgpui_luma::controls::button_family::ButtonFamilyRole;
+use super::button::{ButtonRadiusPreset, ShadcnButtonStyle};
 use crate::look::{ShadcnLook, resolve_look_from};
 use crate::size::ShadcnSize;
 
@@ -18,6 +18,7 @@ pub struct Button<D = ()> {
     size: ShadcnSize,
     radius: Option<ButtonRadiusPreset>,
     icon: Option<ControlIcon>,
+    face_height: Option<f32>,
     role: ButtonFamilyRole,
     round: bool,
     enabled: bool,
@@ -39,6 +40,7 @@ impl Button<()> {
             size: ShadcnSize::Md,
             radius: None,
             icon: None,
+            face_height: None,
             role: ButtonFamilyRole::Text,
             round: false,
             enabled: true,
@@ -70,6 +72,7 @@ impl Button<()> {
             size: self.size,
             radius: self.radius,
             icon: self.icon,
+            face_height: self.face_height,
             role: self.role,
             round: self.round,
             enabled: self.enabled,
@@ -104,12 +107,12 @@ impl<D: Clone + 'static> Button<D> {
     /// Repeated registrations append in order. The owner is held weakly; the
     /// Button retains the callback until dropped. Events use the existing SDK
     /// event stream, including programmatic state changes that emit events.
-    pub fn on_click<M: 'static>(
+    pub fn on_activate<M: 'static>(
         mut self,
         cx: &Context<M>,
         callback: impl Fn(&mut M, &mut Context<M>) + 'static,
     ) -> Self {
-        self.callbacks = self.callbacks.on_click(cx, callback);
+        self.callbacks = self.callbacks.on_activate(cx, callback);
         self
     }
 
@@ -141,17 +144,17 @@ impl<D: Clone + 'static> Button<D> {
         self
     }
 
-    /// Append an owner-bound enabled-state callback.
+    /// Handle presses: down or up, and the key (`None` for the mouse).
     ///
     /// Repeated registrations append in order. The owner is held weakly; the
     /// Button retains the callback until dropped. Events use the existing SDK
     /// event stream, including programmatic state changes that emit events.
-    pub fn on_enabled_changed<M: 'static>(
+    pub fn on_pressed_changed<M: 'static>(
         mut self,
         cx: &Context<M>,
-        callback: impl Fn(&mut M, bool, &mut Context<M>) + 'static,
+        callback: impl Fn(&mut M, bool, &Option<gpui::SharedString>, &mut Context<M>) + 'static,
     ) -> Self {
-        self.callbacks = self.callbacks.on_enabled_changed(cx, callback);
+        self.callbacks = self.callbacks.on_pressed_changed(cx, callback);
         self
     }
 
@@ -206,6 +209,17 @@ impl<D: Clone + 'static> Button<D> {
         self.with_icon(icon)
     }
 
+    /// Override the face's height in logical pixels; an icon button's width follows it.
+    ///
+    /// The root wraps the face, so the button stays centered in a row. Non-finite and negative
+    /// values are ignored.
+    pub fn face_height(mut self, height: f32) -> Self {
+        if height.is_finite() && height >= 0.0 {
+            self.face_height = Some(height);
+        }
+        self
+    }
+
     pub fn role(mut self, role: ButtonFamilyRole) -> Self {
         self.role = role;
         self
@@ -236,6 +250,10 @@ impl<D: Clone + 'static> Button<D> {
         self
     }
 
+    /// Change the rendered root, for example to add handlers or a test selector.
+    ///
+    /// The root only wraps the button's face. Sizing the root does not resize the face, which then
+    /// overflows it and sits off center; use [`Self::face_height`] for that.
     pub fn with_template_modifier<F>(mut self, modifier: F) -> Self
     where
         F: Fn(Stateful<Div>, &ButtonRenderModel<D>) -> Stateful<Div> + Send + Sync + 'static,
@@ -244,12 +262,12 @@ impl<D: Clone + 'static> Button<D> {
         self
     }
 
-    pub fn spawn<M: 'static>(self, cx: &mut Context<M>) -> Entity<gpui_luma::controls::button::Button<D>> {
+    pub fn spawn<M: 'static>(self, cx: &mut Context<M>) -> Entity<xgpui_luma::controls::button::Button<D>> {
         let look = self.resolve_look(cx);
         let theme = crate::tooltip_theme(&look);
         let entity = self.into_sdk_builder(look).spawn(cx);
         entity.update(cx, |control, _| {
-            gpui_luma::infra::attachments::AttachmentTarget::attachments_mut(control).set_tooltip_theme(theme);
+            xgpui_luma::infra::attachments::AttachmentTarget::attachments_mut(control).set_tooltip_theme(theme);
         });
         entity
     }
@@ -259,36 +277,23 @@ impl<D: Clone + 'static> Button<D> {
     }
 
     fn into_sdk_builder(self, look: ShadcnLook) -> ButtonBuilder<D> {
+        let look = look.with_size(self.size);
         let style = self.style;
         let radius = self.radius;
-        let template = std::sync::Arc::new(DefaultButtonTemplate::new(super::templates::styled_button_family_theme(
-            look.clone(),
-            style,
-        )));
-        let mut builder = gpui_luma::controls::button::Button::new(self.id)
+        let mut template = template_for::<D>(&look, style, radius);
+        if let Some(height) = self.face_height {
+            use xgpui_luma::style::lss::{Overrides, PartId, Prop};
+            template = template.with_overrides(&Overrides::new().set(PartId::ROOT, Prop::<f32>::new("height"), height));
+        }
+        let template = std::sync::Arc::new(template);
+        let mut builder = xgpui_luma::controls::button::Button::new(self.id)
             .typed(self.data)
             .with_callbacks(self.callbacks)
             .template(template)
-            .size(self.size.control_size())
             .role(self.role)
             .round(self.round)
             .enabled(self.enabled)
             .tab_stop(self.tab_stop);
-        if let Some(radius) = radius {
-            let geometry_look = look.clone();
-            builder = builder.with_look(move |model| {
-                button_look_with_stylesheet(
-                    geometry_look.mode_tokens().as_ref(),
-                    geometry_look.stylesheet().as_ref(),
-                    geometry_look.mode(),
-                    style,
-                    model.role,
-                    model.size,
-                    Some(radius),
-                    model.state,
-                )
-            });
-        }
         if let Some(icon) = self.icon {
             builder = builder.icon(icon);
         }
@@ -314,10 +319,62 @@ impl<D: 'static> HasPresenter<ButtonContentContext<D>> for Button<D> {
     }
 }
 
+/// The button's `.lss` template; a radius preset is the `radius` attribute (`radius none|small|…` in
+/// `button.lss`), as `ShadcnLook::button_face` draws it.
+pub(crate) fn template_for<D: xgpui_luma::controls::button::ButtonData>(
+    look: &ShadcnLook,
+    style: ShadcnButtonStyle,
+    radius: Option<ButtonRadiusPreset>,
+) -> xgpui_luma::controls::button::StyledButtonTemplate<D> {
+    let template = super::templates::styled_button_template::<D>(look.clone(), style);
+    match radius {
+        Some(preset) => template.attr("radius", preset.key()),
+        None => template,
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use xgpui_luma::style::PartRead;
     use super::*;
-    use gpui_luma::controls::button::HasPresenter;
+
+    /// A radius preset reaches the button as the `.lss` attribute: the spawned button's template draws
+    /// what `button_face` draws, corner included.
+    #[test]
+    fn radius_presets_draw_from_lss() {
+        use xgpui_luma::controls::button_family::ButtonFamilyRole;
+        use xgpui_luma::theme::InteractionState;
+        // Its own look: `built_in()` is shared, and other tests change its mode while this one runs.
+        let look = ShadcnLook::from_css_str(crate::FALLBACK_CSS).expect("bundled CSS");
+        for preset in [
+            ButtonRadiusPreset::None,
+            ButtonRadiusPreset::Small,
+            ButtonRadiusPreset::Medium,
+            ButtonRadiusPreset::Large,
+            ButtonRadiusPreset::Full,
+        ] {
+            for role in [ButtonFamilyRole::Text, ButtonFamilyRole::Icon] {
+                let state = InteractionState::default();
+                let drawn =
+                    template_for::<()>(&look, ShadcnButtonStyle::Outline, Some(preset)).resolve_face(role, state, 1.0);
+                let face =
+                    look.button_face_style(ShadcnButtonStyle::Outline, role, ShadcnSize::Md, Some(preset), state);
+                let (drawn, face) = (drawn.root(), face.root());
+                for name in ["radius", "icon_radius"] {
+                    assert_eq!(drawn.number(name), face.number(name), "{preset:?} {role:?} {name}");
+                }
+                assert_eq!(drawn.color("background"), face.color("background"), "{preset:?} {role:?}");
+            }
+        }
+        let full = template_for::<()>(&look, ShadcnButtonStyle::Outline, Some(ButtonRadiusPreset::Full));
+        let none = template_for::<()>(&look, ShadcnButtonStyle::Outline, Some(ButtonRadiusPreset::None));
+        let state = InteractionState::default();
+        assert!(
+            full.resolve_face(ButtonFamilyRole::Text, state, 1.0).root().number("radius")
+                > none.resolve_face(ButtonFamilyRole::Text, state, 1.0).root().number("radius")
+        );
+    }
+    use xgpui_luma::controls::button::HasPresenter;
 
     #[test]
     fn default_style_is_secondary() {
@@ -366,8 +423,35 @@ mod callback_tests {
     use super::*;
     use gpui::{AppContext, TestAppContext};
     struct Owner {
-        button: Entity<gpui_luma::controls::button::Button<u32>>,
+        button: Entity<xgpui_luma::controls::button::Button<u32>>,
         log: Vec<String>,
+    }
+
+    #[test]
+    fn face_height_resizes_the_root_with_the_face() {
+        struct Row(Entity<xgpui_luma::controls::button::Button>);
+        impl gpui::Render for Row {
+            fn render(&mut self, _: &mut gpui::Window, _: &mut Context<Self>) -> impl gpui::IntoElement {
+                use gpui::{ParentElement, Styled};
+                gpui::div().flex().items_center().h(gpui::px(44.0)).child(self.0.clone())
+            }
+        }
+        let mut app = TestAppContext::single();
+        let (_, cx) = app.add_window_view(|_, cx| {
+            Row(Button::icon_button("sized", lucide_svg_static::Icon::Sun)
+                .look(&ShadcnLook::built_in())
+                .compact()
+                .face_height(22.0)
+                .with_template_modifier(|root, _| {
+                    use gpui::InteractiveElement;
+                    root.debug_selector(|| "sized-root".into())
+                })
+                .spawn(cx))
+        });
+        cx.run_until_parked();
+        let face = cx.debug_bounds("sized-face").unwrap();
+        assert_eq!(face.size, gpui::size(gpui::px(22.0), gpui::px(22.0)));
+        assert_eq!(face, cx.debug_bounds("sized-root").unwrap());
     }
 
     #[test]
@@ -377,15 +461,14 @@ mod callback_tests {
             cx.new(|cx| {
                 let button = Button::new("callbacks")
                     .on_event(cx, |owner: &mut Owner, event, _| {
-                        if event.is_click() {
+                        if event.is_activate() {
                             owner.log.push("all".into());
                         }
                     })
-                    .on_click(cx, |owner, _| owner.log.push("click".into()))
+                    .on_activate(cx, |owner, _| owner.log.push("click".into()))
                     .typed(42_u32)
                     .on_focus_changed(cx, |owner, value, _| owner.log.push(format!("focus:{value}")))
                     .on_hover_changed(cx, |owner, value, _| owner.log.push(format!("hover:{value}")))
-                    .on_enabled_changed(cx, |owner, value, _| owner.log.push(format!("enabled:{value}")))
                     .spawn(cx);
                 Owner { button, log: Vec::new() }
             })
@@ -393,12 +476,12 @@ mod callback_tests {
         let button = app.read(|cx| owner.read(cx).button.clone());
         app.update(|cx| {
             button.update(cx, |_, cx| {
-                cx.emit(ButtonEvent::Click);
+                cx.emit(ButtonEvent::Activate);
                 cx.emit(ButtonEvent::FocusChanged { focused: true });
                 cx.emit(ButtonEvent::HoverChanged { hovered: true });
             })
         });
         app.update(|cx| button.update(cx, |button, cx| button.set_enabled(false, cx)));
-        app.read(|cx| assert_eq!(owner.read(cx).log, ["all", "click", "focus:true", "hover:true", "enabled:false"]));
+        app.read(|cx| assert_eq!(owner.read(cx).log, ["all", "click", "focus:true", "hover:true"]));
     }
 }

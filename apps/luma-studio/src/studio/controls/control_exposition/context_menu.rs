@@ -1,30 +1,24 @@
-use gpui_luma::controls::context_menu::ContextMenuEventExt;
+use xgpui_luma::controls::context_menu::ContextMenuEventExt;
 use std::sync::Arc;
 
 use gpui::{Context, Entity, Render, Subscription, Window, div, prelude::*, px};
-use gpui_luma::controls::context_menu::{ContextMenu, ContextMenuEvent};
-use gpui_luma::controls::textfield::TextField;
-use gpui_luma::infra::menu_item::MenuItem;
-use gpui_luma_look_shadcn::prelude::*;
-use gpui_luma_look_shadcn as shadcn;
-use gpui_luma_look_shadcn::ShadcnLook;
+use xgpui_luma::controls::context_menu::{ContextMenu, ContextMenuEvent};
+use xgpui_luma::controls::textfield::TextField;
+use xgpui_luma::infra::menu_item::MenuItem;
+use xgpui_luma_look_shadcn::prelude::*;
+use xgpui_luma_look_shadcn as shadcn;
+use xgpui_luma_look_shadcn::ShadcnLook;
 use lucide_svg_static::Icon as LucideIcon;
 
 use crate::studio::controls::catalog::{ControlDocEntry, catalog_entry};
-use super::inspector::{ContextMenuInspectorAdapter, CONTEXT_MENU_INSPECTOR_SPEC, context_menu_motion_report};
 use super::event_stream::ControlEventStream;
-use super::exposition_inspector::{spawn_viewport_inspector, sync_viewport_inspector, ViewportInspectorPane};
-use super::inspector_split::InspectorSplitShell;
 use super::model::{ControlExpositionLayout};
-use super::standalone_theme_inspectors::ContextMenuThemeInspector;
 use super::template::render_control_exposition_card;
 
 pub struct ContextMenuControlExposition {
     look: Arc<ShadcnLook>,
     entry: ControlDocEntry,
     left_pane: Entity<ContextMenuExpositionLeftPane>,
-    theme_inspector: Entity<ContextMenuThemeInspector>,
-    inspector_split: Entity<InspectorSplitShell>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -111,26 +105,6 @@ impl ContextMenuControlExposition {
             textfield_context_menu: textfield_context_menu.clone(),
             event_stream: event_stream.clone(),
         });
-        let ViewportInspectorPane { theme_inspector, inspector_split } = spawn_viewport_inspector(
-            cx,
-            look.clone(),
-            "controls-doc-context-menu-pane",
-            {
-                let left_pane = left_pane.clone();
-                move || left_pane.clone().into_any_element()
-            },
-            &CONTEXT_MENU_INSPECTOR_SPEC,
-            ContextMenuInspectorAdapter::shared(),
-        );
-        theme_inspector.update(cx, |inspector, cx| {
-            inspector.set_motion_report(
-                context_menu_motion_report([
-                    ("Right-click target", preview.clone()),
-                    ("Text field", textfield_context_menu.clone()),
-                ]),
-                cx,
-            );
-        });
 
         preview.clone().on_event(cx, {
             let event_stream = event_stream.downgrade();
@@ -168,7 +142,7 @@ impl ContextMenuControlExposition {
             }
         });
 
-        Self { look, entry, left_pane, theme_inspector, inspector_split, _subscriptions: { Vec::new() } }
+        Self { look, entry, left_pane, _subscriptions: { Vec::new() } }
     }
 
     pub fn entry(&self) -> ControlDocEntry {
@@ -179,18 +153,9 @@ impl ContextMenuControlExposition {
         true
     }
 
-    pub fn request_layout_refresh(&mut self, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.request_layout_refresh(cx));
-    }
-
-    pub fn set_viewport_size(&mut self, size: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.set_viewport_size(size, cx));
-    }
-
     pub fn sync_look(&mut self, look: Arc<ShadcnLook>, cx: &mut Context<Self>) {
         self.look = look.clone();
         self.left_pane.update(cx, |pane, cx| pane.sync_look(look.clone(), cx));
-        sync_viewport_inspector(look, &self.theme_inspector, &self.inspector_split, cx);
         cx.notify();
     }
 }
@@ -203,7 +168,7 @@ impl Render for ContextMenuControlExposition {
                 .size_full()
                 .min_h(px(0.0))
                 .min_w(px(0.0))
-                .child(self.inspector_split.clone())
+                .child(self.left_pane.clone())
         })
     }
 }
@@ -244,9 +209,6 @@ fn format_context_menu_event(event: &ContextMenuEvent) -> String {
         ContextMenuEvent::HoverChanged { hovered } => {
             format!("ContextMenuEvent::HoverChanged {{ hovered: {hovered} }}")
         }
-        ContextMenuEvent::EnabledChanged { enabled } => {
-            format!("ContextMenuEvent::EnabledChanged {{ enabled: {enabled} }}")
-        }
-        _ => "ContextMenuEvent::(unknown)".to_string(),
+        other => format!("{other:?}"),
     }
 }

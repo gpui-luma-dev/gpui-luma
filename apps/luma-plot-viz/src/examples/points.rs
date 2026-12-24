@@ -1,14 +1,13 @@
-use gpui_luma::controls::radio_group;
-use gpui_luma::controls::radio_button;
-use gpui_luma::controls::radio_group::RadioGroupEventExt;
+use xgpui_luma::controls::radio_group;
+use xgpui_luma::controls::radio_group::RadioGroupEventExt;
 use gpui::{App, Context, Entity, IntoElement, Render, Subscription, Window, div, prelude::*, px};
-use gpui_luma::{
+use xgpui_luma::{
     controls::radio_group::{RadioGroup, RadioGroupEvent, RadioGroupItem},
     controls::tooltip::TooltipPlacement,
     hstack, vstack,
 };
 use crate::theme::AppTheme;
-use gpui_luma_plot::{
+use xgpui_luma_plot::{
     AreaLayer, CartesianChartBuilder, Dataset, DatasetError, Interpolation, LineLayer, MarkerPresentation,
     MarkerVisibility, NumericScale, Sample, Series, PlotPointEvent,
 };
@@ -47,15 +46,10 @@ impl PointExamples {
                     radio_group::RadioGroupItem::new("all").label("All points"),
                 ])
                 .selected("slice")
-                .template(radio_group::radio_group_buttons_template(
-                    std::sync::Arc::new(radio_button::ThemedRadioButtonTemplate::new(std::sync::Arc::new(
-                        look.clone(),
-                    ))),
-                    radio_group::RadioGroupLayout::Horizontal,
-                ))
+                .template(radio_group::radio_group_buttons_template(look.radio_template()))
                 .spawn(cx);
             selector.clone().on_event(cx, |this, event: &RadioGroupEvent, cx| {
-                if let RadioGroupEvent::Change { value: Some(value) } = event {
+                if let RadioGroupEvent::SelectionChanged { item_id: Some(value), .. } = event {
                     this.visibility = theme::points::visibility(value.as_ref());
                     cx.notify();
                 }
@@ -68,15 +62,10 @@ impl PointExamples {
                     radio_group::RadioGroupItem::new("smooth").label("Smooth"),
                 ])
                 .selected("smooth")
-                .template(radio_group::radio_group_buttons_template(
-                    std::sync::Arc::new(radio_button::ThemedRadioButtonTemplate::new(std::sync::Arc::new(
-                        look.clone(),
-                    ))),
-                    radio_group::RadioGroupLayout::Horizontal,
-                ))
+                .template(radio_group::radio_group_buttons_template(look.radio_template()))
                 .spawn(cx);
             motion_selector.clone().on_event(cx, |this, event: &RadioGroupEvent, cx| {
-                if let RadioGroupEvent::Change { value: Some(value) } = event {
+                if let RadioGroupEvent::SelectionChanged { item_id: Some(value), .. } = event {
                     this.motion = theme::points::motion(value.as_ref());
                     cx.notify();
                 }
@@ -89,15 +78,10 @@ impl PointExamples {
                     radio_group::RadioGroupItem::new("below").label("Below"),
                 ])
                 .selected("above")
-                .template(radio_group::radio_group_buttons_template(
-                    std::sync::Arc::new(radio_button::ThemedRadioButtonTemplate::new(std::sync::Arc::new(
-                        look.clone(),
-                    ))),
-                    radio_group::RadioGroupLayout::Horizontal,
-                ))
+                .template(radio_group::radio_group_buttons_template(look.radio_template()))
                 .spawn(cx);
             placement_selector.clone().on_event(cx, |this, event: &RadioGroupEvent, cx| {
-                if let RadioGroupEvent::Change { value: Some(value) } = event {
+                if let RadioGroupEvent::SelectionChanged { item_id: Some(value), .. } = event {
                     this.placement = theme::points::placement(value.as_ref());
                     cx.notify();
                 }

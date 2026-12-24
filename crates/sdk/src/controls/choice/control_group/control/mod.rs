@@ -1,3 +1,4 @@
+use crate::infra::focus_report::ReportsFocus as _;
 mod input;
 mod render;
 mod selection;
@@ -18,11 +19,41 @@ use self::selection::{enabled_item_index_by_id, normalize_active_id, normalize_m
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum ControlGroupEvent {
-    Activate { activated_id: SharedString },
-    Change { changed_id: SharedString, selected: bool, selected_ids: Vec<SharedString> },
-    ItemBoundsChanged { item_id: SharedString, bounds: Bounds<Pixels> },
-    FocusChanged { focused: bool },
-    ItemFocused { item_id: SharedString },
+    Activate {
+        item_id: SharedString,
+    },
+    SelectionChanged {
+        item_id: SharedString,
+        selected: bool,
+        selected_ids: Vec<SharedString>,
+    },
+    /// The secondary button went down on an item; `position` is in window coordinates.
+    ItemContextRequested {
+        item_id: SharedString,
+        position: gpui::Point<Pixels>,
+    },
+    ItemBoundsChanged {
+        item_id: SharedString,
+        bounds: Bounds<Pixels>,
+    },
+    FocusChanged {
+        focused: bool,
+    },
+    ActiveItemChanged {
+        item_id: SharedString,
+    },
+    /// The pointer moved onto (`hovered`) or off an item.
+    ItemHoverChanged {
+        item_id: SharedString,
+        hovered: bool,
+    },
+    /// An item went down (`pressed`) or up, by the primary mouse button (`key` is `None`) or by the key that
+    /// activates it. A release names what the press did.
+    ItemPressedChanged {
+        item_id: SharedString,
+        pressed: bool,
+        key: Option<SharedString>,
+    },
 }
 
 pub struct ControlGroupControl<T>
@@ -31,16 +62,19 @@ where
 {
     model: ControlGroupModel<T>,
     focus_handle: gpui::FocusHandle,
-    focus_in_subscription: Option<Subscription>,
-    focus_out_subscription: Option<Subscription>,
+    focus_subscriptions: crate::infra::focus_report::FocusSubscriptions,
     item_focus_subscriptions: Vec<Subscription>,
     item_focus_subscription_keys: Vec<(SharedString, gpui::FocusHandle)>,
-    emitted_focused: bool,
-    hovered_item: Option<usize>,
-    pressed_item: Option<usize>,
+    focus_report: crate::infra::focus_report::FocusReport,
+    /// The hovered and pressed items, by id.
+    items_pointer: crate::infra::item_tracker::ItemTracker<SharedString>,
+    /// The key the press in `items_pointer` came from, so a key coming up ends it.
+    key_held: Option<SharedString>,
     item_bounds: Vec<Option<Bounds<Pixels>>>,
     selection_transitions: HashMap<SharedString, VisualTransition>,
     scroll_handle: Option<ScrollHandle>,
+    /// Maps each item's drawn state (`set_item_state_override`).
+    item_state_override: Option<crate::infra::state::ItemStateOverride<SharedString>>,
 }
 
 impl<T> EventEmitter<ControlGroupEvent> for ControlGroupControl<T> where T: ControlGroupItemLike + 'static {}
@@ -80,18 +114,28 @@ where
         Self {
             model: builder.model,
             focus_handle: cx.focus_handle().tab_stop(tab_stop),
-            focus_in_subscription: None,
-            focus_out_subscription: None,
+            focus_subscriptions: Default::default(),
             item_focus_subscriptions: Vec::new(),
             item_focus_subscription_keys: Vec::new(),
-            emitted_focused: false,
-            hovered_item: None,
-            pressed_item: None,
+            focus_report: Default::default(),
+            items_pointer: Default::default(),
+            key_held: None,
             item_bounds: Vec::new(),
             selection_transitions,
             scroll_handle: scrollable.then(ScrollHandle::new),
+            item_state_override: None,
         }
     }
+    /// Current item records in logical order, independent of the displayed direction.
+    pub fn items(&self) -> &[T] {
+        &self.model.items
+    }
+
+    /// Current orientation, including updates made after the group was created.
+    pub fn layout(&self) -> super::model::ControlGroupLayout {
+        self.model.layout
+    }
+
     pub fn selected_ids(&self) -> &[SharedString] {
         self.model.effective_selected_ids()
     }
@@ -192,8 +236,8 @@ where
 
     pub fn set_items(&mut self, items: impl IntoIterator<Item = T>, cx: &mut Context<Self>) {
         self.model.items = items.into_iter().collect();
-        self.hovered_item = None;
-        self.pressed_item = None;
+        let changes = self.items_pointer.clear();
+        self.emit_item_changes(changes, cx);
         self.item_bounds.clear();
         self.clear_item_focus_subscriptions();
         normalize_model(&mut self.model);
@@ -201,6 +245,22 @@ where
         cx.notify();
     }
 
+    /// Draw each item in the state `map` gives it, from its id and the state input gives it, or as input gives it
+    /// (`None`). Only the look changes; selection, input and events follow the real state (#397).
+    pub fn set_item_state_override(
+        &mut self,
+        map: Option<crate::infra::state::ItemStateOverride<SharedString>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.item_state_override = map;
+        cx.notify();
+    }
+
+    /// Enable or disable the whole group. A disabled group draws its frame with `control_group.lss`'s `:disabled`
+    /// and every item disabled, each with its own template's `:disabled`; there is no separate "inside a disabled
+    /// group" look. An item disabled on its own (its record says so) stays disabled when the group is enabled again.
+    /// A disabled item, for either reason, also fades by `control_group.lss`'s `part item` `:disabled` opacity
+    /// (none in the SDK), unless an item element template draws it.
     pub fn set_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
         self.model.enabled = enabled;
         self.focus_handle = self.focus_handle.clone().tab_stop(enabled && self.model.tab_stop);
@@ -208,8 +268,9 @@ where
         self.clear_item_focus_subscriptions();
 
         if !enabled {
-            self.hovered_item = None;
-            self.pressed_item = None;
+            let changes = self.items_pointer.clear();
+            self.emit_item_changes(changes, cx);
+            self.key_held = None;
             self.emit_focus_changed(false, cx);
         }
 
@@ -316,5 +377,24 @@ where
 {
     fn focus_handle(&self, _cx: &App) -> gpui::FocusHandle {
         self.focus_handle.clone()
+    }
+}
+
+impl<T> crate::infra::focus_report::ReportsFocus for ControlGroupControl<T>
+where
+    T: ControlGroupItemLike + 'static,
+{
+    type FocusEvent = ControlGroupEvent;
+
+    fn focus_report(&mut self) -> &mut crate::infra::focus_report::FocusReport {
+        &mut self.focus_report
+    }
+
+    fn focus_event(focused: bool) -> ControlGroupEvent {
+        ControlGroupEvent::FocusChanged { focused }
+    }
+
+    fn focus_enabled(&self) -> bool {
+        self.model.enabled
     }
 }

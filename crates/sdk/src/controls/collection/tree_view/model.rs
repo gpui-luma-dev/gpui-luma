@@ -11,14 +11,16 @@ use std::{sync::Arc, rc::Rc};
 pub type TreeViewContent<T> = Rc<dyn Fn(&FlatTreeNode<'_, T>, &mut gpui::Window, &mut gpui::App) -> gpui::AnyElement>;
 
 use gpui::{AppContext, Entity, SharedString};
+use crate::infra::label::{Label, ResolvedLabel, UiText};
 use lucide_svg_static::Icon as LucideIcon;
 
 use super::{TreeViewControl, TreeViewTemplate, default_tree_view_template};
 use super::template::modified_tree_view_template;
 use super::state::TreeIndex;
 use super::TreeViewError;
-use crate::theme::ControlSize;
 use crate::infra::icon::DisclosureIcons;
+
+type DisplayLabel<T> = Rc<dyn Fn(&str, &T) -> Label>;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum TreeViewSelectionMode {
@@ -55,6 +57,7 @@ pub struct TreeNode<T> {
     /// Stable identity, unique across every loaded node in this tree. Keep it
     /// unchanged when moving or renaming a node; do not derive it from its path.
     pub id: SharedString,
+    /// Source text for filtering and sorting. Also the default display title.
     pub label: SharedString,
     pub icon: Option<LucideIcon>,
     pub data: T,
@@ -109,7 +112,10 @@ impl<T> TreeNode<T> {
 /// Read-only view of one flattened row passed to templates.
 pub struct FlatTreeNode<'a, T> {
     pub id: &'a SharedString,
+    /// Resolved display title for existing row templates.
     pub label: &'a SharedString,
+    /// Localized title, supporting text and reading direction of this mounted row.
+    pub display_label: &'a ResolvedLabel,
     pub icon: Option<LucideIcon>,
     pub depth: usize,
     pub has_children: bool,
@@ -120,7 +126,6 @@ pub struct FlatTreeNode<'a, T> {
     /// Layout height factor (`0..1`) for clipped expand/collapse of descendant rows.
     pub row_height_factor: f32,
     pub enabled: bool,
-    pub size: ControlSize,
     pub state: crate::infra::state::CompositeItemState,
     pub data: &'a T,
 }
@@ -133,12 +138,13 @@ where
     pub(crate) motion: crate::motion::MotionConfig<TreeViewMotion>,
     pub(crate) id: SharedString,
     pub(crate) items: Vec<TreeNode<T>>,
+    pub(super) display_label: Option<DisplayLabel<T>>,
+    pub(super) aria_label: Option<UiText>,
     pub(super) index: TreeIndex,
     pub(super) filter: Option<super::projection::Filter<T>>,
     pub(super) sort: Option<super::projection::Sort<T>>,
     pub(crate) selection_policy: TreeViewSelectionPolicy,
     pub(crate) enabled: bool,
-    pub(crate) size: ControlSize,
     pub(crate) motion_enabled: bool,
     pub(super) drag_drop: Option<super::TreeViewDragDrop<T>>,
     pub(super) branch_content: Option<TreeViewContent<T>>,
@@ -158,7 +164,6 @@ pub struct TreeViewRenderModel<'a> {
     pub id: &'a SharedString,
     pub selection_mode: TreeViewSelectionMode,
     pub enabled: bool,
-    pub size: ControlSize,
     pub focus: crate::infra::state::ControlFocusState,
 }
 
@@ -202,8 +207,12 @@ where
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let crate::controls::tree_view::TreeViewDragEvent::ItemsRemoved { source, target, node_id, node_ids } =
-                event
+            if let crate::controls::tree_view::TreeViewDragEvent::ItemsRemoved {
+                source,
+                target,
+                item_id: node_id,
+                item_ids: node_ids,
+            } = event
             {
                 callback(owner, *source, *target, node_id, node_ids, cx);
             }
@@ -228,8 +237,8 @@ where
             if let crate::controls::tree_view::TreeViewDragEvent::ItemsAdded {
                 source,
                 target,
-                node_id,
-                node_ids,
+                item_id: node_id,
+                item_ids: node_ids,
                 location,
             } = event
             {
@@ -254,8 +263,8 @@ where
         self.on_drag_drop(cx, move |owner, event, cx| {
             if let crate::controls::tree_view::TreeViewDragEvent::ItemsReordered {
                 target,
-                node_id,
-                node_ids,
+                item_id: node_id,
+                item_ids: node_ids,
                 location,
             } = event
             {
@@ -272,7 +281,12 @@ where
         + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let crate::controls::tree_view::TreeViewDragEvent::Started { source, node_id, node_ids } = event {
+            if let crate::controls::tree_view::TreeViewDragEvent::DragStarted {
+                source,
+                item_id: node_id,
+                item_ids: node_ids,
+            } = event
+            {
                 callback(owner, *source, node_id, node_ids, cx);
             }
         })
@@ -297,8 +311,8 @@ where
             if let crate::controls::tree_view::TreeViewDragEvent::Dropped {
                 source,
                 target,
-                node_id,
-                node_ids,
+                item_id: node_id,
+                item_ids: node_ids,
                 location,
                 changed,
             } = event
@@ -323,11 +337,11 @@ where
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let crate::controls::tree_view::TreeViewDragEvent::Rejected {
+            if let crate::controls::tree_view::TreeViewDragEvent::DropRejected {
                 source,
                 target,
-                node_id,
-                node_ids,
+                item_id: node_id,
+                item_ids: node_ids,
                 error,
             } = event
             {
@@ -350,7 +364,13 @@ where
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let crate::controls::tree_view::TreeViewDragEvent::Ended { source, node_id, node_ids, reason } = event {
+            if let crate::controls::tree_view::TreeViewDragEvent::DragEnded {
+                source,
+                item_id: node_id,
+                item_ids: node_ids,
+                reason,
+            } = event
+            {
                 callback(owner, *source, node_id, node_ids, *reason, cx);
             }
         })
@@ -369,54 +389,28 @@ where
         })
     }
 
-    /// Handle `TreeViewEvent::NodeActivated` through the existing event stream.
-    pub fn on_node_activated<M: 'static>(
+    /// Handle `TreeViewEvent::Activate` through the existing event stream.
+    pub fn on_activate<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, &T, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::tree_view::TreeViewEvent::NodeActivated { node_id, data } = event {
+            if let crate::controls::tree_view::TreeViewEvent::Activate { item_id: node_id, data } = event {
                 callback(owner, node_id, data, cx);
             }
         })
     }
 
-    /// Handle `TreeViewEvent::SelectionPolicyChanged` through the existing event stream.
-    pub fn on_selection_policy_changed<M: 'static>(
+    /// Handle `TreeViewEvent::ExpandedChanged` through the existing event stream.
+    pub fn on_expanded_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &crate::controls::tree_view::TreeViewSelectionPolicy, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui::SharedString, &T, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::tree_view::TreeViewEvent::SelectionPolicyChanged { policy } = event {
-                callback(owner, policy, cx);
-            }
-        })
-    }
-
-    /// Handle `TreeViewEvent::NodeExpanded` through the existing event stream.
-    pub fn on_node_expanded<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &gpui::SharedString, &T, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::tree_view::TreeViewEvent::NodeExpanded { node_id, data } = event {
-                callback(owner, node_id, data, cx);
-            }
-        })
-    }
-
-    /// Handle `TreeViewEvent::NodeCollapsed` through the existing event stream.
-    pub fn on_node_collapsed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &gpui::SharedString, &T, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::tree_view::TreeViewEvent::NodeCollapsed { node_id, data } = event {
-                callback(owner, node_id, data, cx);
+            if let crate::controls::tree_view::TreeViewEvent::ExpandedChanged { item_id, data, expanded } = event {
+                callback(owner, item_id, data, *expanded, cx);
             }
         })
     }
@@ -434,14 +428,14 @@ where
         })
     }
 
-    /// Handle `TreeViewEvent::ActiveNodeChanged` through the existing event stream.
-    pub fn on_active_node_changed<M: 'static>(
+    /// Handle `TreeViewEvent::ActiveItemChanged` through the existing event stream.
+    pub fn on_active_item_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &Option<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::tree_view::TreeViewEvent::ActiveNodeChanged { node_id } = event {
+            if let crate::controls::tree_view::TreeViewEvent::ActiveItemChanged { item_id: node_id } = event {
                 callback(owner, node_id, cx);
             }
         })
@@ -460,6 +454,19 @@ where
         })
     }
 
+    /// Handle a right-click on an item: which one, and where in the window.
+    pub fn on_item_context_requested<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, &gpui::SharedString, gpui::Point<gpui::Pixels>, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let crate::controls::tree_view::TreeViewEvent::ItemContextRequested { item_id, position, .. } = event {
+                callback(owner, item_id, *position, cx);
+            }
+        })
+    }
+
     /// Handle `TreeViewEvent::FocusChanged` through the existing event stream.
     pub fn on_focus_changed<M: 'static>(
         self,
@@ -473,28 +480,17 @@ where
         })
     }
 
-    /// Handle `TreeViewEvent::RowHoverChanged` through the existing event stream.
-    pub fn on_row_hover_changed<M: 'static>(
+    /// Handle `TreeViewEvent::ItemHoverChanged` through the existing event stream.
+    pub fn on_item_hover_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, usize, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::tree_view::TreeViewEvent::RowHoverChanged { node_id, index, hovered } = event {
+            if let crate::controls::tree_view::TreeViewEvent::ItemHoverChanged { item_id: node_id, index, hovered } =
+                event
+            {
                 callback(owner, node_id, *index, *hovered, cx);
-            }
-        })
-    }
-
-    /// Handle `TreeViewEvent::EnabledChanged` through the existing event stream.
-    pub fn on_enabled_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::tree_view::TreeViewEvent::EnabledChanged { enabled } = event {
-                callback(owner, *enabled, cx);
             }
         })
     }
@@ -507,12 +503,13 @@ where
                 motion: Default::default(),
                 id: id.into(),
                 items: Vec::new(),
+                display_label: None,
+                aria_label: None,
                 index: TreeIndex::default(),
                 filter: None,
                 sort: None,
                 selection_policy: TreeViewSelectionPolicy::new(TreeViewSelectionMode::Single),
                 enabled: true,
-                size: ControlSize::Md,
                 motion_enabled: true,
                 drag_drop: None,
                 branch_content: None,
@@ -528,6 +525,19 @@ where
                 template: default_tree_view_template::<T>(),
             },
         }
+    }
+
+    /// Resolve a mounted row by stable ID and data. Filtering and sorting still see
+    /// the source `TreeNode::label`. Omit this to display that text unchanged.
+    pub fn display_label(mut self, label: impl Fn(&str, &T) -> Label + 'static) -> Self {
+        self.model.display_label = Some(Rc::new(label));
+        self
+    }
+
+    /// Accessible name for the tree itself, resolved in the current locale.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(label.into());
+        self
     }
 
     /// Set initial items. Invalid duplicate IDs leave the previous items intact.
@@ -601,11 +611,6 @@ where
 
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.model.enabled = enabled;
-        self
-    }
-
-    pub fn size(mut self, size: ControlSize) -> Self {
-        self.model.size = size;
         self
     }
 

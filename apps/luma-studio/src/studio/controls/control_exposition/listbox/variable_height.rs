@@ -1,10 +1,10 @@
 //! The same content-sized template in eager and measured-virtualized lists.
-use gpui_luma::controls::selector::SelectorEventExt;
-use gpui_luma::controls::checkbox::CheckboxEventExt;
+use xgpui_luma::controls::selector::SelectorEventExt;
+use xgpui_luma::controls::checkbox::CheckboxEventExt;
 use std::{cell::Cell, sync::Arc};
 use gpui::{Context, Div, Entity, Render, Window, div, prelude::*, px};
-use gpui_luma::controls::button::ButtonEventExt;
-use gpui_luma::controls::{
+use xgpui_luma::controls::button::ButtonEventExt;
+use xgpui_luma::controls::{
     checkbox::{Checkbox},
     button::{Button},
     selector::{Selector, SelectorEvent, SelectorItem},
@@ -13,10 +13,10 @@ use gpui_luma::controls::{
         ListBoxVirtualWindow, SelectionMode, SelectionPolicy,
     },
 };
-use gpui_luma::{hstack, vstack};
-use gpui_luma::infra::presenter::HasPresenter;
-use gpui_luma_look_shadcn::{self as shadcn, LumaTypographyExt, ShadcnLook, ShadcnTextSize};
-use gpui_luma_look_shadcn::prelude::*;
+use xgpui_luma::{hstack, vstack};
+use xgpui_luma::infra::presenter::HasPresenter;
+use xgpui_luma_look_shadcn::{self as shadcn, LumaTypographyExt, ShadcnLook, ShadcnTextSize};
+use xgpui_luma_look_shadcn::prelude::*;
 use super::{
     markup::listbox,
     presentation::{ExamplePresentation, SelectionMark},
@@ -71,10 +71,6 @@ struct NotesList {
 }
 
 impl NotesList {
-    pub(super) fn captured_motion(&self) -> (bool, gpui_luma::controls::listbox::ListBoxMotion) {
-        (self.list.is_motion_enabled(), self.list.motion_profile())
-    }
-
     fn new(
         id: &'static str,
         title: &'static str,
@@ -185,10 +181,6 @@ pub(super) struct VariableHeightExample {
 }
 
 impl VariableHeightExample {
-    pub(super) fn captured_motions(&self, cx: &gpui::App) -> [(bool, gpui_luma::controls::listbox::ListBoxMotion); 2] {
-        [self.lists[0].read(cx).captured_motion(), self.lists[1].read(cx).captured_motion()]
-    }
-
     pub fn new(look: Arc<ShadcnLook>, events: Entity<ControlEventStream>, cx: &mut Context<Self>) -> Self {
         let eager = cx.new(|cx| {
             NotesList::new(
@@ -239,13 +231,13 @@ impl VariableHeightExample {
             this.smooth_enabled = checked;
         });
         target.clone().on_event(cx, |this, event, _| {
-            if let SelectorEvent::Change { item_id, .. } = event
+            if let SelectorEvent::SelectionChanged { item_id, .. } = event
                 && let Ok(key) = item_id.parse::<u32>()
             {
                 this.target_key = key;
             }
         });
-        make_visible.clone().on_click(cx, |this, cx| {
+        make_visible.clone().on_activate(cx, |this, cx| {
             for list in &this.lists {
                 list.update(cx, |list, cx| {
                     if this.smooth_enabled {
@@ -256,7 +248,7 @@ impl VariableHeightExample {
                 });
             }
         });
-        center_item.clone().on_click(cx, |this, cx| {
+        center_item.clone().on_activate(cx, |this, cx| {
             for list in &this.lists {
                 list.update(cx, |list, cx| {
                     if this.smooth_enabled {
@@ -341,8 +333,8 @@ impl Render for VariableHeightExample {
 
 #[cfg(all(test, feature = "test-support"))]
 mod tests {
-    use gpui_luma::controls::checkbox::CheckboxEvent;
-    use gpui_luma::controls::button::ButtonEvent;
+    use xgpui_luma::controls::checkbox::CheckboxEvent;
+    use xgpui_luma::controls::button::ButtonEvent;
     use gpui::{TestAppContext, VisualTestContext};
     use super::*;
 
@@ -389,14 +381,17 @@ mod tests {
             view.read(app)
                 .expanded
                 .clone()
-                .update(app, |_, cx| cx.emit(CheckboxEvent::Change { checked: true }))
+                .update(app, |_, cx| cx.emit(CheckboxEvent::ValueChanged { checked: true }))
         });
         settle(cx);
         let expanded = cx.debug_bounds("notes-measured-item-0").unwrap();
         assert!(expanded.size.height > measured.size.height);
         assert_eq!(cx.debug_bounds("notes-eager-item-0").unwrap().size, expanded.size);
         cx.update(|_, app| {
-            view.read(app).narrow.clone().update(app, |_, cx| cx.emit(CheckboxEvent::Change { checked: true }))
+            view.read(app)
+                .narrow
+                .clone()
+                .update(app, |_, cx| cx.emit(CheckboxEvent::ValueChanged { checked: true }))
         });
         settle(cx);
         let narrow = cx.debug_bounds("notes-measured-item-0").unwrap();
@@ -423,11 +418,11 @@ mod tests {
                 });
             }
             view.read(app).target.clone().update(app, |_, cx| {
-                cx.emit(SelectorEvent::Change { item_id: "500".into(), label: "Note 500".into() })
+                cx.emit(SelectorEvent::SelectionChanged { item_id: "500".into(), label: "Note 500".into() })
             });
         });
         cx.run_until_parked();
-        cx.update(|_, app| view.read(app).center_item.clone().update(app, |_, cx| cx.emit(ButtonEvent::Click)));
+        cx.update(|_, app| view.read(app).center_item.clone().update(app, |_, cx| cx.emit(ButtonEvent::Activate)));
         settle(cx);
         for (row_id, viewport_id) in [
             ("notes-eager-item-499", "notes-eager-viewport"),
@@ -438,13 +433,12 @@ mod tests {
             assert!(((row.top() + row.bottom() - viewport.top() - viewport.bottom()) / 2.0).abs() < px(0.1));
         }
         cx.update(|_, app| {
-            view.read(app)
-                .target
-                .clone()
-                .update(app, |_, cx| cx.emit(SelectorEvent::Change { item_id: "7".into(), label: "Note 7".into() }))
+            view.read(app).target.clone().update(app, |_, cx| {
+                cx.emit(SelectorEvent::SelectionChanged { item_id: "7".into(), label: "Note 7".into() })
+            })
         });
         cx.run_until_parked();
-        cx.update(|_, app| view.read(app).make_visible.clone().update(app, |_, cx| cx.emit(ButtonEvent::Click)));
+        cx.update(|_, app| view.read(app).make_visible.clone().update(app, |_, cx| cx.emit(ButtonEvent::Activate)));
         settle(cx);
         for (row_id, viewport_id) in
             [("notes-eager-item-6", "notes-eager-viewport"), ("notes-measured-item-6", "notes-measured-viewport")]
@@ -456,13 +450,16 @@ mod tests {
         // Exercise the same fixture with shared smooth scrolling enabled.
         cx.update(|window, app| {
             window.activate_window();
-            view.read(app).smooth.clone().update(app, |_, cx| cx.emit(CheckboxEvent::Change { checked: true }));
+            view.read(app)
+                .smooth
+                .clone()
+                .update(app, |_, cx| cx.emit(CheckboxEvent::ValueChanged { checked: true }));
             view.read(app).target.clone().update(app, |_, cx| {
-                cx.emit(SelectorEvent::Change { item_id: "500".into(), label: "Note 500".into() })
+                cx.emit(SelectorEvent::SelectionChanged { item_id: "500".into(), label: "Note 500".into() })
             });
         });
         cx.run_until_parked();
-        cx.update(|_, app| view.read(app).center_item.clone().update(app, |_, cx| cx.emit(ButtonEvent::Click)));
+        cx.update(|_, app| view.read(app).center_item.clone().update(app, |_, cx| cx.emit(ButtonEvent::Activate)));
         cx.run_until_parked();
         for _ in 0..32 {
             cx.executor().advance_clock(std::time::Duration::from_millis(16));

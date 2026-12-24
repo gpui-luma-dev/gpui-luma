@@ -1,9 +1,9 @@
-use gpui_luma::controls::scrollbar;
+use xgpui_luma::controls::scrollbar;
 mod input;
 
-use gpui_luma::controls::scrollbar::ScrollbarEventExt;
+use xgpui_luma::controls::scrollbar::ScrollbarEventExt;
 use gpui::{App, Context, Entity, FocusHandle, IntoElement, MouseButton, Render, Window, div, prelude::*, px};
-use gpui_luma::{
+use xgpui_luma::{
     controls::scrollbar::{Scrollbar, ScrollbarEvent},
     key_handling::{
         ControlKeyProfile, DecreaseValue, DecreaseValueLarge, IncreaseValue, IncreaseValueLarge, MoveToStart, MoveToEnd,
@@ -11,7 +11,7 @@ use gpui_luma::{
     vstack,
 };
 use crate::theme::AppTheme;
-use gpui_luma_plot::{Dataset, Decimation, NumericScale};
+use xgpui_luma_plot::{Dataset, Decimation, NumericScale};
 
 use super::{dense, diagnostics::Diagnostics};
 use crate::theme::{self, TypographyExt};
@@ -41,12 +41,10 @@ impl ScrollingPlot {
                 .step(0.1)
                 .page_step(WINDOW_SECONDS * 0.8)
                 .viewport(content.0, content.1, content.0, content.0 + WINDOW_SECONDS)
-                .template(std::sync::Arc::new(scrollbar::ThemedScrollbarTemplate::new(std::sync::Arc::new(
-                    look.clone(),
-                ))))
+                .template(std::sync::Arc::new(scrollbar::ThemedScrollbarTemplate::new(look.scrollbar_theme())))
                 .spawn(cx);
             scrollbar.clone().on_event(cx, |this, event: &ScrollbarEvent, cx| {
-                if let ScrollbarEvent::Change { value } = event {
+                if let ScrollbarEvent::ValueChanged { value } = event {
                     this.start = f64::from(*value);
                     this.wheel_position = this.start;
                     cx.notify();

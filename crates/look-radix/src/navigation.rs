@@ -1,50 +1,30 @@
-//! Shared Radix navigation geometry and stepper styling.
+//! Shared Radix navigation pieces: the drag preview and the stepper.
 use std::sync::Arc;
 use gpui::SharedString;
-use gpui_luma::controls::stepper::*;
-use gpui_luma::theme::{ControlSize, ThemeTokens};
-use crate::{Look, ScaleFamily, SemanticRole, Tone};
+use xgpui_luma::controls::stepper::*;
+use crate::Look;
 
-// Default SDK resolvers are used only for layout; adapters replace every color.
-pub(crate) fn geometry_tokens(look: &Look) -> ThemeTokens {
-    ThemeTokens { metrics: look.metrics(), stylesheet: look.common_stylesheet().into(), ..Default::default() }
-}
-pub(crate) fn drag_look(look: &Look, size: ControlSize) -> gpui_luma::infra::drag_drop::DragDropLook {
-    let mut drag = gpui_luma::infra::drag_drop::DragDropLook::from_tokens(&geometry_tokens(look), size);
-    drag.background = look.resolve_role(SemanticRole::Surface).hsla();
-    drag.foreground = look.resolve_role(SemanticRole::Foreground).hsla();
-    drag.valid_marker = look.resolve_role(SemanticRole::Focus).hsla();
-    drag.invalid_marker = look.resolve_role(SemanticRole::Destructive).hsla();
-    drag.font_family = crate::typography::font_family(look);
-    drag
-}
-struct StepperThemeAdapter {
-    look: Look,
-}
-impl StepperTheme for StepperThemeAdapter {
-    fn resolve(&self, enabled: bool, size: ControlSize) -> StepperLook {
-        let mut resolved = DefaultStepperTheme::new(geometry_tokens(&self.look)).resolve(enabled, size);
-        let gray = |step| self.look.resolve_step(ScaleFamily::Gray, step).hsla();
-        let accent = |step| Tone::Accent.step(&self.look, step);
-        resolved.complete_bg = if enabled { accent(9) } else { gray(3) };
-        resolved.complete_fg = if enabled {
-            Tone::Accent.contrast(&self.look)
-        } else {
-            gray(8)
-        };
-        resolved.in_progress_bg = if enabled { accent(4) } else { gray(3) };
-        resolved.in_progress_fg = if enabled { accent(11) } else { gray(8) };
-        resolved.incomplete_bg = gray(2);
-        resolved.incomplete_border = gray(6);
-        resolved.incomplete_fg = gray(if enabled { 11 } else { 8 });
-        resolved.track_active_color = if enabled { accent(9) } else { gray(5) };
-        resolved.track_muted_color = gray(5);
-        resolved
-    }
+/// The Radix drag preview, drawn from `.lss` (`style/drag_preview.lss`) at `size`.
+pub(crate) fn drag_style(look: &Look, size: crate::RadixSize) -> Arc<xgpui_luma::style::lss::Resolved> {
+    let binding = xgpui_luma::style::StyleBinding::new("drag_preview", crate::textfield::live_source(look));
+    let binding = if size != crate::RadixSize::Two {
+        binding.attr("size", size.key())
+    } else {
+        binding
+    };
+    xgpui_luma::infra::drag_drop::resolve_drag_preview(&binding)
 }
 /// Live Radix step status and connector colors, with SDK per-size geometry.
+/// Drawn from `.lss` (`style/stepper.lss`) at the look's size.
 pub fn stepper_theme(look: &Look) -> Arc<dyn StepperTheme> {
-    Arc::new(StepperThemeAdapter { look: look.clone() })
+    let size = look.size();
+    let binding = xgpui_luma::style::StyleBinding::new("stepper", crate::textfield::live_source(look));
+    let binding = if size != crate::RadixSize::Two {
+        binding.attr("size", size.key())
+    } else {
+        binding
+    };
+    Arc::new(xgpui_luma::controls::stepper::StyledStepperTheme::new(binding))
 }
 /// SDK stepper template with Radix status styling.
 pub fn stepper_template(look: &Look) -> Arc<dyn StepperTemplate> {
@@ -56,14 +36,14 @@ pub fn stepper_template(look: &Look) -> Arc<dyn StepperTemplate> {
 /// Notify affected control entities and owners after mutating the Look.
 ///
 /// ```no_run
-/// use gpui::Context;
-/// use gpui_luma::controls::{control_group::ControlGroupItem, accordion::{AccordionItem, AccordionTrigger, AccordionContent}};
-/// use gpui_luma::theme::ControlSize;
-/// use gpui_luma_look_radix::*;
+/// use gpui::{Context, IntoElement, ParentElement};
+/// use xgpui_luma::controls::{control_group::{ControlGroupItem, ControlGroupItemLike}, accordion::{AccordionItem, AccordionTrigger, AccordionContent}};
+/// use xgpui_luma_look_radix::*;
 /// fn navigation<M: 'static>(look: &Look, cx: &mut Context<M>) {
-///     let group = control_group_builder(look, "group", ControlSize::Md)
-///         .items([ControlGroupItem::new("day").label("Day")]).horizontal().spawn(cx);
-///     let icons = icon_group_builder(look, "icons", ControlSize::Sm)
+///     let icons = icon_group_builder(look, "icons")
+///         .item_template(icon_group_item_template(look, RadixSize::One, |item: &ControlGroupItem| {
+///             gpui::div().child(item.label().clone()).into_any_element()
+///         }))
 ///         .items([ControlGroupItem::new("bold").label("B")]).multiple().spawn(cx);
 ///     let accordion = accordion_builder(look, "accordion").item(AccordionItem::new(
 ///         "account", AccordionTrigger::new("Account"), AccordionContent::new("Account preferences")
@@ -76,7 +56,7 @@ pub fn stepper_template(look: &Look) -> Arc<dyn StepperTemplate> {
 /// Radix stepper builder; direction, labels, content, state overrides, and motion remain SDK options.
 pub fn stepper_builder(look: &Look, id: impl Into<SharedString>, step_count: usize) -> StepperBuilder {
     StepperBuilder::new(id, step_count)
-        .stylesheet(&look.common_stylesheet())
+        .stylesheet(&look.stylesheet_snapshot())
         .motion_defaults(look.motion_defaults().stepper)
         .template(stepper_template(look))
 }

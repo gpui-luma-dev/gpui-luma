@@ -1,15 +1,15 @@
 use std::sync::Arc;
 
 use gpui::{Context, FontWeight, IntoElement, Render, Window, div, prelude::*};
-use gpui_luma::controls::checkbox::{Checkbox, CheckboxEvent};
-use gpui_luma::infra::presenter::HasPresenter;
-use gpui_luma::controls::progress::Progress;
-use gpui_luma::controls::slider::{Slider, SliderEvent};
-use gpui_luma::controls::switch::{Switch, SwitchEvent};
-use gpui_luma_look_shadcn::prelude::*;
-use gpui_luma_look_shadcn as shadcn;
-use gpui_luma_look_shadcn::{ShadcnLook, ShadcnTextSize};
-use gpui_luma::{declare_form, vstack};
+use xgpui_luma::controls::checkbox::{Checkbox, CheckboxEvent};
+use xgpui_luma::infra::presenter::HasPresenter;
+use xgpui_luma::controls::progress::Progress;
+use xgpui_luma::controls::slider::{Slider, SliderEvent};
+use xgpui_luma::controls::switch::{Switch, SwitchEvent};
+use xgpui_luma_look_shadcn::prelude::*;
+use xgpui_luma_look_shadcn as shadcn;
+use xgpui_luma_look_shadcn::{ShadcnLook, ShadcnTextSize};
+use xgpui_luma::{declare_form, vstack};
 
 use super::common::titled_card;
 
@@ -70,28 +70,28 @@ declare_form! {
 
 impl SystemPreferencesPanel {
     fn handle_terms_event(&mut self, event: &CheckboxEvent, cx: &mut Context<Self>) {
-        if let CheckboxEvent::Change { checked } = event {
+        if let CheckboxEvent::ValueChanged { checked } = event {
             self.accepted_terms = *checked;
             cx.notify();
         }
     }
 
     fn handle_social_event(&mut self, event: &CheckboxEvent, cx: &mut Context<Self>) {
-        if let CheckboxEvent::Change { checked } = event {
+        if let CheckboxEvent::ValueChanged { checked } = event {
             self.social_source = *checked;
             cx.notify();
         }
     }
 
     fn handle_referral_event(&mut self, event: &CheckboxEvent, cx: &mut Context<Self>) {
-        if let CheckboxEvent::Change { checked } = event {
+        if let CheckboxEvent::ValueChanged { checked } = event {
             self.referral_source = *checked;
             cx.notify();
         }
     }
 
     fn handle_two_factor_event(&mut self, event: &SwitchEvent, cx: &mut Context<Self>) {
-        if let SwitchEvent::Change { on } = event {
+        if let SwitchEvent::ValueChanged { on } = event {
             self.two_factor_enabled = *on;
             cx.notify();
         }
@@ -99,7 +99,7 @@ impl SystemPreferencesPanel {
 
     fn handle_budget_event(&mut self, event: &SliderEvent, cx: &mut Context<Self>) {
         let value = match event {
-            SliderEvent::Change { value, .. } | SliderEvent::Release { value, .. } => *value,
+            SliderEvent::ValueChanged { value, .. } | SliderEvent::Commit { value, .. } => *value,
             _ => return,
         };
         self.budget = value;

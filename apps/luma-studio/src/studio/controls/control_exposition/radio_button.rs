@@ -1,22 +1,18 @@
 //! Radio button control exposition — live primary/secondary previews and event stream.
 
-use gpui_luma::controls::radio_button::RadioButtonEventExt;
+use xgpui_luma::controls::radio_button::RadioButtonEventExt;
 use std::sync::Arc;
 
 use gpui::{Context, Entity, Render, Subscription, Window, div, prelude::*, px};
-use gpui_luma::infra::presenter::HasPresenter;
-use gpui_luma::controls::radio_button::{RadioButton, RadioButtonEvent};
-use gpui_luma_look_shadcn::prelude::*;
-use gpui_luma_look_shadcn as shadcn;
-use gpui_luma_look_shadcn::ShadcnLook;
+use xgpui_luma::infra::presenter::HasPresenter;
+use xgpui_luma::controls::radio_button::{RadioButton, RadioButtonEvent};
+use xgpui_luma_look_shadcn::prelude::*;
+use xgpui_luma_look_shadcn as shadcn;
+use xgpui_luma_look_shadcn::ShadcnLook;
 
 use crate::studio::controls::catalog::{ControlDocEntry, catalog_entry};
 use super::event_stream::ControlEventStream;
-use super::exposition_inspector::{spawn_viewport_inspector, sync_viewport_inspector, ViewportInspectorPane};
-use super::inspector_split::InspectorSplitShell;
 use super::model::{ControlExpositionLayout};
-use super::inspector::StateMotionReport;
-use super::radio_button_theme_inspector::RadioButtonThemeInspector;
 use super::template::render_control_exposition_card;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -44,8 +40,6 @@ pub struct RadioButtonControlExposition {
     content_only_radio: RadioButton,
     event_stream: Entity<ControlEventStream>,
     left_pane: Entity<RadioButtonExpositionLeftPane>,
-    theme_inspector: Entity<RadioButtonThemeInspector>,
-    inspector_split: Entity<InspectorSplitShell>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -145,33 +139,6 @@ impl RadioButtonControlExposition {
             content_only_radio: content_only_radio.clone(),
             event_stream: event_stream.clone(),
         });
-        let ViewportInspectorPane { theme_inspector, inspector_split } = spawn_viewport_inspector(
-            cx,
-            look.clone(),
-            "controls-doc-radio-button-pane",
-            {
-                let left_pane = left_pane.clone();
-                move || left_pane.clone().into_any_element()
-            },
-            &super::inspector::RADIO_BUTTON_INSPECTOR_SPEC,
-            super::inspector::RadioButtonInspectorAdapter::shared(),
-        );
-        theme_inspector.update(cx, |inspector, cx| {
-            inspector.set_motion_report(
-                Arc::new(StateMotionReport::new(
-                    "State",
-                    [
-                        ("Primary", primary_radio.clone()),
-                        ("Secondary", secondary_radio.clone()),
-                        ("Content only", content_only_radio.clone()),
-                    ],
-                    |radio| radio.motion_enabled(),
-                    |radio| radio.motion_profile().state.clone(),
-                    |look| look.motion_defaults().radio.state.clone(),
-                )),
-                cx,
-            );
-        });
 
         let mut subscriptions = Vec::new();
         subscriptions.extend(subscribe_radio(
@@ -196,19 +163,19 @@ impl RadioButtonControlExposition {
             cx,
         ));
         secondary_radio.clone().on_event(cx, |this, event, cx| {
-            if matches!(event, RadioButtonEvent::Change { selected: true }) {
+            if matches!(event, RadioButtonEvent::ValueChanged { selected: true }) {
                 this.primary_radio.update(cx, |radio, cx| radio.set_data(false, cx));
                 this.content_only_radio.update(cx, |radio, cx| radio.set_data(false, cx));
             }
         });
         primary_radio.clone().on_event(cx, |this, event, cx| {
-            if matches!(event, RadioButtonEvent::Change { selected: true }) {
+            if matches!(event, RadioButtonEvent::ValueChanged { selected: true }) {
                 this.secondary_radio.update(cx, |radio, cx| radio.set_data(false, cx));
                 this.content_only_radio.update(cx, |radio, cx| radio.set_data(false, cx));
             }
         });
         content_only_radio.clone().on_event(cx, |this, event, cx| {
-            if matches!(event, RadioButtonEvent::Change { selected: true }) {
+            if matches!(event, RadioButtonEvent::ValueChanged { selected: true }) {
                 this.secondary_radio.update(cx, |radio, cx| radio.set_data(false, cx));
                 this.primary_radio.update(cx, |radio, cx| radio.set_data(false, cx));
             }
@@ -222,8 +189,6 @@ impl RadioButtonControlExposition {
             content_only_radio,
             event_stream,
             left_pane,
-            theme_inspector,
-            inspector_split,
             _subscriptions: subscriptions,
         }
     }
@@ -236,14 +201,6 @@ impl RadioButtonControlExposition {
         true
     }
 
-    pub fn request_layout_refresh(&mut self, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.request_layout_refresh(cx));
-    }
-
-    pub fn set_viewport_size(&mut self, size: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.set_viewport_size(size, cx));
-    }
-
     pub fn sync_look(&mut self, look: Arc<ShadcnLook>, cx: &mut Context<Self>) {
         self.look = look.clone();
         for radio in [&self.secondary_radio, &self.primary_radio, &self.content_only_radio] {
@@ -251,21 +208,20 @@ impl RadioButtonControlExposition {
         }
         self.event_stream.update(cx, |stream, cx| stream.sync_look(look.clone(), cx));
         self.left_pane.update(cx, |pane, cx| pane.sync_look(look.clone(), cx));
-        sync_viewport_inspector(look, &self.theme_inspector, &self.inspector_split, cx);
         cx.notify();
     }
 }
 
 impl Render for RadioButtonControlExposition {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl gpui::IntoElement {
-        let inspector_split = self.inspector_split.clone();
+        let left_pane = self.left_pane.clone();
         with_look(&self.look, || {
             div()
                 .id("controls-doc-radio-button-exposition")
                 .size_full()
                 .min_h(px(0.0))
                 .min_w(px(0.0))
-                .child(inspector_split)
+                .child(left_pane)
         })
     }
 }
@@ -291,16 +247,15 @@ fn subscribe_radio(
 
 fn format_radio_event(event: &RadioButtonEvent) -> String {
     match event {
-        RadioButtonEvent::Change { selected } => format!("RadioButtonEvent::Change {{ selected: {selected} }}"),
+        RadioButtonEvent::ValueChanged { selected } => {
+            format!("RadioButtonEvent::ValueChanged {{ selected: {selected} }}")
+        }
         RadioButtonEvent::FocusChanged { focused } => {
             format!("RadioButtonEvent::FocusChanged {{ focused: {focused} }}")
-        }
-        RadioButtonEvent::EnabledChanged { enabled } => {
-            format!("RadioButtonEvent::EnabledChanged {{ enabled: {enabled} }}")
         }
         RadioButtonEvent::HoverChanged { hovered } => {
             format!("RadioButtonEvent::HoverChanged {{ hovered: {hovered} }}")
         }
-        _ => "RadioButtonEvent::(unknown)".to_string(),
+        other => format!("{other:?}"),
     }
 }

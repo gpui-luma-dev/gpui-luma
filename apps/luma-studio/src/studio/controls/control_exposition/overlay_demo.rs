@@ -1,16 +1,17 @@
+use xgpui_luma::style::PartRead;
 use gpui::{AnyElement, FontWeight, IntoElement, SharedString, div, prelude::*, px};
-use gpui_luma::controls::button_family::ButtonFamilyRole;
-use gpui_luma::grid_layout;
-use gpui_luma::theme::{ControlSize, InteractionState};
-use gpui_luma::GridTrack;
-use gpui_luma::controls::overlay_window::OverlayWindowEvent;
-use gpui_luma_look_shadcn::prelude::{LumaTypographyExt, ShadcnTextRole};
-use gpui_luma_look_shadcn::ShadcnLook;
+use xgpui_luma::controls::button_family::ButtonFamilyRole;
+use xgpui_luma::grid_layout;
+use xgpui_luma::theme::{InteractionState};
+use xgpui_luma::GridTrack;
+use xgpui_luma::controls::overlay_window::OverlayWindowEvent;
+use xgpui_luma_look_shadcn::prelude::{LumaTypographyExt, ShadcnTextRole};
+use xgpui_luma_look_shadcn::ShadcnLook;
 
 pub(super) fn overlay_status_for(event: &OverlayWindowEvent, label: &str) -> String {
     match event {
-        OverlayWindowEvent::Opened => format!("Opened {label}."),
-        OverlayWindowEvent::Dismissed => format!("Dismissed {label}."),
+        OverlayWindowEvent::OpenChanged { open: true } => format!("Opened {label}."),
+        OverlayWindowEvent::OpenChanged { open: false } => format!("Dismissed {label}."),
         _ => format!("Updated {label}."),
     }
 }
@@ -81,10 +82,15 @@ fn render_overlay_dialog_header(
     header_end: Option<impl IntoElement + Clone + 'static>,
 ) -> AnyElement {
     let chrome = look.chrome();
-    let header_action =
-        look.resolve_content_only_button(ButtonFamilyRole::Icon, ControlSize::Md, InteractionState::default());
-    let header_h = header_action.height;
-    let action_w = header_action.height;
+    let header_action = look.button_face_style(
+        xgpui_luma_look_shadcn::ShadcnButtonStyle::ContentOnly,
+        ButtonFamilyRole::Icon,
+        xgpui_luma_look_shadcn::ShadcnSize::Md,
+        None,
+        InteractionState::default(),
+    );
+    let header_h = header_action.root().number("height");
+    let action_w = header_h;
 
     let title_cell = div()
         .h(px(header_h))

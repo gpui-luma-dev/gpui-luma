@@ -1,9 +1,14 @@
+use crate::infra::icon::{DisclosureIcons, IconSource};
+use crate::infra::item_tracker::ItemChange;
+use crate::infra::label::ReadingDirection;
+use crate::infra::popup_placement::LayoutDirection;
+use crate::infra::focus_report::ReportsFocus as _;
 use std::collections::HashSet;
 use std::sync::Arc;
 
 use gpui::{
-    App, Context, EventEmitter, FocusOutEvent, Focusable, FocusHandle, IntoElement, KeyDownEvent, Render, SharedString,
-    Subscription, Window, div, prelude::*,
+    App, Context, EventEmitter, FocusOutEvent, Focusable, FocusHandle, IntoElement, KeyDownEvent, KeyUpEvent, Render,
+    SharedString, Window, div, prelude::*,
 };
 
 use super::{
@@ -19,11 +24,26 @@ use crate::theme::observe_theme_revision;
 #[non_exhaustive]
 pub enum AccordionEvent {
     DragDrop(super::AccordionDragEvent),
-    ExpandedChanged { item_id: SharedString, expanded: bool },
-    FocusChanged { focused: bool },
-    ItemFocused { item_id: SharedString },
-    ItemHoverChanged { item_id: SharedString, hovered: bool },
-    EnabledChanged { enabled: bool },
+    ExpandedChanged {
+        item_id: SharedString,
+        expanded: bool,
+    },
+    FocusChanged {
+        focused: bool,
+    },
+    ActiveItemChanged {
+        item_id: SharedString,
+    },
+    ItemHoverChanged {
+        item_id: SharedString,
+        hovered: bool,
+    },
+    /// The primary button went down (`pressed`) or up on a trigger.
+    ItemPressedChanged {
+        item_id: SharedString,
+        pressed: bool,
+        key: Option<SharedString>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -43,6 +63,7 @@ enum AccordionKeyAction {
 
 pub struct AccordionControl {
     pub(super) hovered_drag_handle: Option<SharedString>,
+    pub(super) drag_help: Option<SharedString>,
     pub(super) drag_tooltips: std::collections::HashMap<SharedString, crate::infra::attachments::TooltipHandle>,
     pub(super) active_drag: Option<super::drag::AccordionDrag>,
     pub(super) drop_handler: Option<super::drag::DropHandler>,
@@ -53,15 +74,18 @@ pub struct AccordionControl {
     pub(super) drag_scroll_pending: std::rc::Rc<std::cell::Cell<bool>>,
     pub(super) model: AccordionModel,
     focus_handle: FocusHandle,
-    focus_in_subscription: Option<Subscription>,
-    focus_out_subscription: Option<Subscription>,
+    focus_subscriptions: crate::infra::focus_report::FocusSubscriptions,
     expanded_ids: HashSet<SharedString>,
     pub(super) transitions: Vec<DisclosureMotion>,
     pub(super) content_heights_px: Vec<f32>,
     pub(super) focused_item_index: Option<usize>,
-    pub(super) hovered_item_index: Option<usize>,
-    pub(super) pressed_item_index: Option<usize>,
-    emitted_focused: bool,
+    /// The hovered and pressed triggers, by item id.
+    pub(super) items_pointer: crate::infra::item_tracker::ItemTracker<SharedString>,
+    /// The key the press in `items_pointer` came from, so a key coming up ends it.
+    key_held: Option<SharedString>,
+    focus_report: crate::infra::focus_report::FocusReport,
+    /// Maps each item's drawn state (`set_item_state_override`).
+    item_state_override: Option<crate::infra::state::ItemStateOverride<SharedString>>,
 }
 
 impl EventEmitter<AccordionEvent> for AccordionControl {}
@@ -114,6 +138,7 @@ impl AccordionControl {
         observe_theme_revision(cx, |_, cx| cx.notify()).detach();
         Self {
             hovered_drag_handle: None,
+            drag_help: None,
             drag_tooltips: Default::default(),
             external_scroll: false,
             active_drag: None,
@@ -124,15 +149,15 @@ impl AccordionControl {
             drag_scroll_pending: Default::default(),
             model: builder.model,
             focus_handle: cx.focus_handle().tab_stop(enabled),
-            focus_in_subscription: None,
-            focus_out_subscription: None,
+            focus_subscriptions: Default::default(),
             expanded_ids,
             transitions,
             content_heights_px,
             focused_item_index: None,
-            hovered_item_index: None,
-            pressed_item_index: None,
-            emitted_focused: false,
+            items_pointer: Default::default(),
+            key_held: None,
+            focus_report: Default::default(),
+            item_state_override: None,
         }
     }
 
@@ -148,9 +173,15 @@ impl AccordionControl {
         cx.notify();
     }
 
-    pub fn set_size(&mut self, size: crate::theme::ControlSize, cx: &mut Context<Self>) {
-        self.drop_layout.cancel();
-        self.model.size = size;
+    /// Draw each item's trigger in the state `map` gives it, from its id and the state input gives it (`selected` is
+    /// expanded), or as input gives it (`None`). Only the look changes; expansion, input and events follow the real
+    /// state (#397).
+    pub fn set_item_state_override(
+        &mut self,
+        map: Option<crate::infra::state::ItemStateOverride<SharedString>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.item_state_override = map;
         cx.notify();
     }
 
@@ -161,25 +192,17 @@ impl AccordionControl {
 
         self.model.enabled = enabled;
         self.focus_handle = self.focus_handle.clone().tab_stop(enabled);
-        self.focus_in_subscription = None;
-        self.focus_out_subscription = None;
+        self.focus_subscriptions.reset();
         if !enabled {
             self.drag_tooltips.clear();
             self.hovered_drag_handle = None;
             self.cancel_drag(cx);
             self.drop_layout.cancel();
-            if let Some(index) = self.hovered_item_index {
-                cx.emit(AccordionEvent::ItemHoverChanged {
-                    item_id: self.model.items[index].id.clone(),
-                    hovered: false,
-                });
-            }
             self.focused_item_index = None;
-            self.hovered_item_index = None;
-            self.pressed_item_index = None;
+            let changes = self.items_pointer.clear();
+            self.emit_item_changes(changes, cx);
             self.emit_focus_changed(false, cx);
         }
-        cx.emit(AccordionEvent::EnabledChanged { enabled });
         cx.notify();
     }
 
@@ -232,7 +255,19 @@ impl AccordionControl {
         cx.notify();
     }
 
-    fn render_model<'a>(&'a self, window: &Window) -> AccordionRenderModel<'a> {
+    /// Resolve the disclosure pair for the current language. Explicit overrides keep their orientation.
+    pub fn disclosure_icons(&self, cx: &App) -> DisclosureIcons {
+        let mut icons = self.model.disclosure_icons.clone();
+        if !self.model.disclosure_icons_explicit
+            && ReadingDirection::of(cx) == LayoutDirection::RightToLeft
+            && matches!(icons.collapsed, IconSource::Lucide(lucide_svg_static::Icon::ChevronRight))
+        {
+            icons.collapsed = lucide_svg_static::Icon::ChevronLeft.into();
+        }
+        icons
+    }
+
+    fn render_model<'a>(&'a self, window: &Window, disclosure_icons: &'a DisclosureIcons) -> AccordionRenderModel<'a> {
         let focus = ControlFocusState::from_focus_handle(self.model.enabled, &self.focus_handle, window);
 
         let items = self
@@ -251,6 +286,16 @@ impl AccordionControl {
                     .unwrap_or_else(|| if expanded { 1.0 } else { 0.0 });
                 let content_height_px = self.content_heights_px.get(index).copied().unwrap_or(0.0);
 
+                let state = CompositeItemState {
+                    hovered: item_enabled && self.items_pointer.is_hovered(&item.id),
+                    pressed: item_enabled && self.items_pointer.is_pressed(&item.id),
+                    disabled: !item_enabled,
+                    selected: expanded,
+                    active: item_enabled && has_keyboard_focus,
+                    focus_visible: item_enabled && focus.focus_visible && has_keyboard_focus,
+                };
+                let state = self.item_state_override.as_ref().map_or(state, |map| map(&item.id, state));
+
                 AccordionItemRenderModel {
                     id: &item.id,
                     trigger: &item.trigger,
@@ -259,14 +304,7 @@ impl AccordionControl {
                     progress,
                     content_height_px,
                     enabled: item_enabled,
-                    state: CompositeItemState {
-                        hovered: item_enabled && self.hovered_item_index == Some(index),
-                        pressed: item_enabled && self.pressed_item_index == Some(index),
-                        disabled: !item_enabled,
-                        selected: expanded,
-                        active: item_enabled && has_keyboard_focus,
-                        focus_visible: item_enabled && focus.focus_visible && has_keyboard_focus,
-                    },
+                    state,
                 }
             })
             .collect();
@@ -277,40 +315,43 @@ impl AccordionControl {
             selection_mode: self.model.selection_mode,
             collapsible: self.model.collapsible,
             enabled: self.model.enabled,
-            size: self.model.size,
             item_dividers: self.model.item_dividers,
             content_padding_y: self.model.content_padding_y,
             content_padding_top: self.model.content_padding_top,
             content_padding_bottom: self.model.content_padding_bottom,
             trigger_min_height: self.model.trigger_min_height,
             trigger_padding_y: self.model.trigger_padding_y,
-            disclosure_icons: &self.model.disclosure_icons,
+            disclosure_icons,
             focus,
         }
     }
 
-    fn handle_item_hover(&mut self, index: usize, hovered: bool, cx: &mut Context<Self>) {
-        if !self.model.enabled || !self.model.items.get(index).is_some_and(|item| item.enabled) {
+    /// Report trigger hover and press changes, in the order the tracker made them, and redraw.
+    pub(super) fn emit_item_changes(&mut self, changes: Vec<ItemChange<SharedString>>, cx: &mut Context<Self>) {
+        if changes.is_empty() {
             return;
         }
-
-        if hovered {
-            if self.hovered_item_index != Some(index) {
-                self.hovered_item_index = Some(index);
-                cx.emit(AccordionEvent::ItemHoverChanged {
-                    item_id: self.model.items[index].id.clone(),
-                    hovered: true,
-                });
-                cx.notify();
-            }
-        } else if self.hovered_item_index == Some(index) {
-            self.hovered_item_index = None;
-            if self.pressed_item_index == Some(index) {
-                self.pressed_item_index = None;
-            }
-            cx.emit(AccordionEvent::ItemHoverChanged { item_id: self.model.items[index].id.clone(), hovered: false });
-            cx.notify();
+        for change in changes {
+            cx.emit(match change {
+                ItemChange::Hovered { key, hovered } => AccordionEvent::ItemHoverChanged { item_id: key, hovered },
+                ItemChange::Pressed { key, pressed } => {
+                    AccordionEvent::ItemPressedChanged { item_id: key, pressed, key: self.key_held.clone() }
+                }
+            });
         }
+        cx.notify();
+    }
+
+    fn handle_item_hover(&mut self, index: usize, hovered: bool, cx: &mut Context<Self>) {
+        let Some(item) = self.model.items.get(index) else {
+            return;
+        };
+        // Only an enabled trigger can be entered; any trigger can be left.
+        if hovered && !(self.model.enabled && item.enabled) {
+            return;
+        }
+        let changes = self.items_pointer.hover(item.id.clone(), hovered);
+        self.emit_item_changes(changes, cx);
     }
 
     fn template_handlers(&mut self, cx: &mut Context<Self>) -> AccordionTemplateHandlers {
@@ -327,7 +368,10 @@ impl AccordionControl {
                 .map(|idx| {
                     Box::new(cx.listener(move |this, _, window, cx| {
                         if this.model.enabled && this.model.items[idx].enabled {
-                            this.pressed_item_index = Some(idx);
+                            // The mouse takes over from a held key.
+                            this.release_key(cx);
+                            let changes = this.items_pointer.press(this.model.items[idx].id.clone());
+                            this.emit_item_changes(changes, cx);
                             this.set_focused_item_index(Some(idx), cx);
                             this.focus_handle.focus(window, cx);
                             cx.notify();
@@ -338,9 +382,9 @@ impl AccordionControl {
             trigger_mouse_ups: (0..self.model.items.len())
                 .map(|idx| {
                     Box::new(cx.listener(move |this, _, _, cx| {
-                        if this.pressed_item_index == Some(idx) {
-                            this.pressed_item_index = None;
-                            cx.notify();
+                        if this.model.items.get(idx).is_some_and(|item| this.items_pointer.is_pressed(&item.id)) {
+                            let changes = this.items_pointer.release();
+                            this.emit_item_changes(changes, cx);
                         }
                     })) as _
                 })
@@ -356,8 +400,12 @@ impl AccordionControl {
                 .map(|idx| {
                     let entity = cx.entity().clone();
                     Box::new(move |height: f32, _: &mut Window, cx: &mut App| {
-                        entity.update(cx, |this, cx| {
-                            this.set_content_height(idx, height, cx);
+                        // Heights are measured while the frame is drawn, and a notify then does not
+                        // schedule a redraw; apply the height after the frame so the content's new
+                        // height (e.g. after rows were filtered out) shows without waiting for input.
+                        let entity = entity.clone();
+                        cx.defer(move |cx| {
+                            entity.update(cx, |this, cx| this.set_content_height(idx, height, cx));
                         });
                     }) as _
                 })
@@ -366,7 +414,22 @@ impl AccordionControl {
     }
 
     fn handle_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let key = event.keystroke.key.as_str();
+        if !self.model.enabled || !self.focus_handle.is_focused(window) {
+            return;
+        }
+        if self.model.reordering
+            && let Some(direction) = crate::infra::drag_drop::Move::key(event, gpui::Axis::Vertical, cx)
+            && let Some(id) = self.focused_item_index.and_then(|i| self.model.items.get(i)).map(|item| item.id.clone())
+        {
+            self.move_item(&id, direction, window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        let key = match (event.keystroke.key.as_str(), ReadingDirection::of(cx)) {
+            ("left", LayoutDirection::RightToLeft) => "right",
+            ("right", LayoutDirection::RightToLeft) => "left",
+            (key, _) => key,
+        };
         let modifiers = event.keystroke.modifiers;
         let shortcut = modifiers.platform || modifiers.control;
 
@@ -392,7 +455,9 @@ impl AccordionControl {
             AccordionKeyAction::Next => self.move_focus(AccordionDirection::Next, cx),
             AccordionKeyAction::First => self.handle_first(&crate::key_handling::SelectFirstItem, window, cx),
             AccordionKeyAction::Last => self.handle_last(&crate::key_handling::SelectLastItem, window, cx),
-            AccordionKeyAction::Activate => self.handle_activate(&ActivateControl, window, cx),
+            AccordionKeyAction::Activate => {
+                self.handle_activate(&ActivateControl::key(event.keystroke.key.clone()), window, cx)
+            }
         }
         window.prevent_default();
         cx.stop_propagation();
@@ -428,19 +493,44 @@ impl AccordionControl {
         }
     }
 
-    fn handle_activate(&mut self, _: &ActivateControl, _: &mut Window, cx: &mut Context<Self>) {
+    fn handle_activate(&mut self, activate: &ActivateControl, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(idx) = self.focused_item_index {
+            if self.model.enabled && self.model.items.get(idx).is_some_and(|item| item.enabled) {
+                let changes = self.items_pointer.press(self.model.items[idx].id.clone());
+                // Nothing changes while the key repeats, or while the mouse already holds the trigger.
+                if !changes.is_empty() {
+                    self.key_held = Some(activate.key.clone());
+                    self.emit_item_changes(changes, cx);
+                }
+            }
             self.toggle_item(idx, cx);
         }
     }
 
     fn handle_focus_in(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         if self.model.enabled && self.emit_focus_changed(true, cx) {
+            if self.focused_item_index.is_none() {
+                self.set_focused_item_index(first_enabled_index(&self.model.items), cx);
+            }
             cx.notify();
         }
     }
 
+    /// Any key: the activating one is not known here.
+    fn handle_key_up(&mut self, _: &KeyUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.release_key(cx);
+    }
+
+    fn release_key(&mut self, cx: &mut Context<Self>) {
+        if self.key_held.is_some() {
+            let changes = self.items_pointer.release();
+            self.emit_item_changes(changes, cx);
+            self.key_held = None;
+        }
+    }
+
     fn handle_focus_out(&mut self, _: FocusOutEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        self.release_key(cx);
         if self.emit_focus_changed(false, cx) {
             cx.notify();
         }
@@ -453,18 +543,8 @@ impl AccordionControl {
 
         self.focused_item_index = focused_item_index;
         if let Some(index) = focused_item_index {
-            cx.emit(AccordionEvent::ItemFocused { item_id: self.model.items[index].id.clone() });
+            cx.emit(AccordionEvent::ActiveItemChanged { item_id: self.model.items[index].id.clone() });
         }
-    }
-
-    fn emit_focus_changed(&mut self, focused: bool, cx: &mut Context<Self>) -> bool {
-        if self.emitted_focused == focused {
-            return false;
-        }
-
-        self.emitted_focused = focused;
-        cx.emit(AccordionEvent::FocusChanged { focused });
-        true
     }
 }
 
@@ -488,17 +568,14 @@ impl Render for AccordionControl {
             cx.notify();
         }
 
-        if self.focus_in_subscription.is_none() {
-            let focus_handle = self.focus_handle.clone();
-            self.focus_in_subscription = Some(cx.on_focus(&focus_handle, window, Self::handle_focus_in));
-        }
-        if self.focus_out_subscription.is_none() {
-            let focus_handle = self.focus_handle.clone();
-            self.focus_out_subscription = Some(cx.on_focus_out(&focus_handle, window, Self::handle_focus_out));
-        }
+        let focus_handle = self.focus_handle.clone();
+
+        self.focus_subscriptions
+            .ensure(&focus_handle, window, cx, Self::handle_focus_in, Self::handle_focus_out);
 
         let handlers = self.template_handlers(cx);
-        let model = self.render_model(window);
+        let icons = self.disclosure_icons(cx);
+        let model = self.render_model(window, &icons);
 
         let root = div().w_full();
         let root = if self.model.reordering && !self.external_scroll {
@@ -510,9 +587,13 @@ impl Render for AccordionControl {
             self.model
                 .template
                 .render(&model, handlers, window, cx)
+                .role(gpui::Role::Group)
+                .when_some(self.model.aria_label.as_ref(), |root, name| root.aria_label(name.resolve(cx)))
+                .when(!model.enabled, |root| root.a11y_synthetic_children(|tree| tree.parent_node().set_disabled()))
                 .key_context(crate::key_handling::ControlKeyProfile::Navigation.context())
-                .track_focus(&self.focus_handle)
-                .on_key_down(cx.listener(Self::handle_key_down)),
+                .when(self.model.enabled, |root| root.track_focus(&self.focus_handle))
+                .on_key_down(cx.listener(Self::handle_key_down))
+                .on_key_up(cx.listener(Self::handle_key_up)),
         )
         .into_any_element()
     }
@@ -675,29 +756,62 @@ mod tests {
         assert_eq!(events.len(), 1);
         assert!(matches!(events[0], super::AccordionEvent::ExpandedChanged { expanded: true, .. }));
     }
+}
 
-    /// Mirrors [`AccordionControl::handle_item_hover`] index bookkeeping.
-    fn apply_accordion_item_hover(hovered_item_index: &mut Option<usize>, index: usize, hovered: bool) {
-        if hovered {
-            if *hovered_item_index != Some(index) {
-                *hovered_item_index = Some(index);
-            }
-        } else if *hovered_item_index == Some(index) {
-            *hovered_item_index = None;
-        }
+#[cfg(test)]
+mod item_state_override_tests {
+    use gpui::{IntoElement, div};
+
+    use super::*;
+    use crate::controls::accordion::{AccordionContent, AccordionItem, AccordionTrigger};
+    use crate::infra::state::CompositeItemState;
+
+    /// A state override changes the mapped trigger's drawn state; expansion stays (#397).
+    #[test]
+    fn a_state_override_maps_one_triggers_drawn_state() {
+        let mut app = gpui::TestAppContext::single();
+        let item = |id: &'static str| {
+            AccordionItem::new(id, AccordionTrigger::new(id), AccordionContent::custom(|_, _| div().into_any_element()))
+        };
+        let (accordion, cx) = app.add_window_view(|_, cx| {
+            AccordionControl::from_builder(
+                crate::controls::accordion::new("override-accordion").items([item("a"), item("b")]),
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        cx.update(|window, app| {
+            accordion.update(app, |accordion, cx| {
+                accordion.set_item_state_override(
+                    Some(std::sync::Arc::new(|id: &SharedString, state: CompositeItemState| CompositeItemState {
+                        hovered: id.as_ref() == "b",
+                        selected: id.as_ref() == "b",
+                        ..state
+                    })),
+                    cx,
+                );
+                let icons = accordion.disclosure_icons(cx);
+                let model = accordion.render_model(window, &icons);
+                let (a, b) = (&model.items[0], &model.items[1]);
+                assert!(b.state.hovered && b.state.selected && !b.expanded, "b drawn hovered and open, but closed");
+                assert!(!a.state.hovered, "a as it is");
+            });
+        });
+    }
+}
+
+impl crate::infra::focus_report::ReportsFocus for AccordionControl {
+    type FocusEvent = AccordionEvent;
+
+    fn focus_report(&mut self) -> &mut crate::infra::focus_report::FocusReport {
+        &mut self.focus_report
     }
 
-    #[test]
-    fn hover_false_only_clears_matching_index() {
-        let mut hovered = Some(1usize);
+    fn focus_event(focused: bool) -> AccordionEvent {
+        AccordionEvent::FocusChanged { focused }
+    }
 
-        apply_accordion_item_hover(&mut hovered, 0, false);
-        assert_eq!(hovered, Some(1));
-
-        apply_accordion_item_hover(&mut hovered, 1, false);
-        assert_eq!(hovered, None);
-
-        apply_accordion_item_hover(&mut hovered, 2, true);
-        assert_eq!(hovered, Some(2));
+    fn focus_enabled(&self) -> bool {
+        self.model.enabled
     }
 }

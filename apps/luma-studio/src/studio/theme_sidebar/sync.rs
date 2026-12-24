@@ -1,12 +1,12 @@
 use gpui::Context;
-use gpui_luma::theme::ControlSize;
-use gpui_luma::controls::tabs::TabsWidthMode;
+use xgpui_luma_look_shadcn::ShadcnSize;
+use xgpui_luma::controls::tabs::TabsWidthMode;
 
 use super::ThemeSidebar;
 use super::theme_selector::theme_selector_state;
 use crate::studio::content_tabs::luma_studio_tabs_template;
 use crate::studio::overrides::StudioOverrides;
-use gpui_luma_look_shadcn::ShadcnLook;
+use xgpui_luma_look_shadcn::ShadcnLook;
 
 impl ThemeSidebar {
     /// Full sidebar refresh for theme/template changes.
@@ -52,9 +52,8 @@ impl ThemeSidebar {
 
     fn sync_tabs_template(&self, theme: &std::sync::Arc<ShadcnLook>, cx: &mut Context<Self>) {
         self.tabs.update(cx, |tabs, cx| {
-            tabs.set_size(ControlSize::Lg, cx);
             tabs.set_width_mode(TabsWidthMode::Uniform, cx);
-            tabs.set_template(luma_studio_tabs_template(theme.clone(), ControlSize::Lg), cx);
+            tabs.set_template(luma_studio_tabs_template(theme.clone(), ShadcnSize::Lg), cx);
         });
     }
 

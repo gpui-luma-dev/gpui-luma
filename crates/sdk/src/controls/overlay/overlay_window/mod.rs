@@ -1,18 +1,22 @@
 mod control;
 mod model;
+mod styled;
+
+pub use styled::{StyledOverlayWindowTheme, resolve_overlay_window};
 mod template;
 pub(crate) mod theme;
 
 pub use control::OverlayWindowControl;
 pub use model::{
-    OverlayWindowBuilder, OverlayWindowDismissPolicy, OverlayWindowElementRenderer, OverlayWindowEvent,
-    OverlayWindowMode, OverlayWindowModel, OverlayWindowPosition, OverlayWindowRenderModel, new as overlay_window,
+    OverlayWindowBuilder, OverlayWindowElementRenderer, OverlayWindowEvent, OverlayWindowMode, OverlayWindowModel,
+    OverlayWindowPosition, OverlayWindowRenderModel, new as overlay_window,
 };
 pub use template::{
     OverlayWindowTemplate, OverlayWindowTemplateHandlers, OverlayWindowTemplateModifier, OverlayWindowTemplateParts,
     ThemedOverlayWindowTemplate, default_overlay_window_template,
 };
-pub use theme::{DefaultOverlayWindowTheme, OverlayWindowLook, OverlayWindowTheme, default_overlay_window_theme};
+
+pub use theme::{OverlayWindowTheme, default_overlay_window_theme};
 
 use gpui::Entity;
 

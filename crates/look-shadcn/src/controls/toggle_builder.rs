@@ -1,16 +1,16 @@
-//! Look-owned toggle builder. Spawn synthesizes the SDK [`gpui_luma::controls::toggle::Toggle`].
+//! Look-owned toggle builder. Spawn synthesizes the SDK [`xgpui_luma::controls::toggle::Toggle`].
 
-use gpui_luma::controls::toggle::{ToggleCallbacks, ToggleEvent};
+use xgpui_luma::controls::toggle::{ToggleCallbacks, ToggleEvent};
 use gpui::{App, Context, SharedString};
-use gpui_luma::controls::button::{ButtonContentContext, ControlIcon, ControlPresenter, HasPresenter};
-use gpui_luma::controls::toggle::{ToggleBuilder, ToggleData};
+use xgpui_luma::controls::button::{ButtonContentContext, ControlIcon, ControlPresenter, HasPresenter};
+use xgpui_luma::controls::toggle::{ToggleBuilder, ToggleData};
 use super::button::ShadcnButtonStyle;
 use crate::look::{ShadcnLook, resolve_look_from};
 use crate::size::ShadcnSize;
 
 /// Builder in the guise of a toggle: Shadcn axes plus SDK options, until `.spawn(cx)`.
 pub struct Toggle {
-    motion: gpui_luma::motion::MotionOverrides<gpui_luma::controls::toggle::ToggleMotion>,
+    transition: Option<xgpui_luma::motion::Transition>,
     callbacks: ToggleCallbacks,
     id: SharedString,
     look: Option<ShadcnLook>,
@@ -68,13 +68,13 @@ impl Toggle {
         self
     }
 
-    /// Append an owner-bound callback; registrations are additive and owners are weak.
-    pub fn on_enabled_changed<M: 'static>(
+    /// Handle presses: down or up, and the key (`None` for the mouse).
+    pub fn on_pressed_changed<M: 'static>(
         mut self,
         cx: &Context<M>,
-        callback: impl Fn(&mut M, bool, &mut Context<M>) + 'static,
+        callback: impl Fn(&mut M, bool, &Option<gpui::SharedString>, &mut Context<M>) + 'static,
     ) -> Self {
-        self.callbacks = self.callbacks.on_enabled_changed(cx, callback);
+        self.callbacks = self.callbacks.on_pressed_changed(cx, callback);
         self
     }
 
@@ -83,7 +83,7 @@ impl Toggle {
             callbacks: ToggleCallbacks::default(),
             id: id.into(),
             look: None,
-            motion: Default::default(),
+            transition: None,
             style: ShadcnButtonStyle::Secondary,
             size: ShadcnSize::Md,
             selected: false,
@@ -98,7 +98,11 @@ impl Toggle {
         }
     }
 
-    gpui_luma::forward_motion!(gpui_luma::controls::toggle::ToggleMotion, edits motion);
+    /// Animate selection changes with `transition` instead of the look's `.lss` `transition`.
+    pub fn transition(mut self, transition: xgpui_luma::motion::Transition) -> Self {
+        self.transition = Some(transition);
+        self
+    }
 
     /// Bind a look. Draft / fork paths must call this; ambient Global is not enough.
     pub fn look(mut self, look: &ShadcnLook) -> Self {
@@ -182,9 +186,9 @@ impl Toggle {
         self
     }
 
-    pub fn spawn<M: 'static>(self, cx: &mut Context<M>) -> gpui_luma::controls::toggle::Toggle {
+    pub fn spawn<M: 'static>(self, cx: &mut Context<M>) -> xgpui_luma::controls::toggle::Toggle {
         let look = self.resolve_look(cx);
-        use gpui_luma::infra::attachments::TooltipEntityExt;
+        use xgpui_luma::infra::attachments::TooltipEntityExt;
         let theme = crate::tooltip_theme(&look);
         self.into_sdk_builder(look).spawn(cx).with_tooltip_theme(theme, cx)
     }
@@ -194,17 +198,18 @@ impl Toggle {
     }
 
     fn into_sdk_builder(self, look: ShadcnLook) -> ToggleBuilder {
+        let look = look.with_size(self.size);
         let template = look.toggle_template(self.style);
-        let mut builder = gpui_luma::controls::toggle::new(self.id)
-            .motion_defaults(look.motion_defaults().toggle)
-            .with_motion_overrides(self.motion)
+        let mut builder = xgpui_luma::controls::toggle::new(self.id)
             .template(template)
-            .size(self.size.control_size())
             .with_data(self.selected)
             .enabled(self.enabled)
             .tab_stop(self.tab_stop)
             .motion_enabled(self.motion_enabled)
             .with_callbacks(self.callbacks);
+        if let Some(transition) = self.transition {
+            builder = builder.transition(transition);
+        }
         if let Some(icon) = self.icon {
             builder = builder.icon(icon);
         }
@@ -233,7 +238,7 @@ impl HasPresenter<ButtonContentContext<ToggleData>> for Toggle {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui_luma::controls::button::HasPresenter;
+    use xgpui_luma::controls::button::HasPresenter;
 
     #[test]
     fn with_data_keeps_shadcn_axes() {
@@ -261,7 +266,7 @@ mod callback_tests {
     use super::*;
     use gpui::{AppContext, TestAppContext};
     struct Owner {
-        control: gpui_luma::controls::toggle::Toggle,
+        control: xgpui_luma::controls::toggle::Toggle,
         log: Vec<bool>,
     }
     #[test]
@@ -274,7 +279,6 @@ mod callback_tests {
                     .on_value_changed(cx, |owner, value, _| owner.log.push(value))
                     .on_focus_changed(cx, |owner, value, _| owner.log.push(value))
                     .on_hover_changed(cx, |owner, value, _| owner.log.push(value))
-                    .on_enabled_changed(cx, |owner, value, _| owner.log.push(value))
                     .with_data(true)
                     .spawn(cx);
                 Owner { control, log: vec![] }
@@ -284,12 +288,11 @@ mod callback_tests {
         app.read(|cx| assert!(*control.read(cx).data()));
         app.update(|cx| {
             control.update(cx, |_, cx| {
-                cx.emit(ToggleEvent::Change { selected: true });
+                cx.emit(ToggleEvent::ValueChanged { selected: true });
                 cx.emit(ToggleEvent::FocusChanged { focused: true });
                 cx.emit(ToggleEvent::HoverChanged { hovered: true });
-                cx.emit(ToggleEvent::EnabledChanged { enabled: true });
             })
         });
-        app.read(|cx| assert_eq!(owner.read(cx).log, [false, true, false, true, false, true, false, true]));
+        app.read(|cx| assert_eq!(owner.read(cx).log, [false, true, false, true, false, true]));
     }
 }

@@ -1,21 +1,20 @@
 //! Multi mixer composition — per-color-space channel mixers.
 
-use gpui_luma::controls::slider::SliderEventExt;
+use xgpui_luma::controls::slider::SliderEventExt;
 use std::sync::Arc;
 
 use gpui::{Context, Entity, FontWeight, Render, Window, div, prelude::*, px};
-use gpui_luma_color::ColorSwatch;
-use gpui_luma_color::color_slider::color_spec::{
+use xgpui_luma_color::ColorSwatch;
+use xgpui_luma_color::color_slider::color_spec::{
     ColorChannel, ColorSpecification, Hsl, Hsv, HueAlpha, Lab, Oklch, RgbaSpec, slider_step_for_channel,
 };
-use gpui_luma_color::color_slider::{
+use xgpui_luma_color::color_slider::{
     AlphaDelegate, ChannelDelegate, ColorSliderBuilder, ColorSliderDelegate, ColorSliderDomainRenderer, HueDelegate,
     primary_slider_value, refresh_color_slider, update_domain_delegate,
 };
-use gpui_luma::controls::slider::{SliderControl, SliderEvent};
-use gpui_luma::theme::ControlSize;
-use gpui_luma::{wrappanel};
-use gpui_luma_look_shadcn::{LumaTypographyExt, ShadcnLook, ShadcnTextRole, ShadcnTextSize};
+use xgpui_luma::controls::slider::{SliderControl, SliderEvent};
+use xgpui_luma::{wrappanel};
+use xgpui_luma_look_shadcn::{LumaTypographyExt, ShadcnLook, ShadcnTextRole, ShadcnTextSize};
 
 use super::super::color_exposition_common::{
     detail_row, format_compact_hsla, format_hex_color, composition_inset_radius, render_field_card,
@@ -192,7 +191,9 @@ impl<S: ColorSpecification> ColorSpaceMixerState<S> {
             };
             let domain_renderer = builder.domain_renderer();
             let slider = builder
-                .size(ControlSize::Sm)
+                .aria_label(channel_label(spec.name(), channel_meta.name))
+                .track_thickness(14.0)
+                .thumb_small()
                 .thumb_medium()
                 .edge_to_edge()
                 .range(channel_meta.min..channel_meta.max)
@@ -270,6 +271,24 @@ impl<S: ColorSpecification> ColorSpaceMixerState<S> {
     }
 }
 
+fn channel_label(space: &str, name: &'static str) -> &'static str {
+    match name {
+        "hue" => "Hue",
+        "saturation" => "Saturation",
+        "lightness" if space == "Lab" => "Lightness (L*)",
+        "lightness" => "Lightness",
+        "value" => "Value",
+        "red" => "Red",
+        "green" => "Green",
+        "blue" => "Blue",
+        "chroma" => "Chroma",
+        "alpha" => "Alpha",
+        "a" => "Green-Red (a*)",
+        "b" => "Blue-Yellow (b*)",
+        other => other,
+    }
+}
+
 fn mixer_delegate<S: ColorSpecification>(spec: S, channel_name: &'static str) -> Arc<dyn ColorSliderDelegate> {
     if channel_name == "alpha" {
         Arc::new(AlphaDelegate { spec })
@@ -310,8 +329,8 @@ impl<S: ColorSpecification> Render for ColorSpaceMixerState<S> {
             .when(self.show_gamut_warning && self.spec.is_out_of_gamut(), |div| {
                 div.child(detail_row(look, "Gamut", "Out of gamut".to_string()))
             })
-            .children(
-                self.sliders.iter().map(|row| slider_labeled_row_wide(look, row.channel.label, row.slider.clone())),
-            )
+            .children(self.sliders.iter().map(|row| {
+                slider_labeled_row_wide(look, channel_label(self.spec.name(), row.channel.name), row.slider.clone())
+            }))
     }
 }

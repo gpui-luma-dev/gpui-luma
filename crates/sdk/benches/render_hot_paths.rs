@@ -1,5 +1,5 @@
 //! Isolated headless costs, not application frame times. Run with:
-//! `cargo bench -p gpui-luma --bench render_hot_paths -- --measure`
+//! `cargo bench -p xgpui-luma --bench render_hot_paths -- --measure`
 use std::{collections::HashMap, hint::black_box, rc::Rc, sync::Arc};
 
 #[path = "../src/perf_measure.rs"]
@@ -7,13 +7,9 @@ mod perf_measure;
 use perf_measure::measure;
 
 use gpui::{BoxShadow, ElementId, SharedString};
-use gpui_luma::{
-    controls::{
-        button_family::{ButtonFamilyRole, compose_button_family_look, default_button_family_theme},
-        sidebar::SidebarPanelTemplateHandlers,
-        tree_view::TreeViewTemplateHandlers,
-    },
-    theme::{ControlSize, InteractionState, MetricTokens, StandardBoxScale, ThemeTokens},
+use xgpui_luma::{
+    controls::{sidebar::SidebarPanelTemplateHandlers, tree_view::TreeViewTemplateHandlers},
+    theme::{MetricTokens, StandardBoxScale, ThemeTokens},
 };
 use smallvec::SmallVec;
 
@@ -28,7 +24,7 @@ fn main() {
     let iterations = 100_000;
     let metrics = MetricTokens::default();
     measure("StandardBoxScale/direct", iterations, || {
-        StandardBoxScale::compute(black_box(ControlSize::Md), black_box(&metrics), black_box(2.0))
+        StandardBoxScale::compute(black_box(&metrics), black_box(2.0))
     });
 
     let id = SharedString::from("benchmark-table");
@@ -81,18 +77,11 @@ fn main() {
         });
     }
 
-    let theme = default_button_family_theme();
-    let palette = theme.resolve(ButtonFamilyRole::Text, ControlSize::Md, InteractionState::default());
-    let scale = StandardBoxScale::compute(ControlSize::Md, &metrics, 2.0);
-    let mut look = compose_button_family_look(&palette, ButtonFamilyRole::Text, &scale, metrics.radius.pill);
-    measure("Button look/no shadows clone", iterations, || black_box(&look).clone());
     let layer = ThemeTokens::default().elevation.control.to_box_shadows()[0].clone();
     for count in [0, 1, 2, 8] {
         let shadows = vec![layer.clone(); count];
-        look.shadow = Some(shadows.clone());
         let inline: SmallVec<[BoxShadow; 2]> = shadows.iter().cloned().collect();
         let shared: Arc<[BoxShadow]> = shadows.clone().into();
-        measure(&format!("Button look/Vec clone/{count}"), iterations, || black_box(&look).clone());
         measure(&format!("Shadow/Vec construct/{count}"), iterations, || black_box(&shadows).to_vec());
         measure(&format!("Shadow/SmallVec construct/{count}"), iterations, || {
             black_box(&shadows).iter().cloned().collect::<SmallVec<[BoxShadow; 2]>>()

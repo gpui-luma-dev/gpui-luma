@@ -39,31 +39,9 @@ pub(crate) struct KeyHandlingResult {
     pub focus_navigation: Option<FocusNavigation>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum CharClass {
-    Word,
-    Whitespace,
-    Other,
-}
-
-impl CharClass {
-    fn from_char(ch: char) -> Self {
-        if is_word_char(ch) {
-            Self::Word
-        } else if ch.is_whitespace() {
-            Self::Whitespace
-        } else {
-            Self::Other
-        }
-    }
-
-    fn is_connectable(self, ch: char) -> bool {
-        Self::from_char(ch) == self
-    }
-}
-
 pub(crate) fn typed_text_from_event(event: &KeyDownEvent) -> Option<&str> {
     let modifiers = &event.keystroke.modifiers;
+    // Covers the secondary modifier on every platform (command or control).
     let shortcut_modifier = modifiers.control || modifiers.platform || modifiers.function;
     if shortcut_modifier {
         return None;
@@ -160,26 +138,6 @@ pub(crate) fn delete_right_target(chars: &[char], cursor: usize, modifiers: Modi
     (cursor + 1).min(chars.len())
 }
 
-pub(crate) fn word_cluster_range(chars: &[char], offset: usize) -> Option<(usize, usize)> {
-    if chars.is_empty() {
-        return None;
-    }
-
-    let target = offset.min(chars.len().saturating_sub(1));
-    let class = CharClass::from_char(chars[target]);
-    let mut start = target;
-    let mut end = target + 1;
-
-    while start > 0 && class.is_connectable(chars[start - 1]) {
-        start -= 1;
-    }
-    while end < chars.len() && class.is_connectable(chars[end]) {
-        end += 1;
-    }
-
-    Some((start, end))
-}
-
 #[cfg(test)]
 pub(crate) fn line_range(chars: &[char], offset: usize) -> Option<(usize, usize)> {
     if chars.is_empty() {
@@ -244,12 +202,14 @@ fn move_vertical_target(
     ((next_start + column).min(next_end), column)
 }
 
+/// `secondary` is whether the platform's secondary modifier (command on macOS,
+/// control elsewhere) is held; callers resolve it with `Modifiers::secondary(cx)`.
 pub(crate) fn handle_key_down<S: TextSelectionState>(
     state: &mut S,
     value: &str,
     event: &KeyDownEvent,
-    clipboard_text: Option<&str>,
     secondary: bool,
+    clipboard_text: Option<&str>,
     policy: EditableTextPolicy,
 ) -> KeyHandlingResult {
     let mut chars = value.chars().collect::<Vec<_>>();
@@ -592,16 +552,13 @@ mod tests {
     }
 
     #[test]
-    fn double_click_word_cluster_selects_word() {
-        let chars = "abc 123".chars().collect::<Vec<_>>();
-        assert_eq!(word_cluster_range(&chars, 1), Some((0, 3)));
-        assert_eq!(word_cluster_range(&chars, 4), Some((4, 7)));
-    }
-
-    #[test]
-    fn double_click_word_cluster_selects_whitespace_run() {
-        let chars = "a   b".chars().collect::<Vec<_>>();
-        assert_eq!(word_cluster_range(&chars, 2), Some((1, 4)));
+    fn double_click_selects_unicode_words_and_whitespace_runs() {
+        use crate::controls::text::paragraph::word_at;
+        for (text, offset, expected) in
+            [("abc 123", 1, 0..3), ("abc 123", 4, 4..7), ("a   b", 2, 1..4), ("abc رد", 4, 4..8)]
+        {
+            assert_eq!(word_at(text, offset), expected);
+        }
     }
 
     #[test]
@@ -613,12 +570,11 @@ mod tests {
             prefer_character_input: false,
         };
 
-        let result = handle_key_down(
+        let result = handle(
             &mut state,
             "ab",
             &event,
             None,
-            false,
             EditableTextPolicy {
                 multiline: true,
                 submit_on_enter: false,
@@ -665,16 +621,16 @@ mod tests {
             ..Default::default()
         };
 
-        let result = handle_key_down(&mut state, "ab\ncdef\nxy", &event_down, None, false, policy);
+        let result = handle(&mut state, "ab\ncdef\nxy", &event_down, None, policy);
         assert!(result.handled);
         assert_eq!(state.cursor, 4);
         assert_eq!(state.preferred_column, Some(1));
 
-        let result = handle_key_down(&mut state, "ab\ncdef\nxy", &event_down, None, false, policy);
+        let result = handle(&mut state, "ab\ncdef\nxy", &event_down, None, policy);
         assert!(result.handled);
         assert_eq!(state.cursor, 9);
 
-        let result = handle_key_down(&mut state, "ab\ncdef\nxy", &event_up, None, false, policy);
+        let result = handle(&mut state, "ab\ncdef\nxy", &event_up, None, policy);
         assert!(result.handled);
         assert_eq!(state.cursor, 4);
     }
@@ -701,11 +657,11 @@ mod tests {
         };
         let mut state = TestState { cursor: 4, ..Default::default() };
 
-        let result = handle_key_down(&mut state, "ab\ncdef\nxy", &event_home, None, false, policy);
+        let result = handle(&mut state, "ab\ncdef\nxy", &event_home, None, policy);
         assert!(result.handled);
         assert_eq!(state.cursor, 3);
 
-        let result = handle_key_down(&mut state, "ab\ncdef\nxy", &event_end, None, false, policy);
+        let result = handle(&mut state, "ab\ncdef\nxy", &event_end, None, policy);
         assert!(result.handled);
         assert_eq!(state.cursor, 7);
     }
@@ -722,18 +678,18 @@ mod tests {
             ..Default::default()
         };
 
-        let copy = handle_key_down(&mut state, "abcdef", &event("c", secondary_modifiers()), None, true, policy);
+        let copy = handle(&mut state, "abcdef", &event("c", secondary_modifiers()), None, policy);
         assert_eq!(copy.clipboard_write.as_deref(), Some("bcd"));
         assert!(!copy.changed);
 
-        let cut = handle_key_down(&mut state, "abcdef", &event("x", secondary_modifiers()), None, true, policy);
+        let cut = handle(&mut state, "abcdef", &event("x", secondary_modifiers()), None, policy);
         assert_eq!(cut.clipboard_write.as_deref(), Some("bcd"));
         assert!(cut.changed);
         assert_eq!(cut.value, "aef");
         assert_eq!(state.cursor, 1);
         assert_eq!(state.selection_range(), None);
 
-        let paste = handle_key_down(&mut state, "aef", &event("v", secondary_modifiers()), Some("x\ny"), true, policy);
+        let paste = handle(&mut state, "aef", &event("v", secondary_modifiers()), Some("x\ny"), policy);
         assert!(paste.changed);
         assert_eq!(paste.value, "axyef");
     }
@@ -742,8 +698,7 @@ mod tests {
     fn paste_respects_configured_byte_budget() {
         let mut state = TestState { cursor: 0, ..Default::default() };
         let policy = EditableTextPolicy { max_clipboard_paste_bytes: Some(8), ..Default::default() };
-        let paste =
-            handle_key_down(&mut state, "", &event("v", secondary_modifiers()), Some("hello world"), true, policy);
+        let paste = handle(&mut state, "", &event("v", secondary_modifiers()), Some("hello world"), policy);
         assert!(paste.changed);
         assert_eq!(paste.value, "hello wo");
     }
@@ -752,8 +707,7 @@ mod tests {
     fn paste_without_budget_keeps_the_full_clipboard() {
         let mut state = TestState { cursor: 0, ..Default::default() };
         let policy = EditableTextPolicy { max_clipboard_paste_bytes: None, ..Default::default() };
-        let paste =
-            handle_key_down(&mut state, "", &event("v", secondary_modifiers()), Some("hello world"), true, policy);
+        let paste = handle(&mut state, "", &event("v", secondary_modifiers()), Some("hello world"), policy);
         assert!(paste.changed);
         assert_eq!(paste.value, "hello world");
     }
@@ -776,6 +730,18 @@ mod tests {
             is_held: false,
             prefer_character_input: false,
         }
+    }
+
+    /// `handle_key_down` with the secondary modifier resolved as on the test platform.
+    fn handle<S: TextSelectionState>(
+        state: &mut S,
+        value: &str,
+        event: &KeyDownEvent,
+        clipboard_text: Option<&str>,
+        policy: EditableTextPolicy,
+    ) -> KeyHandlingResult {
+        let secondary = event.keystroke.modifiers == secondary_modifiers();
+        handle_key_down(state, value, event, secondary, clipboard_text, policy)
     }
 
     #[cfg(target_os = "macos")]
