@@ -7804,6 +7804,7 @@ name = "xgpui-lab"
 version = "0.2.2"
 dependencies = [
  "anyhow",
+ "ash",
  "bytemuck",
  "clap",
  "futures",
@@ -8059,6 +8060,7 @@ dependencies = [
  "xgpui-apple",
  "xgpui-color",
  "xgpui-shader",
+ "xgpui-wgpu",
  "xgpui-windows",
 ]
 
