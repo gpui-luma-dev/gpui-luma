@@ -1,8 +1,8 @@
 name: CI
 
-# Disabled: manual dispatch only; every job is also gated off below.
 on:
   workflow_dispatch:
+  pull_request:
 
 permissions:
   contents: read
@@ -22,7 +22,6 @@ env:
 
 jobs:
   scope:
-    if: ${{ false }}
     name: Classify changes
     timeout-minutes: 5
     runs-on: ubuntu-latest
@@ -48,7 +47,6 @@ jobs:
         run: python3 -B scripts/ci_scope.py
 
   fmt:
-    if: ${{ false }}
     name: Format check
     timeout-minutes: 10
     runs-on: ubuntu-latest
@@ -69,8 +67,7 @@ jobs:
 
   clippy:
     needs: scope
-    # Previous condition: if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.native == 'true') }}
-    if: ${{ false }}
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.native == 'true') }}
     name: Clippy
     timeout-minutes: 30
     # Use the explicit macOS 15 pool rather than the moving latest image.
@@ -92,8 +89,7 @@ jobs:
 
   test:
     needs: scope
-    # Previous condition: if: ${{ !cancelled() }}
-    if: ${{ false }}
+    if: ${{ !cancelled() }}
     name: Test & Doc-tests
     timeout-minutes: 40
     # Use the explicit macOS 15 pool rather than the moving latest image.
@@ -157,8 +153,7 @@ jobs:
   test_queue:
     name: Test queue guard
     needs: scope
-    # Previous condition: if: ${{ !cancelled() }}
-    if: ${{ false }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 18
     permissions:
