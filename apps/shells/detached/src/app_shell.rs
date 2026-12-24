@@ -4,10 +4,10 @@ use luma_shell_common::ShellThemeChoice;
 
 use crate::app::DetachedShellApp;
 
-pub fn open(cx: &mut App, theme_choice: ShellThemeChoice) -> anyhow::Result<()> {
+pub fn open(cx: &mut App, theme_choice: ShellThemeChoice) {
     let bounds = Bounds::centered(None, size(px(1350.0), px(900.0)), cx);
 
-    cx.open_window(
+    let window = cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitleBar::title_bar_options()),
@@ -17,8 +17,12 @@ pub fn open(cx: &mut App, theme_choice: ShellThemeChoice) -> anyhow::Result<()> 
             ..Default::default()
         },
         |window, cx| cx.new(|cx| DetachedShellApp::new(window, cx, theme_choice)),
-    )?;
-
-    cx.activate(true);
-    Ok(())
+    );
+    cx.spawn(async move |cx| match window.await {
+        Ok(_) => cx.update(|cx| cx.activate(true)),
+        Err(error) => {
+            eprintln!("failed to open Shell: Detached: {error:?}");
+        }
+    })
+    .detach();
 }

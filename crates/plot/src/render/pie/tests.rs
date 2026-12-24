@@ -1,4 +1,5 @@
 use super::*;
+use crate::render::outline::RecordedOutline;
 use crate::{Series, Sample};
 use gpui::{size, TestAppContext, Render, Context};
 
@@ -51,25 +52,20 @@ fn angles_follow_rotation_direction_and_close_the_full_circle() {
         assert_eq!(PiePlot::new("a").start_angle(f64::NAN).start_angle_degrees(), 0.0);
     }
 }
-fn covers_origin(triangle: &[gpui::PathVertex<Pixels>]) -> bool {
-    let p: Vec<_> = triangle.iter().map(|v| (f32::from(v.xy_position.x), f32::from(v.xy_position.y))).collect();
-    let cross = |a: (f32, f32), b: (f32, f32)| a.0 * b.1 - a.1 * b.0;
-    let edges = [cross(p[0], p[1]), cross(p[1], p[2]), cross(p[2], p[0])];
-    edges.iter().all(|x| *x >= 0.0) || edges.iter().all(|x| *x <= 0.0)
-}
 #[test]
 fn full_circle_and_donut_paths_are_finite_and_hole_is_not_filled() {
     for sweep in [TAU, -TAU, FRAC_PI_2, -FRAC_PI_2] {
         for inner in [0.0, 60.0] {
-            let path = sector_path(Point::default(), px(100.0), px(inner), 0.0, sweep).unwrap();
-            assert!(!path.vertices.is_empty());
-            assert!(
-                path.vertices
-                    .iter()
-                    .all(|v| f32::from(v.xy_position.x).is_finite() && f32::from(v.xy_position.y).is_finite())
-            );
+            assert!(sector_path(Point::default(), px(100.0), px(inner), 0.0, sweep).is_some());
+            let mut outline = RecordedOutline::default();
+            sector_outline(&mut outline, Point::default(), px(100.0), px(inner), 0.0, sweep);
+            assert!(outline.is_finite());
+            let inside = polar(Point::default(), px(80.0), sweep / 3.0);
+            assert_eq!(outline.winding(inside).abs(), 1);
             if inner > 0.0 {
-                assert!(!path.vertices.as_chunks::<3>().0.iter().any(|triangle| covers_origin(triangle)));
+                for angle in [0.1, 2.0, 4.0] {
+                    assert_eq!(outline.winding(polar(Point::default(), px(30.0), angle)), 0);
+                }
             }
         }
     }

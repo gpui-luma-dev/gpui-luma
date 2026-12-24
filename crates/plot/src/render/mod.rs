@@ -5,6 +5,7 @@ mod cartesian;
 mod decimation;
 mod grid;
 mod line;
+mod outline;
 mod interpolation;
 mod geometry;
 mod viewport;

@@ -4,6 +4,7 @@ use gpui::{
     prelude::*, px,
 };
 use crate::{Dataset, PiePlot, PiePresentation, PieLabelPlacement, PieSlice, TextPresentation, Stroke};
+use super::outline::OutlineSink;
 use crate::views::pie::PieLabels;
 
 /// Normalize by the largest weight before summing to avoid overflow at f64::MAX.
@@ -263,7 +264,7 @@ fn layout(
     PieLayout { center, inner, sectors, text }
 }
 
-pub(super) fn append_arc(path: &mut PathBuilder, center: Point<Pixels>, radius: Pixels, start: f64, sweep: f64) {
+pub(super) fn append_arc(path: &mut impl OutlineSink, center: Point<Pixels>, radius: Pixels, start: f64, sweep: f64) {
     let steps = (sweep.abs() / FRAC_PI_2).ceil().max(1.0) as usize;
     let step = sweep / steps as f64;
     for index in 0..steps {
@@ -283,21 +284,31 @@ pub(super) fn sector_path(
     inner: Pixels,
     start: f64,
     sweep: f64,
-) -> Option<gpui::Path<Pixels>> {
+) -> Option<gpui::Path> {
     if outer <= px(0.0) || sweep.abs() <= f64::EPSILON {
         return None;
     }
     let mut path = PathBuilder::fill();
+    sector_outline(&mut path, center, outer, inner, start, sweep);
+    path.build().ok()
+}
+pub(super) fn sector_outline(
+    path: &mut impl OutlineSink,
+    center: Point<Pixels>,
+    outer: Pixels,
+    inner: Pixels,
+    start: f64,
+    sweep: f64,
+) {
     path.move_to(polar(center, outer, start));
-    append_arc(&mut path, center, outer, start, sweep);
+    append_arc(path, center, outer, start, sweep);
     if inner > px(0.0) {
         path.line_to(polar(center, inner, start + sweep));
-        append_arc(&mut path, center, inner, start + sweep, -sweep);
+        append_arc(path, center, inner, start + sweep, -sweep);
     } else {
         path.line_to(center);
     }
     path.close();
-    path.build().ok()
 }
 pub(crate) fn pie_canvas(
     slices: Vec<PieSlice>,

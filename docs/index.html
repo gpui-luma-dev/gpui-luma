@@ -83,13 +83,12 @@ fn main() {
         }
         gpui_luma::focus::bind_default_focus_keys(cx);
         gpui_luma::key_handling::bind_default_control_keys(cx);
-        if let Err(error) = cx.open_window(WindowOptions::default(), |_, cx| {
-            cx.new(Hello::new)
-        }) {
-            eprintln!(&quot;Window creation failed: {error}&quot;);
-            return;
-        }
-        cx.activate(true);
+        let window = cx.open_window(WindowOptions::default(), |_, cx| cx.new(Hello::new));
+        cx.spawn(async move |cx| match window.await {
+            Ok(_) =&gt; cx.update(|cx| cx.activate(true)),
+            Err(error) =&gt; eprintln!(&quot;Window creation failed: {error}&quot;),
+        })
+        .detach();
     });
 }</code></pre></div><p class="small">This standalone app uses published crates and does not need the Luma workspace. Build with <code>cargo build</code>; launch with <code>cargo run</code>.</p></section><footer data-site-footer></footer></main>
 <nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#install">Published crates</a><a href="#sample-apps">Sample apps</a><a href="#features">What you get</a><a href="#design">Philosophy & design</a><a href="#sample">A small complete app</a></nav>

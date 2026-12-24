@@ -143,6 +143,10 @@ fn foreign_scope_cannot_hover_drop_or_auto_scroll() {
 }
 
 #[test]
+#[cfg_attr(
+    any(target_os = "windows", target_os = "linux"),
+    ignore = "GPUI test windows never report hover on Windows/Linux, and edge auto-scroll stops unless Window::is_window_hovered(); passes on macOS"
+)]
 fn accepted_drag_auto_scrolls_unfocused_destination_and_stops_on_cancel() {
     let mut app = TestAppContext::single();
     let (pair, cx, _, _) = setup(&mut app, false);
