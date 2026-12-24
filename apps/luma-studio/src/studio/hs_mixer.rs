@@ -228,7 +228,7 @@ mod tests {
         .unwrap();
         let generated = overrides["--primary"].to_oklch().unwrap().0.components()[1] as f32;
         assert_eq!(generated, 0.345678);
-        assert!(!overrides["--primary"].is_in_gamut(xgpui_color::RgbSpace::Srgb).unwrap());
+        assert!(!overrides["--primary"].is_in_gamut(gpui_luma::color::RgbSpace::Srgb).unwrap());
     }
 
     #[test]

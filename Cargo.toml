@@ -51,6 +51,7 @@ luma-app-common = { path = "apps/common" }
 # Keep the GPUI crate family aligned with the validated upstream release.
 gpui = { package = "gpui-unofficial", version = "=2.3.0" }
 xgpui-color = "0.5.1"
+unicode-linebreak = "0.1.5"
 lucide-svg-static = { package = "lucide-static-svg", version = "1.45.0" }
 gpui_platform = {
   package = "gpui-platform-gpui-unofficial",

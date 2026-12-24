@@ -16,7 +16,7 @@
 mod picker;
 pub(crate) mod template;
 
-use xgpui_color::RgbSpace;
+use gpui_luma::color::RgbSpace;
 use std::sync::Arc;
 
 use gpui::{
@@ -544,7 +544,7 @@ fn format_percent(position: f32) -> String {
 #[cfg(all(test, feature = "test-support"))]
 mod tests {
     use super::*;
-    use xgpui_color::GamutMapping;
+    use gpui_luma::color::GamutMapping;
     use gpui_luma::color::gpui_bridge;
     use std::cell::RefCell;
     use std::rc::Rc;

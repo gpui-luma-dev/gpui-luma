@@ -1,3 +1,4 @@
+use crate::controls::text::paragraph_layout::{TextDirection};
 use crate::infra::template::RootModifiers;
 use crate::infra::template::{ModifiedTemplate, RenderModel};
 use std::sync::{Arc, OnceLock};
@@ -26,15 +27,22 @@ fn static_editor(model: &TextAreaRenderModel<'_>, look: &AreaValues) -> AnyEleme
     let mut font = gpui::font(look.font_family.clone());
     font.weight = look.typography.weight;
     let size = px(look.typography.size);
-    let line_height = px(look.typography.line_height);
     let paint = look.paint;
     gpui::canvas(
         move |viewport, window, cx| {
             let font_id = window.text_system().resolve_font(&font);
-            let layout =
-                StackedLayout::shape(&value, font_id, size, viewport.size.width, gpui::TextDirection::Auto, window, cx)
-                    .ok()?;
-            Some(Geometry::prepare(layout, viewport, line_height, &mut scroll, None, true).0)
+            let layout = StackedLayout::shape(
+                &value,
+                font_id,
+                size,
+                viewport.size.width,
+                TextDirection::Auto,
+                window,
+                cx,
+                &mut Default::default(),
+            )
+            .ok()?;
+            Some(Geometry::prepare(layout, viewport, &mut scroll, None, true).0)
         },
         move |_, geometry, window, _| {
             if let Some(geometry) = geometry {

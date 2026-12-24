@@ -1,5 +1,6 @@
 //! Field chrome and semantics use the UI language independently of the editable text.
-use gpui::{AnyElement, App, Div, SharedString, Stateful, TextDirection, div, px, prelude::*, svg};
+use crate::controls::text::paragraph_layout::{TextDirection};
+use gpui::{AnyElement, App, Div, SharedString, Stateful, div, px, prelude::*, svg};
 use crate::controls::button::ControlIcon;
 use crate::style::lss::{InlinePosition, Prop, Resolved};
 

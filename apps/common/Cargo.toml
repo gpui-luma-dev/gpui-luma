@@ -13,7 +13,6 @@ name = "luma_app_common"
 test-support = ["gpui-luma/test-support"]
 
 [dependencies]
-xgpui-color.workspace = true
 gpui-luma.workspace = true
 gpui-luma-color.workspace = true
 anyhow = { workspace = true }

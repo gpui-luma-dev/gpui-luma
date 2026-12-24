@@ -268,7 +268,7 @@ pub(crate) fn mix_colors(a: ColorValue, b: ColorValue, t: f32) -> ColorValue {
     if let (ColorValue::Srgb(a), ColorValue::Srgb(b)) = (a, b) {
         return ColorValue::Srgb(mix(a, b));
     }
-    let p3 = |c| crate::color_rgb::encoded_rgba(c, xgpui_color::RgbSpace::DisplayP3);
+    let p3 = |c| crate::color_rgb::encoded_rgba(c, gpui_luma::color::RgbSpace::DisplayP3);
     let (Ok(pa), Ok(pb)) = (p3(a), p3(b)) else {
         return a;
     };
@@ -406,7 +406,7 @@ mod tests {
         let key = model.add(None).unwrap();
         let color = model.get(key).unwrap().color;
         assert_eq!(color, ColorValue::display_p3(1.0, 0.0, 0.0, 1.0));
-        assert!(!color.is_in_gamut(xgpui_color::RgbSpace::Srgb).unwrap());
+        assert!(!color.is_in_gamut(gpui_luma::color::RgbSpace::Srgb).unwrap());
         // Two sRGB stops keep producing sRGB.
         assert!(matches!(mix_colors(gray(0.0), gray(1.0), 0.5), ColorValue::Srgb(_)));
     }

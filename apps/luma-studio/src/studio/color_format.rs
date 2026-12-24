@@ -1,4 +1,4 @@
-use xgpui_color::GamutMapping;
+use gpui_luma::color::GamutMapping;
 use gpui::Hsla;
 use gpui_luma::color::{ColorValue, gpui_bridge};
 

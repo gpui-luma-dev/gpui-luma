@@ -16,7 +16,7 @@ use crate::language::{self, MessageFn, label, messages::*};
 use crate::screen::TextRole;
 use crate::theme::{ColorVizLookExt, DEFAULT_MODE, Look, Scale, hex};
 use gpui::{Hsla, Subscription};
-use xgpui_color::{GamutMapping, RgbSpace};
+use gpui_luma::color::{GamutMapping, RgbSpace};
 
 /// The settings screen: the Visual style section.
 pub(crate) struct SettingsScreen {

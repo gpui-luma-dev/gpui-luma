@@ -61,7 +61,7 @@ where
     })
 }
 
-pub(super) fn label_content(label: &ResolvedLabel, style: &Resolved, numeric: bool, cx: &App) -> gpui::Stateful<Div> {
+pub(super) fn label_content(label: &ResolvedLabel, style: &Resolved, numeric: bool, _cx: &App) -> gpui::Stateful<Div> {
     let rtl = label.direction == crate::infra::popup_placement::LayoutDirection::RightToLeft;
     let right = rtl != numeric;
     let content = if label.description.is_some() {
@@ -73,7 +73,7 @@ pub(super) fn label_content(label: &ResolvedLabel, style: &Resolved, numeric: bo
             .font_weight(typography.weight)
             .opacity(part.opacity());
         label
-            .aligned_block(detail, style.root().number("description_gap"), right, cx)
+            .aligned_block(detail, style.root().number("description_gap"), right)
             .when(numeric && rtl, |block| block.items_start())
             .when(numeric && !rtl, |block| block.items_end())
     } else {
@@ -81,7 +81,7 @@ pub(super) fn label_content(label: &ResolvedLabel, style: &Resolved, numeric: bo
             .min_w(px(0.))
             .flex()
             .when(right, |cell| cell.justify_end())
-            .text_align(edge_alignment(&label.title, right, cx))
+            .text_align(edge_alignment(right))
             .truncate()
             .child(label.title.clone())
     };

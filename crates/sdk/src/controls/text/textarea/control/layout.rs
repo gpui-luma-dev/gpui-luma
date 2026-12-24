@@ -1,4 +1,5 @@
-use gpui::{Bounds, Font, Pixels, Point, SharedString, point, px, ParagraphPosition, TextAffinity};
+use crate::controls::text::paragraph_layout::{ParagraphPosition, TextAffinity, TextDirection};
+use gpui::{Bounds, Font, Pixels, Point, SharedString, point, px};
 use super::TextArea;
 use crate::controls::text::paragraph::{Geometry, at};
 
@@ -10,7 +11,7 @@ pub(super) struct TextAreaLayoutKey {
     pub(super) font: Font,
     pub(super) font_size: Pixels,
     pub(super) line_height: Pixels,
-    pub(super) direction: gpui::TextDirection,
+    pub(super) direction: TextDirection,
     pub(super) reading_direction: crate::infra::popup_placement::LayoutDirection,
     pub(super) scale_factor_bits: u32,
 }

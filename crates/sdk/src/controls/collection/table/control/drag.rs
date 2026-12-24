@@ -34,7 +34,7 @@ impl Render for RowPreview {
                 .relative()
                 .left(self.offset.x + px(x))
                 .when(rtl, |preview| preview.flex().justify_end())
-                .text_align(edge_alignment(&self.label, rtl, cx))
+                .text_align(edge_alignment(rtl))
                 .top(self.offset.y + px(geometry.drag_offset))
                 .w(px(geometry.drag_width))
                 .px(px(geometry.drag_padding_x))

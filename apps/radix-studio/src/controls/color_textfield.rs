@@ -1,4 +1,4 @@
-use xgpui_color::GamutMapping;
+use gpui_luma::color::GamutMapping;
 use gpui_luma::controls::textfield::TextFieldEventExt;
 use gpui_luma::controls::slider::SliderEventExt;
 use crate::color_hex::format_hex;

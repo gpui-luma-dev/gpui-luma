@@ -1,3 +1,4 @@
+use crate::controls::text::paragraph_layout::{TextDirection};
 use crate::infra::label::UiText;
 use std::sync::Arc;
 
@@ -14,7 +15,7 @@ pub struct TextFieldModel {
     pub(crate) id: SharedString,
     pub(crate) placeholder: UiText,
     pub(crate) aria_label: Option<UiText>,
-    pub(crate) direction: gpui::TextDirection,
+    pub(crate) direction: TextDirection,
     pub(crate) value: SharedString,
     pub(crate) prefix_icon: Option<ControlIcon>,
     pub(crate) enabled: bool,
@@ -138,7 +139,7 @@ impl TextFieldBuilder {
                 id: id.into(),
                 placeholder: UiText::from(""),
                 aria_label: None,
-                direction: gpui::TextDirection::Auto,
+                direction: TextDirection::Auto,
                 value: SharedString::default(),
                 prefix_icon: None,
                 enabled: true,
@@ -168,7 +169,7 @@ impl TextFieldBuilder {
     }
 
     /// Paragraph base direction. Auto follows the first strong character.
-    pub fn direction(mut self, direction: gpui::TextDirection) -> Self {
+    pub fn direction(mut self, direction: TextDirection) -> Self {
         self.model.direction = direction;
         self
     }

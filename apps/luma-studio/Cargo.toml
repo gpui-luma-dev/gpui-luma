@@ -20,7 +20,6 @@ lucide-svg-static.workspace = true
 gpui_platform = { workspace = true }
 font-kit.workspace = true
 thiserror.workspace = true
-xgpui-color.workspace = true
 serde = { workspace = true }
 tracing = "0.1"
 

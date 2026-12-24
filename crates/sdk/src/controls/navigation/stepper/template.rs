@@ -253,7 +253,7 @@ fn render_steps(
         let badge = render_badge(index, number, state, size, look, model.icons);
         let label = model.labels.get(index).map(|title| {
             let description = text.descriptions.get(index).and_then(Option::as_ref);
-            render_step_label(index, title, description, look, side, cx)
+            render_step_label(index, title, description, look, side)
         });
         let gap = px(look.number("label_gap"));
         let row = if horizontal {
@@ -281,10 +281,9 @@ fn render_step_label(
     description: Option<&SharedString>,
     look: PartView<'_>,
     left: Option<bool>,
-    cx: &App,
 ) -> Div {
     // Side labels face the badge. Centered labels stay centered in either language.
-    let alignment = |text: &str| left.map_or(gpui::TextAlign::Center, |left| edge_alignment(text, left, cx));
+    let alignment = left.map_or(gpui::TextAlign::Center, edge_alignment);
     let typography = look.typography(12., 16.);
     let block = div()
         .min_w(px(0.))
@@ -296,14 +295,14 @@ fn render_step_label(
         .font_weight(look.font_weight())
         .line_height(px(typography.line_height))
         .text_color(look.color("incomplete_foreground"))
-        .text_align(alignment(title))
+        .text_align(alignment)
         .child(title.clone())
         .when_some(description, |block, description| {
             block.child(
                 div()
                     .debug_selector(move || format!("stepper-description-{index}"))
                     .font_weight(FontWeight::NORMAL)
-                    .text_align(alignment(description))
+                    .text_align(alignment)
                     .child(description.clone()),
             )
         });

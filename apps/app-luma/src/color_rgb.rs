@@ -1,6 +1,6 @@
 //! f32 encoded-RGB views of source colors, for lab code that paints or formats channels.
 
-use xgpui_color::{GamutMapping, RgbSpace};
+use gpui_luma::color::{GamutMapping, RgbSpace};
 use gpui_luma::color::ColorValue;
 
 /// Unclamped encoded `[r, g, b, alpha]` in `space`.

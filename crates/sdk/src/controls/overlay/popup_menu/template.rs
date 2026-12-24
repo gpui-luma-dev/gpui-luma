@@ -630,8 +630,8 @@ mod tests {
                     button.read(cx).focus_handle(cx).focus(window, cx);
                     button
                 })
-                .unwrap()
             });
+            let window = app.foreground_executor().block_test(window).unwrap();
             let button = window.root(&mut app).unwrap();
             button.update(&mut app, |button, cx| button.set_label(UiText::localized(|_| "حفظ".into()), cx));
             app.run_until_parked();

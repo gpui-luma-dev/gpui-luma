@@ -10,7 +10,7 @@ struct Message(UiText);
 impl RenderOnce for Message {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let text = self.0.resolve(cx);
-        message_block(&text, cx).child(display_text(text, window, cx))
+        message_block(cx).child(display_text(text, window, cx))
     }
 }
 

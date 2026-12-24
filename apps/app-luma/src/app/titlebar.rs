@@ -23,7 +23,7 @@ pub(crate) fn open_shell(cx: &mut App) -> anyhow::Result<()> {
     if let Some(position) = &mut titlebar.traffic_light_position {
         position.y += (HEIGHT - TITLE_BAR_HEIGHT) / 2.;
     }
-    cx.open_window(
+    let window = cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(720.), px(480.))),
@@ -35,8 +35,12 @@ pub(crate) fn open_shell(cx: &mut App) -> anyhow::Result<()> {
             window.set_window_title(cx.tr_message(msg_app_title()).as_ref());
             cx.new(|cx| LumaApp::new(window, cx))
         },
-    )?;
-    cx.activate(true);
+    );
+    cx.spawn(async move |cx| match window.await {
+        Ok(_) => cx.update(|cx| cx.activate(true)),
+        Err(error) => eprintln!("failed to open app-luma: {error:?}"),
+    })
+    .detach();
     Ok(())
 }
 

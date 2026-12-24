@@ -237,7 +237,7 @@ impl ThemedTreeViewTemplate {
         handlers: TreeViewTemplateHandlers,
         content: Option<AnyElement>,
         window: &mut Window,
-        cx: &mut App,
+        _cx: &mut App,
     ) -> AnyElement {
         let scale_factor = window.scale_factor();
         let scale = self.theme.resolve_scale(scale_factor);
@@ -342,14 +342,9 @@ impl ThemedTreeViewTemplate {
                     .font_weight(palette.description.weight)
                     .opacity(palette.description_opacity);
                 let padding = ((scale.row_height - palette.typography.line_height) / 2.).max(0.);
-                node.display_label.aligned_block(detail, palette.description_gap, rtl, cx).flex_1().py(px(padding))
+                node.display_label.aligned_block(detail, palette.description_gap, rtl).flex_1().py(px(padding))
             }
-            None => div()
-                .flex_1()
-                .min_w(px(0.))
-                .truncate()
-                .text_align(edge_alignment(&node.label, rtl, cx))
-                .child(node.label.clone()),
+            None => div().flex_1().min_w(px(0.)).truncate().text_align(edge_alignment(rtl)).child(node.label.clone()),
         });
 
         if let Some(color) = self.theme.row_outline(node.state.interaction_state()) {

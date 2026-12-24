@@ -21,7 +21,7 @@ pub struct TextArea {
     size: ShadcnSize,
     placeholder: gpui_luma::prelude::UiText,
     aria_label: Option<gpui_luma::prelude::UiText>,
-    direction: gpui::TextDirection,
+    direction: gpui_luma::controls::TextDirection,
     value: SharedString,
     enabled: bool,
     pointer_focus: gpui_luma::interaction::PointerFocusPolicy,
@@ -111,7 +111,7 @@ impl TextArea {
             size: ShadcnSize::Md,
             placeholder: gpui_luma::prelude::UiText::from(""),
             aria_label: None,
-            direction: gpui::TextDirection::Auto,
+            direction: gpui_luma::controls::TextDirection::Auto,
             value: SharedString::default(),
             enabled: true,
             pointer_focus: Default::default(),
@@ -173,7 +173,7 @@ impl TextArea {
     }
 
     /// Set a base direction for every paragraph. Auto follows each paragraph's first strong character.
-    pub fn direction(mut self, direction: gpui::TextDirection) -> Self {
+    pub fn direction(mut self, direction: gpui_luma::controls::TextDirection) -> Self {
         self.direction = direction;
         self
     }

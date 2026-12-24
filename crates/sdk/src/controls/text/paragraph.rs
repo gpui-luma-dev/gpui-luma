@@ -1,14 +1,15 @@
 //! Shared paragraph layout, visual cursor movement and painting.
-use gpui::{
-    Bounds, FontId, FontRun, Hsla, ParagraphPosition, ParagraphShapeOptions, Pixels, PlatformParagraphLayout, Point,
-    SharedString, TextAffinity, TextDirection, VisualDirection, Window, ContentMask, fill, point, px, size,
+use crate::controls::text::paragraph_layout::{
+    ParagraphLayout, ParagraphPosition, TextAffinity, TextDirection, VisualDirection,
 };
+use gpui::{Bounds, FontId, Hsla, Pixels, Point, Window, ContentMask, fill, point, px, size};
+use crate::controls::text::paragraph_layout::LayoutCache;
 use std::{ops::Range, sync::Arc};
 use anyhow::Result;
 use unicode_segmentation::UnicodeSegmentation;
 
 pub(super) fn visual_target(
-    layout: &dyn PlatformParagraphLayout,
+    layout: &dyn ParagraphLayout,
     anchor: ParagraphPosition,
     caret: ParagraphPosition,
     direction: VisualDirection,
@@ -28,35 +29,22 @@ pub(super) fn visual_target(
 
 pub(super) fn single_line_layout(
     window: &Window,
-    text: SharedString,
+    cache: &mut LayoutCache,
+    text: &str,
     font_id: FontId,
     font_size: Pixels,
     direction: TextDirection,
     viewport: Pixels,
-    measured: &mut Option<Pixels>,
-) -> Result<Arc<dyn PlatformParagraphLayout>> {
-    let system = window.text_system();
-    let runs = if text.is_empty() {
-        Vec::new()
-    } else {
-        vec![FontRun { len: text.len(), font_id }]
-    };
-    let options = ParagraphShapeOptions::default().with_direction(direction);
+) -> Result<Arc<dyn ParagraphLayout>> {
+    cache.begin();
     let width = viewport.max(px(1.));
-    let content = match *measured {
-        Some(width) => width,
-        None => {
-            let width = system.paragraph_content_widths_with_options(text.clone(), font_size, &runs, &options)?.1;
-            *measured = Some(width);
-            width
-        }
-    };
+    let content = cache.content_width(text, font_id, font_size, direction, window)?;
     let layout_width = if content <= width {
         width
     } else {
         (content + px(1.)).ceil()
     };
-    system.layout_paragraph_with_options(text, font_size, &runs, &options, layout_width)
+    cache.layout(text, font_id, font_size, direction, layout_width, window)
 }
 
 pub(super) fn at(byte_index: usize) -> ParagraphPosition {
@@ -116,9 +104,7 @@ pub(super) struct Geometry {
     pub(super) viewport: Bounds<Pixels>,
     /// Window position of the layout's local origin (scroll applied).
     pub(super) origin: Point<Pixels>,
-    pub(super) layout: Arc<dyn PlatformParagraphLayout>,
-    /// Unit of drag autoscroll.
-    pub(super) line_height: Pixels,
+    pub(super) layout: Arc<dyn ParagraphLayout>,
 }
 
 impl Geometry {
@@ -172,9 +158,8 @@ impl Geometry {
 
     /// Keep the caret in view on the scroll axis, using the same origin for paint, IME and pointer hits.
     pub(super) fn prepare(
-        layout: Arc<dyn PlatformParagraphLayout>,
+        layout: Arc<dyn ParagraphLayout>,
         viewport: Bounds<Pixels>,
-        line_height: Pixels,
         scroll: &mut Pixels,
         reveal: Option<ParagraphPosition>,
         multiline: bool,
@@ -212,7 +197,7 @@ impl Geometry {
         } else {
             point(viewport.left() - *scroll, viewport.top() + (viewport.size.height - layout.size().height) / 2.0)
         };
-        let geometry = Geometry { viewport, origin, layout, line_height };
+        let geometry = Geometry { viewport, origin, layout };
         (geometry, max_scroll)
     }
 
@@ -233,9 +218,9 @@ impl Geometry {
 }
 
 /// Paint the glyphs near `visible`, skipping the rest of a long text. As
-/// `gpui::paint_paragraph`, which paints every glyph.
+/// GPUI's own lines, the caller owns selection and decoration geometry.
 fn paint_visible(
-    layout: &dyn PlatformParagraphLayout,
+    layout: &dyn ParagraphLayout,
     origin: Point<Pixels>,
     visible: Bounds<Pixels>,
     color_for_index: impl Fn(usize) -> Hsla,

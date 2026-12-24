@@ -1,3 +1,4 @@
+use crate::controls::text::paragraph_layout::{ParagraphPosition, TextAffinity, TextDirection, VisualDirection};
 use gpui::Focusable;
 use std::{ops::Range, time::Duration};
 
@@ -209,7 +210,6 @@ impl TextArea {
     }
 
     fn navigate(&mut self, event: &KeyDownEvent, word: bool, line: bool, mac: bool) -> Option<()> {
-        use gpui::{ParagraphPosition, TextAffinity, VisualDirection};
         let modifiers = event.keystroke.modifiers;
         let key = event.keystroke.key.as_str();
         let geometry = self.geometry()?;
@@ -235,12 +235,12 @@ impl TextArea {
             }
             "left" | "right" if line || word => {
                 let rtl = match self.model.direction {
-                    gpui::TextDirection::Auto => {
+                    TextDirection::Auto => {
                         let start = geometry.layout.caret_bounds(line_end(false)?).ok()?;
                         let end = geometry.layout.caret_bounds(line_end(true)?).ok()?;
                         start.left() > end.left()
                     }
-                    direction => direction == gpui::TextDirection::RightToLeft,
+                    direction => direction == TextDirection::RightToLeft,
                 };
                 let forward = (key == "right") != rtl;
                 if line {

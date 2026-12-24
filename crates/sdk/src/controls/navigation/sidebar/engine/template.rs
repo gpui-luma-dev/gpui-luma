@@ -261,7 +261,7 @@ impl SidebarPanelTemplate for ThemedSidebarPanelTemplate {
         }
 
         if model.title.is_some() || model.subtitle.is_some() {
-            root = root.child(render_title(model.title, model.subtitle, &self.theme, rtl, cx));
+            root = root.child(render_title(model.title, model.subtitle, &self.theme, rtl));
         }
 
         if !model.header_nodes.is_empty() {
@@ -342,7 +342,6 @@ fn render_title(
     subtitle: Option<SharedString>,
     theme: &Arc<dyn SidebarTheme>,
     rtl: bool,
-    cx: &App,
 ) -> Div {
     let typography = theme.typography();
     let title_style = sidebar_title_style(&typography);
@@ -362,7 +361,7 @@ fn render_title(
                 .text_size(px(title_style.size))
                 .line_height(px(title_style.line_height))
                 .font_weight(title_style.weight)
-                .text_align(edge_alignment(&title, rtl, cx))
+                .text_align(edge_alignment(rtl))
                 .child(title),
         );
     }
@@ -374,7 +373,7 @@ fn render_title(
                 .line_height(px(subtitle_style.line_height))
                 .font_weight(subtitle_style.weight)
                 .opacity(theme.geometry().subtitle_opacity)
-                .text_align(edge_alignment(&subtitle, rtl, cx))
+                .text_align(edge_alignment(rtl))
                 .child(gpui::text!(subtitle)),
         );
     }
@@ -634,7 +633,7 @@ fn render_section_row(label: SharedString, theme: &Arc<dyn SidebarTheme>, cx: &A
     div()
         .min_h(px(look.number("height")))
         .pt(px(theme.geometry().section_padding_top))
-        .text_align(edge_alignment(&label, rtl, cx))
+        .text_align(edge_alignment(rtl))
         .text_size(px(typography.size))
         .line_height(px(typography.line_height))
         .font_weight(typography.weight)
@@ -741,7 +740,7 @@ fn render_item_row(
     }
 
     let label = ResolvedLabel { title: label.unwrap_or_default(), description, direction };
-    row = row.child(label.aligned_block(div(), 0., rtl, cx).flex_1().debug_selector(|| format!("sidebar-label-{id}")));
+    row = row.child(label.aligned_block(div(), 0., rtl).flex_1().debug_selector(|| format!("sidebar-label-{id}")));
 
     if has_children {
         row = row.child(render_disclosure_icon(

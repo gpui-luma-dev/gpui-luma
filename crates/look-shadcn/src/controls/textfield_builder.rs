@@ -21,7 +21,7 @@ pub struct TextField {
     size: ShadcnSize,
     placeholder: gpui_luma::prelude::UiText,
     aria_label: Option<gpui_luma::prelude::UiText>,
-    direction: gpui::TextDirection,
+    direction: gpui_luma::controls::TextDirection,
     value: SharedString,
     prefix_icon: Option<ControlIcon>,
     enabled: bool,
@@ -124,7 +124,7 @@ impl TextField {
             size: ShadcnSize::Md,
             placeholder: gpui_luma::prelude::UiText::from(""),
             aria_label: None,
-            direction: gpui::TextDirection::Auto,
+            direction: gpui_luma::controls::TextDirection::Auto,
             value: SharedString::default(),
             prefix_icon: None,
             enabled: true,
@@ -185,7 +185,7 @@ impl TextField {
     }
 
     /// Paragraph base direction. Auto follows the first strong character.
-    pub fn direction(mut self, direction: gpui::TextDirection) -> Self {
+    pub fn direction(mut self, direction: gpui_luma::controls::TextDirection) -> Self {
         self.direction = direction;
         self
     }

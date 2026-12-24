@@ -1,6 +1,6 @@
 //! Radix Studio app shell — shared state, page routing, and window chrome.
 
-use xgpui_color::GamutMapping;
+use gpui_luma::color::GamutMapping;
 use gpui_luma::controls::radio_group::RadioGroupEventExt;
 use gpui_luma::controls::popup_menu::PopupMenuEventExt;
 use gpui_luma::controls::button::ButtonEventExt;

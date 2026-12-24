@@ -3,6 +3,8 @@ mod element;
 mod input;
 mod layout;
 
+use crate::controls::text::paragraph_layout::LayoutCache;
+use crate::controls::text::paragraph_layout::{TextAffinity};
 use std::{ops::Range, time::Duration};
 
 use gpui::{
@@ -92,8 +94,10 @@ pub struct TextArea {
     marked_range: Option<Range<usize>>,
     vertical_scroll: Pixels,
     layout_cache: Option<TextAreaLayoutCache>,
-    caret_affinity: gpui::TextAffinity,
-    anchor_affinity: gpui::TextAffinity,
+    /// Shaped lines, kept so an edit reshapes only what changed.
+    paragraphs: LayoutCache,
+    caret_affinity: TextAffinity,
+    anchor_affinity: TextAffinity,
     preferred_x: Option<Pixels>,
     reveal_caret: bool,
     scrollbar: Entity<Scrollbar>,
@@ -175,8 +179,9 @@ impl TextArea {
             marked_range: None,
             vertical_scroll: px(0.0),
             layout_cache: None,
-            caret_affinity: gpui::TextAffinity::Downstream,
-            anchor_affinity: gpui::TextAffinity::Downstream,
+            paragraphs: LayoutCache::default(),
+            caret_affinity: TextAffinity::Downstream,
+            anchor_affinity: TextAffinity::Downstream,
             preferred_x: None,
             reveal_caret: false,
             scrollbar,

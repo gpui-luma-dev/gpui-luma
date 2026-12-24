@@ -1,3 +1,4 @@
+use crate::controls::text::paragraph_layout::{TextDirection};
 use crate::interaction::{ScrollInteraction, WheelScrollPolicy, ScrollBoundaryPolicy, WheelFocusScope};
 use std::sync::Arc;
 
@@ -15,7 +16,7 @@ pub struct TextAreaModel {
     pub(crate) id: SharedString,
     pub(crate) placeholder: UiText,
     pub(crate) aria_label: Option<UiText>,
-    pub(crate) direction: gpui::TextDirection,
+    pub(crate) direction: TextDirection,
     pub(crate) value: SharedString,
     pub(crate) enabled: bool,
     pub(crate) scroll_interaction: ScrollInteraction,
@@ -135,7 +136,7 @@ impl TextAreaBuilder {
                 id: id.into(),
                 placeholder: UiText::from(""),
                 aria_label: None,
-                direction: gpui::TextDirection::Auto,
+                direction: TextDirection::Auto,
                 value: SharedString::default(),
                 enabled: true,
                 scroll_interaction: ScrollInteraction::DOCUMENT,
@@ -170,7 +171,7 @@ impl TextAreaBuilder {
     }
 
     /// Set a base direction for every paragraph. Auto follows each paragraph's first strong character.
-    pub fn direction(mut self, direction: gpui::TextDirection) -> Self {
+    pub fn direction(mut self, direction: TextDirection) -> Self {
         self.model.direction = direction;
         self
     }

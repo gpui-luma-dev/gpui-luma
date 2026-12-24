@@ -1,6 +1,6 @@
 //! Palette-step details and equivalent alpha colors over the selected background.
 
-use xgpui_color::{EncodedRgb, GamutMapping, RgbSpace};
+use gpui_luma::color::{EncodedRgb, GamutMapping, RgbSpace};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use gpui::{Animation, AnimationExt};

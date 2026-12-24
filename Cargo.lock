@@ -211,7 +211,6 @@ dependencies = [
  "raw-window-handle",
  "smallvec",
  "tracing",
- "xgpui-color",
  "xgpui-gamut",
  "xgpui-parley",
 ]
@@ -2532,6 +2531,7 @@ dependencies = [
  "toml 0.8.23",
  "ttf-parser",
  "unicode-bidi",
+ "unicode-linebreak",
  "unicode-segmentation",
  "web-time",
  "xgpui-color",
@@ -4099,7 +4099,6 @@ dependencies = [
  "gpui-luma-look-shadcn",
  "gpui-unofficial",
  "tracing",
- "xgpui-color",
 ]
 
 [[package]]
@@ -4159,7 +4158,6 @@ dependencies = [
  "lucide-static-svg",
  "smallvec",
  "tiny-skia",
- "xgpui-color",
 ]
 
 [[package]]
@@ -4295,7 +4293,6 @@ dependencies = [
  "serde",
  "thiserror 2.0.20",
  "tracing",
- "xgpui-color",
  "zed-font-kit 0.14.1-zed",
 ]
 

@@ -227,7 +227,7 @@ impl AccordionTemplate for ThemedAccordionTemplate {
                         row = row.child(render_icon(icon, trigger_palette.icon_color, scale.icon_size));
                     }
                     let detail = div().font_weight(gpui::FontWeight::NORMAL).text_color(content_palette.foreground);
-                    row = row.child(label.aligned_block(detail, 0., rtl, cx));
+                    row = row.child(label.aligned_block(detail, 0., rtl));
                     row.into_any_element()
                 }
             };

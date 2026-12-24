@@ -1,18 +1,18 @@
 //! A text area's hard lines laid out as separate paragraphs, stacked vertically
-//! behind one [`PlatformParagraphLayout`].
+//! behind one [`ParagraphLayout`].
 //!
 //! A paragraph layout gives a paragraph one base direction, set by its first strong
 //! character. A text area that is one paragraph would make every line follow
 //! its first line; as in native editors, each hard line here gets its own
 //! direction and alignment. Positions stay byte offsets into the whole text,
 //! whose lines are joined by one separator character.
+use crate::controls::text::paragraph_layout::{
+    ParagraphLayout, ParagraphPosition, TextAffinity, TextDirection, VisualDirection,
+};
 use std::{ops::Range, sync::Arc};
 
 use anyhow::{Result, ensure};
-use gpui::{
-    Bounds, ParagraphPosition, Pixels, PlatformParagraphLayout, Point, ShapedRun, Size, TextAffinity, VisualDirection,
-    point, px, size,
-};
+use gpui::{Bounds, Pixels, Point, ShapedRun, Size, point, px, size};
 
 /// A text area normalizes CRLF, CR, U+2028 and U+2029 to LF.
 pub(super) fn normalize(text: &str) -> String {
@@ -23,7 +23,7 @@ struct Line {
     /// Byte range in the whole text, without its separator.
     range: Range<usize>,
     top: Pixels,
-    layout: Arc<dyn PlatformParagraphLayout>,
+    layout: Arc<dyn ParagraphLayout>,
 }
 
 pub(super) struct StackedLayout {
@@ -35,44 +35,34 @@ pub(super) struct StackedLayout {
 }
 
 use super::paragraph::at;
+use super::paragraph_layout::LayoutCache;
 
 impl StackedLayout {
-    /// Shape hard lines independently. A soft wrap keeps the paragraph's direction.
+    #[allow(clippy::too_many_arguments)]
+    /// Shape hard lines independently, reusing `cache` for lines that did not change. A soft wrap keeps the paragraph's direction.
     pub(super) fn shape(
         text: &str,
         font_id: gpui::FontId,
         font_size: Pixels,
         width: Pixels,
-        direction: gpui::TextDirection,
+        direction: TextDirection,
         window: &gpui::Window,
         cx: &gpui::App,
-    ) -> Result<Arc<dyn PlatformParagraphLayout>> {
+        cache: &mut LayoutCache,
+    ) -> Result<Arc<dyn ParagraphLayout>> {
+        cache.begin();
         let layouts = text
             .split('\n')
             .map(|line| {
                 let direction = super::field::field_direction(direction, line.is_empty(), cx);
-                let options = gpui::ParagraphShapeOptions::default().with_direction(direction);
-                let run = [gpui::FontRun { len: line.len(), font_id }];
-                let runs = if line.is_empty() { &[][..] } else { &run[..] };
-                window.text_system().layout_paragraph_with_options(
-                    line.to_owned().into(),
-                    font_size,
-                    runs,
-                    &options,
-                    width.max(px(1.)),
-                )
+                cache.layout(line, font_id, font_size, direction, width.max(px(1.)), window)
             })
             .collect::<Result<Vec<_>>>()?;
         Ok(Arc::new(Self::new(text.to_owned(), '\n', font_size, layouts)?))
     }
 
     /// `layouts` holds one paragraph per `separator`-separated line of `source`, in order.
-    fn new(
-        source: String,
-        separator: char,
-        font_size: Pixels,
-        layouts: Vec<Arc<dyn PlatformParagraphLayout>>,
-    ) -> Result<Self> {
+    fn new(source: String, separator: char, font_size: Pixels, layouts: Vec<Arc<dyn ParagraphLayout>>) -> Result<Self> {
         let mut lines = Vec::with_capacity(layouts.len());
         let mut runs = Vec::new();
         let (mut start, mut top, mut width) = (0, px(0.0), px(0.0));
@@ -82,12 +72,13 @@ impl StackedLayout {
             ensure!(layout.source() == text, "paragraph does not match its line");
             let range = start..start + text.len();
             for run in layout.runs() {
-                let mut run = run.clone();
-                for glyph in &mut run.glyphs {
+                let glyphs = run.glyphs.iter().map(|glyph| {
+                    let mut glyph = glyph.clone();
                     glyph.position.y += top;
                     glyph.index += range.start;
-                }
-                runs.push(run);
+                    glyph
+                });
+                runs.push(ShapedRun { font_id: run.font_id, glyphs: glyphs.collect() });
             }
             width = width.max(layout.size().width);
             start = range.end + separator.len_utf8();
@@ -131,7 +122,7 @@ impl StackedLayout {
     }
 }
 
-impl PlatformParagraphLayout for StackedLayout {
+impl ParagraphLayout for StackedLayout {
     fn source(&self) -> &str {
         &self.source
     }

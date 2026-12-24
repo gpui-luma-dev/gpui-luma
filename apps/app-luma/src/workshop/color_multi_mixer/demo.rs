@@ -11,7 +11,7 @@ use gpui::{
     AnyView, AnyWindowHandle, App, Context, Entity, EventEmitter, FontWeight, Hsla, Render, SharedString, Subscription,
     Window, WindowColorMode, canvas, div, prelude::*, px,
 };
-use xgpui_color::{GamutMapping, RgbSpace};
+use gpui_luma::color::{GamutMapping, RgbSpace};
 use xgpui_gamut::WideColor;
 use xgpui_gamut::instanced::WidePainter;
 use gpui_luma::color::{ColorValue, gpui_bridge};

@@ -4,6 +4,9 @@ mod accessibility;
 mod editing;
 mod field;
 mod paragraph;
+mod paragraph_layout;
+pub use paragraph_layout::TextDirection;
+
 mod stacked;
 mod state;
 mod styled;

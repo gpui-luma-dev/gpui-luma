@@ -1,3 +1,5 @@
+use crate::controls::text::paragraph_layout::LayoutCache;
+use crate::controls::text::paragraph_layout::{ParagraphPosition, TextAffinity, TextDirection, VisualDirection};
 use crate::infra::label::UiText;
 use crate::infra::attachments::{AttachmentHost, AttachmentTarget};
 use crate::theme::InteractionState;
@@ -7,8 +9,7 @@ use std::{ops::Range, time::Duration};
 use gpui::{
     App, Bounds, ClipboardItem, Context, DragMoveEvent, ElementInputHandler, Empty, EntityInputHandler, EventEmitter,
     FocusHandle, Focusable, IntoElement, KeyDownEvent, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
-    Render, SharedString, Task, ParagraphPosition, TextAffinity, VisualDirection, UTF16Selection, Window, canvas, div,
-    font, point, px, prelude::*,
+    Render, SharedString, Task, UTF16Selection, Window, canvas, div, font, point, px, prelude::*,
 };
 
 use super::{TextFieldBuilder, TextFieldRenderModel, TextFieldState, TextFieldTemplateHandlers, model::TextFieldModel};
@@ -89,6 +90,7 @@ pub struct TextFieldControl {
     marked_range: Option<Range<usize>>,
     horizontal_scroll: Pixels,
     layout_cache: Option<Geometry>,
+    paragraphs: LayoutCache,
     caret_affinity: TextAffinity,
     anchor_affinity: TextAffinity,
 }
@@ -135,6 +137,7 @@ impl TextFieldControl {
             marked_range: None,
             horizontal_scroll: px(0.0),
             layout_cache: None,
+            paragraphs: LayoutCache::default(),
             caret_affinity: TextAffinity::Downstream,
             anchor_affinity: TextAffinity::Downstream,
         };
@@ -687,10 +690,8 @@ impl TextFieldControl {
             let start = at(0);
             let end = ParagraphPosition { byte_index: self.model.value.len(), affinity: TextAffinity::Upstream };
             let rtl = match self.model.direction {
-                gpui::TextDirection::Auto => {
-                    layout.caret_bounds(start).ok()?.left() > layout.caret_bounds(end).ok()?.left()
-                }
-                direction => direction == gpui::TextDirection::RightToLeft,
+                TextDirection::Auto => layout.caret_bounds(start).ok()?.left() > layout.caret_bounds(end).ok()?.left(),
+                direction => direction == TextDirection::RightToLeft,
             };
             let forward = right != rtl;
             if line {
@@ -829,14 +830,13 @@ impl Render for TextFieldControl {
         let font_size = px(look.typography.size);
         let value = self.model.value.clone();
         let direction = field::field_direction(self.model.direction, value.is_empty(), cx);
-        let mut measured = None;
-        let mut layout_for = move |width, window: &Window| {
-            paragraph::single_line_layout(window, value.clone(), font_id, font_size, direction, width, &mut measured)
+        let layout_for = move |cache: &mut LayoutCache, width, window: &Window| {
+            paragraph::single_line_layout(window, cache, &value, font_id, font_size, direction, width)
         };
         // Templates can inspect offsets before layout. Use the last viewport as an estimate,
         // then fit the editor to the actual slot during prepaint.
         let width = self.layout_cache.as_ref().map_or(px(0.), |cache| cache.viewport.size.width);
-        let layout = layout_for(width, window).ok();
+        let layout = layout_for(&mut self.paragraphs, width, window).ok();
         let offsets = layout
             .as_ref()
             .map(|layout| {
@@ -864,22 +864,14 @@ impl Render for TextFieldControl {
             {
                 let entity = entity.clone();
                 move |viewport, window, cx| {
-                    let layout = if viewport.size.width == width {
-                        layout
-                    } else {
-                        layout_for(viewport.size.width, window).ok()
-                    };
                     entity.update(cx, |this, _| {
+                        let layout = if viewport.size.width == width {
+                            layout
+                        } else {
+                            layout_for(&mut this.paragraphs, viewport.size.width, window).ok()
+                        };
                         this.layout_cache = layout.map(|layout| {
-                            Geometry::prepare(
-                                layout,
-                                viewport,
-                                px(look.typography.line_height),
-                                &mut this.horizontal_scroll,
-                                Some(caret),
-                                false,
-                            )
-                            .0
+                            Geometry::prepare(layout, viewport, &mut this.horizontal_scroll, Some(caret), false).0
                         });
                         this.layout_cache.clone()
                     })

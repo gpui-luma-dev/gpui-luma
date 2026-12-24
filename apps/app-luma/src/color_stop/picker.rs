@@ -10,7 +10,7 @@
 //! a new color, tagged with the edit gamut. The picker's own field and sliders
 //! are ordinary GPUI (sRGB) previews of that plane.
 
-use xgpui_color::{GamutMapping, RgbSpace};
+use gpui_luma::color::{GamutMapping, RgbSpace};
 use std::sync::Arc;
 
 use gpui::{
@@ -230,8 +230,8 @@ pub(crate) fn hsv_from(color: ColorValue, gamut: RgbSpace) -> Hsv {
 /// only the resulting tag differs.
 /// Invalid HSV (non-finite, negative saturation) gives transparent black.
 pub(crate) fn color_from(hsv: Hsv, gamut: RgbSpace) -> ColorValue {
-    xgpui_color::Hsv::new(gamut, hsv.h.into(), hsv.s.into(), hsv.v.into())
-        .and_then(xgpui_color::Hsv::to_rgb)
+    gpui_luma::color::Hsv::new(gamut, hsv.h.into(), hsv.s.into(), hsv.v.into())
+        .and_then(gpui_luma::color::Hsv::to_rgb)
         .map_err(anyhow::Error::from)
         .and_then(|rgb| ColorValue::from_encoded(rgb, hsv.a))
         .unwrap_or(ColorValue::srgb(0.0, 0.0, 0.0, 0.0))

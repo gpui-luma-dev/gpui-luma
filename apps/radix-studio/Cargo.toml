@@ -9,7 +9,6 @@ publish = false
 test-support = ["gpui-luma/test-support"]
 
 [dependencies]
-xgpui-color.workspace = true
 image.workspace = true
 smallvec.workspace = true
 tiny-skia.workspace = true

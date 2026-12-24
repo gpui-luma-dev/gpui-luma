@@ -10,6 +10,9 @@ use serde::{Deserialize, Serialize};
 
 pub mod gpui_bridge;
 mod convert;
+/// `xgpui-color` types that appear in Luma's public API. A breaking `xgpui-color` release is a
+/// breaking change here too.
+pub use xgpui_color::{EncodedRgb, GamutMapping, Hsl, Hsv, LinearRgb, LinearRgba, Oklch, RgbSpace};
 mod css;
 mod lss;
 

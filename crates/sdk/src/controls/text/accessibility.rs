@@ -1,5 +1,6 @@
 //! The editors use character or byte offsets. AccessKit addresses graphemes
 //! within a text run, and GPUI's existing editing operations take UTF-16.
+use crate::controls::text::paragraph_layout::{ParagraphPosition, TextAffinity};
 use super::paragraph::{Geometry, at};
 use crate::infra::{ElementExt, label::ReadingDirection, popup_placement::LayoutDirection};
 use gpui::accesskit::{Rect, TextDirection};
@@ -74,6 +75,7 @@ pub(super) trait Editor: EntityInputHandler {
 
 pub(super) enum Selection {
     Chars(usize, usize),
+    #[cfg(test)]
     Bytes(usize, usize),
 }
 
@@ -121,7 +123,7 @@ fn measure((geometry, scale): &(Geometry, f32), start: usize, end: usize, newlin
     } else {
         geometry
             .layout
-            .caret_bounds(gpui::ParagraphPosition { byte_index: end, affinity: gpui::TextAffinity::Upstream })
+            .caret_bounds(ParagraphPosition { byte_index: end, affinity: TextAffinity::Upstream })
             .ok()?
     };
     let origin = geometry.origin;
@@ -236,6 +238,7 @@ fn selection(text: &str, runs: &[Run], selection: Selection) -> TextSelection {
     let byte = |index| text.char_indices().nth(index).map_or(text.len(), |(i, _)| i);
     let (anchor, focus) = match selection {
         Selection::Chars(anchor, focus) => (byte(anchor), byte(focus)),
+        #[cfg(test)]
         Selection::Bytes(anchor, focus) => (anchor, focus),
     };
     TextSelection { anchor: position(runs, anchor), focus: position(runs, focus) }
@@ -417,10 +420,19 @@ mod tests {
         cx.update(|window, app| {
             let text = "abc אבג\none two three four five\n";
             let font = window.text_system().resolve_font(&gpui::font("IBM Plex Sans"));
-            let layout =
-                StackedLayout::shape(text, font, px(16.), px(85.), gpui::TextDirection::Auto, window, app).unwrap();
+            let layout = StackedLayout::shape(
+                text,
+                font,
+                px(16.),
+                px(85.),
+                crate::controls::TextDirection::Auto,
+                window,
+                app,
+                &mut Default::default(),
+            )
+            .unwrap();
             let origin = point(px(-7.), px(13.));
-            let geometry = Geometry { viewport: Default::default(), origin, layout, line_height: px(20.) };
+            let geometry = Geometry { viewport: Default::default(), origin, layout };
             let nodes = text_runs(text, Some(&(geometry, 2.)), false, |i| NodeId(i as u64));
             assert_eq!(nodes[0].1.value(), Some("abc "));
             assert_eq!(nodes[0].1.bounds().unwrap().x0, -14.);

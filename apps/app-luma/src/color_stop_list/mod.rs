@@ -15,7 +15,7 @@
 mod model;
 pub(crate) mod template;
 
-use xgpui_color::RgbSpace;
+use gpui_luma::color::RgbSpace;
 use std::collections::HashMap;
 use std::sync::Arc;
 

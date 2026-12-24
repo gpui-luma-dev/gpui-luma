@@ -64,7 +64,17 @@ impl TextArea {
             cache.geometry.layout.clone()
         } else {
             let font_id = window.text_system().resolve_font(&key.font);
-            match StackedLayout::shape(&key.text, font_id, key.font_size, key.wrap_width, key.direction, window, cx) {
+            let shaped = StackedLayout::shape(
+                &key.text,
+                font_id,
+                key.font_size,
+                key.wrap_width,
+                key.direction,
+                window,
+                cx,
+                &mut self.paragraphs,
+            );
+            match shaped {
                 Ok(layout) => layout,
                 Err(error) => {
                     self.layout_cache = None;
@@ -79,8 +89,7 @@ impl TextArea {
             content_height: layout.size().height,
         };
         let reveal = self.reveal_caret.then(|| self.positions().1);
-        let (geometry, _) =
-            Geometry::prepare(layout, viewport, key.line_height, &mut self.vertical_scroll, reveal, true);
+        let (geometry, _) = Geometry::prepare(layout, viewport, &mut self.vertical_scroll, reveal, true);
         self.layout_cache = Some(TextAreaLayoutCache { key, geometry: geometry.clone(), metrics });
         self.sync_scrollbar(cx);
         let changed = was_scrollable != self.is_scrollable();

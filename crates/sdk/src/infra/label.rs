@@ -137,12 +137,12 @@ impl ResolvedLabel {
         std::sync::Arc::new(move |_, _| label.block(div(), 0.).into_any_element())
     }
 
-    /// Title and description can have different paragraph directions.
-    pub(crate) fn aligned_block(&self, mut detail: Div, gap: f32, right: bool, cx: &App) -> Div {
-        if let Some(description) = &self.description {
-            detail = detail.text_align(edge_alignment(description, right, cx));
+    /// Align the title and description to one physical edge.
+    pub(crate) fn aligned_block(&self, mut detail: Div, gap: f32, right: bool) -> Div {
+        if self.description.is_some() {
+            detail = detail.text_align(edge_alignment(right));
         }
-        self.block(detail, gap).text_align(edge_alignment(&self.title, right, cx))
+        self.block(detail, gap).text_align(edge_alignment(right))
     }
 
     pub(crate) fn block(&self, description_style: Div, gap: f32) -> Div {
@@ -158,15 +158,9 @@ impl ResolvedLabel {
     }
 }
 
-/// GPUI aligns flat lines to physical edges. Paragraph layout maps left/right to paragraph start/end.
-pub(crate) fn edge_alignment(text: &str, right: bool, cx: &App) -> TextAlign {
-    let rtl_paragraph = cx.text_system().paragraph_support().supports_bidi()
-        && unicode_bidi::get_base_direction_full(text) == unicode_bidi::Direction::Rtl;
-    if right != rtl_paragraph {
-        TextAlign::Right
-    } else {
-        TextAlign::Left
-    }
+/// GPUI aligns flat lines to physical edges.
+pub(crate) fn edge_alignment(right: bool) -> TextAlign {
+    if right { TextAlign::Right } else { TextAlign::Left }
 }
 
 /// Resolve and align each wrapping message independently, including mixed-script headers.
@@ -176,11 +170,11 @@ pub(crate) struct Message(pub(crate) UiText);
 impl RenderOnce for Message {
     fn render(self, _: &mut gpui::Window, cx: &mut gpui::App) -> impl IntoElement {
         let text = self.0.resolve(cx);
-        message_block(&text, cx).child(text)
+        message_block(cx).child(text)
     }
 }
 
-pub(crate) fn message_block(text: &str, cx: &App) -> Div {
+pub(crate) fn message_block(cx: &App) -> Div {
     let right = ReadingDirection::of(cx) == LayoutDirection::RightToLeft;
-    div().min_w(px(0.)).whitespace_normal().text_align(edge_alignment(text, right, cx))
+    div().min_w(px(0.)).whitespace_normal().text_align(edge_alignment(right))
 }

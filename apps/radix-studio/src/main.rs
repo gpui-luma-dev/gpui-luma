@@ -27,7 +27,7 @@ fn main() {
         cx.on_action(quit);
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
         cx.set_menus([Menu::new("Radix Studio").items([MenuItem::action("Quit", Quit)])]);
-        if let Err(error) = gpui_luma::init(cx).and_then(|_| {
+        if let Err(error) = gpui_luma::init(cx).map(|_| {
             gpui_luma::focus::bind_default_focus_keys(cx);
             gpui_luma::key_handling::bind_default_control_keys(cx);
             app_shell::open(cx)
