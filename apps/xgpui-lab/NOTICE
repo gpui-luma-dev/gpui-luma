@@ -92,6 +92,10 @@ src/curve_lab/spine_field.wgsl is copied unchanged from that directory.
 Samples, geometry and shading are retained; controls, page layout and canvas
 fitting use Luma.
 
+The six paused Zeta Mapping test cases adapt apps/xgpui-ext-lab/curve-lab/src/review.rs
+and apps/xgpui-ext-lab/extensions-web/src/curve/zeta.rs from xgpui at revision
+74db8f3d4b9bcd83e2b840af2ff5cb341ad2e2b0 (Apache-2.0).
+
 Shader Typography adapts xgpui/apps/shader-examples/src/typography.rs at
 revision 73262f80be7e2b9bb8fa5cdc333f1bb3e7421b9e (Apache-2.0). The original
 xgpui-shader SelectableText entities, styling and motion effects are retained;

@@ -54,6 +54,32 @@ python3 apps/xgpui-lab/scripts/lab_snapshots.py compare target/lab-snapshots/bef
   sweeps) differ from run to run; leave them out or expect changes.
 - Each capture opens a native window, so run it on a machine where that is fine.
 
+### Zeta Mapping
+
+Zeta Mapping starts playing immediately. To compare fixed poses, run the
+[headless graph test](../src/curve_lab/tests.rs) with a native GPU backend.
+
+```bash
+cargo test --locked -p xgpui-lab --features test-support --bin xgpui-lab paused_zeta_review_frames
+```
+
+The test draws the App Lab page at 1280 × 900 and 1× scale. It pauses at
+0%, 25%, 50%, 72% and 100% with σ = 0.5, then repeats 72% with σ = 0.7.
+It checks trace visibility and compares the graph across poses, themes and
+redraws in memory. The comparison excludes the inset and controls so changes
+there cannot hide a frozen plot. Text uses a headless stub. The upstream
+[Zeta capture task](https://github.com/gpui-luma-dev/xgpui/blob/74db8f3d4b9bcd83e2b840af2ff5cb341ad2e2b0/apps/xgpui-ext-lab/curve-lab/src/review.rs)
+saves full screenshots of the upstream lab and times CPU drawing separately
+from GPU rendering and readback.
+
+Keep the [CPU baseline](https://github.com/gpui-luma-dev/xgpui/blob/74db8f3d4b9bcd83e2b840af2ff5cb341ad2e2b0/apps/xgpui-ext-lab/extensions-web/src/curve/zeta_review.rs)
+upstream. It times evaluation, Bézier fitting, arc-length measurement and
+path construction in a fixed 900 × 600 viewport. Both labs use the same
+12,289 samples, fit tolerance of 0.002 and curve stroker. The baseline skips
+App Lab's layout, camera and interactive trace trimming. App Lab's
+[model tests](../src/curve_lab/zeta.rs) check fitting accuracy and arc-length
+mapping at the same three σ values (0.1, 0.5 and 0.9).
+
 ## Parley CPU frame comparisons
 
 Open **xgpui-parley → Scrolling** and select **Compare CPU frames**. This pauses
