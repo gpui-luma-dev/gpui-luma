@@ -48,14 +48,14 @@ impl Example {
     }
 
     fn toggle_mode(&amp;mut self, cx: &amp;mut Context&lt;Self&gt;) {
-        self.look.set_mode(match self.look.mode() {
+        let mode = match self.look.mode() {
             ThemeMode::Light =&gt; ThemeMode::Dark,
             ThemeMode::Dark =&gt; ThemeMode::Light,
-        });
-        cx.refresh_windows();
+        };
+        self.look.switch_mode(mode, cx);
     }
 }</code></pre></div><p class="small">Keep one <code>SdkLook</code> in your app state. Clones share the mode.</p>
-<p><strong>Give each control the look&#39;s template or theme.</strong> A control built without one keeps the SDK&#39;s fixed light theme.</p></section>
+<p><strong>Call <code>look.install()</code> at startup</strong> so controls built without a template follow the look too. It applies to the whole process. Without it they keep the SDK&#39;s fixed light theme.</p></section>
 <section id="customize"><h2>Add your own styles</h2><p>Implement <code>SdkLookSource</code> to add <code>.lss</code> files over the SDK&#39;s. See <a href="style-language.html">Style language (.lss)</a>.</p><div class="codebox"><div class="codebar"><span>SDK look · app layer</span><button class="copy" aria-label="Copy SDK look app layer">Copy</button></div><pre><code class="language-rust">use std::sync::Arc;
 use xgpui_luma::look::{SdkLook, SdkLookSource};
 use xgpui_luma::style::lss::{Diagnostics, Source};
@@ -76,7 +76,7 @@ fn app_look() -&gt; Result&lt;SdkLook, Diagnostics&gt; {
 <li><code>layer(mode)</code> returns your <code>.lss</code> files for light or dark.</li>
 <li><code>tokens()</code> supplies values your <code>.lss</code> reads from Rust, such as your own color scales.</li>
 <li><code>with_source</code> fails if the files do not compile or bind in either mode.</li>
-<li>After those values change, call <code>refresh()</code> and refresh the windows. A failed rebuild keeps the current themes.</li>
+<li>After those values change, call <code>reload(cx)</code>, which rebuilds and redraws. A failed rebuild keeps the current themes.</li>
 <li><code>variant(source)</code> makes a second look, such as a denser one, that shares the mode.</li>
 </ul></section>
 <section id="controls"><h2>What it covers</h2><div class="event-table support-table"><table><caption>SdkLook methods by control</caption><thead><tr><th scope="col">Group</th><th scope="col">Controls</th></tr></thead><tbody><tr><th scope="row">Buttons and choices</th><td><code>button()</code>, <code>button_template()</code>, and templates for trigger button, toggle, switch, checkbox, radio button, radio group, control group, segmented and toolbar</td></tr><tr><th scope="row">Navigation and collections</th><td>Tabs, accordion, pager, stepper, sidebar, table, tree view, list box, selector, autocomplete</td></tr><tr><th scope="row">Menus and overlays</th><td>Floating menu, selection panel, popup menu, split button, context menu, tooltip, overlay window</td></tr><tr><th scope="row">Fields and ranges</th><td>Text field, text area, slider, linear and circular progress</td></tr><tr><th scope="row">Layout</th><td>Scrollbar, dock splitter, resizable panels, split view</td></tr><tr><th scope="row">Display</th><td><code>avatar()</code>, <code>badge()</code>, <code>callout()</code>, <code>card()</code>, <code>color_chrome()</code>; pass to the element&#39;s <code>styled(..)</code></td></tr><tr><th scope="row">Everything else</th><td><code>binding("control")</code> or <code>style_source()</code>, for example combobox, search selector, popover, slide panel, frame, drag preview and the color controls</td></tr></tbody></table></div>

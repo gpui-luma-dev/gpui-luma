@@ -9,7 +9,7 @@ use gpui::{App, Div, Stateful, div, prelude::*};
 
 use super::{ListBoxDragLook, ListBoxMotion, ListBoxRenderModel, ListBoxRowRenderModel, ListBoxTemplate, StyledListBox};
 use crate::controls::tooltip::resolve_tooltip;
-use crate::style::{StyleBinding, ThemeSource};
+use crate::style::StyleBinding;
 
 /// Listbox chrome drawn from a theme's `listbox.lss`.
 #[derive(Clone)]
@@ -22,7 +22,7 @@ pub struct ThemedListBoxTemplate {
 impl ThemedListBoxTemplate {
     /// Chrome from `styled`'s theme.
     pub fn new(styled: StyledListBox) -> Self {
-        let tooltip = StyleBinding::new("tooltip", ThemeSource::Fixed(styled.theme()));
+        let tooltip = styled.binding.sibling("tooltip");
         Self { styled, tooltip }
     }
 

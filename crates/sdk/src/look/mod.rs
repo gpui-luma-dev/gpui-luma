@@ -6,18 +6,21 @@
 //! use xgpui_luma::theme::ThemeMode;
 //!
 //! let look = SdkLook::new(ThemeMode::Dark);
+//! look.install(); // controls built without a template follow it
 //! let tabs = look.tabs_template();
-//! look.set_mode(ThemeMode::Light); // then refresh the app's windows
 //! # let _ = tabs;
+//! // later, with a `cx`: look.switch_mode(ThemeMode::Light, cx);
 //! ```
 //!
-//! Controls built without a template keep the SDK's fixed light theme, so give each one the look's.
+//! Without [`SdkLook::install`], controls built without a template keep the SDK's fixed light theme.
 
 mod controls;
 #[cfg(test)]
 mod tests;
 
 use std::sync::{Arc, RwLock};
+
+use gpui::App;
 
 use crate::style::lss::{Diagnostics, NoNativeTokens, Source, Theme, TokenSource};
 use crate::style::{StyleBinding, ThemeSource, dark_theme, default_theme, scheme_name, stylesheet};
@@ -113,6 +116,26 @@ impl SdkLook {
     /// Changes the mode of this look, its clones and its variants. The caller refreshes the app.
     pub fn set_mode(&self, mode: ThemeMode) {
         *self.mode.write().unwrap_or_else(|e| e.into_inner()) = mode;
+    }
+
+    /// Make this the look of every control built without a template or theme, in place of the SDK's fixed
+    /// light theme. It applies to the whole process and follows this look's mode; installing another
+    /// replaces it. Call it at startup, before building controls.
+    pub fn install(&self) {
+        crate::style::install_theme(self.theme_provider());
+    }
+
+    /// [`Self::set_mode`], then redraw every window.
+    pub fn switch_mode(&self, mode: ThemeMode, cx: &mut App) {
+        self.set_mode(mode);
+        cx.refresh_windows();
+    }
+
+    /// [`Self::refresh`], then redraw every window.
+    pub fn reload(&self, cx: &mut App) -> Result<(), Diagnostics> {
+        self.refresh()?;
+        cx.refresh_windows();
+        Ok(())
     }
 
     /// Call after the values an [`SdkLookSource`] returns have changed. The current mode is rebuilt now and

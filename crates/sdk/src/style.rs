@@ -203,6 +203,20 @@ pub fn default_theme() -> Theme {
         .clone()
 }
 
+/// The installed look's theme, if an app installed one. See [`crate::look::SdkLook::install`].
+static APP_THEME: std::sync::RwLock<Option<Arc<dyn Fn() -> Theme + Send + Sync>>> = std::sync::RwLock::new(None);
+
+pub(crate) fn install_theme(provider: Arc<dyn Fn() -> Theme + Send + Sync>) {
+    *APP_THEME.write().unwrap_or_else(|e| e.into_inner()) = Some(provider);
+}
+
+/// What controls built without a template or theme read: the installed look's theme, else
+/// [`default_theme`].
+pub(crate) fn app_theme() -> Theme {
+    let installed = APP_THEME.read().unwrap_or_else(|e| e.into_inner()).clone();
+    installed.map_or_else(default_theme, |provider| provider())
+}
+
 /// The mode named after a scheme: `"light"` or `"dark"`.
 pub fn scheme_name(mode: crate::theme::ThemeMode) -> &'static str {
     match mode {
@@ -414,11 +428,16 @@ impl StyleBinding {
 
     /// The control in the SDK's own theme.
     pub fn sdk(control: &'static str) -> Self {
-        Self::new(control, ThemeSource::Fixed(default_theme()))
+        Self::new(control, ThemeSource::Live(Arc::new(app_theme)))
     }
 
     pub fn theme(&self) -> Theme {
         self.source.theme()
+    }
+
+    /// `control`'s styles from the same theme, without this binding's attributes and overrides.
+    pub(crate) fn sibling(&self, control: &'static str) -> Self {
+        Self::new(control, self.source.clone())
     }
 
     pub(crate) fn direction(&self) -> crate::infra::popup_placement::LayoutDirection {
