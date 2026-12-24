@@ -32,19 +32,22 @@ import subprocess
 import sys
 from pathlib import Path
 
-# The screens that use the LabScreen design language.
+# Keep one quoted route per line for the headless Route::resolve regression check.
 DEFAULT_PAGES = [
+    "XGPUI Lab/Introduction",
     "xgpui-color/Color Spaces",
     "xgpui-color/Conversions",
     "xgpui-color/Interpolation",
     "xgpui-color/Gamut Mapping",
+    "xgpui-color/White Balance",
     "xgpui-color/CPU Gradients",
-    "xgpui-gamut/Chromaticity & Gamut",
+    "Color & Gamut/Chromaticity & Gamut",
     "xgpui-gamut/Wide Color Fills",
     "xgpui-gamut/Wide Gradients",
     "xgpui-gamut/Gamut Mapping",
     "xgpui-gamut/Overlays",
     "xgpui-color/Italy Photo Comparison",
+    "xgpui-curve/Mesh Lattice",
     "xgpui-media/Image Filters",
     "xgpui-media/Images",
     "xgpui-media/Textures & Mipmaps",
@@ -56,6 +59,8 @@ DEFAULT_PAGES = [
     "xgpui-media/Resource Limits",
     "xgpui-shell/Shell Lab",
     "xgpui-shell/Desktop Preferences",
+    "xgpui-shell/Cursor Gallery",
+    "xgpui-shell/Native Views",
     "xgpui-shader/Typography",
     "xgpui-shader/Gradients",
     "xgpui-shader/Gradient Paints",
@@ -69,6 +74,7 @@ DEFAULT_PAGES = [
     "xgpui-shader/Layer Effects",
     "xgpui-shader/Shadows",
     "xgpui-shader/Borders",
+    "xgpui-shader/Continuous Corners",
     "xgpui-parley/Text Shaping",
     "xgpui-parley/Line Layout",
     "xgpui-parley/Paragraphs",
@@ -93,6 +99,7 @@ DEFAULT_PAGES = [
     "Compositions/Color Stop List",
     "Gradients/Linear",
     "Gradients/Mesh",
+    "Gradients/Mesh Lattice",
     "Gradients/Freeform",
 ]
 THEMES = ["dark", "light"]

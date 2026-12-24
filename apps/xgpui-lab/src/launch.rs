@@ -152,6 +152,29 @@ mod tests {
     }
 
     #[test]
+    fn default_snapshots_resolve_to_distinct_lab_pages() {
+        // Read the capture script's list directly so the test needs neither Python nor a display.
+        let script = include_str!("../scripts/lab_snapshots.py");
+        let (_, defaults) = script.split_once("DEFAULT_PAGES = [").expect("snapshot page list");
+        let (defaults, _) = defaults.split_once(']').expect("end of snapshot page list");
+        let mut routes = Vec::new();
+        for line in defaults.trim().lines() {
+            let spec: &str = serde_json::from_str(line.trim().trim_end_matches(',')).expect("quoted page name");
+            let route = Route::resolve(spec).unwrap();
+            assert!(!routes.contains(&route), "duplicate snapshot route: {spec}");
+            routes.push(route);
+        }
+        for spec in [
+            "Introduction",
+            "Color & Gamut/Chromaticity & Gamut",
+            "xgpui-curve/Mesh Lattice",
+            "Gradients/Mesh Lattice",
+        ] {
+            assert!(routes.contains(&Route::resolve(spec).unwrap()), "missing snapshot: {spec}");
+        }
+    }
+
+    #[test]
     fn launch_options_parse_and_validate() {
         let plain = LaunchOptions::parse(&args(&[])).unwrap();
         assert!(plain.route.is_none() && plain.theme.is_none() && plain.size.is_none() && plain.capture.is_none());

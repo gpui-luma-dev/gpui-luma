@@ -1,14 +1,30 @@
-//! Native source and shared moving fixture synchronized from xgpui-ext-lab at 74b8e4e.
+//! Synthetic native sources share one moving fixture and a bounded latest-frame mailbox.
+#[cfg(target_os = "linux")]
+pub(super) mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg(any(target_os = "macos", target_os = "windows", test))]
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux", test))]
 mod pattern;
 #[cfg(target_os = "windows")]
 pub(crate) mod windows;
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(any(target_os = "linux", test))]
+/// Missing platform capabilities are distinct from rendering and validation failures.
+#[derive(Debug)]
+pub(super) struct Unavailable(pub(super) String);
+
+#[cfg(any(target_os = "linux", test))]
+impl std::fmt::Display for Unavailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+#[cfg(any(target_os = "linux", test))]
+impl std::error::Error for Unavailable {}
+
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 use anyhow::Result;
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SourceFormat {
     #[default]
@@ -22,7 +38,7 @@ pub enum SourceFormat {
     #[cfg(target_os = "macos")]
     Video709,
 }
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 impl SourceFormat {
     pub(super) const ALL: &'static [Self] = &[
         Self::Bgra,
@@ -52,6 +68,7 @@ impl SourceFormat {
     pub(super) fn frame(self, index: u64) -> Result<xgpui_media::CoreVideoFrame> {
         macos::frame(self, index)
     }
+    #[cfg(not(target_os = "linux"))]
     fn video_frame(self, index: u64) -> Result<xgpui_media::VideoFrame> {
         let timestamp = std::time::Duration::from_micros(index * 33_333);
         #[cfg(target_os = "macos")]
@@ -65,7 +82,7 @@ impl SourceFormat {
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 mod native {
     use super::*;
     use std::{
@@ -87,10 +104,16 @@ mod native {
     impl Demo {
         pub fn new(format: SourceFormat) -> Result<Self> {
             let (sender, stream) = VideoStream::channel();
-            sender.publish(format.video_frame(0)?)?;
+            let error = Arc::new(Mutex::new(None));
+            #[cfg(target_os = "linux")]
+            let source = match format {
+                SourceFormat::Bgra => linux::Source::new(error.clone()),
+            };
+            #[cfg(not(target_os = "linux"))]
+            let source = format;
+            sender.publish(source.video_frame(0)?)?;
             let stop = Arc::new(AtomicBool::new(false));
             let done = stop.clone();
-            let error = Arc::new(Mutex::new(None));
             let report = error.clone();
             let (burst, requests) = mpsc::sync_channel(1);
             let worker = std::thread::Builder::new().name("media-lab-video".into()).spawn(move || {
@@ -102,9 +125,9 @@ mod native {
                         if done.load(Ordering::Relaxed) {
                             break;
                         }
-                        let result = format.video_frame(index).and_then(|f| sender.publish(f));
+                        let result = source.video_frame(index).and_then(|f| sender.publish(f));
                         if let Err(e) = result {
-                            *report.lock().unwrap() = Some(e.to_string());
+                            *report.lock().unwrap() = Some(format!("Video source error · {e:#}"));
                             return;
                         }
                         index += 1;
@@ -164,5 +187,5 @@ mod native {
         }
     }
 }
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 pub use native::Demo;

@@ -45,6 +45,10 @@ apps/web-support/tiled_demo.rs. SVG camera gestures adapt svg-lab/src/camera.rs
 at the same source revision and license. External gallery artwork is loaded
 from user-selected files; optional user artwork can also be loaded.
 
+The SVG animation and backdrop cache regression adapts
+xgpui/apps/xgpui-ext-lab/svg-lab/src/animation_checks.rs at revision
+74db8f3d4b9bcd83e2b840af2ff5cb341ad2e2b0 (Apache-2.0).
+
 Parley pages adapt xgpui/apps/text-lab/src/{samples,timings,paragraph}.rs
 and paragraph/input.rs at revision 73262f80be7e2b9bb8fa5cdc333f1bb3e7421b9e
 (Apache-2.0). The editor retains source selection, BiDi navigation, clipboard,
@@ -88,6 +92,10 @@ src/curve_lab/spine_field.wgsl is copied unchanged from that directory.
 Samples, geometry and shading are retained; controls, page layout and canvas
 fitting use Luma.
 
+The six paused Zeta Mapping test cases adapt apps/xgpui-ext-lab/curve-lab/src/review.rs
+and apps/xgpui-ext-lab/extensions-web/src/curve/zeta.rs from xgpui at revision
+74db8f3d4b9bcd83e2b840af2ff5cb341ad2e2b0 (Apache-2.0).
+
 Shader Typography adapts xgpui/apps/shader-examples/src/typography.rs at
 revision 73262f80be7e2b9bb8fa5cdc333f1bb3e7421b9e (Apache-2.0). The original
 xgpui-shader SelectableText entities, styling and motion effects are retained;
@@ -98,6 +106,10 @@ paint-lab/src/{brushes,hermite_editor,mesh_tangent}.rs; shadow and border
 comparisons adapt shader-examples/src/shadows.rs. Native text diagnostics
 and scrolling workloads adapt text-lab/src/workload.rs. Source revision:
 73262f80be7e2b9bb8fa5cdc333f1bb3e7421b9e (Apache-2.0).
+The Parley CPU frame comparisons adapt apps/xgpui-ext-lab/text-lab/src/
+{layout_cost,scrolling_table}.rs at revision
+9ca30671451ec592deb36c97919d8bc8a93401ce (Apache-2.0). Luma adds the
+in-memory results table, cancellation and JSON export.
 The Mesh Brush Editor's curved patch edges and wire dragging adapt
 apps/xgpui-ext-lab/paint-lab/src/{hermite_editor,brushes}.rs at revision
 a91def8e21296ba5d7fdcdf9a3961bcc812f85c3 (Apache-2.0).
@@ -159,6 +171,11 @@ preparation, inspection and views of apps/xgpui-ext-lab/color-lab/src/
 chromaticity/flowers.rs at revision a91def8e21296ba5d7fdcdf9a3961bcc812f85c3
 (Apache-2.0); its verification checks stay in xgpui. Controls and layout use Luma.
 
+The Linux Vulkan DMA-BUF producer and video checks adapt
+apps/xgpui-ext-lab/media-lab/src/video_lab/linux.rs from xgpui at revision
+74db8f3d4b9bcd83e2b840af2ff5cb341ad2e2b0 (Apache-2.0). They use the Lab's
+shared fixture, source controls, capability reporting and benchmark runner.
+
 Video source, moving BGRA/NV12 fixture, platform adapters and lifecycle checks
 are synchronized from apps/xgpui-ext-lab/media-lab/src/video_lab{.rs,/} at
 74b8e4e6c40bff94d12af94e71ce5014c7d8d49c (Apache-2.0). Luma controls and
@@ -181,8 +198,10 @@ The Cursor Gallery page adapts apps/xgpui-ext-lab/shell-lab/src/
 {cursor_gallery,macos_cursor_gallery}.rs, and the Shell Lab caption-height
 comparison adapts compare_caption_heights in shell-lab/src/main.rs, at revision
 a91def8e21296ba5d7fdcdf9a3961bcc812f85c3 (Apache-2.0). The cursor lists are
-retained; the separate gallery windows become one Lab page, and the Linux
-gallery stays upstream because it needs its own platform setup.
+retained and the separate gallery windows become one Lab page.
+The Linux panel adapts shell-lab/src/linux_cursor_gallery.rs at revision
+9ca30671451ec592deb36c97919d8bc8a93401ce (Apache-2.0). It shares the Lab's
+display connection and the gallery's per-window hover handling.
 The embedded quad, color-field and dense Metal producer benchmarks adapt
 quad-bench/src/main.rs, color-field-bench/src/{main,workload}.rs, and
 metal-producer-regression/src/main.rs at the same revision. The SV workload

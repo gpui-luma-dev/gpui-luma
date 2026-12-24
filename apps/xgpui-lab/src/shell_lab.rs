@@ -14,11 +14,14 @@ use crate::{
 };
 
 mod cursor_gallery;
+mod custom_cursors;
+pub(crate) mod native_views;
 
 pub(crate) const PAGES: &[(&str, &str)] = &[
     ("Shell Lab", "Shell Lab"),
     ("Desktop Preferences", "Desktop Preferences"),
     ("Cursor Gallery", "Cursor Gallery"),
+    ("Native Views", "Native Views"),
 ];
 
 /// Windows caption row heights for new Lab windows: the platform default, or xgpui#463's 48 px.
@@ -100,9 +103,12 @@ pub(crate) struct ShellPage {
     events: VecDeque<String>,
     subscriptions: Vec<Subscription>,
     observing_window: bool,
+    cursors: custom_cursors::Gallery,
+    native_views: native_views::Launcher,
 }
 impl ShellPage {
     pub(crate) fn new(look: Arc<Look>, cx: &mut Context<Self>) -> Self {
+        let native_views = native_views::Launcher::new(&look, cx);
         let values = Self::defaults();
         let choices = SETTINGS
             .into_iter()
@@ -199,8 +205,10 @@ impl ShellPage {
             });
         });
         Self {
+            cursors: custom_cursors::Gallery::new(&look, cx),
             look,
             active_page: PAGES[0].0.into(),
+            native_views,
             values,
             choices,
             reset,
@@ -240,6 +248,7 @@ impl ShellPage {
         values
     }
     pub(crate) fn activate(&mut self, page: SharedString, cx: &mut Context<Self>) {
+        self.cursors.clear_hover();
         self.active_page = page;
         cx.notify();
     }
@@ -535,6 +544,9 @@ fn detected<T: std::fmt::Debug>(value: Option<T>) -> String {
 }
 impl Render for ShellPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.active_page == "Native Views" {
+            return self.native_views.screen(&self.look);
+        }
         self.observe_window(window, cx);
         let resolved = self.options().resolved_preferences(&cx.desktop_preferences());
         let look = resolved.resolved_look(self.appearance(window), self.values[Setting::Active as usize] == 1);
@@ -547,10 +559,11 @@ impl Render for ShellPage {
                 LabScreen::new("cursor-gallery", self.look.clone())
                     .crumb("xgpui-shell", "Cursor Gallery")
                     .title("Cursor Gallery")
-                    .lede("Hover a tile to see its cursor: every xgpui cursor style, then this platform's native system cursors."),
+                    .lede("Hover a tile to compare custom SVG cursors, built-in xgpui styles and native system cursors.")
+                    .section_panel(self.cursors.panel(&self.look, window, cx)),
                 LabScreen::section_panel,
             )
-            .note("xgpui styles map to the platform's nearest cursor; Windows has no native grab, copy or context-menu cursors, so those fall back. Native tiles load the cursor straight from AppKit or Win32 and show when one is unavailable on this OS version.");
+            .note("xgpui styles map to the platform's nearest cursor; Windows has no native grab, copy or context-menu cursors, so those fall back. Native tiles show which cursors are available in this session.");
         }
         let desktop = self.active_page == "Desktop Preferences";
         let title = if desktop { "Desktop Preferences" } else { "Shell Lab" };
@@ -646,6 +659,8 @@ mod tests {
             ]
         } else if cfg!(target_os = "windows") {
             &["cursor-tile-IDC_ARROW", "cursor-tile-Pen"]
+        } else if cfg!(target_os = "linux") {
+            &["cursor-tile-Default pointer", "cursor-tile-Row divider", "cursor-tile-Zoom out"]
         } else {
             &[]
         };
@@ -785,7 +800,9 @@ impl crate::mini_app::MiniApp for ShellPage {
         self.activate(page.into(), cx);
     }
 
-    fn leave(&mut self, _cx: &mut gpui::Context<Self>) {}
+    fn leave(&mut self, _cx: &mut gpui::Context<Self>) {
+        self.cursors.clear_hover();
+    }
 }
 
 pub(crate) const APP: crate::mini_app::Definition = crate::mini_app::Definition {

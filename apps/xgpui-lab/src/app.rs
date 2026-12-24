@@ -441,6 +441,7 @@ mod tests {
                     "Interpolation",
                     "Gamut Mapping",
                     "CPU Gradients",
+                    "White Balance",
                     "Italy Photo Comparison",
                     "Flowers Photo Comparison"
                 ]
@@ -632,12 +633,8 @@ mod tests {
         cx.run_until_parked();
         let home = "sidebar-row-XGPUI Lab/Introduction";
         cx.update(|_, cx| {
-            use xgpui_luma_l10n::L10nExt;
             assert_eq!(view.read(cx).route(), Route::resolve("Introduction").unwrap());
-            for app in REGISTRY.iter().filter(|app| app.group == Group::Extension) {
-                let key = format!("lab-intro-{}", app.label);
-                assert!(!cx.tr(&key).contains(&key), "missing introduction for {}", app.label);
-            }
+            assert_eq!(view.read(cx).look_mode(), ThemeMode::Dark);
         });
         let intro = cx.debug_bounds(home).unwrap();
         let first_lab = cx.debug_bounds("sidebar-row-xgpui-canvas").unwrap();
@@ -659,6 +656,39 @@ mod tests {
         assert!(cx.debug_bounds("lab-intro-title").is_some());
         assert!(cx.debug_bounds("sidebar-row-xgpui-color/Color Spaces").is_some());
         cx.update(|_, cx| assert_eq!(view.read(cx).route(), Route::DEFAULT_START));
+    }
+
+    #[test]
+    fn introduction_names_a_sidebar_example_for_every_extension_in_both_languages() {
+        use xgpui_luma_l10n::L10nExt;
+        let app = TestAppContext::single();
+        let (view, mut cx) = shell_test_window(&app);
+        cx.simulate_resize(gpui::size(px(720.), px(480.)));
+        view.update(&mut cx, |shell, cx| shell.set_ui_scale(150, cx));
+        for language in [0, 1] {
+            cx.update(|_, cx| crate::language::set_language_index(language, cx));
+            cx.run_until_parked();
+            let workspace = cx.debug_bounds("lab-workspace").unwrap();
+            for selector in ["intro-xgpui-curve", "intro-xgpui-gpu-interop", "intro-xgpui-svg"] {
+                let button = cx.debug_bounds(selector).unwrap();
+                assert!(
+                    button.left() >= workspace.left() && button.right() <= workspace.right(),
+                    "{selector} in language {language}: {button:?} outside {workspace:?}"
+                );
+            }
+            cx.update(|_, cx| {
+                for app in REGISTRY.iter().filter(|app| app.group == Group::Extension) {
+                    let guide = cx.tr(&format!("lab-intro-{}", app.label));
+                    assert!(
+                        app.pages
+                            .iter()
+                            .any(|(_, label)| guide.contains(crate::language::ui(*label).resolve(cx).as_str())),
+                        "{} needs a localized page name in {guide}",
+                        app.label
+                    );
+                }
+            });
+        }
     }
 
     #[test]
@@ -894,6 +924,23 @@ mod tests {
             "Standalone Benchmarks/Color Field",
         ] {
             assert!(Route::resolve(page).is_ok(), "{page} should still resolve");
+        }
+    }
+
+    #[test]
+    fn published_lab_routes_match_the_registry() {
+        let overview = include_str!("../../../pages/xgpui-lab.html").replace("&amp;", "&");
+        for app in REGISTRY {
+            assert!(overview.contains(app.label), "missing {} in the Lab overview", app.label);
+        }
+        for guide in [overview.as_str(), include_str!("../docs/launching.md")] {
+            for route in Route::all().iter().filter(|route| route.ends_with("/Benchmarks")) {
+                assert!(guide.contains(route), "missing {route} in the benchmark inventory");
+            }
+            for example in guide.split("--open \"").skip(1) {
+                let (page, _) = example.split_once('"').expect("quoted --open example");
+                Route::resolve(page).unwrap_or_else(|error| panic!("documented --open example: {error}"));
+            }
         }
     }
 

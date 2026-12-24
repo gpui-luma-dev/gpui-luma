@@ -24,7 +24,21 @@ impl Render for ShaderPage {
             self.sync_fields_except(None, _cx);
         }
         if self.animated {
-            self.time += now.duration_since(self.last_frame).as_secs_f32().min(0.1);
+            let dt = now.duration_since(self.last_frame).as_secs_f32().min(0.1);
+            if self.mesh_active() {
+                self.mesh.advance(dt);
+                if self.selected_point == 4 {
+                    for (parameter, slider) in &self.sliders {
+                        if matches!(parameter, Parameter::X | Parameter::Y) {
+                            let value = self.value(*parameter);
+                            slider.update(_cx, |slider, cx| slider.set_value(value, cx));
+                            self.sync_field(*parameter, _cx);
+                        }
+                    }
+                }
+            } else {
+                self.time += dt;
+            }
             window.request_animation_frame();
         }
         self.last_frame = now;
@@ -66,16 +80,15 @@ impl ShaderPage {
             .into_any_element())
     }
 
-    pub(super) fn coverage(&self, brushes: bool) -> anyhow::Result<AnyElement> {
-        let producer = self.producer()?;
-        let paint = if self.native && brushes {
+    pub(super) fn coverage(&self) -> anyhow::Result<AnyElement> {
+        let paint = if self.native {
             Paint::Native(white().into())
         } else {
-            producer.into()
+            self.producer()?.into()
         };
         let mut cards = div().flex().flex_wrap().gap_4();
         for (index, label) in ["Rounded background", "Dashed border", "Curved path fill"].into_iter().enumerate() {
-            let mut tile = painted().w(px(280.)).h(px(210.));
+            let mut tile = painted().w(px(280.)).h(px(210.)).flex_shrink_0();
             match index {
                 0 => {
                     tile =
@@ -105,6 +118,7 @@ impl ShaderPage {
                 div().flex().flex_col().gap_2().child(text(&self.look, TextRole::Name, label)).child(
                     div()
                         .id(format!("shader-coverage-{index}"))
+                        .debug_selector(move || format!("shader-coverage-{index}"))
                         .w(px(if self.clipped { 200. } else { 280. }))
                         .h(px(210.))
                         .overflow_hidden()

@@ -1,7 +1,5 @@
 //! Cursor Gallery: hover tiles for every xgpui cursor style, and for this platform's native system
-//! cursors (AppKit on macOS, Win32 on Windows). Adapted from `xgpui-ext-lab`'s shell lab
-//! (`cursor_gallery.rs`, `macos_cursor_gallery.rs`, xgpui#181). Linux native cursors need their own
-//! platform setup, so they stay in that lab.
+//! cursors. Adapted from the cursor galleries in xgpui-ext-lab's shell lab.
 use gpui::{prelude::*, *};
 use xgpui_luma_look_radix::Look;
 
@@ -59,13 +57,19 @@ fn tile(
     name: impl Into<SharedString>,
     detail: impl Into<SharedString>,
 ) -> Stateful<Div> {
-    let chrome = look.chrome();
-    let hovered = look.interaction_colors().hovered;
     let name = name.into();
     let selector = name.clone();
+    tile_frame(look, id)
+        .debug_selector(move || format!("cursor-tile-{selector}"))
+        .child(text(look, TextRole::Label, name))
+        .child(text(look, TextRole::Caption, detail))
+}
+
+pub(super) fn tile_frame(look: &Look, id: impl Into<ElementId>) -> Stateful<Div> {
+    let chrome = look.chrome();
+    let hovered = look.interaction_colors().hovered;
     div()
         .id(id)
-        .debug_selector(move || format!("cursor-tile-{selector}"))
         .w(px(TILE_WIDTH))
         .min_h(px(56.))
         .p_2()
@@ -78,11 +82,9 @@ fn tile(
         .border_color(chrome.border)
         .bg(chrome.panel_background)
         .hover(move |style| style.bg(hovered))
-        .child(text(look, TextRole::Label, name))
-        .child(text(look, TextRole::Caption, detail))
 }
 
-fn tiles(children: impl IntoIterator<Item = impl IntoElement>) -> Div {
+pub(super) fn tiles(children: impl IntoIterator<Item = impl IntoElement>) -> Div {
     div().flex().flex_wrap().gap_2().children(children)
 }
 
@@ -112,10 +114,10 @@ pub(super) fn native_panels(look: &Look, os: OperatingSystem, window: &mut Windo
     native::panels(look, os, window, cx)
 }
 
-/// The window-wide native cursor a hovered tile sets, shared by the macOS and Windows galleries.
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+/// The window-wide native cursor a hovered tile sets.
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 mod cursor_override {
-    use gpui::*;
+    use gpui::{prelude::*, *};
 
     use super::native::Cursor;
 
@@ -129,39 +131,51 @@ mod cursor_override {
         /// again, and clears the cursor once the gallery is no longer shown.
         pub(super) fn for_gallery(window: &mut Window, cx: &mut App) -> Entity<Self> {
             window.use_keyed_state("native-cursor-override", cx, |window, cx| {
-                cx.on_release_in(window, |this: &mut Self, window, _| this.set(None, window)).detach();
+                cx.on_release_in(window, |this: &mut Self, window, cx| this.set(None, window, cx)).detach();
                 Self { active: None }
             })
         }
 
-        /// Set `cursor` when its tile is entered. Clear it on leave, unless another tile has set its own.
-        pub(super) fn hover(&mut self, cursor: Cursor, hovered: bool, window: &Window) {
+        /// Ignore a late leave from a tile after another tile has taken over.
+        pub(super) fn bind(tile: Stateful<Div>, cursor: Cursor, state: &Entity<Self>) -> Stateful<Div> {
+            let state = state.clone();
+            tile.on_hover(move |hovered, window, cx| {
+                state.update(cx, |current, cx| current.hover(cursor, *hovered, window, cx));
+            })
+        }
+
+        fn hover(&mut self, cursor: Cursor, hovered: bool, window: &Window, cx: &App) {
             if hovered {
-                self.set(Some(cursor), window);
+                self.set(Some(cursor), window, cx);
             } else if self.active == Some(cursor) {
-                self.set(None, window);
+                self.set(None, window, cx);
             }
         }
 
-        fn set(&mut self, next: Option<Cursor>, window: &Window) {
+        fn set(&mut self, next: Option<Cursor>, window: &Window, cx: &App) {
             if self.active == next {
                 return;
             }
-            match apply(window, next) {
+            match apply(window, next, cx) {
                 Ok(()) => self.active = next,
                 Err(error) => log::warn!("Could not select {next:?}: {error:#}"),
             }
         }
     }
 
-    #[cfg(not(test))]
-    fn apply(window: &Window, cursor: Option<Cursor>) -> anyhow::Result<()> {
+    #[cfg(all(not(test), target_os = "linux"))]
+    fn apply(window: &Window, cursor: Option<Cursor>, cx: &App) -> anyhow::Result<()> {
+        cx.global::<crate::LinuxCursors>().0.set_for_window(window, cursor)
+    }
+
+    #[cfg(all(not(test), not(target_os = "linux")))]
+    fn apply(window: &Window, cursor: Option<Cursor>, _: &App) -> anyhow::Result<()> {
         Cursor::set_for_window(window, cursor)
     }
 
     /// Test windows have no native handle, so record the override instead.
     #[cfg(test)]
-    fn apply(_: &Window, cursor: Option<Cursor>) -> anyhow::Result<()> {
+    fn apply(_: &Window, cursor: Option<Cursor>, _: &App) -> anyhow::Result<()> {
         APPLIED.set(cursor);
         Ok(())
     }
@@ -169,6 +183,28 @@ mod cursor_override {
     #[cfg(test)]
     thread_local! {
         pub(super) static APPLIED: std::cell::Cell<Option<Cursor>> = const { std::cell::Cell::new(None) };
+    }
+
+    #[cfg(test)]
+    #[::core::prelude::v1::test]
+    fn a_late_exit_does_not_clear_the_next_tile() {
+        #[cfg(target_os = "linux")]
+        let (first, second) = (Cursor::Help, Cursor::Pointer);
+        #[cfg(target_os = "macos")]
+        let (first, second) = (Cursor::Arrow, Cursor::PointingHand);
+        #[cfg(target_os = "windows")]
+        let (first, second) = (Cursor::Help, Cursor::Hand);
+        let mut app = TestAppContext::single();
+        let (_, cx) = app.add_window_view(|_, _| Empty);
+        cx.update(|window, cx| {
+            let mut state = CursorOverride { active: None };
+            state.hover(first, true, window, cx);
+            state.hover(second, true, window, cx);
+            state.hover(first, false, window, cx);
+            assert_eq!(APPLIED.get(), Some(second));
+            state.hover(second, false, window, cx);
+            assert_eq!(APPLIED.get(), None);
+        });
     }
 }
 
@@ -252,7 +288,6 @@ mod native {
             PanelShell::new(format!("Native macOS · {title}")).child(tiles(cursors.into_iter().map(
                 |(cursor, label)| {
                     let available = cursor.load().is_some();
-                    let cursor_override = cursor_override.clone();
                     tile(
                         look,
                         SharedString::from(format!("native-cursor-{label}")),
@@ -263,11 +298,7 @@ mod native {
                             "Unavailable on this macOS"
                         },
                     )
-                    .when(available, |tile| {
-                        tile.on_hover(move |hovered, window, cx| {
-                            cursor_override.update(cx, |current, _| current.hover(cursor, *hovered, window));
-                        })
-                    })
+                    .when(available, |tile| CursorOverride::bind(tile, cursor, &cursor_override))
                 },
             )))
         })
@@ -291,7 +322,6 @@ mod native {
             .map(|(title, cursors)| {
                 PanelShell::new(format!("Native Windows · {title}")).child(tiles(cursors.iter().map(|&cursor| {
                     let available = cursor.load().is_ok();
-                    let cursor_override = cursor_override.clone();
                     let resource = cursor as u16;
                     tile(
                         look,
@@ -303,18 +333,87 @@ mod native {
                             format!("Resource {resource} · Unavailable")
                         },
                     )
-                    .when(available, |tile| {
-                        tile.on_hover(move |hovered, window, cx| {
-                            cursor_override.update(cx, |current, _| current.hover(cursor, *hovered, window));
-                        })
-                    })
+                    .when(available, |tile| CursorOverride::bind(tile, cursor, &cursor_override))
                 })))
             })
             .collect()
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+#[cfg(target_os = "linux")]
+mod native {
+    use gpui::{prelude::*, *};
+    pub(super) use gpui_linux::system_cursor::LinuxSystemCursor as Cursor;
+    use gpui_linux::system_cursor::{LinuxCursorAvailability as Availability, LinuxCursorBackend as Backend};
+    use xgpui_luma_look_radix::Look;
+
+    use super::{cursor_override::CursorOverride, tile, tiles};
+    use crate::screen::PanelShell;
+
+    pub(super) fn panels(look: &Look, _: OperatingSystem, window: &mut Window, cx: &mut App) -> Vec<PanelShell> {
+        let state = CursorOverride::for_gallery(window, cx);
+        let access = cx.try_global::<crate::LinuxCursors>().map(|cursors| &cursors.0);
+        let backend = match access.map(|access| access.backend()) {
+            Some(Backend::WaylandShape) => "Wayland · Compositor cursor shapes",
+            Some(Backend::WaylandTheme) => "Wayland · Cursor theme",
+            Some(Backend::X11) => "X11 · Xcursor theme and cursor font",
+            _ => "No cursor backend in this session",
+        };
+        vec![
+            PanelShell::new("Native Linux cursors")
+                .subtitle(backend)
+                .child(tiles(Cursor::ALL.iter().copied().map(|cursor| {
+                    let source = access.map_or(Availability::Unavailable, |access| access.availability(window, cursor));
+                    cursor_tile(look, cursor, source, &state)
+                }))),
+        ]
+    }
+
+    fn cursor_tile(look: &Look, cursor: Cursor, source: Availability, state: &Entity<CursorOverride>) -> Stateful<Div> {
+        let (available, detail) = match source {
+            Availability::WaylandShape => (true, SharedString::from("Wayland protocol shape")),
+            Availability::XcursorName(name) => (true, format!("Xcursor · {name}").into()),
+            _ => (false, "Unavailable in this session".into()),
+        };
+        tile(look, cursor.name(), cursor.name(), detail)
+            .when(available, |tile| CursorOverride::bind(tile, cursor, state))
+    }
+
+    #[cfg(test)]
+    #[::core::prelude::v1::test]
+    fn only_resolved_linux_tiles_can_override_the_window_cursor() {
+        use super::cursor_override::APPLIED;
+        struct Sample;
+        impl Render for Sample {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let look = crate::theme::default_look();
+                let state = CursorOverride::for_gallery(window, cx);
+                tiles([
+                    cursor_tile(&look, Cursor::Help, Availability::WaylandShape, &state),
+                    cursor_tile(&look, Cursor::Pointer, Availability::XcursorName("hand2"), &state),
+                    cursor_tile(&look, Cursor::ZoomIn, Availability::Unavailable, &state),
+                ])
+            }
+        }
+        let mut app = TestAppContext::single();
+        app.update(|cx| xgpui_luma::init(cx).unwrap());
+        let (_, cx) = app.add_window_view(|_, _| Sample);
+        cx.simulate_resize(size(px(900.), px(300.)));
+        cx.run_until_parked();
+        for (selector, expected) in [
+            ("cursor-tile-Help", Some(Cursor::Help)),
+            ("cursor-tile-Pointing hand", Some(Cursor::Pointer)),
+            ("cursor-tile-Zoom in", None),
+        ] {
+            let point = cx.debug_bounds(selector).expect("visible cursor tile").center();
+            cx.simulate_mouse_move(point, None, Default::default());
+            cx.run_until_parked();
+            assert_eq!(APPLIED.get(), expected, "{selector}");
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 mod native {
     use gpui::{App, OperatingSystem, Window};
     use xgpui_luma_look_radix::Look;
@@ -325,9 +424,7 @@ mod native {
         vec![PanelShell::new("Native system cursors").child(text(
             look,
             TextRole::Caption,
-            format!(
-                "Native cursors on {os:?} need their own Wayland/X11 platform setup, so they aren't shown inside the Lab. Run xgpui-ext-lab's shell lab with --linux-cursor-gallery."
-            ),
+            format!("Native system cursors are unavailable on {os:?}."),
         ))]
     }
 }
@@ -337,7 +434,7 @@ mod tests {
     use super::*;
 
     #[::core::prelude::v1::test]
-    fn the_gallery_lists_every_xgpui_cursor_style_once() {
+    fn the_gallery_lists_every_builtin_xgpui_cursor_style_once() {
         let listed: Vec<CursorStyle> = STYLE_GROUPS.iter().flat_map(|(_, styles)| styles.iter().map(|s| s.0)).collect();
         // Exhaustive on purpose: a new xgpui cursor style fails to compile here until it's listed.
         let all = |style: CursorStyle| match style {
