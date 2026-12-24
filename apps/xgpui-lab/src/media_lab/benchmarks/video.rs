@@ -94,3 +94,29 @@ pub fn run(png: &std::path::Path, cancel: &std::sync::atomic::AtomicBool) -> any
     super::super::video_source::windows::capture(png)?;
     super::check_cancel(cancel)
 }
+
+#[cfg(target_os = "linux")]
+pub(super) fn run(png: &std::path::Path, cancel: &std::sync::atomic::AtomicBool) -> anyhow::Result<serde_json::Value> {
+    use super::super::video_source::linux;
+    linux_report(linux::capture(png, || super::check_cancel(cancel)))
+}
+
+#[cfg(any(target_os = "linux", test))]
+pub(super) fn linux_report(capture: anyhow::Result<()>) -> anyhow::Result<serde_json::Value> {
+    use super::super::video_source::Unavailable;
+    use serde_json::json;
+    match capture {
+        Ok(()) => Ok(json!({
+            "formats": ["Vulkan DMA-BUF BGRA8"],
+            "checks": ["shared animated fixture", "RGB and straight alpha", "rounded corners",
+                "linear exposure", "opacity", "content mask", "placement/resize reuse", "replacement and teardown"],
+            "errors": []
+        })),
+        Err(error) if error.is::<Unavailable>() => Ok(json!({
+            "outcome": "unavailable",
+            "description": format!("Vulkan DMA-BUF unavailable · {error:#}"),
+            "errors": []
+        })),
+        Err(error) => Err(error),
+    }
+}
