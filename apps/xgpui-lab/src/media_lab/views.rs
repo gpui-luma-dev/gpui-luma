@@ -4,9 +4,6 @@ use xgpui_media::image_view;
 
 impl Render for MediaPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.active_tab == "Benchmarks" {
-            return div().size_full().child(self.benchmarks.clone()).into_any_element();
-        }
         if let Some(mut run) = self.cadence.take()
             && run.tick(self, window)
         {

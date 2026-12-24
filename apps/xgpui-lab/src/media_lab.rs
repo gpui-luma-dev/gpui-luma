@@ -176,7 +176,6 @@ pub struct MediaPage {
     format: video_source::SourceFormat,
     video_paused: bool,
     tint_index: usize,
-    benchmarks: Entity<benchmarks::Benchmarks>,
     cadence: Option<benchmarks::cadence::Run>,
 }
 
@@ -434,7 +433,6 @@ impl MediaPage {
             (action, switch)
         })
         .to_vec();
-        let benchmarks = cx.new(|cx| benchmarks::Benchmarks::new(look.clone(), cx));
         let mut page = Self {
             look,
             active_tab: "Images".into(),
@@ -475,7 +473,6 @@ impl MediaPage {
             format: Default::default(),
             video_paused: false,
             tint_index: 0,
-            benchmarks,
             cadence: None,
         };
         page.init_choices(cx);
@@ -977,7 +974,6 @@ pub(crate) const APP: crate::mini_app::Definition = crate::mini_app::Definition 
         ("Photo Viewer", "Photo Viewer"),
         ("Video Frames", "Video Frames"),
         ("Resource Limits", "Resource Limits"),
-        ("Benchmarks", "Benchmarks"),
     ],
     warm: None,
     mount: |services, cx| {
