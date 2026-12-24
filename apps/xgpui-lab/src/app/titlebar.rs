@@ -1,6 +1,6 @@
 //! Lab shell composition: window setup, toolbar layout, controls and callbacks.
 #[cfg(target_os = "macos")]
-mod native_appearance;
+use crate::native_appearance;
 use gpui::{prelude::*, *};
 use xgpui_shell::{ShellApp, ShellOptions, ShellWindowTitle, ShellDragRegion};
 use xgpui_luma::shell::{TITLE_BAR_HEIGHT, TitleBar};

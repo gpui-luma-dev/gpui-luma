@@ -18,6 +18,8 @@ mod settings;
 mod benchmarks;
 
 mod app_shell;
+#[cfg(target_os = "macos")]
+mod native_appearance;
 mod shell_lab;
 mod compositions;
 mod mini_app;
@@ -45,6 +47,10 @@ use assets::Assets;
 use gpui::{actions, App, KeyBinding, Menu, MenuItem};
 
 actions!(xgpui_lab_app, [Quit]);
+
+fn app_menu() -> Menu {
+    Menu::new("XGPUI Lab").items([MenuItem::action("Quit", Quit)])
+}
 
 fn quit(_: &Quit, cx: &mut App) {
     cx.quit();
@@ -144,11 +150,13 @@ fn run_lab(launch: launch::LaunchOptions, text_system: cli::TextSystem) {
         }
         cx.on_action(quit);
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
-        cx.set_menus([Menu::new("XGPUI Lab").items([MenuItem::action("Quit", Quit)])]);
+        cx.set_menus([app_menu()]);
         if let Err(error) = xgpui_luma::init(cx).and_then(|_| {
             theme::register_fonts(cx)?;
             xgpui_luma::focus::bind_default_focus_keys(cx);
             xgpui_luma::key_handling::bind_default_control_keys(cx);
+            #[cfg(target_os = "macos")]
+            shell_lab::native_views::bind_keys(cx);
             app_shell::open(cx, &launch)
         }) {
             eprintln!("failed to open XGPUI Lab: {error:?}");
