@@ -155,11 +155,15 @@ fn accepted_drag_auto_scrolls_unfocused_destination_and_stops_on_cancel() {
     cx.update(|window, app| assert!(!target.read(app).focus_handle.contains_focused(window, app)));
     cx.simulate_mouse_move(point(px(450.0), px(118.0)), MouseButton::Left, Default::default());
     cx.run_until_parked();
+    cx.update(|window, app| window.simulate_next_frame(app));
+    cx.run_until_parked();
     cx.update(|_, app| assert!(target.read(app).list_state.scroll_px_offset_for_scrollbar().y < px(0.0)));
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
     let top = cx.update(|_, app| target.read(app).list_state.logical_scroll_top());
     cx.executor().advance_clock(std::time::Duration::from_millis(100));
+    cx.run_until_parked();
+    cx.update(|window, app| window.simulate_next_frame(app));
     cx.run_until_parked();
     cx.update(|_, app| {
         assert!(!app.has_active_drag());
