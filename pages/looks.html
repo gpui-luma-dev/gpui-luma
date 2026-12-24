@@ -62,7 +62,7 @@ let save = Button::new(&quot;save&quot;)
 <p>The click callback remains application logic. The template controls presentation; add behavior functions only when the interaction itself needs to change. See <a href="control-specialization.html">control specialization</a> for a fuller example.</p>
 </section>
 <section id="choose"><h2>Use a shared Look</h2>
-<p>For a complete visual system, start with <a href="look-shadcn.html">Look-shadcn</a> or <a href="look-radix.html">Look-radix</a>, or <a href="create-look.html">create your own Look</a>. Look builders resolve the application’s global Look; <code>.look(&amp;custom_look)</code> provides an explicit override.</p>
+<p>For a complete visual system, start with <a href="look-shadcn.html">Look-shadcn</a> or <a href="look-radix.html">Look-radix</a>, or <a href="create-look.html">create your own Look</a>. For light and dark with only the SDK, use the <a href="look-sdk.html">SDK look</a>. Look builders resolve the application’s global Look; <code>.look(&amp;custom_look)</code> provides an explicit override.</p>
 <p><strong>A Look is optional.</strong> The SDK renders controls on its own using a monochrome light/dark baseline. What each control paints is written in a <code>.lss</code> file beside it, together with the shared tokens and palette. A Look compiles its own <code>.lss</code> files over those and sets only what differs. Use SDK controls directly, restyle them with a style layer or a template, or adopt a Look.</p>
 <p>See the <a href="style-language.html">style language</a>, <a href="architecture.html#styling">how the layers fit together</a>, and the <a href="plots.html">SDK-only Plot Viz application</a>.</p>
 </section>
