@@ -12,6 +12,8 @@ mod gallery;
 mod mesh;
 mod hermite;
 mod mesh_tangent;
+mod mesh_paint;
+use mesh_paint::MeshPaint;
 mod shadows;
 pub(crate) mod benchmarks;
 mod lab;
@@ -62,7 +64,7 @@ use xgpui_luma::{
     controls::{button::Button, slider::Slider, switch::Switch, textfield::TextField},
 };
 use xgpui_luma_look_radix::{self as radix, Look};
-use xgpui_shader::{ControlPoint, Gradient, GradientStop, MeshGradient, MeshGrid};
+use xgpui_shader::{Gradient, GradientStop};
 use xgpui_shader::instanced::{ShaderProgram, presets::*};
 use crate::theme::ColorVizLookExt;
 use editor::Settings;
@@ -78,7 +80,7 @@ enum Effect {
 impl Effect {
     fn label(self) -> &'static str {
         match self {
-            Self::Mesh => "Mesh",
+            Self::Mesh => "Hermite mesh",
             Self::Linear => "Linear",
             Self::Radial => "Radial",
             Self::Conic => "Conic",
@@ -94,26 +96,6 @@ fn gradient_stops() -> Vec<GradientStop> {
         .collect()
 }
 
-fn initial_mesh() -> anyhow::Result<Vec<ControlPoint>> {
-    Ok(MeshGrid::regular(
-        3,
-        3,
-        vec![
-            [1., 0.15, 0.12],
-            [1., 0.65, 0.1],
-            [0.3, 0.3, 1.],
-            [0.95, 0.2, 0.6],
-            [0.5, 0.8, 0.8],
-            [0.1, 0.6, 1.],
-            [0.45, 0.1, 0.8],
-            [0.1, 0.9, 0.6],
-            [0.1, 0.3, 0.8],
-        ],
-    )?
-    .points()
-    .to_vec())
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Action {
     Effect,
@@ -122,6 +104,7 @@ enum Action {
     Duplicate,
     Remove,
     Point,
+    ResetTangents,
     Reset,
     Animate,
     Opacity,
@@ -147,8 +130,10 @@ enum Parameter {
     MeshRed,
     MeshGreen,
     MeshBlue,
-    U,
-    V,
+    UAngle,
+    ULength,
+    VAngle,
+    VLength,
     Progress,
     ShaderAlpha,
 }
@@ -167,8 +152,10 @@ impl Parameter {
             Self::Alpha | Self::ShaderAlpha => ("Alpha", 0., 1.),
             Self::X => ("Point X", 0., 1.),
             Self::Y => ("Point Y", 0., 1.),
-            Self::U => ("U tangent X", -1., 1.),
-            Self::V => ("V tangent Y", -1., 1.),
+            Self::UAngle => ("U angle (°)", 0., 360.),
+            Self::VAngle => ("V angle (°)", 0., 360.),
+            Self::ULength => ("U length", 0., 2.),
+            Self::VLength => ("V length", 0., 2.),
             Self::Progress => ("Progress", -1., 1.),
         }
     }
@@ -211,7 +198,8 @@ pub struct ShaderPage {
     active_tab: SharedString,
     effect_index: usize,
     settings: Vec<Settings>,
-    mesh: anyhow::Result<Vec<ControlPoint>>,
+    mesh: MeshPaint,
+    use_mesh: bool,
     selected_point: usize,
     programs: anyhow::Result<Programs>,
     buttons: Vec<(Action, Entity<Button>)>,
@@ -233,6 +221,10 @@ pub struct ShaderPage {
 
 impl ShaderPage {
     const EFFECTS: [Effect; 4] = [Effect::Linear, Effect::Radial, Effect::Conic, Effect::Diamond];
+
+    fn mesh_active(&self) -> bool {
+        self.active_tab == "Gradient Paints" && self.use_mesh
+    }
 
     fn init_choices(&mut self, cx: &mut Context<Self>) {
         self.choices = [Action::Effect, Action::Stop, Action::Point, Action::Mode, Action::Count]
@@ -261,7 +253,16 @@ impl ShaderPage {
     fn choice_options(&self, action: Action) -> (&'static str, Vec<String>, usize) {
         match action {
             Action::Effect => {
-                ("Gradient type", Self::EFFECTS.iter().map(|e| e.label().to_string()).collect(), self.effect_index)
+                let mut options: Vec<_> = Self::EFFECTS.iter().map(|e| e.label().to_owned()).collect();
+                if self.active_tab == "Gradient Paints" {
+                    options.push(Effect::Mesh.label().to_owned());
+                }
+                let selected = if self.mesh_active() {
+                    Self::EFFECTS.len()
+                } else {
+                    self.effect_index
+                };
+                ("Gradient type", options, selected)
             }
             Action::Stop => (
                 "Selected stop",
@@ -280,7 +281,12 @@ impl ShaderPage {
         match action {
             Action::Effect => {
                 self.freeze();
-                self.effect_index = index;
+                if self.active_tab == "Gradient Paints" {
+                    self.use_mesh = index == Self::EFFECTS.len();
+                }
+                if !self.mesh_active() {
+                    self.effect_index = index;
+                }
             }
             Action::Stop => {
                 self.freeze();
@@ -308,6 +314,7 @@ impl ShaderPage {
             (Action::Duplicate, "Duplicate stop"),
             (Action::Remove, "Remove stop"),
             (Action::Reset, "Reset"),
+            (Action::ResetTangents, "Reset tangents"),
             (Action::Animate, "Animate / Pause"),
             (Action::Opacity, "Toggle opacity"),
             (Action::Clip, "Toggle clipping"),
@@ -323,42 +330,22 @@ impl ShaderPage {
             (action, button)
         })
         .to_vec();
-        let sliders = [
-            Parameter::Angle,
-            Parameter::CenterX,
-            Parameter::CenterY,
-            Parameter::RadiusX,
-            Parameter::RadiusY,
-            Parameter::Offset,
-            Parameter::Red,
-            Parameter::Green,
-            Parameter::Blue,
-            Parameter::Alpha,
-            Parameter::X,
-            Parameter::Y,
-            Parameter::MeshRed,
-            Parameter::MeshGreen,
-            Parameter::MeshBlue,
-            Parameter::U,
-            Parameter::V,
-            Parameter::Progress,
-            Parameter::ShaderAlpha,
-        ]
-        .map(|parameter| {
-            let (_, min, max) = parameter.config();
-            let slider = radix::Slider::new(format!("shader-{parameter:?}"))
-                .look(look.as_ref())
-                .size(radix::SliderSize::One)
-                .range(min..max)
-                .step(if parameter == Parameter::Angle { 1. } else { 0.01 })
-                .on_value_changed(cx, move |this: &mut Self, _, value, cx| {
-                    this.edit(parameter, value, cx);
-                    this.sync_field(parameter, cx);
-                })
-                .spawn(cx);
-            (parameter, slider)
-        })
-        .to_vec();
+        let sliders = core_screens::parameters()
+            .map(|parameter| {
+                let (_, min, max) = parameter.config();
+                let slider = radix::Slider::new(format!("shader-{parameter:?}"))
+                    .look(look.as_ref())
+                    .size(radix::SliderSize::One)
+                    .range(min..max)
+                    .step(if parameter.is_angle() { 1. } else { 0.01 })
+                    .on_value_changed(cx, move |this: &mut Self, _, value, cx| {
+                        this.edit(parameter, value, cx);
+                        this.sync_field(parameter, cx);
+                    })
+                    .spawn(cx);
+                (parameter, slider)
+            })
+            .collect();
         let gallery_buttons = [
             ("backdrop-source", "Swap stripe colors"),
             ("backdrop-foreground", "Move marker"),
@@ -497,8 +484,9 @@ impl ShaderPage {
             active_tab: "Gradients".into(),
             effect_index: 1,
             settings: Self::EFFECTS.map(Settings::new).to_vec(),
-            mesh: initial_mesh(),
-            selected_point: 0,
+            mesh: MeshPaint::new(),
+            use_mesh: true,
+            selected_point: 4,
             programs: Programs::new(),
             buttons,
             choices: Vec::new(),
@@ -567,7 +555,6 @@ impl ShaderPage {
     fn value(&self, parameter: Parameter) -> f32 {
         let s = &self.settings[self.effect_index];
         let stop = s.stops[s.selected];
-        let point = self.mesh.as_ref().ok().and_then(|points| points.get(self.selected_point));
         match parameter {
             Parameter::Angle => s.angle,
             Parameter::CenterX => s.center[0],
@@ -579,15 +566,9 @@ impl ShaderPage {
             Parameter::Green => stop.color[1],
             Parameter::Blue => stop.color[2],
             Parameter::Alpha => stop.color[3],
-            Parameter::X => point.map_or(0., |p| p.position[0]),
-            Parameter::Y => point.map_or(0., |p| p.position[1]),
-            Parameter::MeshRed => point.map_or(0., |p| p.color[0]),
-            Parameter::MeshGreen => point.map_or(0., |p| p.color[1]),
-            Parameter::MeshBlue => point.map_or(0., |p| p.color[2]),
-            Parameter::U => point.map_or(0., |p| p.u_tangent[0]),
-            Parameter::V => point.map_or(0., |p| p.v_tangent[1]),
             Parameter::Progress => self.progress,
             Parameter::ShaderAlpha => self.shader_alpha,
+            _ => self.mesh.value(self.selected_point, parameter),
         }
     }
 
@@ -599,8 +580,12 @@ impl ShaderPage {
     }
 
     fn freeze(&mut self) {
-        self.settings[self.effect_index].freeze(Self::EFFECTS[self.effect_index], self.time);
-        self.time = 0.;
+        if self.mesh_active() {
+            self.mesh.freeze();
+        } else {
+            self.settings[self.effect_index].freeze(Self::EFFECTS[self.effect_index], self.time);
+            self.time = 0.;
+        }
         self.animated = false;
     }
 
@@ -616,6 +601,17 @@ impl ShaderPage {
             Action::Opacity => self.half_opacity = !self.half_opacity,
             Action::Clip => self.clipped = !self.clipped,
             Action::Native => self.native = !self.native,
+            Action::ResetTangents => {
+                self.freeze();
+                self.native = false;
+                self.mesh.reset_tangents(self.selected_point);
+            }
+            Action::Reset if self.mesh_active() => {
+                self.freeze();
+                self.native = false;
+                self.mesh = MeshPaint::new();
+                self.selected_point = 4;
+            }
             _ => {
                 self.freeze();
                 let s = &mut self.settings[self.effect_index];
@@ -623,7 +619,6 @@ impl ShaderPage {
                     Action::Add => s.add(),
                     Action::Duplicate => s.duplicate(),
                     Action::Remove => s.remove(),
-                    Action::Reset if self.active_tab == "Mesh Brush Editor" => self.mesh = initial_mesh(),
                     Action::Reset => *s = Settings::new(Self::EFFECTS[self.effect_index]),
                     _ => {}
                 }
@@ -655,19 +650,8 @@ impl ShaderPage {
             Parameter::Progress => self.progress = value,
             Parameter::ShaderAlpha => self.shader_alpha = value,
             _ => {
-                if let Ok(points) = &mut self.mesh {
-                    let point = &mut points[self.selected_point];
-                    match parameter {
-                        Parameter::X => point.position[0] = value,
-                        Parameter::Y => point.position[1] = value,
-                        Parameter::MeshRed => point.color[0] = value,
-                        Parameter::MeshGreen => point.color[1] = value,
-                        Parameter::MeshBlue => point.color[2] = value,
-                        Parameter::U => point.u_tangent[0] = value,
-                        Parameter::V => point.v_tangent[1] = value,
-                        _ => {}
-                    }
-                }
+                self.native = false;
+                self.mesh.edit(self.selected_point, parameter, value);
             }
         }
         self.sync_sliders(cx);
@@ -676,14 +660,8 @@ impl ShaderPage {
     }
 
     fn producer(&self) -> anyhow::Result<Arc<dyn CustomContent>> {
-        let effect = if self.active_tab == "Mesh Brush Editor" {
-            Effect::Mesh
-        } else {
-            Self::EFFECTS[self.effect_index]
-        };
-        if effect == Effect::Mesh {
-            let points = self.mesh.as_ref().map_err(|e| anyhow::anyhow!("{e:#}"))?;
-            return Ok(Arc::new(MeshGradient::new(MeshGrid::new(3, 3, points.clone())?, 32)?));
+        if self.mesh_active() {
+            return Ok(self.mesh.source.clone());
         }
         let effect = Self::EFFECTS[self.effect_index];
         let settings = &self.settings[self.effect_index];
@@ -740,7 +718,6 @@ mod tests {
         cx.update(|_, cx| assert!(page.read(cx).programs.is_ok(), "lab WGSL must validate"));
         for tab in [
             "Gradients",
-            "Mesh Brush Editor",
             "Gradient Paints",
             "WGSL Paints",
             "Shader Depot: Grid",
@@ -755,8 +732,15 @@ mod tests {
             page.update(cx, |page, cx| page.activate(tab.into(), cx));
             cx.run_until_parked();
         }
-        page.update(cx, |page, cx| page.activate("Mesh Brush Editor".into(), cx));
+        page.update(cx, |page, cx| page.activate("Gradient Paints".into(), cx));
         let (next_point, x_slider) = cx.update(|_, cx| {
+            let model = page.read(cx);
+            assert!(model.mesh_active());
+            assert_eq!(
+                model.choice_options(Action::Effect).1,
+                ["Linear", "Radial", "Conic", "Diamond", "Hermite mesh"]
+            );
+            assert_eq!(model.choice_options(Action::Point).1.len(), 9);
             let page = page.read(cx);
             (
                 page.choices.iter().find(|(action, _)| *action == Action::Point).unwrap().1.clone(),
@@ -772,7 +756,7 @@ mod tests {
         cx.update(|_, cx| {
             let page = page.read(cx);
             assert_eq!(page.selected_point, 1);
-            assert!((page.mesh.as_ref().unwrap()[1].position[0] - 0.6).abs() < 0.001);
+            assert!((page.mesh.source.grid().points()[1].position[0] - 0.6).abs() < 0.001);
             assert!(page.producer().is_ok());
         });
         // Changing another tab must retain the edited mesh and separate analytic settings.
@@ -783,16 +767,14 @@ mod tests {
         cx.run_until_parked();
         cx.update(|_, cx| {
             let page = page.read(cx);
+            assert!(!page.mesh_active());
+            assert_eq!(page.choice_options(Action::Effect).1.len(), 4);
             assert_eq!(page.settings[1].stops.len(), 6);
             assert_eq!(page.settings[0].stops.len(), 5);
-            assert!((page.mesh.as_ref().unwrap()[1].position[0] - 0.6).abs() < 0.001);
+            assert!((page.mesh.source.grid().points()[1].position[0] - 0.6).abs() < 0.001);
             assert!(page.producer().is_ok());
         });
     }
-}
-
-fn initial_mesh_grid() -> anyhow::Result<MeshGrid> {
-    MeshGrid::new(3, 3, initial_mesh()?)
 }
 
 pub(crate) const APP: crate::mini_app::Definition = crate::mini_app::Definition {

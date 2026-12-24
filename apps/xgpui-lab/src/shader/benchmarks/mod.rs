@@ -16,19 +16,13 @@ pub(crate) mod grid_checks;
 pub(crate) mod seascape_checks;
 mod portable_checks;
 mod portable;
-use super::{gradient_stops, initial_mesh_grid, Effect, Settings};
+use super::{gradient_stops, mesh_paint, Effect, Settings};
 use anyhow::{Context as _, Result, ensure};
 use gpui::*;
 #[cfg(all(test, feature = "test-support"))]
 use xgpui_shader::{WindowPaintExt, painted};
 use std::sync::Arc;
-use xgpui_shader::{Gradient, GradientKind, GradientStop, MeshGradient, Paint, SolidColor};
-fn grid(t: f32) -> Result<xgpui_shader::MeshGrid> {
-    let base = initial_mesh_grid()?;
-    let mut points = base.points().to_vec();
-    points[4].position = [0.5 + 0.22 * t.sin(), 0.5 + 0.2 * (t * 0.7).sin()];
-    xgpui_shader::MeshGrid::new(3, 3, points)
-}
+use xgpui_shader::{Gradient, GradientKind, GradientStop, Paint, SolidColor};
 fn shape(bounds: Bounds<Pixels>, stroke: bool) -> Path<Pixels> {
     let mut p = if stroke {
         PathBuilder::stroke(px(12.))
@@ -117,7 +111,7 @@ pub fn run(case: &str, output: &std::path::Path, cancel: &std::sync::atomic::Ato
         .ok_or_else(|| anyhow::anyhow!("native headless renderer unavailable"))?;
     verify(renderer.as_mut())?;
     crate::benchmarks::check_cancel(cancel)?;
-    let mesh = Arc::new(MeshGradient::new(grid(0.)?, 18)?);
+    let mesh = Arc::new(mesh_paint::fixture()?);
     let analytic =
         Arc::new(Gradient::new(GradientKind::Radial { center: [0.5; 2], radius: [0.5; 2] }, gradient_stops())?);
     let content: Arc<dyn CustomContent> = match case {
@@ -233,23 +227,41 @@ fn verify(renderer: &mut dyn PlatformHeadlessRenderer) -> Result<()> {
     for (x, y) in [(160, 140), (400, 27), (840, 150)] {
         ensure!(adapted.get_pixel(x, y).0[0].abs_diff(64) <= 3, "native paint alpha was applied twice");
     }
-    // A nonuniform source must sample the same coordinates after clipping.
-    let mesh = Arc::new(MeshGradient::new(grid(0.)?, 18)?);
+    verify_mesh_coverage(renderer)
+}
+
+fn verify_mesh_coverage(renderer: &mut dyn PlatformHeadlessRenderer) -> Result<()> {
+    let extent = size(DevicePixels(1024), DevicePixels(320));
+    let mesh = Arc::new(mesh_paint::fixture()?);
     let full = demo_scene(mesh.clone());
     let expected = renderer.render_scene_to_image(&full, extent)?;
-    let mut clipped = base();
-    for draw in &full.custom_draws {
-        let mut draw = draw.clone();
-        draw.content_mask.bounds = rect(draw.bounds.origin.x.0 + 100., 0., 220., 320.);
-        clipped.insert_primitive(draw);
+    ensure!(mesh.preparations() == 1, "three coverage shapes must share one mesh preparation");
+    // Rebuild the retained records with different coverage but the same paint bounds.
+    for (offset, width, opacity, hidden_x) in [(48., 272., 1., 40), (0., 200., 1., 260), (0., 200., 0.5, 260)] {
+        let mut clipped = base();
+        for draw in &full.custom_draws {
+            let mut draw = draw.clone();
+            draw.content_mask.bounds = rect(draw.bounds.origin.x.0 + offset, 0., width, 320.);
+            draw.opacity = opacity;
+            clipped.insert_primitive(draw);
+        }
+        clipped.finish();
+        let actual = renderer.render_scene_to_image(&clipped, extent)?;
+        for (x, y) in [(160, 140), (400, 27), (840, 150)] {
+            let reference = expected.get_pixel(x, y).0;
+            ensure!(reference[..3].iter().any(|v| *v > 32), "missing mesh coverage at {x},{y}");
+            let pixel = actual.get_pixel(x, y).0;
+            if opacity == 1. {
+                ensure!(reference == pixel, "clipping remapped paint at {x},{y}");
+            } else {
+                for (a, b) in pixel[..3].iter().zip(reference) {
+                    ensure!(a.abs_diff(b / 2) <= 2, "incorrect mesh opacity at {x},{y}: {pixel:?}, full {reference:?}");
+                }
+            }
+        }
+        ensure!(actual.get_pixel(hidden_x, 130).0 == [0, 0, 0, 255], "clip leaked");
+        ensure!(mesh.preparations() == 1, "clipping or opacity regenerated mesh");
     }
-    clipped.finish();
-    let actual = renderer.render_scene_to_image(&clipped, extent)?;
-    for (x, y) in [(150, 130), (350 + 100, 27), (820, 150)] {
-        ensure!(expected.get_pixel(x, y) == actual.get_pixel(x, y), "clipping remapped paint at {x},{y}");
-    }
-    ensure!(actual.get_pixel(40, 130).0 == [0, 0, 0, 255], "clip leaked");
-    ensure!(mesh.preparations() == 1, "clip regenerated source");
     let mut resized = base();
     resized.insert_primitive(record(rect(20., 20., 160., 120.), mesh.clone(), Some(border())));
     resized.finish();
