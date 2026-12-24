@@ -232,6 +232,7 @@ pub struct ShaderPage {
 }
 
 impl ShaderPage {
+    const INSTANCING_MODES: [&str; 3] = ["Glow", "Particles", "Composition"];
     const EFFECTS: [Effect; 4] = [Effect::Linear, Effect::Radial, Effect::Conic, Effect::Diamond];
 
     fn init_choices(&mut self, cx: &mut Context<Self>) {
@@ -269,7 +270,7 @@ impl ShaderPage {
                 self.settings[self.effect_index].selected,
             ),
             Action::Point => ("Mesh point", (1..=9).map(|i| format!("Point {i}")).collect(), self.selected_point),
-            Action::Mode => ("Example", crate::lab_controls::labels(&["Glow", "Particles", "Rounded"]), self.mode),
+            Action::Mode => ("Example", crate::lab_controls::labels(&Self::INSTANCING_MODES), self.mode),
             Action::Count => {
                 ("Workload", crate::lab_controls::labels(&["100", "1000", "5000", "10000"]), self.count_index)
             }

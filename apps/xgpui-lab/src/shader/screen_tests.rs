@@ -137,7 +137,7 @@ fn instancing_choices_and_wgsl_fields_keep_their_source_workloads() {
     app.update(|cx| xgpui_luma::init(cx).unwrap());
     let (page, cx) = app.add_window_view(|_, cx| ShaderPage::new(crate::theme::default_look(), cx));
     page.update(cx, |page, cx| page.activate("Instancing".into(), cx));
-    for (mode, expected) in [(0, 100), (1, 10000), (2, 3)] {
+    for (mode, label, expected) in [(0, "Glow", 100), (1, "Particles", 10000), (2, "Composition", 3)] {
         let (example, count) = cx.update(|_, cx| {
             let page = page.read(cx);
             (
@@ -150,7 +150,12 @@ fn instancing_choices_and_wgsl_fields_keep_their_source_workloads() {
             count.select(3, cx);
         });
         cx.run_until_parked();
-        cx.update(|_, cx| assert_eq!(page.read(cx).instance_count(), expected));
+        cx.update(|_, cx| {
+            let page = page.read(cx);
+            let (_, labels, selected) = page.choice_options(Action::Mode);
+            assert_eq!(labels[selected], label);
+            assert_eq!(page.instance_count(), expected);
+        });
     }
     page.update(cx, |page, cx| page.activate("WGSL Paints".into(), cx));
     let alpha =

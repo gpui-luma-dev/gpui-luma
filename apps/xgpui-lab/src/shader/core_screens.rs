@@ -257,7 +257,7 @@ impl ShaderPage {
                     ("Phase", format!("{:.2} s", self.time)),
                 ]
             };
-            screen = screen.cards([LabCard::new("Workload").subtitle(["Glow", "Particles", "Composition"][self.mode])
+            screen = screen.cards([LabCard::new("Workload").subtitle(Self::INSTANCING_MODES[self.mode])
                 .values([("instances", self.instance_count().to_string()), ("opacity", if self.half_opacity {"50%"} else {"100%"}.into())])])
                 .panels(PanelShell::new(if self.mode == 2 {"Paint order"} else {"Animation"}).child(properties(&self.look, details)),
                     PanelShell::new("Rendering").child(properties(&self.look, [("Path", "Typed instances in the main pass"), ("Measurement", "Workload count only")])))
@@ -272,7 +272,7 @@ impl ShaderPage {
         match self.active_tab.as_ref() {
             "Instancing" => format!(
                 "{} · {} instances · {state} · opacity {opacity}",
-                ["Glow", "Particles", "Composition"][self.mode],
+                Self::INSTANCING_MODES[self.mode],
                 self.instance_count()
             ),
             "WGSL Paints" => format!(
