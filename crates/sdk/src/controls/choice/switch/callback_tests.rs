@@ -13,7 +13,7 @@ fn spring_state_interrupts_completes_and_obeys_animation_disable() {
     let app = TestAppContext::single();
     let owner = app.update(|cx| {
         cx.new(|cx| Owner {
-            control: new("spring").motion(|m| m.state = Transition::spring(200.0, 18.0)).spawn(cx),
+            control: new("spring").transition(Transition::spring(200.0, 18.0)).spawn(cx),
             log: Vec::new(),
             _observer: None,
         })
@@ -48,7 +48,7 @@ fn spring_state_interrupts_completes_and_obeys_animation_disable() {
 
 fn activate(control: &Switch, cx: &mut App) {
     let button = control.read(cx).button.clone();
-    button.update(cx, |_, cx| cx.emit(ButtonEvent::Click));
+    button.update(cx, |_, cx| cx.emit(ButtonEvent::Activate));
 }
 
 #[test]
@@ -58,7 +58,7 @@ fn callbacks_are_additive_and_coexist_with_subscribers() {
         cx.new(|cx| {
             let control = new("choice")
                 .on_event(cx, |owner: &mut Owner, event, _| {
-                    if matches!(event, SwitchEvent::Change { .. }) {
+                    if matches!(event, SwitchEvent::ValueChanged { .. }) {
                         owner.log.push("all".into());
                     }
                 })
@@ -67,7 +67,7 @@ fn callbacks_are_additive_and_coexist_with_subscribers() {
                 .with_data(false)
                 .spawn(cx);
             let observer = cx.subscribe(&control, |owner: &mut Owner, _, event: &SwitchEvent, _| {
-                if matches!(event, SwitchEvent::Change { .. }) {
+                if matches!(event, SwitchEvent::ValueChanged { .. }) {
                     owner.log.push("observer".into());
                 }
             });
@@ -99,7 +99,6 @@ fn callbacks_relay_state_and_can_update_emitter() {
                 })
                 .on_focus_changed(cx, |owner, value, _| owner.log.push(format!("focus:{value}")))
                 .on_hover_changed(cx, |owner, value, _| owner.log.push(format!("hover:{value}")))
-                .on_enabled_changed(cx, |owner, value, _| owner.log.push(format!("enabled:{value}")))
                 .spawn(cx);
             Owner { control, log: vec![], _observer: None }
         })
@@ -114,7 +113,7 @@ fn callbacks_relay_state_and_can_update_emitter() {
     });
     app.update(|cx| activate(&control, cx));
     app.update(|cx| control.update(cx, |control, cx| control.set_enabled(false, cx)));
-    app.read(|cx| assert_eq!(owner.read(cx).log, ["focus:true", "hover:true", "change:true", "enabled:false"]));
+    app.read(|cx| assert_eq!(owner.read(cx).log, ["focus:true", "hover:true", "change:true"]));
 }
 
 #[test]
@@ -185,34 +184,22 @@ fn owner_is_weak_and_captures_release_with_control_or_builder() {
 
 #[test]
 fn vanilla_sdk_defaults_and_stylesheet_work_without_a_look() {
-    use crate::{motion::MotionState, theme::stylesheet::CommonStylesheet};
+    use crate::motion::MotionState;
     use std::time::Duration;
-    let sheet = CommonStylesheet::parse(
-        r#"
-[common.motion.switch.state]
-kind = "timed"
-duration_ms = 800
-easing = "linear"
-"#,
-    )
-    .unwrap();
+    // Timing comes from `.lss` (`transition`, 200 ms out-cubic by default), or this instance's override.
     let app = TestAppContext::single();
     app.update(|cx| {
         let vanilla = cx.new(|cx| new("vanilla").spawn(cx));
-        let configured = cx.new(|cx| new("configured").motion_defaults(sheet.motion_defaults().switch).spawn(cx));
         let edited = cx.new(|cx| {
             new("edited")
-                .motion(|m| m.state = Transition::instant())
-                .motion_defaults(sheet.motion_defaults().switch)
-                .motion_enabled(false)
+                .transition(Transition::timed(Duration::from_millis(800), crate::motion::Easing::Linear))
                 .spawn(cx)
         });
         let sample = |entity: &Entity<Switch>, elapsed| {
-            entity.read(cx).read(cx).motion_profile().state.start(MotionState::default(), 1.0).sample(elapsed)
+            entity.read(cx).read(cx).current_transition().start(MotionState::default(), 1.0).sample(elapsed)
         };
         assert!(!sample(&vanilla, Duration::from_millis(199)).complete);
         assert!(sample(&vanilla, Duration::from_millis(200)).complete);
-        assert_eq!(sample(&configured, Duration::from_millis(200)).state.value, 0.25);
-        assert!(sample(&edited, Duration::ZERO).complete);
+        assert_eq!(sample(&edited, Duration::from_millis(200)).state.value, 0.25);
     });
 }

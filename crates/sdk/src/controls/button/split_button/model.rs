@@ -6,8 +6,21 @@ use crate::infra::{
     presenter::{ControlPresenter, HasPresenter},
     menu_item::MenuItem,
 };
-use crate::theme::{ControlSize, InteractionState};
+use crate::theme::InteractionState;
 use super::{SplitButton, SplitButtonEvent, SplitButtonTriggerModel, SplitButtonTemplate, default_split_button_template};
+
+/// Localized accessibility text for the current render of a split trigger.
+#[derive(Clone, Debug, Default)]
+pub struct SplitButtonAccessibility {
+    /// Override for the primary button and group. An absent name follows the visible title.
+    pub primary_label: Option<SharedString>,
+    /// The menu button inherits the primary accessible name when this is absent.
+    pub menu_label: Option<SharedString>,
+    /// Keyboard help for the group when both actions are available.
+    pub description: Option<SharedString>,
+    /// Help for a disabled primary action whose menu is still available.
+    pub primary_disabled_description: Option<SharedString>,
+}
 
 /// Retained feedback for both faces; focus belongs to the composite root.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -55,14 +68,14 @@ impl SplitButtonBuilder {
         self
     }
 
-    /// Handle `SplitButtonEvent::ActionClick` through the existing event stream.
-    pub fn on_action_click<M: 'static>(
+    /// Handle `SplitButtonEvent::Activate` through the existing event stream.
+    pub fn on_activate<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::split_button::SplitButtonEvent::ActionClick = event {
+            if let crate::controls::split_button::SplitButtonEvent::Activate = event {
                 callback(owner, cx);
             }
         })
@@ -133,19 +146,6 @@ impl SplitButtonBuilder {
         })
     }
 
-    /// Handle `SplitButtonEvent::EnabledChanged` through the existing event stream.
-    pub fn on_enabled_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::split_button::SplitButtonEvent::EnabledChanged { enabled } = event {
-                callback(owner, *enabled, cx);
-            }
-        })
-    }
-
     pub fn new(id: impl Into<SharedString>) -> Self {
         Self::from_popup_builder(PopupMenuBuilder::new(id)).template(default_split_button_template())
     }
@@ -172,8 +172,28 @@ impl SplitButtonBuilder {
         self.engine_callbacks = popup.callbacks;
         self
     }
-    pub fn label(self, label: impl Into<SharedString>) -> Self {
+    /// Primary action title and default accessible name for both faces.
+    pub fn label(self, label: impl Into<crate::infra::label::UiText>) -> Self {
         self.map_popup(|popup| popup.label(label))
+    }
+    /// Name the primary action and group without replacing the visible title or presenter.
+    pub fn aria_label(self, label: impl Into<crate::infra::label::UiText>) -> Self {
+        self.map_popup(|popup| popup.aria_label(label))
+    }
+    /// Accessible name for the menu button. Defaults to the primary accessible name.
+    pub fn menu_aria_label(mut self, label: impl Into<crate::infra::label::UiText>) -> Self {
+        self.model.popup.menu_aria_label = Some(label.into());
+        self
+    }
+    /// Optional screen reader instructions for the enabled split button.
+    pub fn aria_description(mut self, description: impl Into<crate::infra::label::UiText>) -> Self {
+        self.model.popup.split_description = Some(description.into());
+        self
+    }
+    /// Optional help when the primary action is disabled and the menu is available.
+    pub fn primary_disabled_description(mut self, description: impl Into<crate::infra::label::UiText>) -> Self {
+        self.model.popup.primary_disabled_description = Some(description.into());
+        self
     }
     pub fn items(self, items: impl IntoIterator<Item = MenuItem>) -> Self {
         self.map_popup(|popup| popup.items(items))
@@ -184,20 +204,28 @@ impl SplitButtonBuilder {
     pub fn enabled(self, enabled: bool) -> Self {
         self.map_popup(|popup| popup.enabled(enabled))
     }
+    /// Draw both faces as `:invalid`.
+    pub fn invalid(self, invalid: bool) -> Self {
+        self.map_popup(|popup| popup.invalid(invalid))
+    }
     pub fn tab_stop(self, tab_stop: bool) -> Self {
         self.map_popup(|popup| popup.tab_stop(tab_stop))
     }
+    /// What closes the menu: an outside click, focus loss or Escape by default.
+    pub fn dismiss(self, dismiss: crate::infra::popup_dismiss::PopupDismiss) -> Self {
+        self.map_popup(|popup| popup.dismiss(dismiss))
+    }
+
+    /// What on the disclosure face opens the menu: a click by default.
+    pub fn open_on(self, open_on: crate::infra::trigger::TriggerOpenOn) -> Self {
+        self.map_popup(|popup| popup.open_on(open_on))
+    }
+
     pub fn placement(self, placement: PopupMenuPlacement) -> Self {
         self.map_popup(|popup| popup.placement(placement))
     }
     pub fn trigger_style(self, style: PopupMenuTriggerStyle) -> Self {
         self.map_popup(|popup| popup.trigger_style(style))
-    }
-    pub fn size(self, size: ControlSize) -> Self {
-        self.map_popup(|popup| popup.size(size))
-    }
-    pub fn menu_size(self, size: ControlSize) -> Self {
-        self.map_popup(|popup| popup.menu_size(size))
     }
     pub fn full_width(self, full_width: bool) -> Self {
         self.map_popup(|popup| popup.full_width(full_width))

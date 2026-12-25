@@ -12,13 +12,13 @@
 //! - Progress: [`Progress`] (Surface / Soft bars, sizes 1–3).
 //! - Navigation and collections: [`Tabs`], [`Toolbar`], [`PopupMenu`], [`ContextMenu`], [`TreeView`], [`ListBoxBuilder`].
 //! - Selection factories: [`autocomplete_builder`], [`combobox_builder`], [`search_selector_builder`], [`selection_panel_builder`].
-//! - Groups/navigation: [`control_group_builder`], [`icon_group_builder`], [`accordion_builder`], [`pager_builder`], [`stepper_builder`], [`sidebar_builder`].
+//! - Groups/navigation: [`icon_group_builder`], [`accordion_builder`], [`pager_builder`], [`stepper_builder`], [`sidebar_builder`].
 //! - Tables: [`table_builder`], [`paging_table_builder`], [`table_theme`], [`table_template`].
 //! - Resizing: [`dock_splitter_builder`], [`split_view_builder`].
 //! - Panels: [`resizable_panels_builder`], [`slide_panel_state`], [`render_slide_panel_overlay`], [`render_slide_panel_inset`].
 //! - Split actions: [`split_button_builder`], [`split_button_template`], [`split_button_theme`].
-//! - Shared chrome: [`floating_menu_look`], [`selector_items_panel_look`], [`scrollbar_template`].
-//! - Popup content: [`HoverCard`] (interactive hover details), with [`hover_card_look`].
+//! - Shared chrome: [`floating_menu_binding_for`], [`selector_items_panel_style`], [`scrollbar_template`].
+//! - Popup content: [`HoverCard`] (interactive hover details), with [`hover_card_style`].
 //! - Composition: [`segmented_radio_template`] and [`LookControlExt::overlay_window`].
 //!
 //! # Start with a control builder
@@ -49,6 +49,7 @@
 //! | --- | --- |
 //! | Standard control appearance | Builder options such as `variant`, `size`, `tone`, and `radius`, where supported |
 //! | Application-specific label/icon composition | Presenter via [`gpui_luma::infra::presenter::HasPresenter::content`] |
+//! | Local button size | [`Button::face_height`], [`Button::icon_size`] |
 //! | Local button/tab layout | [`Button::with_template_modifier`] or [`Tabs::with_template_modifier`] |
 //! | Local display styling | [`Avatar::style_override`] and [`Card::style_override`] |
 //! | Local toolbar geometry | [`Toolbar::style`], [`Toolbar::command_size`], [`Toolbar::icon_size`] |
@@ -128,6 +129,8 @@ mod radio;
 mod radio_builder;
 mod radio_group;
 mod scale;
+mod size;
+pub mod style;
 mod segmented;
 mod selector;
 mod selector_list;
@@ -155,8 +158,8 @@ mod typography;
 
 // Palette state, scales, and shared styling.
 pub use look::{PageBackground, Look};
-pub use hover_card::{HoverCard, HoverCardBuilder, HoverCardEvent, HoverCardEventExt, hover_card_look};
-pub use listbox::{ListBoxBuilder, listbox_row, listbox_template};
+pub use hover_card::{HoverCard, HoverCardBuilder, HoverCardEvent, HoverCardEventExt, hover_card_style};
+pub use listbox::{ListBoxBuilder, listbox_row, listbox_template, listbox_surface_template};
 pub use palette::{PaletteSlot, Accent, Gray, ThemePalettes, scale_pair};
 pub use scale::{CUSTOM_PALETTE, ColorScale, ModeScales, SCALE_LEN, ScaleFamily, ScalePair, ScaleStep};
 pub use colors::{BLACK_ALPHA_STEPS, DARK_FAMILIES, LIGHT_FAMILIES, COLORS_VERSION, WHITE_ALPHA_STEPS};
@@ -166,51 +169,42 @@ pub use colors::{
 pub use custom_colors::{CustomColors, GeneratedColors, generate_colors};
 pub use semantic::{SemanticMapping, SemanticRole};
 pub use tone::Tone;
-pub use button_layout::{ButtonSize, Radius, button_box_for, metric_tokens, resolve_button_radius};
+pub use button_layout::{ButtonSize, RadixRadii, Radius, button_box_for, metric_tokens, resolve_button_radius};
+pub use size::{RadixControlMetrics, RadixSize};
 
 // Controls and their styling adapters (alphabetical).
 pub use avatar::{Avatar, AvatarSize, AvatarStyle, AvatarVariant};
 pub use badge::{Badge, BadgeSize, BadgeVariant};
 pub use button::{
-    ClassicButtonParams, Paint, ButtonVariant, button_family_theme, button_family_theme_with, button_look_for,
-    button_template, classic_button_template, classic_button_template_with,
+    ClassicButtonParams, Paint, ButtonVariant, button_cell_template, button_template, button_template_for,
+    classic_button_template, classic_button_template_with,
 };
 pub use button_builder::Button;
 pub use callout::callout;
 pub use context_menu::{ContextMenuVariant, context_menu_template, context_menu_theme};
 pub use context_menu_builder::ContextMenu;
 pub use card::{Card, CardSize, CardStyle, CardVariant};
-pub use checkbox::{
-    CheckboxSize, CheckboxVariant, checkbox_scale_for, checkbox_template, checkbox_template_for, checkbox_theme,
-    checkbox_theme_for, checkbox_theme_with, resolve_checkbox_radius,
-};
+pub use checkbox::{CheckboxSize, CheckboxVariant, checkbox_template, checkbox_template_for};
 pub use checkbox_builder::Checkbox;
 pub use checkbox_group::{CheckboxGroup, checkbox_group_template};
-pub use popup_menu::{PopupMenuVariant, floating_menu_look, floating_menu_look_for, popup_menu_template, popup_menu_theme};
+pub use popup_menu::{PopupMenuVariant, floating_menu_binding_for, popup_menu_template, popup_menu_theme};
 pub use popup_menu_builder::PopupMenu;
 pub use progress::{
     ProgressSize, ProgressVariant, progress_template, progress_theme, progress_theme_with, resolve_progress_radius,
 };
 pub use progress_builder::Progress;
-pub use radio::{
-    RadioSize, RadioVariant, radio_scale_for, radio_template, radio_template_for, radio_theme, radio_theme_for,
-    radio_theme_with,
-};
+pub use radio::{RadioSize, RadioVariant, radio_template, radio_template_for};
 pub use radio_builder::Radio;
 pub use radio_group::{RadioGroup, radio_group_template};
 pub use slider::{
-    SliderSize, SliderVariant, slider_geometry, slider_template, slider_template_for, slider_theme, slider_theme_for,
-    slider_theme_with,
+    SliderSize, SliderVariant, slider_template, slider_template_for, slider_theme, slider_theme_for, slider_theme_with,
 };
 pub use slider_builder::Slider;
-pub use switch::{
-    SwitchSize, SwitchVariant, resolve_switch_radius, switch_scale_for, switch_template, switch_template_for,
-    switch_theme, switch_theme_for, switch_theme_with, switch_geometry,
-};
+pub use switch::{SwitchSize, SwitchVariant, switch_template, switch_template_for};
 pub use switch_builder::Switch;
 pub use tabs::{
     TabsBaselineStyle, TabsMetrics, TabsStyle, TabsSize, TabsVariant, tabs_template, tabs_template_for, tabs_theme,
-    tabs_theme_for, tabs_geometry,
+    tabs_theme_for,
 };
 pub use tabs_builder::Tabs;
 pub use textarea::{TextAreaSize, textarea_template, textarea_theme, textarea_theme_with};
@@ -228,17 +222,17 @@ pub use ext::LookControlExt;
 pub use overlay_window::overlay_window_theme;
 pub use segmented::segmented_radio_template;
 pub use selector::{Selector, selector_template, selector_theme};
-pub use selector_list::{selector_items_panel_look, selector_items_panel_look_for};
+pub use selector_list::{selector_items_panel_style, selector_items_panel_style_for};
 pub use selection::{
     autocomplete_builder, autocomplete_theme, combobox_builder, search_selector_builder, selection_panel_builder,
-    selection_panel_look,
+    selection_panel_style,
 };
 pub use scrollbar::{scrollbar_template, scrollbar_theme};
 
 pub use tooltip::tooltip_theme;
 
 pub use panels::{
-    resizable_panels_builder, resizable_panels_template, resizable_panels_theme, slide_panel_state, slide_panel_look,
+    resizable_panels_builder, resizable_panels_template, resizable_panels_theme, slide_panel_state, slide_panel_style,
     render_slide_panel_overlay, render_slide_panel_surface, render_slide_panel_inset,
 };
 pub use split_button::{split_button_builder, split_button_template, split_button_theme};
@@ -251,8 +245,8 @@ pub use table::{table_builder, table_template, table_theme, paging_table_builder
 // Group and navigation composition retains the full SDK builder APIs.
 pub use accordion::{accordion_builder, accordion_template, accordion_theme};
 pub use control_group::{
-    control_group_builder, control_group_template, control_group_theme, control_group_item_template,
-    icon_group_builder, icon_group_template, icon_group_item_template,
+    control_group_template, control_group_theme, icon_group_builder, icon_group_template, text_group_item_template,
+    icon_group_item_template, labeled_group_item_template,
 };
 pub use navigation::{stepper_builder, stepper_template, stepper_theme};
 pub use pager::{pager_builder, pager_template, pager_theme};
@@ -260,6 +254,9 @@ pub use sidebar::{sidebar_builder, sidebar_template, sidebar_theme};
 
 #[cfg(test)]
 mod stylesheet_tests;
+
+#[cfg(test)]
+mod live_edit_tests;
 
 #[cfg(all(test, feature = "test-support"))]
 mod interaction_tests;
@@ -280,7 +277,8 @@ gpui_luma::test_stylesheet_motion_contract!(
     crate
 );
 
-mod button_recipes;
-
 #[cfg(test)]
 mod navigation_tests;
+
+#[cfg(all(test, feature = "test-support"))]
+mod focus_tests;

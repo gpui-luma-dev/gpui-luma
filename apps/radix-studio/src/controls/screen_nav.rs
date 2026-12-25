@@ -66,7 +66,7 @@ impl ScreenNav {
                     ThemeMode::Light => "sun",
                 };
                 icon_named(name)
-                    .map(|icon| react_icon(icon, model.look.foreground, THEME_ICON_SIZE))
+                    .map(|icon| react_icon(icon, model.foreground(), THEME_ICON_SIZE))
                     .unwrap_or_else(|| div().into_any_element())
             })
             .spawn(cx)
@@ -76,7 +76,7 @@ impl ScreenNav {
             .content(|model, cx| {
                 let enabled = cx.try_global::<TooltipSettings>().is_none_or(|settings| settings.enabled);
                 icon_named(if enabled { "eye-open" } else { "eye-closed" })
-                    .map(|icon| react_icon(icon, model.look.foreground, THEME_ICON_SIZE))
+                    .map(|icon| react_icon(icon, model.foreground(), THEME_ICON_SIZE))
                     .unwrap_or_else(|| div().into_any_element())
             })
             .spawn(cx)
@@ -85,7 +85,7 @@ impl ScreenNav {
         let theme_reset = super::icon_button::ghost_no_hover("screen-nav-reset-theme", action_look, ())
             .content(|model, _| {
                 icon_named("reset")
-                    .map(|icon| react_icon(icon, model.look.foreground, THEME_ICON_SIZE))
+                    .map(|icon| react_icon(icon, model.foreground(), THEME_ICON_SIZE))
                     .unwrap_or_else(|| div().into_any_element())
             })
             .spawn(cx)
@@ -94,7 +94,7 @@ impl ScreenNav {
         let github = super::icon_button::ghost_no_hover("screen-nav-github", action_look, ())
             .content(|model, _| {
                 icon_named("github-logo")
-                    .map(|icon| react_icon(icon, model.look.foreground, THEME_ICON_SIZE))
+                    .map(|icon| react_icon(icon, model.foreground(), THEME_ICON_SIZE))
                     .unwrap_or_else(|| div().into_any_element())
             })
             .spawn(cx)
@@ -106,7 +106,7 @@ impl ScreenNav {
             .gray()
             .size(radix::ButtonSize::One)
             .compact()
-            .content(|model, _| radix_lockup(model.look.foreground))
+            .content(|model, _| radix_lockup(model.foreground()))
             .with_template_modifier(|root, _| root.aria_label("Radix website"))
             .spawn(cx)
             .help("Visit the original Radix website", cx);
@@ -129,7 +129,7 @@ impl ScreenNav {
                             return;
                         };
 
-                        if matches!(event, ToggleEvent::Change { .. }) {
+                        if matches!(event, ToggleEvent::ValueChanged { .. }) {
                             if this.active == tab {
                                 toggle.update(cx, |toggle, cx| toggle.set_data(true, cx));
                             } else {
@@ -141,19 +141,19 @@ impl ScreenNav {
                 (tab, toggle)
             })
             .collect();
-        tooltip_toggle.clone().on_click(cx, |this, cx| {
+        tooltip_toggle.clone().on_activate(cx, |this, cx| {
             let enabled = cx.try_global::<TooltipSettings>().is_none_or(|settings| settings.enabled);
             cx.set_global(TooltipSettings { enabled: !enabled });
             this.tooltip_toggle.update(cx, |_, cx| cx.notify());
             cx.refresh_windows();
         });
-        radix_link.clone().on_click(cx, |_, cx| {
+        radix_link.clone().on_activate(cx, |_, cx| {
             cx.open_url("https://www.radix-ui.com/primitives/docs/overview/introduction");
         });
-        github.clone().on_click(cx, |_, cx| {
+        github.clone().on_activate(cx, |_, cx| {
             cx.open_url("https://github.com/gpui-luma-dev/gpui-luma");
         });
-        theme_reset.clone().on_click(cx, |_, cx| {
+        theme_reset.clone().on_activate(cx, |_, cx| {
             cx.emit(ScreenNavEvent::ResetTheme);
         });
         subscriptions.push(cx.observe(&tabs, |this, tabs, cx| {
@@ -162,7 +162,7 @@ impl ScreenNav {
                 this.select(*tab, cx);
             }
         }));
-        theme_toggle.clone().on_click(cx, |this, cx| {
+        theme_toggle.clone().on_activate(cx, |this, cx| {
             let mode = match this.look.mode() {
                 ThemeMode::Dark => ThemeMode::Light,
                 ThemeMode::Light => ThemeMode::Dark,

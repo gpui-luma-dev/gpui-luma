@@ -1,3 +1,4 @@
+use crate::style::PartRead;
 use std::sync::{Arc, OnceLock};
 
 use gpui::{
@@ -61,6 +62,15 @@ impl ControlGroupTemplateHandlers {
 
 pub trait ControlGroupItemHandlerExt: ParentElement + StatefulInteractiveElement + Sized {
     fn control_group_item_handlers(self, handlers: ControlGroupItemHandlers) -> Self;
+
+    /// Keep measuring disabled items without registering an activation target.
+    fn control_group_item_bindings(self, handlers: ControlGroupItemHandlers, enabled: bool) -> Self {
+        if enabled {
+            self.control_group_item_handlers(handlers)
+        } else {
+            self.on_prepaint(move |bounds, window, cx| (handlers.bounds)(&bounds, window, cx))
+        }
+    }
 }
 
 impl<E> ControlGroupItemHandlerExt for E
@@ -68,14 +78,16 @@ where
     E: ParentElement + StatefulInteractiveElement + Sized,
 {
     fn control_group_item_handlers(self, handlers: ControlGroupItemHandlers) -> Self {
-        self.on_prepaint(move |bounds, window, cx| {
-            (handlers.bounds)(&bounds, window, cx);
-        })
-        .on_hover(handlers.hover)
-        .on_mouse_down(MouseButton::Left, handlers.mouse_down)
-        .on_mouse_up(MouseButton::Left, handlers.mouse_up)
-        .on_mouse_up_out(MouseButton::Left, handlers.mouse_up_out)
-        .on_click(handlers.click)
+        let press: crate::infra::item_context::Press = handlers.mouse_down.into();
+        crate::infra::item_context::bind(self, press.clone(), false)
+            .on_prepaint(move |bounds, window, cx| {
+                (handlers.bounds)(&bounds, window, cx);
+            })
+            .on_hover(handlers.hover)
+            .on_any_mouse_down(move |event, window, cx| press(event, window, cx))
+            .on_mouse_up(MouseButton::Left, handlers.mouse_up)
+            .on_mouse_up_out(MouseButton::Left, handlers.mouse_up_out)
+            .on_click(handlers.click)
     }
 }
 
@@ -161,53 +173,6 @@ where
     Arc::new(template)
 }
 
-pub type ControlGroupItemTemplateModifier<T> = Box<
-    dyn for<'a> Fn(AnyElement, &ControlGroupItemRenderModel<'a, T>, &mut Window, &mut App) -> AnyElement
-        + Send
-        + Sync
-        + 'static,
->;
-
-struct ModifiedControlGroupItemTemplate<T>
-where
-    T: ControlGroupItemLike + 'static,
-{
-    base: ControlGroupItemTemplate<T>,
-    modifiers: Vec<ControlGroupItemTemplateModifier<T>>,
-}
-
-impl<T> ModifiedControlGroupItemTemplate<T>
-where
-    T: ControlGroupItemLike + 'static,
-{
-    fn new(base: ControlGroupItemTemplate<T>) -> Self {
-        Self { base, modifiers: Vec::new() }
-    }
-
-    fn with_modifier<F>(mut self, modifier: F) -> Self
-    where
-        F: for<'a> Fn(AnyElement, &ControlGroupItemRenderModel<'a, T>, &mut Window, &mut App) -> AnyElement
-            + Send
-            + Sync
-            + 'static,
-    {
-        self.modifiers.push(Box::new(modifier));
-        self
-    }
-
-    fn into_template(self) -> ControlGroupItemTemplate<T> {
-        let base = self.base;
-        let modifiers = self.modifiers;
-        Arc::new(move |model, window, cx| {
-            let mut element = base(model, window, cx);
-            for modifier in &modifiers {
-                element = modifier(element, model, window, cx);
-            }
-            element
-        })
-    }
-}
-
 pub(super) fn item_template_with_modifier<T, F>(
     template: ControlGroupItemTemplate<T>,
     modifier: F,
@@ -219,7 +184,10 @@ where
         + Sync
         + 'static,
 {
-    ModifiedControlGroupItemTemplate::new(template).with_modifier(modifier).into_template()
+    Arc::new(move |model, window, cx| {
+        let element = template(model, window, cx);
+        modifier(element, model, window, cx)
+    })
 }
 
 pub type ControlGroupTemplate<T> = Arc<
@@ -315,8 +283,9 @@ fn default_item_content<T>(model: &ControlGroupItemRenderModel<'_, T>) -> AnyEle
 where
     T: ControlGroupItemLike + 'static,
 {
+    let rtl = model.label.direction == crate::infra::popup_placement::LayoutDirection::RightToLeft;
     let active_marker = if model.state.focus_visible {
-        ">"
+        if rtl { "<" } else { ">" }
     } else if model.active {
         "*"
     } else {
@@ -340,7 +309,16 @@ where
         }
     };
 
-    div().child(format!("{active_marker} {selection_marker} {}", model.item.label())).into_any_element()
+    // Glyph advances in proportional fonts must not move the label when focus or
+    // selection changes. Keep the two marker columns independent of their paint.
+    div()
+        .flex()
+        .items_center()
+        .when(rtl, |row| row.flex_row_reverse())
+        .child(div().w(gpui::rems(1.0)).flex_none().overflow_hidden().whitespace_nowrap().child(active_marker))
+        .child(div().w(gpui::rems(2.0)).flex_none().overflow_hidden().whitespace_nowrap().child(selection_marker))
+        .child(model.label.block(div(), 0.))
+        .into_any_element()
 }
 
 fn default_item_element<T>(
@@ -370,8 +348,35 @@ pub fn render_control_group_item_elements<T>(
 where
     T: ControlGroupItemLike + 'static,
 {
-    let opacity = model.stylesheet.control_group.geometry.disabled_opacity.unwrap_or_default();
+    let disabled = crate::style::StyleBinding::sdk("control_group").resolve(&[("disabled", true)], 1.0);
+    let opacity = disabled.part(crate::style::lss::PartId::new("item")).opacity();
     render_control_group_item_elements_with_opacity(model, handlers, window, cx, opacity)
+}
+
+pub(crate) fn item_accessibility<T: ControlGroupItemLike>(
+    element: Stateful<Div>,
+    item: &ControlGroupItemRenderModel<'_, T>,
+    role: gpui::Role,
+    cx: &App,
+) -> Stateful<Div> {
+    use gpui::Element;
+    // A custom item element with its own role owns its semantics.
+    if element.a11y_role().is_some() {
+        return element;
+    }
+    let name = item.item.accessible_name(cx).unwrap_or_else(|| item.label.title.clone());
+    element
+        .role(role)
+        .aria_toggled(if item.selected {
+            gpui::Toggled::True
+        } else {
+            gpui::Toggled::False
+        })
+        .aria_position_in_set(item.index)
+        .when(!name.is_empty(), |row| row.aria_label(name))
+        .when_some(item.label.description.clone(), |row, text| row.aria_description(text))
+        .when(item.state.active, |row| row.aria_active_descendant())
+        .when(!item.enabled, |row| row.a11y_synthetic_children(|tree| tree.parent_node().set_disabled()))
 }
 
 fn render_control_group_item_elements_with_opacity<T>(
@@ -379,7 +384,7 @@ fn render_control_group_item_elements_with_opacity<T>(
     handlers: ControlGroupTemplateHandlers,
     window: &mut Window,
     cx: &mut App,
-    disabled_opacity: f32,
+    item_disabled_opacity: f32,
 ) -> ControlGroupItemElements
 where
     T: ControlGroupItemLike + 'static,
@@ -392,12 +397,13 @@ where
         } else {
             default_item_element(item, model.item_template, window, cx)
         }
-        .control_group_item_handlers(item_handlers);
+        .control_group_item_bindings(item_handlers, item.enabled);
+        element = item_accessibility(element, item, gpui::Role::Button, cx);
 
         if item.enabled {
             element = element.cursor_pointer();
         } else if model.item_element_template.is_none() {
-            element = element.opacity(disabled_opacity);
+            element = crate::style::fade(element, item_disabled_opacity);
         }
 
         if model.scroll_handle.is_some() {
@@ -408,13 +414,15 @@ where
             element = if model.scroll_handle.is_some() {
                 element.flex_none().w_auto().h_full()
             } else {
-                element.flex_1().h_full()
+                // A translated title or description can need more than an equal share
+                // of the row even when the whole group fits.
+                element.flex_auto().h_full()
             };
         }
 
         items.push(ControlGroupItemElement {
             id: item.item.id().clone(),
-            label: item.item.label().clone(),
+            label: item.label.title.clone(),
             index: item.index,
             selected: item.selected,
             enabled: item.enabled,
@@ -430,12 +438,45 @@ pub(crate) fn render_control_group_items<T>(
     handlers: ControlGroupTemplateHandlers,
     window: &mut Window,
     cx: &mut App,
-    disabled_opacity: f32,
+    item_disabled_opacity: f32,
 ) -> Vec<AnyElement>
 where
     T: ControlGroupItemLike + 'static,
 {
-    render_control_group_item_elements_with_opacity(model, handlers, window, cx, disabled_opacity)
+    render_control_group_item_elements_with_opacity(model, handlers, window, cx, item_disabled_opacity)
         .into_elements()
         .collect()
+}
+
+#[cfg(all(test, feature = "test-support"))]
+#[test]
+fn default_group_markers_keep_intrinsic_bounds_across_focus_states() {
+    use super::model::ControlGroupItem;
+    use crate::infra::state::CompositeItemState;
+    let item = ControlGroupItem::new("fallback").label("Fallback item");
+    let id = "group".into();
+    let stylesheet = crate::theme::stylesheet::CommonStylesheet::sdk_default();
+    crate::infra::focus_adorner::testing::assert_stable_layout(move |state, selected, _, cx| {
+        default_item_content(&ControlGroupItemRenderModel {
+            group_id: &id,
+            stylesheet,
+            layout: ControlGroupLayout::Vertical,
+            item: &item,
+            label: item.resolve_label(cx),
+            index: 0,
+            sibling_count: 1,
+            selected,
+            selection_progress: if selected { 1.0 } else { 0.0 },
+            active: state.focused,
+            enabled: !state.disabled,
+            state: CompositeItemState {
+                active: state.focused,
+                focus_visible: state.focused,
+                selected,
+                ..Default::default()
+            },
+            selection_mode: ControlSelectionMode::Multiple,
+            foreground: None,
+        })
+    });
 }

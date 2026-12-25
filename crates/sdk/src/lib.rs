@@ -15,8 +15,10 @@ pub mod interaction;
 pub mod init;
 pub mod key_handling;
 pub mod layouts;
+pub mod look;
 pub mod shell;
 pub mod theme;
+pub mod style;
 pub mod prelude;
 
 pub use motion::{
@@ -25,7 +27,7 @@ pub use motion::{
 };
 pub use init::init;
 pub use theme::provenance::*;
-pub use layouts::{DockPanel, GridLayout, GridTrack, LayerStack, WideMiddle, WideMiddleLayout, spawn_wide_middle};
+pub use layouts::{DockPanel, DockSide, GridLayout, GridTrack, LayerStack, WideMiddle, WideMiddleLayout, spawn_wide_middle};
 
 #[cfg(all(test, feature = "test-support"))]
 mod interaction_tests;

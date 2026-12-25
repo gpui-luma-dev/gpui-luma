@@ -2,6 +2,7 @@
 
 use gpui_luma::controls::progress::{ProgressBuilder, ProgressDirection, ProgressOrientation};
 use gpui_luma::infra::value::ControlRange;
+use gpui_luma::prelude::UiText;
 use gpui::{Context, SharedString};
 
 use crate::look::{ShadcnLook, resolve_look_from};
@@ -34,6 +35,18 @@ impl Progress {
     /// Bind a look. Draft / fork paths must call this; ambient Global is not enough.
     pub fn look(mut self, look: &ShadcnLook) -> Self {
         self.look = Some(look.clone());
+        self
+    }
+
+    /// A literal or localized name for assistive technology.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.builder = self.builder.aria_label(label);
+        self
+    }
+
+    /// Describe a determinate value in application units.
+    pub fn value_text<T: Into<UiText>>(mut self, text: impl Fn(f32) -> T + 'static) -> Self {
+        self.builder = self.builder.value_text(text);
         self
     }
 
@@ -100,13 +113,14 @@ impl Progress {
     }
 
     fn into_sdk_builder(self, look: ShadcnLook) -> ProgressBuilder {
+        let look = look.with_size(self.size);
         let self_builder = self.builder.motion_defaults(look.motion_defaults().progress);
         let template = if self.linear {
             look.linear_progress_template()
         } else {
             look.progress_template()
         };
-        self_builder.size(self.size.control_size()).template(template)
+        self_builder.template(template)
     }
 }
 

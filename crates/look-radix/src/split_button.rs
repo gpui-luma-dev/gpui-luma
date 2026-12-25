@@ -39,7 +39,7 @@ pub fn split_button_builder(
     tone: Tone,
 ) -> SplitButtonBuilder {
     let popup = PopupMenuBuilder::new(id)
-        .stylesheet(&look.common_stylesheet())
+        .stylesheet(&look.stylesheet_snapshot())
         .motion_defaults(look.motion_defaults().popup_menu)
         .trigger_style(match variant {
             PopupMenuVariant::Solid => PopupMenuTriggerStyle::Primary,
@@ -52,23 +52,25 @@ pub fn split_button_builder(
 mod tests {
     use super::*;
     use crate::{Accent, Gray, SemanticRole};
-    use gpui_luma::controls::popup_menu::PopupMenuTriggerMetrics;
-    use gpui_luma::theme::{ControlSize, InteractionState, ThemeMode};
+    use gpui_luma::controls::popup_menu::resolve_popup_menu_trigger;
+    use gpui_luma::style::PartRead as _;
+    use gpui_luma::theme::{InteractionState, ThemeMode};
     #[test]
     fn split_faces_and_menu_follow_the_bound_look() {
         let base = Look::built_in();
         let fork = base.fork();
-        let theme = split_button_theme(&fork, PopupMenuVariant::Solid, Tone::Accent);
-        let before = split_button_theme(&base, PopupMenuVariant::Solid, Tone::Accent).resolve(
-            PopupMenuTriggerStyle::Primary,
-            Default::default(),
-            Default::default(),
-        );
+        let background = |theme: &std::sync::Arc<dyn gpui_luma::controls::split_button::SplitButtonTheme>| {
+            resolve_popup_menu_trigger(&theme.style(), PopupMenuTriggerStyle::Primary, Default::default(), false, 1.0)
+                .root()
+                .color("background")
+        };
+        let before = background(&split_button_theme(&base, PopupMenuVariant::Solid, Tone::Accent));
         for mode in [ThemeMode::Light, ThemeMode::Dark] {
             fork.set_mode(mode);
             for accent in [Accent::Blue, Accent::Lime] {
                 fork.set_palettes(accent, Gray::Auto);
-                for size in [ControlSize::Sm, ControlSize::Md, ControlSize::Lg] {
+                for size in [crate::RadixSize::One, crate::RadixSize::Two, crate::RadixSize::Three] {
+                    let theme = split_button_theme(&fork.with_size(size), PopupMenuVariant::Solid, Tone::Accent);
                     for bits in 0..16 {
                         let state = InteractionState {
                             hovered: bits & 1 != 0,
@@ -77,30 +79,34 @@ mod tests {
                             disabled: bits & 8 != 0,
                             ..Default::default()
                         };
-                        let palette = theme.resolve(
+                        let resolved = resolve_popup_menu_trigger(
+                            &theme.style(),
                             PopupMenuTriggerStyle::Primary,
-                            PopupMenuTriggerMetrics { size, ..Default::default() },
                             state,
+                            false,
+                            1.0,
                         );
+                        let foreground = resolved.root().color("foreground");
                         if state.disabled {
-                            assert_eq!(
-                                palette.trigger_foreground,
-                                fork.resolve_role(SemanticRole::MutedForeground).hsla()
+                            crate::control_group::assert_close(
+                                foreground,
+                                fork.resolve_role(SemanticRole::MutedForeground).hsla(),
                             );
                         } else {
-                            assert_eq!(palette.trigger_foreground, Tone::Accent.contrast(&fork));
+                            crate::control_group::assert_close(foreground, Tone::Accent.contrast(&fork));
                         }
-                        assert_eq!(palette.floating_menu.item_hover_background, Tone::Accent.step(&fork, 9));
+                        crate::control_group::assert_close(
+                            gpui_luma::controls::floating_menu::MenuStyle::resolve(&theme.menu())
+                                .row_colors()
+                                .hover_background,
+                            Tone::Accent.step(&fork, 9),
+                        );
                     }
                 }
             }
         }
-        let unchanged = split_button_theme(&base, PopupMenuVariant::Solid, Tone::Accent).resolve(
-            PopupMenuTriggerStyle::Primary,
-            Default::default(),
-            Default::default(),
-        );
-        assert_eq!(unchanged.trigger_background, before.trigger_background);
+        let unchanged = background(&split_button_theme(&base, PopupMenuVariant::Solid, Tone::Accent));
+        assert_eq!(unchanged, before);
     }
 }
 
@@ -134,7 +140,7 @@ mod interaction_tests {
                 .primary_enabled(false)
                 .items([MenuItem::new("disabled").enabled(false), MenuItem::new("save-as").label("Save as")])
                 .on_event(cx, move |_: &mut Harness, event, _| match event {
-                    SplitButtonEvent::ActionClick => capture.borrow_mut().push("action"),
+                    SplitButtonEvent::Activate => capture.borrow_mut().push("action"),
                     SplitButtonEvent::Select { .. } => capture.borrow_mut().push("select"),
                     SplitButtonEvent::Dismiss => capture.borrow_mut().push("dismiss"),
                     _ => {}

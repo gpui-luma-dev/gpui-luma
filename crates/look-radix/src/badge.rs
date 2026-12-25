@@ -1,6 +1,10 @@
 //! Non-interactive Radix badge element. Applications supply labels and placement.
 
-use gpui::{Div, FontWeight, Hsla, IntoElement, SharedString, div, prelude::*, px};
+#[cfg(test)]
+use gpui::Hsla;
+use gpui::{Div, IntoElement, div, prelude::*, px};
+use gpui_luma::controls::badge::{Badge as SdkBadge, StyledBadge};
+use gpui_luma::infra::{icon::IconSource, label::UiText};
 use crate::{Look, Tone};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -48,21 +52,13 @@ impl BadgeSize {
             Self::Three => "Size 3",
         }
     }
-    fn metrics(self) -> (f32, f32, f32, f32, f32) {
-        let geometry =
-            crate::look::embedded_common_stylesheet().badge.resolve_geometry(self.as_str(), Default::default());
-        let radius = match self {
-            Self::One => 3.0,
-            Self::Two | Self::Three => 4.0,
-        };
-        (geometry.font_size, geometry.line_height, geometry.padding_x, geometry.padding_y, radius)
-    }
 }
 
 /// Read-only label with look-owned colors and geometry; no entity or input handlers.
 pub struct Badge {
     look: Look,
-    label: SharedString,
+    label: UiText,
+    icon: Option<IconSource>,
     variant: BadgeVariant,
     tone: Tone,
     high_contrast: bool,
@@ -71,16 +67,22 @@ pub struct Badge {
 }
 
 impl Badge {
-    pub fn new(look: &Look, label: impl Into<SharedString>) -> Self {
+    pub fn new(look: &Look, label: impl Into<UiText>) -> Self {
         Self {
             look: look.clone(),
             label: label.into(),
+            icon: None,
             variant: BadgeVariant::Soft,
             tone: Tone::Accent,
             high_contrast: false,
             size: BadgeSize::One,
             pill: false,
         }
+    }
+    /// Show a decorative icon on the side chosen by the badge stylesheet.
+    pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
+        self.icon = Some(icon.into());
+        self
     }
     pub fn variant(mut self, variant: BadgeVariant) -> Self {
         self.variant = variant;
@@ -103,72 +105,108 @@ impl Badge {
         self
     }
 
+    /// The badge's style (`style/badge.lss`) for this variant, tone, contrast and size (#433): the badge draws
+    /// from its root.
+    pub fn resolve(&self) -> std::sync::Arc<gpui_luma::style::lss::Resolved> {
+        gpui_luma::controls::badge::StyledBadge::new(self.binding()).resolve()
+    }
+
+    fn binding(&self) -> gpui_luma::style::StyleBinding {
+        let binding = gpui_luma::style::StyleBinding::new("badge", crate::textfield::live_source(&self.look));
+        let binding = match self.variant {
+            BadgeVariant::Soft => binding,
+            BadgeVariant::Solid => binding.variant("solid"),
+            BadgeVariant::Surface => binding.variant("surface"),
+            BadgeVariant::Outline => binding.variant("outline"),
+        };
+        let binding = if self.size != BadgeSize::Two {
+            binding.attr("size", self.size.as_str())
+        } else {
+            binding
+        };
+        let binding = if self.tone == Tone::Gray {
+            binding.attr("tone", "gray")
+        } else {
+            binding
+        };
+        binding.state("high_contrast", self.high_contrast)
+    }
+
+    #[cfg(test)]
     fn colors(&self) -> (Hsla, Hsla, Option<Hsla>) {
-        let step = |n| self.tone.step(&self.look, n);
-        let text = step(if self.high_contrast { 12 } else { 11 });
-        // Solid scale equivalents follow the look's existing palette treatment.
-        match self.variant {
-            BadgeVariant::Solid if self.high_contrast => (step(12), step(1), None),
-            BadgeVariant::Solid => (step(9), self.tone.contrast(&self.look), None),
-            BadgeVariant::Soft => (step(3), text, None),
-            BadgeVariant::Surface => (step(2), text, Some(step(6))),
-            BadgeVariant::Outline => (
-                gpui::hsla(0.0, 0.0, 0.0, 0.0),
-                text,
-                Some(if self.high_contrast {
-                    Tone::Gray.step(&self.look, 11)
-                } else {
-                    step(8)
-                }),
-            ),
-        }
+        use gpui_luma::style::PartRead;
+        let resolved = self.resolve();
+        let root = resolved.root();
+        (root.color("background"), root.color("foreground"), root.painted("border"))
     }
 }
 
 impl IntoElement for Badge {
     type Element = Div;
     fn into_element(self) -> Div {
-        let (background, foreground, border) = self.colors();
-        let (font_size, line_height, padding_x, padding_y, radius) = self.size.metrics();
-        let geometry = self.look.common_stylesheet().badge.resolve_geometry(
-            self.size.as_str(),
-            gpui_luma::theme::stylesheet::BadgeGeometry {
-                font_size,
-                line_height,
-                padding_x,
-                padding_y,
-                ..Default::default()
-            },
-        );
-        let (font_size, line_height, padding_x, padding_y) =
-            (geometry.font_size, geometry.line_height, geometry.padding_x, geometry.padding_y);
-        let radius = if self.pill { 999.0 } else { radius };
+        use gpui_luma::style::PartRead;
+        let styled = StyledBadge::new(self.binding());
+        let resolved = styled.resolve();
+        let content = SdkBadge::new(self.label).styled(styled);
+        let content = match self.icon {
+            Some(icon) => content.icon(icon),
+            None => content,
+        };
+        let root = resolved.root();
+        let typography = root.typography(12.0, 16.0);
+        let radius = if self.pill { 999.0 } else { root.number("radius") };
         // An inset outline preserves identical dimensions across variants.
         div()
             .relative()
             .flex()
             .flex_none()
             .items_center()
-            .font_family(crate::typography::font_family(&self.look))
-            .font_weight(FontWeight::MEDIUM)
-            .text_size(px(font_size))
-            .line_height(px(line_height))
-            .px(px(padding_x))
-            .py(px(padding_y))
+            .font_family(root.font_family_name())
+            .font_weight(typography.weight)
+            .text_size(px(typography.size))
+            .line_height(px(typography.line_height))
+            .px(px(root.number("padding_x")))
+            .py(px(root.number("padding_y")))
             .rounded(px(radius))
-            .bg(background)
-            .text_color(foreground)
-            .when_some(border, |badge, border| {
+            .bg(root.color("background"))
+            .text_color(root.color("foreground"))
+            .when_some(root.painted("border"), |badge, border| {
                 badge.child(div().absolute().inset_0().rounded(px(radius)).border_1().border_color(border))
             })
-            .child(self.label)
+            .child(content.into_content())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui_luma::style::PartRead;
     use gpui_luma::theme::ThemeMode;
+    #[test]
+    fn sizes_follow_radix_metrics() {
+        let look = Look::built_in();
+        for (size, want) in [
+            (BadgeSize::One, (12.0, 16.0, 6.0, 2.0, 3.0)),
+            (BadgeSize::Two, (12.0, 16.0, 8.0, 4.0, 4.0)),
+            (BadgeSize::Three, (14.0, 20.0, 10.0, 4.0, 4.0)),
+        ] {
+            let resolved = Badge::new(&look, "New").size(size).resolve();
+            let l = resolved.root();
+            let typography = l.typography(12.0, 16.0);
+            assert_eq!(
+                (
+                    typography.size,
+                    typography.line_height,
+                    l.number("padding_x"),
+                    l.number("padding_y"),
+                    l.number("radius")
+                ),
+                want
+            );
+            assert_eq!(typography.weight, gpui::FontWeight::MEDIUM);
+        }
+    }
+
     #[test]
     fn variants_follow_both_tones_and_modes() {
         let look = Look::built_in();
@@ -179,43 +217,31 @@ mod tests {
                     let normal = Badge::new(&look, "New").tone(tone).variant(variant).colors();
                     let high = Badge::new(&look, "New").tone(tone).variant(variant).high_contrast(true).colors();
                     if variant == BadgeVariant::Solid {
-                        assert_eq!(normal.0, tone.step(&look, 9));
-                        assert_eq!(normal.1, tone.contrast(&look));
-                        assert_eq!(high.0, tone.step(&look, 12));
-                        assert_eq!(high.1, tone.step(&look, 1));
+                        crate::control_group::assert_close(normal.0, tone.step(&look, 9));
+                        crate::control_group::assert_close(normal.1, tone.contrast(&look));
+                        crate::control_group::assert_close(high.0, tone.step(&look, 12));
+                        crate::control_group::assert_close(high.1, tone.step(&look, 1));
                     } else {
-                        assert_eq!(normal.1, tone.step(&look, 11));
-                        assert_eq!(high.1, tone.step(&look, 12));
+                        crate::control_group::assert_close(normal.1, tone.step(&look, 11));
+                        crate::control_group::assert_close(high.1, tone.step(&look, 12));
                     }
                     assert_eq!(normal.2.is_some(), matches!(variant, BadgeVariant::Surface | BadgeVariant::Outline));
-                    if variant == BadgeVariant::Outline {
-                        assert_eq!(normal.0.a, 0.0);
+                    let close = crate::control_group::assert_close;
+                    match variant {
+                        BadgeVariant::Soft => close(normal.0, tone.step(&look, 3)),
+                        BadgeVariant::Surface => {
+                            close(normal.0, tone.step(&look, 2));
+                            close(normal.2.unwrap(), tone.step(&look, 6));
+                        }
+                        BadgeVariant::Outline => {
+                            assert_eq!(normal.0.a, 0.0);
+                            close(normal.2.unwrap(), tone.step(&look, 8));
+                            close(high.2.unwrap(), Tone::Gray.step(&look, 11));
+                        }
+                        BadgeVariant::Solid => {}
                     }
                 }
             }
         }
-    }
-}
-
-/// Native common geometry owned by this control.
-pub(crate) fn native_badge_stylesheet() -> gpui_luma::theme::stylesheet::BadgeStylesheet {
-    use gpui_luma::theme::stylesheet::*;
-    BadgeStylesheet {
-        sizes: [("1", 12.0, 16.0, 6.0, 2.0), ("2", 12.0, 16.0, 8.0, 4.0), ("3", 14.0, 20.0, 10.0, 4.0)]
-            .into_iter()
-            .map(|(key, font, line, x, y)| {
-                (
-                    key.into(),
-                    BadgeGeometryStylesheet {
-                        font_size: Some(font),
-                        line_height: Some(line),
-                        padding_x: Some(x),
-                        padding_y: Some(y),
-                        ..Default::default()
-                    },
-                )
-            })
-            .collect(),
-        ..Default::default()
     }
 }

@@ -1,25 +1,25 @@
+use crate::controls::text::paragraph_layout::{TextDirection};
+use crate::infra::label::UiText;
 use std::sync::Arc;
 
 use gpui::{AppContext, Entity, SharedString};
 
 use super::template::template_with_modifier;
-use super::{TextFieldLook, TextFieldState, TextFieldTemplate, default_textfield_template};
+use super::{TextFieldState, TextFieldTemplate, default_textfield_template};
 use super::control::TextFieldControl;
 use crate::controls::button::ControlIcon;
-use crate::theme::ControlSize;
 
 pub type Validator = Arc<dyn Fn(&str) -> bool + Send + Sync>;
-pub type TextFieldLookOverride = Arc<dyn Fn(TextFieldLook) -> TextFieldLook + Send + Sync + 'static>;
-
 #[derive(Clone)]
 pub struct TextFieldModel {
     pub(crate) id: SharedString,
-    pub(crate) placeholder: SharedString,
+    pub(crate) placeholder: UiText,
+    pub(crate) aria_label: Option<UiText>,
+    pub(crate) direction: TextDirection,
     pub(crate) value: SharedString,
     pub(crate) prefix_icon: Option<ControlIcon>,
     pub(crate) enabled: bool,
     pub(crate) tab_stop: bool,
-    pub(crate) size: ControlSize,
     pub(crate) compact: bool,
     pub(crate) full_width: bool,
     pub(crate) clean_on_escape: bool,
@@ -27,7 +27,8 @@ pub struct TextFieldModel {
     pub(crate) propagate_home_end_to_parent: bool,
     pub(crate) max_clipboard_paste_bytes: Option<usize>,
     pub(crate) validator: Option<Validator>,
-    pub(crate) look_override: Option<TextFieldLookOverride>,
+    /// Style overrides set on this field, over its template's style (#433).
+    pub(crate) overrides: crate::style::lss::Overrides,
     pub(crate) template: Arc<dyn TextFieldTemplate>,
 }
 
@@ -36,7 +37,6 @@ pub struct TextFieldRenderModel<'a> {
     pub placeholder: &'a SharedString,
     pub value: &'a SharedString,
     pub prefix_icon: Option<&'a ControlIcon>,
-    pub size: ControlSize,
     pub enabled: bool,
     pub full_width: bool,
     pub state: TextFieldState,
@@ -45,7 +45,7 @@ pub struct TextFieldRenderModel<'a> {
     pub caret_visible: bool,
     pub horizontal_scroll: f32,
     pub character_offsets: Vec<f32>,
-    pub look: TextFieldLook,
+    pub style: std::sync::Arc<crate::style::lss::Resolved>,
 }
 
 pub struct TextFieldBuilder {
@@ -66,14 +66,14 @@ impl TextFieldBuilder {
         self
     }
 
-    /// Handle `TextFieldEvent::Change` through the existing event stream.
+    /// Handle `TextFieldEvent::ValueChanged` through the existing event stream.
     pub fn on_value_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &String, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::textfield::TextFieldEvent::Change { value } = event {
+            if let crate::controls::textfield::TextFieldEvent::ValueChanged { value } = event {
                 callback(owner, value, cx);
             }
         })
@@ -92,6 +92,32 @@ impl TextFieldBuilder {
         })
     }
 
+    /// Handle focus leaving after the user changed the value.
+    pub fn on_commit<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, &String, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let crate::controls::textfield::TextFieldEvent::Commit { value } = event {
+                callback(owner, value, cx);
+            }
+        })
+    }
+
+    /// Handle the pointer moving onto or off the control.
+    pub fn on_hover_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let crate::controls::textfield::TextFieldEvent::HoverChanged { hovered } = event {
+                callback(owner, *hovered, cx);
+            }
+        })
+    }
+
     /// Handle `TextFieldEvent::FocusChanged` through the existing event stream.
     pub fn on_focus_changed<M: 'static>(
         self,
@@ -105,31 +131,19 @@ impl TextFieldBuilder {
         })
     }
 
-    /// Handle `TextFieldEvent::EnabledChanged` through the existing event stream.
-    pub fn on_enabled_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::textfield::TextFieldEvent::EnabledChanged { enabled } = event {
-                callback(owner, *enabled, cx);
-            }
-        })
-    }
-
     pub fn new(id: impl Into<SharedString>) -> Self {
         Self {
             callbacks: Default::default(),
 
             model: TextFieldModel {
                 id: id.into(),
-                placeholder: SharedString::default(),
+                placeholder: UiText::from(""),
+                aria_label: None,
+                direction: TextDirection::Auto,
                 value: SharedString::default(),
                 prefix_icon: None,
                 enabled: true,
                 tab_stop: true,
-                size: ControlSize::Md,
                 compact: false,
                 full_width: false,
                 clean_on_escape: false,
@@ -137,14 +151,26 @@ impl TextFieldBuilder {
                 propagate_home_end_to_parent: false,
                 max_clipboard_paste_bytes: Some(crate::controls::text::DEFAULT_MAX_CLIPBOARD_PASTE_BYTES),
                 validator: None,
-                look_override: None,
+                overrides: crate::style::lss::Overrides::new(),
                 template: default_textfield_template(),
             },
         }
     }
 
-    pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    pub fn placeholder(mut self, placeholder: impl Into<UiText>) -> Self {
         self.model.placeholder = placeholder.into();
+        self
+    }
+
+    /// Accessible name, independent of the hint and the editable value.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(label.into());
+        self
+    }
+
+    /// Paragraph base direction. Auto follows the first strong character.
+    pub fn direction(mut self, direction: TextDirection) -> Self {
+        self.model.direction = direction;
         self
     }
 
@@ -168,14 +194,8 @@ impl TextFieldBuilder {
         self
     }
 
-    pub fn size(mut self, size: ControlSize) -> Self {
-        self.model.size = size;
-        self
-    }
-
-    /// Compact layout: maps to [`ControlSize::Sm`] and applies tighter vertical padding.
+    /// Compact layout: applies tighter vertical padding.
     pub fn compact(mut self) -> Self {
-        self.model.size = ControlSize::Sm;
         self.model.compact = true;
         self
     }
@@ -214,11 +234,9 @@ impl TextFieldBuilder {
         self
     }
 
-    pub fn look_override<F>(mut self, look_override: F) -> Self
-    where
-        F: Fn(TextFieldLook) -> TextFieldLook + Send + Sync + 'static,
-    {
-        self.model.look_override = Some(Arc::new(look_override));
+    /// Style overrides for this field (#433): values set over its style, such as `padding_x` or `font_size`.
+    pub fn overrides(mut self, overrides: crate::style::lss::Overrides) -> Self {
+        self.model.overrides = overrides;
         self
     }
 
@@ -252,8 +270,8 @@ mod tests {
     use crate::controls::textfield::{
         TextFieldPalette, TextFieldState, TextFieldTheme, ThemedTextFieldTemplate, default_textfield_theme,
     };
-    use crate::theme::{ControlSize, MetricTokens, ThemeTokens};
-    use gpui::hsla;
+    use crate::theme::{MetricTokens, ThemeTokens};
+    use gpui::{Hsla, hsla};
 
     #[test]
     fn with_template_modifier_wraps_template() {
@@ -266,10 +284,22 @@ mod tests {
     }
 
     #[test]
-    fn with_template_modifier_forwards_resolve_look() {
-        struct MarkerTheme;
+    fn with_template_modifier_forwards_resolve_style() {
+        use crate::style::PartRead;
+        use crate::style::lss::{Color, Overrides, PartId, Prop};
+        let marker = hsla(0.12, 1.0, 0.55, 1.0);
+
+        struct MarkerTheme(Hsla);
 
         impl TextFieldTheme for MarkerTheme {
+            fn style(&self) -> crate::style::StyleBinding {
+                crate::style::StyleBinding::sdk("textfield").with_overrides(&Overrides::new().set(
+                    PartId::ROOT,
+                    Prop::<Color>::new("background"),
+                    crate::style::lss_color(self.0),
+                ))
+            }
+
             fn resolve(&self, _state: TextFieldState, _enabled: bool) -> TextFieldPalette {
                 let mut palette = default_textfield_theme().resolve(TextFieldState::default(), true);
                 palette.background = hsla(0.12, 1.0, 0.55, 1.0);
@@ -281,16 +311,16 @@ mod tests {
             }
         }
 
-        let base = Arc::new(ThemedTextFieldTemplate::new(Arc::new(MarkerTheme)));
-        let expected = base.resolve_look(TextFieldState::default(), true, ControlSize::Md);
+        let base = Arc::new(ThemedTextFieldTemplate::new(Arc::new(MarkerTheme(marker))));
+        let expected = base.resolve_style(TextFieldState::default(), true, &Overrides::new());
         let modified = TextFieldBuilder::new("textfield-test")
             .template(base)
             .with_template_modifier(|element, _| element)
             .model
             .template;
-        let look = modified.resolve_look(TextFieldState::default(), true, ControlSize::Md);
+        let style = modified.resolve_style(TextFieldState::default(), true, &Overrides::new());
 
-        assert_eq!(look.background, expected.background);
-        assert_eq!(look.background, hsla(0.12, 1.0, 0.55, 1.0));
+        assert_eq!(style.root().color("background"), expected.root().color("background"));
+        assert_eq!(style.root().color("background"), Hsla::from(crate::style::lss_color(marker)));
     }
 }

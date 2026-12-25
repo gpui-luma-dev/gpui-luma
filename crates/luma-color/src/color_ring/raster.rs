@@ -1,9 +1,9 @@
 use gpui_luma::color::gpui_bridge;
+use gpui_luma::controls::slider::display_position;
 use super::common::{mirrored_lightness, mirrored_saturation};
 use super::track_context::ColorRingTrackContext;
 use super::types::ColorRingTrackDelegate;
 use crate::color_slider::color_spec::Hsv;
-use crate::style::Size as ComponentSize;
 use gpui::*;
 use std::f32::consts::TAU;
 use std::sync::{Arc, Mutex};
@@ -32,6 +32,7 @@ struct RingCacheKey {
     lightness: u16,
     ring_thickness: u16,
     rotation: u16,
+    reversed: bool,
 }
 
 type RingImageCache = Option<(Size<Pixels>, RingCacheKey, Arc<Image>)>;
@@ -79,21 +80,14 @@ impl RasterRingDelegate {
         }
     }
 
-    fn cache_scale(size: ComponentSize) -> f32 {
-        match size {
-            ComponentSize::XSmall | ComponentSize::Small => 4.0,
-            ComponentSize::Medium => 3.0,
-            ComponentSize::Large => 2.0,
-            ComponentSize::Size(px) => {
-                let size = px.as_f32();
-                if size <= 180.0 {
-                    4.0
-                } else if size <= 260.0 {
-                    3.0
-                } else {
-                    2.0
-                }
-            }
+    /// The scale the dial's image is cached at: finer for a smaller dial.
+    fn cache_scale(dial_size: f32) -> f32 {
+        if dial_size <= 180.0 {
+            4.0
+        } else if dial_size <= 260.0 {
+            3.0
+        } else {
+            2.0
         }
     }
 
@@ -138,6 +132,7 @@ impl ColorRingTrackDelegate for RasterRingDelegate {
             saturation: (self.saturation.clamp(0.0, 1.0) * 1000.0).round() as u16,
             lightness: (self.lightness.clamp(0.0, 1.0) * 1000.0).round() as u16,
             ring_thickness: (context.ring_thickness_px().clamp(1.0, 200.0) * 10.0).round() as u16,
+            reversed: context.reversed,
             rotation: (context.rotation_turns() * 3600.0).round() as u16,
         };
         if let Some((cached_size, cached_key, image)) = self.image_cache.lock().expect("ring cache lock").as_ref()
@@ -147,7 +142,7 @@ impl ColorRingTrackDelegate for RasterRingDelegate {
             return Some(image.clone());
         }
 
-        let cache_scale = Self::cache_scale(context.size);
+        let cache_scale = Self::cache_scale(context.size_px());
         let width = (image_size.width.as_f32() * cache_scale).round() as u32;
         let height = (image_size.height.as_f32() * cache_scale).round() as u32;
         if width == 0 || height == 0 {
@@ -182,7 +177,8 @@ impl ColorRingTrackDelegate for RasterRingDelegate {
 
                         let theta = dy.atan2(dx);
                         let position = (0.25 + (theta / TAU) - rotation_turns).rem_euclid(1.0);
-                        let rgb = gpui_bridge::preview_rgba(self.color_at_position(position));
+                        let logical = display_position(position, context.reversed);
+                        let rgb = gpui_bridge::preview_rgba(self.color_at_position(logical));
                         r_sum += rgb.r;
                         g_sum += rgb.g;
                         b_sum += rgb.b;
@@ -215,4 +211,26 @@ impl ColorRingTrackDelegate for RasterRingDelegate {
 
 fn normalize_hue_degrees(hue: f32) -> f32 {
     hue.rem_euclid(360.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ColorRingTrackContext, ColorRingTrackDelegate, Pixmap, RasterRingDelegate};
+    use gpui::{px, size};
+
+    #[test]
+    fn changing_reversal_redraws_the_rotated_hue_ring() {
+        let delegate = RasterRingDelegate::hue(1., 0.5);
+        let mut context = ColorRingTrackContext { rotation_degrees: 90., ..Default::default() };
+        let mut samples = Vec::new();
+        for reversed in [false, true] {
+            context.reversed = reversed;
+            let image = delegate.raster_cached_image(&context, size(px(220.), px(220.))).unwrap();
+            let pixels = Pixmap::decode_png(image.bytes()).unwrap();
+            // A quarter turn past the rotated origin, at the bottom of the ring.
+            samples.push(pixels.pixel(pixels.width() / 2, pixels.height() * 21 / 22).unwrap());
+        }
+        assert!(samples[0].green() > samples[0].blue());
+        assert!(samples[1].blue() > samples[1].green());
+    }
 }

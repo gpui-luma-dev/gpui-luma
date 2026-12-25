@@ -2,12 +2,10 @@
 
 use std::sync::Arc;
 
-use gpui_luma::controls::toolbar::{
-    ToolbarLook, ToolbarTemplate, ToolbarTheme, ToolbarVariant, toolbar_template_with_theme,
-};
-use gpui_luma::theme::ControlSize;
+use gpui_luma::controls::toolbar::{ToolbarTemplate, ToolbarTheme, toolbar_template_with_theme};
+use gpui_luma::style::lss::{Overrides, PartId, Prop};
 
-use crate::{Look, ScaleFamily};
+use crate::Look;
 
 /// Toolbar shell geometry in logical pixels. Colors still follow the bound look.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -21,67 +19,75 @@ pub struct ToolbarStyle {
     pub separator_height_ratio: f32,
 }
 impl Default for ToolbarStyle {
+    /// The built-in look's toolbar shell, from its `.lss` (`style/toolbar.lss`) at size 2.
     fn default() -> Self {
-        Self { padding_x: 4.0, padding_y: 3.0, gap: 6.0, radius: None, separator_height_ratio: 0.65 }
+        let look = Look::built_in();
+        let resolved = toolbar_binding(&look).resolve(&[], 1.0);
+        let root = resolved.root();
+        let number = |name| root.value(name).and_then(gpui_luma::style::lss::Value::as_number).unwrap_or(0.0);
+        let control_height = look.control_sizes().for_size(look.size()).height;
+        Self {
+            padding_x: number("padding_x"),
+            padding_y: number("padding_y"),
+            gap: number("gap"),
+            radius: None,
+            separator_height_ratio: if control_height > 0.0 {
+                number("separator_height") / control_height
+            } else {
+                0.0
+            },
+        }
     }
 }
 
+/// The `.lss` toolbar (`style/toolbar.lss`), with an instance's explicit shell geometry over it.
 struct RadixToolbarTheme {
+    binding: gpui_luma::style::StyleBinding,
     look: Look,
     style: Option<ToolbarStyle>,
 }
 
 impl ToolbarTheme for RadixToolbarTheme {
-    fn resolve(&self, enabled: bool, size: ControlSize, variant: ToolbarVariant) -> ToolbarLook {
-        let gray = |step| self.look.resolve_step(ScaleFamily::Gray, step).hsla();
-        let transparent = gpui::hsla(0.0, 0.0, 0.0, 0.0);
-        let metrics = self.look.metrics();
-        let control = metrics.for_size(size);
-        let (background, border) = match variant {
-            ToolbarVariant::Outline => (gray(if enabled { 1 } else { 2 }), gray(6)),
-            ToolbarVariant::Ghost => (transparent, transparent),
+    fn style(&self) -> gpui_luma::style::StyleBinding {
+        let Some(style) = self.style else {
+            return self.binding.clone();
         };
-        let fallback = ToolbarStyle::default();
-        let geometry = self.look.common_stylesheet().toolbar.resolve_geometry(
-            "",
-            gpui_luma::theme::stylesheet::ToolbarGeometry {
-                padding_x: fallback.padding_x,
-                padding_y: fallback.padding_y,
-                gap: fallback.gap,
-                border_width: metrics.border_width.default,
-                separator_width: metrics.border_width.default,
-            },
-        );
-        let style = self.style.unwrap_or(ToolbarStyle {
-            padding_x: geometry.padding_x,
-            padding_y: geometry.padding_y,
-            gap: geometry.gap,
-            ..fallback
-        });
-        ToolbarLook {
-            border_width: geometry.border_width,
-            separator_width: geometry.separator_width,
-            background,
-            border,
-            separator: gray(6),
-            radius: style.radius.unwrap_or(metrics.radius.md),
-            padding_x: style.padding_x,
-            padding_y: style.padding_y,
-            gap: style.gap,
-            separator_height: control.height * style.separator_height_ratio,
+        let root = PartId::ROOT;
+        let mut overrides = Overrides::new()
+            .set(root, Prop::<f32>::new("padding_x"), style.padding_x)
+            .set(root, Prop::<f32>::new("padding_y"), style.padding_y)
+            .set(root, Prop::<f32>::new("gap"), style.gap)
+            .set(
+                root,
+                Prop::<f32>::new("separator_height"),
+                self.look.control_sizes().for_size(self.look.size()).height * style.separator_height_ratio,
+            );
+        if let Some(radius) = style.radius {
+            overrides = overrides.set(root, Prop::<f32>::new("radius"), radius);
         }
+        self.binding.clone().with_overrides(&overrides)
+    }
+}
+
+fn toolbar_binding(look: &Look) -> gpui_luma::style::StyleBinding {
+    let binding = gpui_luma::style::StyleBinding::new("toolbar", crate::textfield::live_source(look));
+    let size = look.size();
+    if size != crate::RadixSize::Two {
+        binding.attr("size", size.key())
+    } else {
+        binding
     }
 }
 
 /// Toolbar shell colors resolve from the current mode and palette on render.
 /// Notify affected views after mutating the look; see [`Look`].
 pub fn toolbar_theme(look: &Look) -> Arc<dyn ToolbarTheme> {
-    Arc::new(RadixToolbarTheme { look: look.clone(), style: None })
+    Arc::new(RadixToolbarTheme { binding: toolbar_binding(look), look: look.clone(), style: None })
 }
 
 /// Override shell geometry without replacing palette resolution or SDK behavior.
 pub fn toolbar_theme_with(look: &Look, style: ToolbarStyle) -> Arc<dyn ToolbarTheme> {
-    Arc::new(RadixToolbarTheme { look: look.clone(), style: Some(style) })
+    Arc::new(RadixToolbarTheme { binding: toolbar_binding(look), look: look.clone(), style: Some(style) })
 }
 
 pub fn toolbar_template_with(look: &Look, style: ToolbarStyle) -> Arc<dyn ToolbarTemplate> {
@@ -96,6 +102,9 @@ pub fn toolbar_template(look: &Look) -> Arc<dyn ToolbarTemplate> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ScaleFamily;
+    use gpui_luma::controls::toolbar::ToolbarVariant;
+    use gpui_luma::style::PartRead;
     use gpui_luma::theme::ThemeMode;
 
     #[test]
@@ -105,12 +114,13 @@ mod tests {
         let normal = toolbar_theme(&look);
         for mode in [ThemeMode::Light, ThemeMode::Dark] {
             look.set_mode(mode);
-            let custom = custom.resolve(true, ControlSize::Sm, ToolbarVariant::Outline);
-            let normal = normal.resolve(true, ControlSize::Sm, ToolbarVariant::Outline);
-            assert_eq!(custom.gap, 12.0);
-            assert_eq!(custom.padding_x, 9.0);
-            assert_eq!(normal.gap, 6.0);
-            assert_eq!(custom.background, normal.background);
+            let custom = custom.resolve_style(true, ToolbarVariant::Outline);
+            let normal = normal.resolve_style(true, ToolbarVariant::Outline);
+            let (custom, normal) = (custom.root(), normal.root());
+            assert_eq!(custom.number("gap"), 12.0);
+            assert_eq!(custom.number("padding_x"), 9.0);
+            assert_eq!(normal.number("gap"), 6.0);
+            assert_eq!(custom.color("background"), normal.color("background"));
         }
     }
 
@@ -118,27 +128,13 @@ mod tests {
     fn toolbar_tracks_mode_and_preserves_ghost_transparency() {
         let look = Look::built_in();
         let theme = toolbar_theme(&look);
-        let light = theme.resolve(true, ControlSize::Sm, ToolbarVariant::Outline);
+        let light = theme.resolve_style(true, ToolbarVariant::Outline);
         look.set_mode(ThemeMode::Dark);
-        let dark = theme.resolve(true, ControlSize::Sm, ToolbarVariant::Outline);
-        assert_ne!(light.background, dark.background);
-        assert_eq!(dark.border, look.resolve_step(ScaleFamily::Gray, 6).hsla());
-        let ghost = theme.resolve(true, ControlSize::Sm, ToolbarVariant::Ghost);
-        assert_eq!(ghost.background.a, 0.0);
-        assert_eq!(ghost.border.a, 0.0);
-    }
-}
-
-/// Native common geometry owned by this control.
-pub(crate) fn native_toolbar_stylesheet() -> gpui_luma::theme::stylesheet::ToolbarStylesheet {
-    use gpui_luma::theme::stylesheet::*;
-    ToolbarStylesheet {
-        geometry: ToolbarGeometryStylesheet {
-            padding_x: Some(4.0),
-            padding_y: Some(3.0),
-            gap: Some(6.0),
-            ..Default::default()
-        },
-        ..Default::default()
+        let dark = theme.resolve_style(true, ToolbarVariant::Outline);
+        assert_ne!(light.root().color("background"), dark.root().color("background"));
+        crate::control_group::assert_close(dark.root().color("border"), look.resolve_step(ScaleFamily::Gray, 6).hsla());
+        let ghost = theme.resolve_style(true, ToolbarVariant::Ghost);
+        assert_eq!(ghost.root().color("background").a, 0.0);
+        assert_eq!(ghost.root().color("border").a, 0.0);
     }
 }

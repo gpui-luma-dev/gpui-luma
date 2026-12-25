@@ -1,9 +1,13 @@
+use crate::infra::trigger::{TriggerToggle, toggle_on_click, toggle_on_press};
+use crate::infra::focus_report::ReportsFocus as _;
 use crate::infra::attachments::{AttachmentHost, AttachmentTarget};
 use std::sync::Arc;
+use crate::infra::label::UiText;
+use gpui::accesskit::Action;
 
 use gpui::{
-    App, Bounds, ClickEvent, Context, EventEmitter, FocusOutEvent, Focusable, IntoElement, MouseDownEvent,
-    MouseUpEvent, Pixels, Render, SharedString, Subscription, Window, div, prelude::*,
+    App, Bounds, ClickEvent, Context, Div, EventEmitter, FocusOutEvent, Focusable, IntoElement, MouseDownEvent,
+    MouseUpEvent, Pixels, Render, SharedString, Stateful, Window, div, prelude::*,
 };
 
 use super::{SelectorBuilder, SelectorPlacement, SelectorRenderModel, SelectorTemplateHandlers};
@@ -23,9 +27,21 @@ use crate::motion::overlay_presence::OverlayPresence;
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum SelectorEvent {
-    Change { item_id: SharedString, label: SharedString },
-    FocusChanged { focused: bool },
-    OpenChanged { open: bool },
+    /// The pointer moved onto (`hovered`) or off the control.
+    HoverChanged {
+        hovered: bool,
+    },
+    /// The stable item ID and a snapshot of its display text when the user selected it.
+    SelectionChanged {
+        item_id: SharedString,
+        label: SharedString,
+    },
+    FocusChanged {
+        focused: bool,
+    },
+    OpenChanged {
+        open: bool,
+    },
     Dismiss,
 }
 
@@ -41,9 +57,8 @@ where
     selected_index: Option<usize>,
     active_index: Option<usize>,
     interaction: ControlInteraction,
-    focus_in_subscription: Option<Subscription>,
-    focus_out_subscription: Option<Subscription>,
-    emitted_focused: bool,
+    focus_subscriptions: crate::infra::focus_report::FocusSubscriptions,
+    focus_report: crate::infra::focus_report::FocusReport,
     popup_scroll: gpui::ScrollHandle,
     popup_geometry: Option<crate::controls::selector_list::SelectorPopupGeometry>,
     initialize_popup_scroll: bool,
@@ -98,9 +113,8 @@ where
             selected_index,
             active_index: None,
             interaction: ControlInteraction::new_with_tab_stop(enabled, tab_stop, cx),
-            focus_in_subscription: None,
-            focus_out_subscription: None,
-            emitted_focused: false,
+            focus_subscriptions: Default::default(),
+            focus_report: Default::default(),
             popup_scroll: gpui::ScrollHandle::new(),
             popup_geometry: None,
             initialize_popup_scroll: false,
@@ -157,8 +171,20 @@ where
         }
     }
 
+    /// Compatibility alias for [`Self::set_placeholder`].
     pub fn set_label(&mut self, label: impl Into<SharedString>, cx: &mut Context<Self>) {
-        self.model.label = label.into();
+        self.set_placeholder(label, cx);
+    }
+
+    /// Change the unselected trigger text without changing the selection.
+    pub fn set_placeholder(&mut self, placeholder: impl Into<UiText>, cx: &mut Context<Self>) {
+        self.model.placeholder = placeholder.into();
+        cx.notify();
+    }
+
+    /// Replace or clear the accessible name without changing the selection.
+    pub fn set_aria_label(&mut self, label: Option<UiText>, cx: &mut Context<Self>) {
+        self.model.aria_label = label;
         cx.notify();
     }
 
@@ -170,11 +196,24 @@ where
         cx.notify();
     }
 
+    /// An open selector keeps arrow navigation inside its popup.
+    pub(crate) fn is_open(&self) -> bool {
+        self.open
+    }
+
+    /// Whether the control takes input.
+    pub fn is_enabled(&self) -> bool {
+        self.model.enabled
+    }
+
     pub fn set_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
         self.model.enabled = enabled;
+        let was_hovered = self.interaction.hovered();
         self.interaction.set_enabled(enabled);
-        self.focus_in_subscription = None;
-        self.focus_out_subscription = None;
+        if was_hovered && !self.interaction.hovered() {
+            cx.emit(SelectorEvent::HoverChanged { hovered: false });
+        }
+        self.focus_subscriptions.reset();
         if !enabled {
             self.close_menu();
             self.emit_focus_changed(false, cx);
@@ -199,13 +238,7 @@ where
     pub fn set_tab_stop(&mut self, tab_stop: bool, cx: &mut Context<Self>) {
         self.model.tab_stop = tab_stop;
         self.interaction.set_tab_stop(self.model.enabled, tab_stop);
-        self.focus_in_subscription = None;
-        self.focus_out_subscription = None;
-        cx.notify();
-    }
-
-    pub fn set_size(&mut self, size: crate::theme::ControlSize, cx: &mut Context<Self>) {
-        self.model.size = size;
+        self.focus_subscriptions.reset();
         cx.notify();
     }
 
@@ -254,12 +287,12 @@ where
         changed
     }
 
-    fn render_model<'a>(&'a self, window: &Window) -> SelectorRenderModel<'a, T> {
+    fn render_model<'a>(&'a self, window: &Window, label: &'a SharedString) -> SelectorRenderModel<'a, T> {
         let mut interaction = self.interaction.render_state(self.model.enabled, window);
         interaction.invalid = self.model.invalid;
         SelectorRenderModel {
             id: &self.model.id,
-            label: self.trigger_label(),
+            label,
             selected_index: self.selected_index,
             items: &self.model.items,
             open: self.open,
@@ -272,7 +305,6 @@ where
             initialize_popup_scroll: self.initialize_popup_scroll,
             active_path: self.active_index.map(crate::controls::selector_list::SelectorPath::Item),
             enabled: self.model.enabled,
-            size: self.model.size,
             trigger_style: self.model.trigger_style,
             icons: &self.model.icons,
             without_elevation: self.model.without_elevation,
@@ -294,6 +326,7 @@ where
         let hover_entity = entity.clone();
         let mouse_down_entity = entity.clone();
         let click_entity = entity.clone();
+        let popup_open = self.open;
 
         SelectorTemplateHandlers {
             popup_scroll_wheel: Some(Box::new(cx.listener(Self::handle_popup_scroll_wheel))),
@@ -312,19 +345,55 @@ where
             }),
             on_item_mouse_down: Arc::new(move |model_index, _event, _window, app| {
                 mouse_down_entity.update(app, |this, cx| {
-                    this.handle_item_mouse_down(model_index, cx);
+                    // Outside-press capture can dismiss the deferred popup before
+                    // the row receives that same press. Use its drawn state here.
+                    if popup_open && this.model.enabled && this.select_index(model_index, true, cx) {
+                        cx.notify();
+                    }
                 });
             }),
-            on_item_click: Arc::new(move |model_index, event, _window, app| {
+            on_item_click: Arc::new(move |model_index, _event, _window, app| {
                 click_entity.update(app, |this, cx| {
-                    this.handle_item_click(model_index, event, cx);
+                    this.activate_option(model_index, cx);
                 });
             }),
         }
     }
 
-    fn trigger_label(&self) -> &SharedString {
-        selected_trigger_label(&self.model.label, &self.model.items, self.selected_index)
+    fn trigger_label(&self, cx: &App) -> SharedString {
+        selected_trigger_label(&self.model.placeholder, &self.model.items, self.selected_index, cx)
+    }
+
+    fn trigger_root(&self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let mut tip_state = self.interaction.attachment_state(self.model.enabled, window);
+        tip_state.disabled |= self.open;
+        let label = self.trigger_label(cx);
+        let model = self.render_model(window, &label);
+        let handlers = self.template_handlers(cx);
+        let root = self.model.template.render(&model, handlers, window, cx);
+        let root = self.attachments.render(root, tip_state, cx);
+        let state = model.visual_state;
+        super::super::accessibility::trigger(
+            root,
+            self.model.aria_label.as_ref(),
+            label,
+            state,
+            cx,
+            Self::accessible_action,
+        )
+    }
+
+    fn accessible_action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.model.enabled {
+            return;
+        }
+        let toggle = match (action, self.open) {
+            (Action::Click | Action::Expand, false) => TriggerToggle::Open,
+            (Action::Click | Action::Collapse, true) => TriggerToggle::Close,
+            _ => return,
+        };
+        self.interaction.focus_handle().focus(window, cx);
+        self.apply_trigger_toggle(Some(toggle), cx);
     }
 
     fn index_by_id(&self, item_id: &SharedString) -> Option<usize> {
@@ -385,13 +454,13 @@ where
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.open || self.model.opening_mode != super::SelectorOpeningMode::Centered {
+        if !self.open {
             return;
         }
         if self.popup_geometry != Some(*geometry) || self.popup_viewport != Some(window.viewport_size()) {
             self.popup_geometry = Some(*geometry);
             self.popup_viewport = Some(window.viewport_size());
-            self.initialize_popup_scroll = true;
+            self.initialize_popup_scroll = self.model.opening_mode == super::SelectorOpeningMode::Centered;
             cx.on_next_frame(window, |_, _, cx| cx.notify());
         } else {
             self.initialize_popup_scroll = false;
@@ -442,15 +511,6 @@ where
         self.open_menu_with_active(active, cx)
     }
 
-    fn emit_focus_changed(&mut self, focused: bool, cx: &mut Context<Self>) -> bool {
-        if self.emitted_focused == focused {
-            return false;
-        }
-        self.emitted_focused = focused;
-        cx.emit(SelectorEvent::FocusChanged { focused });
-        true
-    }
-
     fn select_index(&mut self, index: usize, emit: bool, cx: &mut Context<Self>) -> bool {
         let Some(item) = self.model.items.get(index) else {
             return false;
@@ -460,7 +520,7 @@ where
         }
 
         let item_id = item.id().clone();
-        let label = item.label().clone();
+        let label = item.resolve_label(cx).title;
         let changed = self.selected_index != Some(index);
         self.selected_index = Some(index);
         let closed = if emit {
@@ -471,7 +531,7 @@ where
         };
 
         if emit && changed {
-            cx.emit(SelectorEvent::Change { item_id, label });
+            cx.emit(SelectorEvent::SelectionChanged { item_id, label });
         }
 
         changed || closed
@@ -509,32 +569,25 @@ where
     }
 
     fn handle_trigger_click(&mut self, event: &ClickEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        if event.is_keyboard() {
-            return;
-        }
+        let toggle = toggle_on_click(self.model.open_on, event, self.model.enabled, self.open);
+        self.apply_trigger_toggle(toggle, cx);
+    }
 
-        if self.model.enabled {
-            if self.open {
-                self.close_menu_with_event(true, cx);
-            } else {
+    fn apply_trigger_toggle(&mut self, toggle: Option<TriggerToggle>, cx: &mut Context<Self>) {
+        match toggle {
+            Some(TriggerToggle::Open) => {
                 self.open_with_default_active(cx);
             }
-            cx.notify();
+            Some(TriggerToggle::Close) => {
+                self.close_menu_with_event(true, cx);
+            }
+            None => return,
         }
+        cx.notify();
     }
 
-    fn handle_item_click(&mut self, index: usize, event: &ClickEvent, cx: &mut Context<Self>) {
-        if event.is_keyboard() {
-            return;
-        }
-
-        if self.select_index(index, true, cx) {
-            cx.notify();
-        }
-    }
-
-    fn handle_item_mouse_down(&mut self, index: usize, cx: &mut Context<Self>) {
-        if self.select_index(index, true, cx) {
+    fn activate_option(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.model.enabled && self.open && self.select_index(index, true, cx) {
             cx.notify();
         }
     }
@@ -552,6 +605,7 @@ where
 
     fn handle_hover(&mut self, hovered: &bool, _window: &mut Window, cx: &mut Context<Self>) {
         if self.interaction.handle_hover(*hovered) {
+            cx.emit(SelectorEvent::HoverChanged { hovered: self.interaction.hovered() });
             cx.notify();
         }
     }
@@ -560,6 +614,8 @@ where
         if self.interaction.handle_mouse_down(self.model.enabled, window, cx) {
             cx.notify();
         }
+        let toggle = toggle_on_press(self.model.open_on, self.model.enabled, self.open);
+        self.apply_trigger_toggle(toggle, cx);
     }
 
     fn handle_mouse_up(&mut self, _event: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
@@ -569,7 +625,7 @@ where
     }
 
     fn handle_mouse_down_out(&mut self, _event: &MouseDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.open {
+        if self.open && self.model.dismiss.click_outside {
             self.close_menu_with_event(true, cx);
             cx.notify();
         }
@@ -652,7 +708,7 @@ where
     }
 
     fn handle_escape_focus(&mut self, _: &EscapeFocus, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.open {
+        if self.open && self.model.dismiss.escape {
             self.close_menu_with_event(true, cx);
             cx.notify();
         } else {
@@ -668,7 +724,7 @@ where
 
     fn handle_focus_out(&mut self, _: FocusOutEvent, _window: &mut Window, cx: &mut Context<Self>) {
         let mut changed = self.emit_focus_changed(false, cx);
-        if self.open {
+        if self.open && self.model.dismiss.focus_loss {
             changed |= self.close_menu_with_event(true, cx);
         }
         if changed {
@@ -693,25 +749,14 @@ where
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.presence.sync();
         self.presence.schedule_frame(window, cx);
-        if self.focus_in_subscription.is_none() {
-            let focus_handle = self.interaction.focus_handle().clone();
-            self.focus_in_subscription = Some(cx.on_focus(&focus_handle, window, Self::handle_focus_in));
-        }
-        if self.focus_out_subscription.is_none() {
-            let focus_handle = self.interaction.focus_handle().clone();
-            self.focus_out_subscription = Some(cx.on_focus_out(&focus_handle, window, Self::handle_focus_out));
-        }
+        let focus_handle = self.interaction.focus_handle().clone();
+        self.focus_subscriptions
+            .ensure(&focus_handle, window, cx, Self::handle_focus_in, Self::handle_focus_out);
 
-        let mut tip_state = self.interaction.render_state(self.model.enabled, window);
-        tip_state.disabled |= self.open;
-        let model = self.render_model(window);
-        let handlers = self.template_handlers(cx);
-        let root = self.model.template.render(&model, handlers, window, cx);
-        let root = self.attachments.render(root, tip_state, cx);
-
+        let root = self.trigger_root(window, cx);
         div()
             .child(
-                root.track_focus(self.interaction.focus_handle())
+                root.when(self.model.enabled, |root| root.track_focus(self.interaction.focus_handle()))
                     .key_context(ControlKeyProfile::Selector.context())
                     .on_action(cx.listener(Self::handle_escape_focus))
                     .on_action(cx.listener(Self::handle_select_previous_item))
@@ -724,15 +769,15 @@ where
     }
 }
 
-fn selected_trigger_label<'a, T>(
-    fallback_label: &'a SharedString,
-    items: &'a [T],
+fn selected_trigger_label<T: SelectorItemLike>(
+    placeholder: &UiText,
+    items: &[T],
     selected_index: Option<usize>,
-) -> &'a SharedString
-where
-    T: SelectorItemLike + 'static,
-{
-    selected_index.and_then(|index| items.get(index)).map_or(fallback_label, SelectorItemLike::label)
+    cx: &App,
+) -> SharedString {
+    selected_index
+        .and_then(|index| items.get(index))
+        .map_or_else(|| placeholder.resolve(cx), |item| item.resolve_label(cx).title)
 }
 
 impl<T: SelectorItemLike + 'static> AttachmentTarget for Selector<T> {
@@ -793,21 +838,184 @@ mod tests {
     fn item_template_is_installed() {
         let builder = Selector::new("selector")
             .items(items())
-            .with_item_template(|item, _cx| gpui::div().child(item.item.id().clone()));
+            .with_item_template(|item, _cx| gpui::div().child(item.item.label_text().clone()));
 
         assert!(builder.model.item_template.is_some());
     }
 
+    #[cfg(feature = "test-support")]
     #[test]
-    fn selected_trigger_prefers_item_label_over_id() {
-        let fallback = SharedString::from("Theme");
-        let items = vec![SelectorItem::new("retro-arcade").label("Retro Arcade")];
+    fn only_an_absent_selection_uses_the_placeholder() {
+        let app = gpui::TestAppContext::single();
+        app.read(|cx| {
+            assert!(Selector::new("key").model.placeholder.resolve(cx).is_empty());
+            let builder = Selector::new("internal").label("Legacy").placeholder(UiText::localized(|_| "Theme".into()));
+            let title = UiText::localized(|_| "Retro Arcade".into());
+            let label = crate::infra::label::Label::new(title).description(UiText::localized(|_| "Details".into()));
+            let items = [SelectorItem::new("retro").label(label), SelectorItem::new("blank")];
+            assert_eq!(items[0].resolve_label(cx).description.as_deref(), Some("Details"));
+            for (index, expected) in [(None, "Theme"), (Some(0), "Retro Arcade"), (Some(1), ""), (Some(2), "Theme")] {
+                assert_eq!(selected_trigger_label(&builder.model.placeholder, &items, index, cx).as_ref(), expected);
+            }
+            assert_eq!(builder.label("Legacy").model.placeholder.resolve(cx).as_ref(), "Legacy");
+        });
+    }
 
-        let label = selected_trigger_label(&fallback, &items, Some(0));
-        assert_eq!(label.as_ref(), "Retro Arcade");
+    #[cfg(feature = "test-support")]
+    #[test]
+    fn accessible_trigger_keeps_name_hint_and_selection_separate() {
+        use crate::infra::popup_placement::{LayoutDirection, layout_direction, set_layout_direction};
+        use gpui::{Element, Role, accesskit::Node};
+        use crate::infra::label::Label;
+
+        let message = |en: &'static str, ar: &'static str| {
+            UiText::localized(move |cx| {
+                match layout_direction(cx) {
+                    LayoutDirection::LeftToRight => en,
+                    LayoutDirection::RightToLeft => ar,
+                }
+                .into()
+            })
+        };
+        let mut app = gpui::TestAppContext::single();
+        let (selector, cx) = app.add_window_view(|_, cx| {
+            let builder = Selector::new("private")
+                .aria_label(message("Quality", "الجودة"))
+                .placeholder(message("Choose", "اختر"))
+                .items([
+                    SelectorItem::new("a").label(Label::new(message("High", "عالية")).description("Details")),
+                    SelectorItem::new("b").label("Disabled").enabled(false),
+                    SelectorItem::new("c").label("Low"),
+                ])
+                .motion_enabled(false);
+            Selector::from_builder(builder, cx)
+        });
+        cx.update(|window, app| {
+            selector.update(app, |selector, cx| {
+                let trigger = |selector: &Selector, window: &mut Window, cx: &mut Context<Selector>| {
+                    let root = selector.trigger_root(window, cx);
+                    assert_eq!(root.a11y_role(), Some(Role::ComboBox));
+                    let mut node = Node::new(Role::ComboBox);
+                    root.write_a11y_info(&mut node);
+                    node
+                };
+                let empty = trigger(selector, window, cx);
+                assert_eq!(empty.label(), Some("Quality"));
+                assert_eq!(empty.placeholder(), Some("Choose"));
+                assert_eq!(empty.value(), None);
+                assert_eq!(empty.is_expanded(), Some(false));
+                assert!(empty.supports_action(Action::Expand));
+                selector.accessible_action(Action::Expand, window, cx);
+                assert!(selector.focus_handle(cx).is_focused(window));
+                selector.activate_option(1, cx);
+                assert!(selector.is_open());
+                selector.activate_option(0, cx);
+                let selected = trigger(selector, window, cx);
+                assert_eq!(selected.value(), Some("High"));
+                assert_eq!(selected.placeholder(), None);
+                assert_eq!(selected.description(), None);
+                selector.accessible_action(Action::Click, window, cx);
+                selector.handle_select_next_item(&SelectNextItem, window, cx);
+                assert_eq!(selector.active_index, Some(2));
+                set_layout_direction(LayoutDirection::RightToLeft, cx);
+                let open = trigger(selector, window, cx);
+                assert_eq!(open.label(), Some("الجودة"));
+                assert_eq!(open.value(), Some("عالية"));
+                assert_eq!(open.is_expanded(), Some(true));
+                assert!(open.supports_action(Action::Collapse));
+                assert!(!open.supports_action(Action::Expand));
+                selector.accessible_action(Action::Collapse, window, cx);
+                selector.activate_option(2, cx);
+                assert_eq!(selector.selected_id().unwrap().as_ref(), "a");
+                selector.set_aria_label(None, cx);
+                selector.set_enabled(false, cx);
+                let disabled = trigger(selector, window, cx);
+                assert_eq!(disabled.label(), None);
+                assert!(!disabled.supports_action(Action::Click));
+                selector.accessible_action(Action::Expand, window, cx);
+                assert!(!selector.is_open());
+            })
+        });
+    }
+
+    #[cfg(feature = "test-support")]
+    #[test]
+    fn trigger_and_rows_can_differ_without_changing_selection_events() {
+        use crate::controls::selector::{ThemedSelectorTemplate, default_selector_theme};
+        use crate::controls::selector_list::default_selector_items_template;
+        use std::{cell::RefCell, rc::Rc};
+
+        let mut app = gpui::TestAppContext::single();
+        let (selector, cx) = app.add_window_view(|_, cx| {
+            let template = ThemedSelectorTemplate::<SelectorItem>::new(
+                default_selector_theme(),
+                default_selector_items_template(),
+            )
+            .with_selected_item_template(|model, _| {
+                assert!(model.selected);
+                div().debug_selector(|| "selected-value".into()).child("Custom trigger")
+            });
+            let builder = Selector::new("internal")
+                .placeholder("Choose")
+                .items([SelectorItem::new("a").label("Same"), SelectorItem::new("b").label("Same")])
+                .with_item_template(|model, _| {
+                    let index = model.index;
+                    div().debug_selector(move || format!("row-{index}")).child("Custom row")
+                })
+                .template(Arc::new(template))
+                .motion_enabled(false);
+            Selector::from_builder(builder, cx)
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("selected-value").is_none());
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let capture = events.clone();
+        let _subscription = cx.update(|_, app| {
+            app.subscribe(&selector, move |_, event: &SelectorEvent, _| {
+                if let SelectorEvent::SelectionChanged { item_id, label } = event {
+                    capture.borrow_mut().push(format!("{item_id}:{label}"));
+                }
+            })
+        });
+        selector.update(cx, |selector, cx| {
+            selector.set_selected_id("a", cx);
+            selector.open_with_default_active(cx);
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("selected-value").is_some());
+        let row = cx.debug_bounds("row-1").unwrap();
+        cx.simulate_click(row.center(), Default::default());
+        cx.run_until_parked();
+        selector.update(cx, |selector, cx| {
+            selector.set_placeholder("Changed", cx);
+            selector.set_items([SelectorItem::new("b").label("New")], cx);
+            assert_eq!(selector.selected_id().unwrap().as_ref(), "b");
+            assert_eq!(selector.trigger_label(cx).as_ref(), "New");
+        });
+        cx.run_until_parked();
+        assert_eq!(*events.borrow(), ["b:Same"]);
     }
 }
 
 #[cfg(all(test, feature = "test-support"))]
 #[path = "wheel_tests.rs"]
 mod wheel_tests;
+
+impl<T> crate::infra::focus_report::ReportsFocus for Selector<T>
+where
+    T: SelectorItemLike + 'static,
+{
+    type FocusEvent = SelectorEvent;
+
+    fn focus_report(&mut self) -> &mut crate::infra::focus_report::FocusReport {
+        &mut self.focus_report
+    }
+
+    fn focus_event(focused: bool) -> SelectorEvent {
+        SelectorEvent::FocusChanged { focused }
+    }
+
+    fn focus_enabled(&self) -> bool {
+        self.model.enabled
+    }
+}

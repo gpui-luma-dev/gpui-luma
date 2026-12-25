@@ -1,0 +1,22 @@
+// Radix control group. Layer: look. The surface frame with the border role, enabled or not. Disabled rows
+// draw the toggle's gray colors and do not fade.
+
+control_group {
+  part root {
+    background = radix.role.surface
+    border     = radix.role.border
+    radius     = exact(4)
+    :disabled { background = radix.role.surface }
+  }
+
+  // The joined icon group (`icon_group_template`): the surface shell with a gray 6 edge, no shadow.
+  variant icon_group {
+    part root {
+      background   := radix.role.surface
+      border       := gray[6]
+      border_width := exact(1)
+      radius       := exact(4)
+      :disabled { background = radix.role.surface }
+    }
+  }
+}

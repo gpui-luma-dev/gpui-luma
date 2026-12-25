@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Switch between sections or destinations.">
+<title>Tabs · Luma SDK</title>
+<script src="theme-init.js"></script>
+<link rel="stylesheet" href="site.css">
+<!-- Prism 1.30.0: local core and Rust/TOML grammars; MIT license in vendor/prism/LICENSE. -->
+<script src="vendor/prism/prism-core.min.js" data-manual defer></script>
+<script src="vendor/prism/prism-rust.min.js" defer></script>
+<script src="vendor/prism/prism-toml.min.js" defer></script>
+<script src="navigation.js" defer></script>
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header data-site-header></header>
+<div data-site-mobile-nav></div>
+<div class="layout">
+<aside class="sidebar" data-site-sidebar aria-label="Documentation navigation"></aside>
+<main id="main"><div class="breadcrumb"><span>SDK</span><span aria-hidden="true">/</span><span>Controls</span></div><h1>Tabs</h1><div class="look-badges" role="group" aria-label="Available Looks"><a class="look-badge look-badge--shadcn" href="look-shadcn.html#support" aria-label="look-shadcn styling support">look-shadcn</a><a class="look-badge look-badge--radix" href="look-radix.html#support" aria-label="look-radix styling support">look-radix</a></div><p class="intro">Switch between sections or destinations.</p><section id="preview"><h2>Try it</h2><p>Choose Account or Appearance to update the active tab. This preview runs the exact code sample below.</p><div class="live-example"><iframe data-luma-example src="examples/embed.html?id=tabs-basic" title="Live tabs code sample" loading="lazy"></iframe></div><p class="small"><a href="examples/embed.html?id=tabs-basic" target="_blank" rel="noopener">Open example separately ↗</a></p></section><section id="use"><h2>Basic use</h2><div class="codebox"><div class="codebar"><span>Radix · integration snippet</span><button class="copy" aria-label="Copy Radix · integration snippet">Copy</button></div><pre><code class="language-rust" data-live-example="tabs-basic">use gpui::{Context};
+use gpui_luma::controls::tabs::TabsItem;
+use gpui_luma_look_radix as radix;
+
+struct Example {
+    control: gpui::Entity&lt;gpui_luma::controls::tabs::Tabs&gt;,
+    active_tab: String,
+}
+
+impl Example {
+    fn new(cx: &amp;mut Context&lt;Self&gt;) -&gt; Self {
+        let control = radix::Tabs::new("settings")
+            .items([TabsItem::new("account").label("Account"), TabsItem::new("appearance").label("Appearance")])
+            .active("account")
+            .on_selection_changed(cx, |app, item_id, _, cx| {
+                app.active_tab = item_id.to_string();
+                cx.notify();
+            })
+            .spawn(cx);
+
+        Self { control, active_tab: "account".into() }
+    }
+}</code></pre></div><p class="small">Integration snippet, checked against the current SDK and Radix crates. <code>cx</code> is the initialized owner context. The control retains its callbacks; callback owners are held weakly. Render <code>self.control.clone()</code> in the owner’s view.</p></section><section id="sdk"><h2>SDK behavior & customization</h2><p>Supports navigation-only items and retained panels. Content rendering, layout and motion timing have separate extension points; see <a href="#content-transitions">content transitions</a>.</p><p class="small">Relevant contracts: <code>TabsRenderModel</code>, <code>TabsTemplateHandlers</code>, <code>TabsTemplateModifier</code>, <code>TabsTemplate</code>.</p><p>Use the module’s template contract for structural changes. Builder modifiers and item templates vary by control.</p></section><section id="content-transitions"><h2>Content panels and custom transitions</h2>
+<p>Add retained entities with <code>.tab(id, label, entity)</code> or content presenters with <code>.tab_with(id, label, presenter)</code>. Render the combined control, or place <code>tab_list()</code> and <code>body()</code> separately. Presenters rebuild elements while captured entities retain their state. Observe Tabs for programmatic selection changes; <code>set_active</code> does not emit a user <code>Change</code> event. Use <code>refresh_content</code> when app-owned data read by a presenter changes.</p>
+<p><code>TabsTemplate</code> customizes navigation chrome. <code>TabsContentTransition</code> customizes panel rendering. The SDK and Radix builders expose <code>.content_transition(...)</code> and <code>.content_layout(...)</code>; timing remains in <a href="motion.html#panel-rendering"><code>TabsMotion::content</code></a>. Without a custom renderer, the existing incoming fade remains unchanged (instant with vanilla SDK defaults).</p>
+<div class="codebox"><div class="codebar"><span>Radix · application-defined content rendering</span><button class="copy" aria-label="Copy custom content transition example">Copy</button></div><pre><code class="language-rust">mod content_transition_example {
+use std::time::Duration;
+use gpui::{Context, Entity, div, prelude::*};
+use gpui_luma::{
+    controls::tabs::{Tabs, TabsContentLayout, TabsContentTransition},
+    motion::{Easing, Transition},
+};
+use gpui_luma_look_radix::{self as radix, Look};
+
+fn pages&lt;M: &#x27;static&gt;(look: &amp;Look, cx: &amp;mut Context&lt;M&gt;) -&gt; Entity&lt;Tabs&gt; {
+    // Application-defined rendering; no SDK change is required.
+    let fade = TabsContentTransition::new(|frame, _, _| {
+        div().opacity(frame.progress)
+            .children(frame.incoming.map(|panel| panel.element))
+    });
+    radix::Tabs::new(&quot;pages&quot;).look(look)
+        .content_layout(TabsContentLayout::Content)
+        .content_transition(fade)
+        .motion(|motion| motion.content = Transition::timed(
+            Duration::from_millis(300), Easing::OutCubic,
+        ))
+        .tab_with(&quot;account&quot;, &quot;Account&quot;, |_, _| div().child(&quot;Account settings&quot;))
+        .tab_with(&quot;appearance&quot;, &quot;Appearance&quot;, |_, _| div().child(&quot;Appearance settings&quot;))
+        .spawn(cx)
+}
+}</code></pre></div>
+<h3>Choose layout independently</h3><ul><li><code>Auto</code> preserves the existing layout: a separate body slot flexes while the combined Tabs root follows its content.</li><li><code>Content</code> lets in-flow content determine height, including separately placed body slots.</li><li><code>Fill</code> fills and clips a bounded flex viewport. Use it for absolutely positioned slide/stack effects, and give the parent a definite height or available flex space.</li></ul><p>Selecting an effect does not change the layout policy. Absolute positioning can remain in place when a viewport-filling effect settles.</p>
+<h3>Retarget a stateful effect</h3><p>Use <code>TabsContentTransition::with_factory(MyRenderer::default)</code> with a type implementing <code>TabsTransitionRenderer</code>. The factory creates independent renderer state for each Tabs instance, including when a transition configuration is cloned.</p><ul><li><code>selection_changed(TabsTransitionChange)</code> receives ordered notifications, even when multiple selections occur between renders. The initial notification and cancellation/instant changes have <code>animated=false</code>; settle immediately in that case.</li><li>On interruption, sample the prior poses with <code>previous_progress</code>, then set new destinations from those sampled values. Do not reset every panel to its starting position. <code>direction</code> follows current navigation item order.</li><li><code>render(TabsTransitionFrame, window, cx)</code> receives the incoming panel, a vector of all retiring panels, eased progress, direction, and animation state. Previously retiring panels survive further interruptions until completion, cancellation, or their removal.</li><li>The SDK owns the clock, body-only frame notifications, panel lifetime and focus scopes. Reuse each panel's stable <code>id</code> for positioning wrappers. Nested GPUI IDs are scoped by ancestry.</li><li>Paint incoming content last when panels overlap. Retiring panels are individually shielded from pointer input; incoming content stays interactive.</li></ul>
+<p>If keyboard focus is inside an inactive panel, the SDK returns it to native navigation. <code>.focus_target(...)</code> can supply another destination, such as external page-navigation controls; returning <code>None</code> uses the native fallback. Focus outside inactive panels is preserved. The provider may be queried while rendering and should resolve a handle without changing unrelated focus.</p>
+<p>Prefer relative GPUI lengths for positioning. <code>.measure_viewport(true)</code> opts into last-measured bounds and a post-layout redraw when bounds change. <code>frame.viewport</code> is <code>None</code> before measurement and whenever measurement is disabled. The default requires no measurement follow-up frame.</p>
+<h3>App-owned screen state</h3><p>Keep a separate <code>ScrollHandle</code> per screen to preserve offsets, and paint each screen's background inside its sliding panel. Shared navigation chrome can be a separate entity, with its own motion and actual-offset updates. Notify the screen owner for selection/data changes rather than every bounds-change event or wheel event.</p><p>Radix Studio uses this public API for its directional slide, with a local 400 ms override, retained scroll positions, panel-owned backgrounds and independently animated navigation chrome. See the <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/apps/radix-studio/src/screen_transition.rs">stateful slide renderer</a>, <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/apps/radix-studio/src/controls/control_bar.rs">control bar</a>, and <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/sdk/src/controls/navigation/tabs/transition.rs">SDK transition contract</a>.</p></section><section id="events"><h2>Events</h2><p>Callbacks follow the existing SDK event stream. Registrations append, hold the owner weakly, and live until the control is released. <code>cx.notify()</code> requests an owner redraw. Compound payloads are borrowed; scalar values are passed by value.</p><div class="event-table"><table><thead><tr><th scope="col">Event / payload</th><th scope="col">Callback</th></tr></thead><tbody><tr><td><code>DragDrop(TabsDragEvent)</code></td><td><code>.on_drag_drop(cx, |app, event, cx| { … })</code></td></tr><tr><td><code>SelectionChanged { item_id: SharedString, label: SharedString }</code></td><td><code>.on_selection_changed(cx, |app, tab_id, label, cx| { … })</code></td></tr><tr><td><code>Activate { item_id: SharedString, label: SharedString }</code></td><td><code>.on_activate(cx, |app, tab_id, label, cx| { … })</code></td></tr><tr><td><code>Reactivate { item_id: SharedString, label: SharedString }</code></td><td><code>.on_reactivate(cx, |app, tab_id, label, cx| { … })</code></td></tr><tr><td><code>DropdownRequested { item_id: SharedString, label: SharedString, bounds: Option&lt;Bounds&lt;Pixels&gt;&gt; }</code></td><td><code>.on_dropdown_requested(cx, |app, tab_id, label, bounds, cx| { … })</code></td></tr><tr><td><code>ItemContextRequested { item_id: SharedString, label: SharedString, position: Point&lt;Pixels&gt; }</code></td><td><code>.on_item_context_requested(cx, |app, item_id, position, cx| { … })</code></td></tr><tr><td><code>ItemBoundsChanged { item_id: SharedString, bounds: Bounds&lt;Pixels&gt; }</code></td><td><code>.on_item_bounds_changed(cx, |app, tab_id, bounds, cx| { … })</code></td></tr><tr><td><code>FocusChanged { focused: bool }</code></td><td><code>.on_focus_changed(cx, |app, focused, cx| { … })</code></td></tr><tr><td><code>ActiveItemChanged { item_id: SharedString, label: SharedString }</code></td><td><code>.on_active_item_changed(cx, |app, tab_id, label, cx| { … })</code></td></tr><tr><td><code>ItemHoverChanged { item_id: SharedString, hovered: bool }</code></td><td><code>.on_item_hover_changed(cx, |app, item_id, hovered, cx| { … })</code></td></tr><tr><td><code>ItemPressedChanged { item_id: SharedString, pressed: bool, key: Option&lt;SharedString&gt; }</code></td><td><code>.on_item_pressed_changed(cx, |app, item_id, pressed, key, cx| { … })</code></td></tr></tbody></table></div><p class="small">Use <code>.on_event(cx, |app, event, cx| { … })</code> for all events. Factory-created controls support the same callbacks through <code>TabsEventExt</code>. Existing <code>cx.subscribe</code> observers remain supported.</p></section><section id="drag-drop"><h2>Drag and drop</h2><p>See <a href="drag-drop.html">Drag and drop</a> for lifecycle ordering, callbacks, ownership, cancellation and the <a href="drag-drop.html#coverage">coverage matrix</a>.</p><p>Enable <code>.reordering(true)</code> on SDK, Shadcn or Radix Tabs builders, or call <code>set_reordering</code>. Native gestures move one stable tab ID within its own strip. Disabled tabs and dropdown triggers cannot initiate drags; insertion gaps beside them remain valid. Each insertion gap has one target spanning the neighboring tab halves, with one themed line centered between the tabs. Overflowing strips scroll horizontally, including edge scrolling during a drag.</p>
+<p><code>TabsDragEvent</code> is <code>DragDropEvent&lt;EntityId, SharedString&gt;</code>; <code>before=None</code> appends. The active ID, focus, retained contents/presenters/entities and body transition survive reorder. A drag does not activate/reactivate tabs or request a dropdown. SDK commits are automatic; <code>set_drop_handler</code> can synchronously call <code>commit_drop</code> or <code>reject_drop</code>. An unanswered handler rejects. Replacing items, disabling the control or disabling reordering cancels the session.</p>
+<p>Only same-strip moves are admitted. Cross-strip transfer/detachment is outside this API; removal/addition helpers are filters and never synthesized. Custom templates use <code>TabsRenderModel.drag_drop</code> to call <code>bind_tab_drag</code>, <code>bind_drag_strip</code> and (once per strip) <code>bind_tab_drop_targets</code>. Static template previews set this field to <code>None</code>. Decorative accessories follow the tab; custom embedded controls use the SDK <code>drag_boundary()</code>.</p><div class="codebox"><div class="codebar"><span>DnD · integration snippet</span><button class="copy" aria-label="Copy DnD integration snippet">Copy</button></div><pre><code class="language-rust">mod dnd_example {
+use gpui::{Context, Entity};
+use gpui_luma::controls::tabs::{Tabs, TabsItem};
+use gpui_luma_look_shadcn::{ShadcnLook, Tabs as ThemedTabs};
+struct Owner;
+fn strip(look: &amp;ShadcnLook, cx: &amp;mut Context&lt;Owner&gt;) -&gt; Entity&lt;Tabs&gt; {
+    ThemedTabs::new(&quot;documents&quot;).look(look).reordering(true)
+        .items([TabsItem::new(&quot;overview&quot;), TabsItem::new(&quot;activity&quot;),
+            TabsItem::new(&quot;locked&quot;).enabled(false), TabsItem::new(&quot;more&quot;).dropdown_trigger()])
+        .active(&quot;activity&quot;)
+        .on_drag_drop(cx, |_, event, _| { let _ = event; })
+        .on_items_reordered(cx, |_, _, keys, before, _| { let _ = (keys, before); })
+        .spawn(cx)
+}
+}</code></pre></div><p>Committed changes also support <a href="drag-drop.html#drop-motion">shared drop-layout motion</a>, including duration settings, reduced motion and documented virtualization/transfer limits.</p></section>
+<section id="language"><h2>Tab names and reordering</h2>
+<p>Use <code>.aria_label()</code> for the tab list and give each tab a stable ID and a translatable title. Left and Right follow the visible order. With reordering enabled, Alt+Shift+Left or Right moves the active tab. A <a href="localization.html#switch">language switch</a> keeps the selected ID.</p>
+</section>
+<section id="style-files"><h2>Style files</h2>
+<p>Appearance comes from these <a href="style-language.html"><code>.lss</code></a> controls. A Look’s file changes only what differs from the SDK’s.</p>
+<div class="event-table"><table>
+<thead><tr><th>Style</th><th>Parts</th><th>Files</th></tr></thead>
+<tbody>
+<tr><td><code>tabs</code></td><td><code>root</code>, <code>list</code>, <code>item</code></td><td><a href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/sdk/src/controls/navigation/tabs/tabs.lss">SDK</a> · <a href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/look-shadcn/src/style/tabs.lss">Shadcn</a> · <a href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/look-radix/src/style/tabs.lss">Radix</a></td></tr>
+</tbody></table></div>
+</section>
+<section id="source"><h2>Source</h2><p><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/sdk/src/controls/navigation/tabs/mod.rs">SDK module</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/look-radix/src/tabs_builder.rs">Radix adapter</a></p></section><footer data-site-footer></footer></main>
+<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#preview">Try it</a><a href="#events">Events</a><a href="#use">Basic use</a><a href="#sdk">SDK behavior</a><a href="#content-transitions">Content transitions</a><a href="#drag-drop">Drag and drop</a><a href="#language">Tab names and reordering</a><a href="#style-files">Style files</a><a href="#source">Source</a></nav>
+</div>
+</body>
+</html>

@@ -1,73 +1,47 @@
 use std::sync::Arc;
 
-use gpui_luma::controls::table::{TableTheme, table_template_with_theme};
-use gpui_luma::theme::{ControlSize, InteractionState};
+use gpui_luma::controls::table::{StyledTable, TableTheme, table_template_with_theme};
 
-use crate::controls::table::{table_look, table_row_palette};
 use crate::look::ShadcnLook;
 
+/// The Shadcn table: frame, header and rows from `.lss` (`style/table.lss`); the drag preview is the look's
+/// `.lss` drag preview.
 struct ShadcnTableTheme {
     theme: ShadcnLook,
+    styled: StyledTable,
 }
 
 impl TableTheme for ShadcnTableTheme {
-    fn resolve_drag(&self, size: ControlSize) -> gpui_luma::controls::table::TableDragLook {
-        let tokens = self.theme.mode_tokens();
-        let palette = &tokens.palette;
-        gpui_luma::controls::table::TableDragLook {
-            geometry: tokens
-                .stylesheet()
-                .common
-                .table
-                .with_sdk_defaults()
-                .resolve_geometry(size.stylesheet_key(), Default::default()),
-            background: self.theme.token_color("popover").unwrap_or(palette.panel_background),
-            foreground: self.theme.token_color("popover-foreground").unwrap_or(palette.body_text),
-            valid_marker: self.theme.token_color("ring").unwrap_or(palette.focus_ring),
-            invalid_marker: self.theme.token_color("destructive").unwrap_or(palette.destructive_background),
-            radius: tokens.metrics.radius(size),
-        }
+    fn drag_style(&self) -> Arc<gpui_luma::style::lss::Resolved> {
+        super::drag::drag_style(&self.theme)
     }
 
-    fn resolve_look(&self, enabled: bool, focused: bool, size: ControlSize) -> gpui_luma::controls::table::TableLook {
-        let tokens = self.theme.mode_tokens();
-        table_look(tokens.as_ref(), enabled, focused, size)
+    fn drag_geometry(&self) -> gpui_luma::controls::table::TableGeometry {
+        self.styled.drag_geometry()
     }
 
-    fn resolve_row(
-        &self,
-        selected: bool,
-        state: InteractionState,
-        size: ControlSize,
-    ) -> gpui_luma::controls::table::TableRowPalette {
-        let tokens = self.theme.mode_tokens();
-        table_row_palette(tokens.as_ref(), selected, state, size)
-    }
-
-    fn resolve_row_look(
-        &self,
-        selected: bool,
-        state: InteractionState,
-        size: ControlSize,
-        scale: &gpui_luma::theme::ListRowScale,
-    ) -> gpui_luma::controls::table::TableRowLook {
-        let mut look = gpui_luma::controls::table::TableRowLook::from_palette(
-            &self.resolve_row(selected, state, size),
-            scale,
-            &self.theme.mode_tokens().stylesheet().common,
-            size,
-        );
-        look.column_emphasis_weight = self.theme.mode_tokens().typography.text.title.weight;
-        look
+    fn style(&self) -> gpui_luma::style::StyleBinding {
+        self.styled.binding()
     }
 
     fn metrics(&self) -> gpui_luma::theme::MetricTokens {
-        self.theme.mode_tokens().metrics
+        self.theme.mode_tokens().metrics_for(self.theme.size())
     }
 }
 
 pub fn table_theme(theme: ShadcnLook) -> Arc<dyn TableTheme> {
-    Arc::new(ShadcnTableTheme { theme: theme.clone() })
+    let size = theme.size();
+    let style = theme.clone();
+    let binding = gpui_luma::style::StyleBinding::new(
+        "table",
+        gpui_luma::style::ThemeSource::Live(Arc::new(move || style.style_theme())),
+    );
+    let binding = if size != crate::ShadcnSize::Md {
+        binding.attr("size", size.key())
+    } else {
+        binding
+    };
+    Arc::new(ShadcnTableTheme { theme, styled: StyledTable::new(binding) })
 }
 
 pub fn table_template(theme: ShadcnLook) -> Arc<dyn gpui_luma::controls::table::TableTemplate> {

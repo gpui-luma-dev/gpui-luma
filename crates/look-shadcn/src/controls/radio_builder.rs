@@ -10,7 +10,7 @@ use crate::size::ShadcnSize;
 
 /// Builder in the guise of a radio: Shadcn axes plus SDK options, until `.spawn(cx)`.
 pub struct Radio {
-    motion: gpui_luma::motion::MotionOverrides<gpui_luma::controls::radio_button::RadioMotion>,
+    transition: Option<gpui_luma::motion::Transition>,
     callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::radio_button::RadioButtonEvent>,
 
     id: SharedString,
@@ -18,6 +18,7 @@ pub struct Radio {
     style: ShadcnButtonStyle,
     size: ShadcnSize,
     selected: bool,
+    aria_label: Option<gpui_luma::prelude::UiText>,
     enabled: bool,
     tab_stop: bool,
     compact: bool,
@@ -39,14 +40,14 @@ impl Radio {
         self
     }
 
-    /// Handle `RadioButtonEvent::Change` through the existing event stream.
+    /// Handle `RadioButtonEvent::ValueChanged` through the existing event stream.
     pub fn on_value_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::radio_button::RadioButtonEvent::Change { selected } = event {
+            if let gpui_luma::controls::radio_button::RadioButtonEvent::ValueChanged { selected } = event {
                 callback(owner, *selected, cx);
             }
         })
@@ -65,19 +66,6 @@ impl Radio {
         })
     }
 
-    /// Handle `RadioButtonEvent::EnabledChanged` through the existing event stream.
-    pub fn on_enabled_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::radio_button::RadioButtonEvent::EnabledChanged { enabled } = event {
-                callback(owner, *enabled, cx);
-            }
-        })
-    }
-
     /// Handle `RadioButtonEvent::HoverChanged` through the existing event stream.
     pub fn on_hover_changed<M: 'static>(
         self,
@@ -91,16 +79,30 @@ impl Radio {
         })
     }
 
+    /// Handle presses: down or up, and the key (`None` for the mouse).
+    pub fn on_pressed_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, bool, &Option<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let gpui_luma::controls::radio_button::RadioButtonEvent::PressedChanged { pressed, key } = event {
+                callback(owner, *pressed, key, cx);
+            }
+        })
+    }
+
     pub fn new(id: impl Into<SharedString>) -> Self {
         Self {
             callbacks: Default::default(),
 
             id: id.into(),
             look: None,
-            motion: Default::default(),
+            transition: None,
             style: ShadcnButtonStyle::Primary,
             size: ShadcnSize::Md,
             selected: false,
+            aria_label: None,
             enabled: true,
             tab_stop: true,
             compact: false,
@@ -111,7 +113,11 @@ impl Radio {
         }
     }
 
-    gpui_luma::forward_motion!(gpui_luma::controls::radio_button::RadioMotion, edits motion);
+    /// Animate selection changes with `transition` instead of the look's `.lss` `transition`.
+    pub fn transition(mut self, transition: gpui_luma::motion::Transition) -> Self {
+        self.transition = Some(transition);
+        self
+    }
 
     /// Bind a look. Draft / fork paths must call this; ambient Global is not enough.
     pub fn look(mut self, look: &ShadcnLook) -> Self {
@@ -158,6 +164,12 @@ impl Radio {
     /// Same field as [`Self::with_data`].
     pub fn selected(self, selected: bool) -> Self {
         self.with_data(selected)
+    }
+
+    /// Name the choice independently of its visible content.
+    pub fn aria_label(mut self, name: impl Into<gpui_luma::prelude::UiText>) -> Self {
+        self.aria_label = Some(name.into());
+        self
     }
 
     pub fn enabled(mut self, enabled: bool) -> Self {
@@ -207,18 +219,22 @@ impl Radio {
     }
 
     fn into_sdk_builder(self, look: ShadcnLook) -> RadioButtonBuilder {
+        let look = look.with_size(self.size);
         let template = look.radio_button_template(self.style);
         let mut builder = gpui_luma::controls::radio_button::new(self.id)
-            .motion_defaults(look.motion_defaults().radio)
-            .with_motion_overrides(self.motion)
             .template(template)
-            .size(self.size.control_size())
             .with_data(self.selected)
             .enabled(self.enabled)
             .tab_stop(self.tab_stop)
             .motion_enabled(self.motion_enabled);
         if let Some(role) = self.role {
             builder = builder.role(role);
+        }
+        if let Some(name) = self.aria_label {
+            builder = builder.aria_label(name);
+        }
+        if let Some(transition) = self.transition {
+            builder = builder.transition(transition);
         }
         if self.compact {
             builder = builder.compact();

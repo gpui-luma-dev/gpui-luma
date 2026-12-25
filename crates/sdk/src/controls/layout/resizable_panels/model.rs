@@ -5,7 +5,11 @@ crate::motion_profile!(ResizablePanelsMotion => resizable_panels {
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{AnyElement, AppContext, Entity, Hsla, IntoElement, Pixels, SharedString, px};
+use gpui::{AnyElement, App, AppContext, Entity, Hsla, IntoElement, Pixels, RenderOnce, SharedString, Window};
+use crate::infra::{
+    label::{ReadingDirection, UiText},
+    popup_placement::LayoutDirection,
+};
 
 use super::{
     ResizablePanels, ResizablePanelsTemplate, ResizablePanelsTheme, default_resizable_panels_template,
@@ -33,15 +37,6 @@ impl PanelId {
     pub fn as_str(&self) -> &str {
         self.0.as_ref()
     }
-}
-
-/// Preset overlay resize handle dimensions (lane, grip, and hit target scale together).
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum ResizeHandleSize {
-    Sm,
-    #[default]
-    Md,
-    Lg,
 }
 
 /// Controls when the resize handle lane and grip are visibly rendered.
@@ -74,6 +69,10 @@ pub enum PanelHideMode {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ResizeCollapseDirection {
+    /// First horizontal pane in reading order.
+    Start,
+    /// Second horizontal pane in reading order.
+    End,
     Left,
     Right,
     Top,
@@ -105,45 +104,25 @@ pub struct ResizeHandleMetrics {
     pub grip_radius: f32,
 }
 
-impl ResizeHandleSize {
-    pub fn metrics(self) -> ResizeHandleMetrics {
-        self.metrics_with_stylesheet(crate::theme::stylesheet::CommonStylesheet::sdk_default())
+impl Default for ResizeHandleMetrics {
+    /// The SDK's resize handle, from its `resizable_panels.lss`.
+    fn default() -> Self {
+        Self::from_binding(&crate::style::StyleBinding::sdk("resizable_panels"))
     }
+}
 
-    /// Resolve the shared preset against a captured stylesheet.
-    pub fn metrics_with_stylesheet(
-        self,
-        stylesheet: &crate::theme::stylesheet::CommonStylesheet,
-    ) -> ResizeHandleMetrics {
-        let key = match self {
-            Self::Sm => "sm",
-            Self::Md => "md",
-            Self::Lg => "lg",
-        };
-        let baseline =
-            crate::theme::stylesheet::CommonStylesheet::sdk_default().resizable_panels.authored_geometry(key);
-        let recipe = stylesheet.resizable_panels.authored_geometry(key).with_fallback(&baseline);
-        ResizeHandleMetrics {
-            lane_px: recipe.lane_width.unwrap_or_default(),
-            hit_target_px: recipe.hit_target.unwrap_or_default(),
-            grip_cross_axis_px: recipe.grip_cross_axis.unwrap_or_default(),
-            grip_main_axis_px: recipe.grip_main_axis.unwrap_or_default(),
-            grip_radius: recipe.grip_radius.unwrap_or_default(),
-        }
-    }
-
-    pub fn lane_pixels(self) -> Pixels {
-        px(self.metrics().lane_px)
-    }
-
-    /// Maps a pixel lane width to the nearest preset.
-    pub fn from_lane_px(lane_px: f32) -> Self {
-        if lane_px >= (Self::Md.metrics().lane_px + Self::Lg.metrics().lane_px) / 2.0 {
-            Self::Lg
-        } else if lane_px >= (Self::Sm.metrics().lane_px + Self::Md.metrics().lane_px) / 2.0 {
-            Self::Md
-        } else {
-            Self::Sm
+impl ResizeHandleMetrics {
+    /// The handle `binding` (a `resizable_panels` control, with the look's size) resolves to.
+    pub fn from_binding(binding: &crate::style::StyleBinding) -> Self {
+        let resolved = binding.resolve(&[], 1.0);
+        let root = resolved.root();
+        let number = |name| root.value(name).and_then(crate::style::lss::Value::as_number).unwrap_or(0.0);
+        Self {
+            lane_px: number("lane_width"),
+            hit_target_px: number("hit_target"),
+            grip_cross_axis_px: number("grip_cross_axis"),
+            grip_main_axis_px: number("grip_main_axis"),
+            grip_radius: number("grip_radius"),
         }
     }
 }
@@ -181,6 +160,7 @@ impl PanelLayoutState {
 #[derive(Clone)]
 pub struct ResizablePanelSpec {
     pub(crate) panel_id: Option<PanelId>,
+    pub(crate) aria_label: Option<UiText>,
     pub size: PanelSize,
     pub min_px: Option<f32>,
     pub max_px: Option<f32>,
@@ -189,7 +169,30 @@ pub struct ResizablePanelSpec {
     pub render: PanelRender,
 }
 
+// Keep the existing zero-argument PanelRender contract for custom templates.
+// The reusable pane and each frame share the callback until GPUI supplies the App.
+#[derive(IntoElement)]
+struct PaneContent(Rc<dyn Fn(&App) -> AnyElement>);
+
+impl RenderOnce for PaneContent {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        (self.0)(cx)
+    }
+}
+
 impl ResizablePanelSpec {
+    /// Build content using the current app and language on each render.
+    pub fn new_render_with<E: IntoElement>(render: impl Fn(&App) -> E + 'static) -> Self {
+        let render = Rc::new(move |cx: &App| render(cx).into_any_element());
+        Self::new_render(move || PaneContent(render.clone()))
+    }
+
+    /// Name the splitter that controls this pane. Defaults to no accessible name.
+    pub fn aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.aria_label = Some(name.into());
+        self
+    }
+
     pub fn new_render<E, F>(render: F) -> Self
     where
         E: IntoElement,
@@ -197,6 +200,7 @@ impl ResizablePanelSpec {
     {
         Self {
             panel_id: None,
+            aria_label: None,
             size: PanelSize::Weight(1.0),
             min_px: None,
             max_px: None,
@@ -241,6 +245,7 @@ pub struct ResizablePanelsModel {
     pub(crate) motion: crate::motion::MotionConfig<ResizablePanelsMotion>,
     pub(crate) id: SharedString,
     pub(crate) orientation: ResizablePanelsOrientation,
+    pub(crate) layout_direction: Option<LayoutDirection>,
     pub(crate) frame_width: Option<Pixels>,
     pub(crate) frame_height: Option<Pixels>,
     pub(crate) show_border: bool,
@@ -248,7 +253,6 @@ pub struct ResizablePanelsModel {
     pub(crate) motion_enabled: bool,
     pub(crate) handle_visibility: ResizeHandleVisibility,
     pub(crate) double_click_collapse: Option<ResizeCollapseBehavior>,
-    pub(crate) resize_handle: ResizeHandleSize,
     pub(crate) handle_grip: bool,
     pub(crate) keyboard_step: f32,
     pub(crate) keyboard_shift_step: f32,
@@ -257,7 +261,29 @@ pub struct ResizablePanelsModel {
     pub(crate) theme: Arc<dyn ResizablePanelsTheme>,
 }
 
+impl ResizablePanelsModel {
+    pub(super) fn reversed(&self, cx: &App) -> bool {
+        self.orientation == ResizablePanelsOrientation::Horizontal
+            && self.layout_direction.unwrap_or_else(|| ReadingDirection::of(cx)) == LayoutDirection::RightToLeft
+    }
+}
+
+/// Accessible state of the pane controlled by a divider, in logical pixels.
+#[derive(Clone, Debug)]
+pub struct ResizeHandleState {
+    pub aria_label: Option<SharedString>,
+    pub size: f32,
+    pub min: f32,
+    pub max: f32,
+    pub step: f32,
+    /// Present when the handle can collapse or restore its pane.
+    pub expanded: Option<bool>,
+}
+
 pub struct ResizablePanelsRenderModel<'a> {
+    /// Horizontal panels are arranged from right to left, still indexed in declaration order.
+    pub reversed: bool,
+    pub handles: Vec<ResizeHandleState>,
     pub id: &'a SharedString,
     pub orientation: ResizablePanelsOrientation,
     pub frame_width: Option<Pixels>,
@@ -268,7 +294,6 @@ pub struct ResizablePanelsRenderModel<'a> {
     pub double_click_collapse: Option<ResizeCollapseBehavior>,
     pub hovered_handle: Option<usize>,
     pub dragging_handle: Option<usize>,
-    pub resize_handle: ResizeHandleSize,
     pub handle_metrics: ResizeHandleMetrics,
     pub handle_grip: bool,
     pub panel_sizes_px: &'a [f32],
@@ -297,14 +322,14 @@ impl ResizablePanelsBuilder {
         self
     }
 
-    /// Handle `ResizablePanelsEvent::ResizeStart` through the existing event stream.
-    pub fn on_resize_start<M: 'static>(
+    /// Handle `ResizablePanelsEvent::ResizeStarted` through the existing event stream.
+    pub fn on_resize_started<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::resizable_panels::ResizablePanelsEvent::ResizeStart = event {
+            if let crate::controls::resizable_panels::ResizablePanelsEvent::ResizeStarted = event {
                 callback(owner, cx);
             }
         })
@@ -323,14 +348,14 @@ impl ResizablePanelsBuilder {
         })
     }
 
-    /// Handle `ResizablePanelsEvent::ResizeEnd` through the existing event stream.
-    pub fn on_resize_end<M: 'static>(
+    /// Handle `ResizablePanelsEvent::ResizeEnded` through the existing event stream.
+    pub fn on_resize_ended<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &Vec<f32>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::resizable_panels::ResizablePanelsEvent::ResizeEnd { sizes_px } = event {
+            if let crate::controls::resizable_panels::ResizablePanelsEvent::ResizeEnded { sizes_px } = event {
                 callback(owner, sizes_px, cx);
             }
         })
@@ -403,19 +428,6 @@ impl ResizablePanelsBuilder {
         })
     }
 
-    /// Handle `ResizablePanelsEvent::EnabledChanged` through the existing event stream.
-    pub fn on_enabled_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::resizable_panels::ResizablePanelsEvent::EnabledChanged { enabled } = event {
-                callback(owner, *enabled, cx);
-            }
-        })
-    }
-
     pub fn new(id: impl Into<SharedString>) -> Self {
         Self::with_orientation(id, ResizablePanelsOrientation::Horizontal)
     }
@@ -436,6 +448,7 @@ impl ResizablePanelsBuilder {
                 motion: Default::default(),
                 id: id.into(),
                 orientation,
+                layout_direction: None,
                 frame_width: None,
                 frame_height: None,
                 show_border: true,
@@ -443,7 +456,6 @@ impl ResizablePanelsBuilder {
                 motion_enabled: true,
                 handle_visibility: ResizeHandleVisibility::Hidden,
                 double_click_collapse: None,
-                resize_handle: ResizeHandleSize::Sm,
                 handle_grip: false,
                 keyboard_step: 2.0,
                 keyboard_shift_step: 10.0,
@@ -452,6 +464,13 @@ impl ResizablePanelsBuilder {
                 theme: default_resizable_panels_theme(),
             },
         }
+    }
+
+    /// Pin horizontal placement for a physical layout such as window chrome.
+    /// By default it follows the app's reading direction. Vertical order is always top to bottom.
+    pub fn layout_direction(mut self, direction: LayoutDirection) -> Self {
+        self.model.layout_direction = Some(direction);
+        self
     }
 
     pub fn orientation(mut self, orientation: ResizablePanelsOrientation) -> Self {
@@ -509,11 +528,6 @@ impl ResizablePanelsBuilder {
 
     pub fn double_click_collapse(mut self, behavior: Option<ResizeCollapseBehavior>) -> Self {
         self.model.double_click_collapse = behavior;
-        self
-    }
-
-    pub fn resize_handle(mut self, size: ResizeHandleSize) -> Self {
-        self.model.resize_handle = size;
         self
     }
 
@@ -602,24 +616,18 @@ mod resize_handle_tests {
 
     use super::{
         PanelId, ResizablePanelSpec, ResizablePanelsBuilder, ResizeCollapseBehavior, ResizeCollapseDirection,
-        ResizeCollapseMode, ResizeHandleSize, ResizeHandleVisibility, default_resizable_panels_template,
+        ResizeCollapseMode, ResizeHandleMetrics, ResizeHandleVisibility, default_resizable_panels_template,
     };
 
     #[test]
-    fn metrics_increase_across_presets() {
-        let sm = ResizeHandleSize::Sm.metrics();
-        let md = ResizeHandleSize::Md.metrics();
-        let lg = ResizeHandleSize::Lg.metrics();
-        assert!(sm.lane_px < md.lane_px && md.lane_px < lg.lane_px);
-        assert!(sm.hit_target_px <= md.hit_target_px && md.hit_target_px <= lg.hit_target_px);
-        assert!(sm.grip_cross_axis_px < md.grip_cross_axis_px && md.grip_cross_axis_px < lg.grip_cross_axis_px);
-    }
-
-    #[test]
-    fn from_lane_px_maps_widths_to_presets() {
-        assert_eq!(ResizeHandleSize::from_lane_px(18.0), ResizeHandleSize::Lg);
-        assert_eq!(ResizeHandleSize::from_lane_px(10.0), ResizeHandleSize::Md);
-        assert_eq!(ResizeHandleSize::from_lane_px(8.0), ResizeHandleSize::Sm);
+    fn default_metrics_are_the_sdk_lss_handle() {
+        let metrics = ResizeHandleMetrics::default();
+        let sdk = |name| crate::style::sdk_number("resizable_panels", name);
+        assert_eq!(
+            (metrics.lane_px, metrics.hit_target_px, metrics.grip_cross_axis_px, metrics.grip_main_axis_px),
+            (sdk("lane_width"), sdk("hit_target"), sdk("grip_cross_axis"), sdk("grip_main_axis"))
+        );
+        assert_eq!(metrics.grip_radius, sdk("grip_radius"));
     }
 
     #[test]

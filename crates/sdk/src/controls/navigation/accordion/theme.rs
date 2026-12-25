@@ -3,13 +3,12 @@ use std::sync::{Arc, OnceLock};
 use gpui::{Hsla, SharedString};
 
 use crate::theme::scales::snap_to_pixel;
-use crate::theme::{ControlSize, InteractionLayer, InteractionState, LumaTextStyle, MetricTokens, ThemeTokens};
+use crate::theme::{InteractionState, LumaTextStyle, MetricTokens};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AccordionScale {
-    /// Drag-handle padding in pixels and disabled-trigger opacity.
+    /// Drag-handle padding in pixels.
     pub drag_handle_padding: f32,
-    pub disabled_opacity: f32,
     pub trigger_height: f32,
     pub padding_x: f32,
     pub padding_y: f32,
@@ -22,46 +21,23 @@ pub struct AccordionScale {
 }
 
 impl AccordionScale {
-    pub fn compute(size: ControlSize, metrics: &MetricTokens, scale_factor: f32) -> Self {
-        Self::compute_with_stylesheet(
-            size,
-            metrics,
-            scale_factor,
-            crate::theme::stylesheet::CommonStylesheet::sdk_default(),
-        )
-    }
-
-    /// Derive the row layout from common appearance and shared metric tokens.
-    pub fn compute_with_stylesheet(
-        size: ControlSize,
-        metrics: &MetricTokens,
-        scale_factor: f32,
-        stylesheet: &crate::theme::stylesheet::CommonStylesheet,
-    ) -> Self {
-        let baseline = crate::theme::stylesheet::CommonStylesheet::sdk_default()
-            .accordion
-            .authored_geometry(size.stylesheet_key());
-        let geometry = stylesheet.accordion.authored_geometry(size.stylesheet_key()).with_fallback(&baseline);
+    /// The row layout for a theme that supplies only metrics: fixed sizes from the SDK's
+    /// `accordion.lss`, the rest from `metrics`, so the theme keeps its own spacing.
+    pub fn compute(metrics: &MetricTokens, scale_factor: f32) -> Self {
+        let sdk = |property: &str| crate::style::sdk_number("accordion", property);
+        // `.lss` pads content by a share of the control's vertical padding.
+        let content_share = sdk("content_padding_scale");
         Self {
-            drag_handle_padding: geometry.drag_handle_padding.unwrap_or_default(),
-            disabled_opacity: geometry.disabled_opacity.unwrap_or_default(),
-            trigger_height: snap_to_pixel(
-                geometry.trigger_height.unwrap_or_else(|| metrics.control_height(size)),
-                scale_factor,
-            ),
-            padding_x: snap_to_pixel(geometry.padding_x.unwrap_or_else(|| metrics.padding_x(size)), scale_factor),
-            padding_y: snap_to_pixel(geometry.padding_y.unwrap_or_else(|| metrics.padding_y(size)), scale_factor),
-            content_padding_y: snap_to_pixel(
-                geometry
-                    .content_padding_y
-                    .unwrap_or_else(|| metrics.padding_y(size) * geometry.content_padding_scale.unwrap_or_default()),
-                scale_factor,
-            ),
-            radius: geometry.radius.unwrap_or_else(|| metrics.radius(size)),
-            item_gap: snap_to_pixel(geometry.item_gap.unwrap_or_default(), scale_factor),
-            inner_gap: snap_to_pixel(geometry.inner_gap.unwrap_or_else(|| metrics.gap(size)), scale_factor),
-            icon_size: geometry.icon_size.unwrap_or_default(),
-            chevron_size: geometry.chevron_size.unwrap_or_default(),
+            drag_handle_padding: sdk("drag_handle_padding"),
+            trigger_height: snap_to_pixel(metrics.control_height(), scale_factor),
+            padding_x: snap_to_pixel(metrics.padding_x(), scale_factor),
+            padding_y: snap_to_pixel(metrics.padding_y(), scale_factor),
+            content_padding_y: snap_to_pixel(metrics.padding_y() * content_share, scale_factor),
+            radius: metrics.radius(),
+            item_gap: snap_to_pixel(sdk("item_gap"), scale_factor),
+            inner_gap: snap_to_pixel(metrics.gap(), scale_factor),
+            icon_size: sdk("icon_size"),
+            chevron_size: sdk("chevron_size"),
         }
     }
 }
@@ -75,6 +51,8 @@ pub struct AccordionPalette {
     pub chevron_color: Hsla,
     pub typography: LumaTextStyle,
     pub font_family: SharedString,
+    /// The trigger's opacity: the resolved `opacity`, which a look sets under `:disabled`.
+    pub opacity: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -95,129 +73,25 @@ pub trait AccordionTheme: Send + Sync {
         crate::controls::tooltip::default_tooltip_theme()
     }
 
-    fn resolve_trigger(&self, state: InteractionState, size: ControlSize) -> AccordionPalette;
+    fn resolve_trigger(&self, state: InteractionState) -> AccordionPalette;
     fn resolve_content(&self, expanded: bool) -> AccordionContentPalette;
     fn metrics(&self) -> MetricTokens;
 
     /// Inherited post-drop position motion.
     /// Theme-owned preview and insertion feedback.
-    fn resolve_drag(&self, size: ControlSize) -> crate::infra::drag_drop::DragDropLook {
-        crate::infra::drag_drop::DragDropLook::from_tokens(&ThemeTokens::default(), size)
+    fn drag_style(&self) -> std::sync::Arc<crate::style::lss::Resolved> {
+        crate::infra::drag_drop::resolve_drag_preview(&crate::infra::drag_drop::sdk_drag_preview())
     }
 
     /// Resolve pixel-snapped layout. Themes may share this result with inspection tools.
     /// Resolve against the selected theme snapshot; live looks refresh this on render.
-    fn resolve_scale(&self, size: ControlSize, scale_factor: f32) -> AccordionScale {
-        AccordionScale::compute(size, &self.metrics(), scale_factor)
+    fn resolve_scale(&self, scale_factor: f32) -> AccordionScale {
+        AccordionScale::compute(&self.metrics(), scale_factor)
     }
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct DefaultAccordionTheme {
-    tokens: ThemeTokens,
 }
 
 pub fn default_accordion_theme() -> Arc<dyn AccordionTheme> {
     static THEME: OnceLock<Arc<dyn AccordionTheme>> = OnceLock::new();
 
-    THEME.get_or_init(|| Arc::new(DefaultAccordionTheme::default())).clone()
-}
-
-impl DefaultAccordionTheme {
-    pub fn new(tokens: ThemeTokens) -> Self {
-        Self { tokens }
-    }
-}
-
-impl AccordionTheme for DefaultAccordionTheme {
-    fn drag_handle_icon(&self) -> crate::infra::icon::IconSource {
-        self.tokens.stylesheet.icons.resolve(crate::theme::stylesheet::IconRole::DragHandle)
-    }
-    fn resolve_drag(&self, size: ControlSize) -> crate::infra::drag_drop::DragDropLook {
-        crate::infra::drag_drop::DragDropLook::from_tokens(&self.tokens, size)
-    }
-    fn resolve_trigger(&self, state: InteractionState, size: ControlSize) -> AccordionPalette {
-        let palette = self.tokens.stylesheet.recipes.palette("accordion", &self.tokens.palette);
-        let typography = &self.tokens.typography;
-        let layer = state.layer();
-
-        let background = match layer {
-            InteractionLayer::Disabled | InteractionLayer::Default => None,
-            InteractionLayer::Hovered => Some(palette.navigation.hover_background),
-            InteractionLayer::Pressed => Some(palette.state.pressed.background),
-        };
-
-        let foreground = if state.disabled {
-            palette.state.disabled.foreground
-        } else {
-            palette.app.foreground
-        };
-
-        let mut trigger_typography = typography.text.label;
-        crate::controls::textfield::apply_control_size_typography(&mut trigger_typography, typography, size);
-
-        AccordionPalette {
-            background,
-            foreground,
-            border_color: palette.navigation.border,
-            icon_color: foreground,
-            chevron_color: palette.navigation.muted_foreground,
-            typography: trigger_typography,
-            font_family: typography.font.sans.family.clone().into(),
-        }
-    }
-
-    fn resolve_content(&self, _expanded: bool) -> AccordionContentPalette {
-        let palette = self.tokens.stylesheet.recipes.palette("accordion", &self.tokens.palette);
-
-        AccordionContentPalette { background: None, foreground: palette.app.foreground }
-    }
-
-    fn metrics(&self) -> MetricTokens {
-        self.tokens.metrics
-    }
-
-    fn resolve_scale(&self, size: ControlSize, scale_factor: f32) -> AccordionScale {
-        AccordionScale::compute_with_stylesheet(size, &self.tokens.metrics, scale_factor, &self.tokens.stylesheet)
-    }
-}
-
-crate::theme::stylesheet::geometry::geometry_family!(
-    AccordionStylesheet,
-    AccordionGeometryStylesheet,
-    AccordionGeometry,
-    ResolvedAccordionGeometry,
-    "accordion",
-    [
-        trigger_height,
-        padding_x,
-        padding_y,
-        content_padding_y,
-        content_padding_scale,
-        radius,
-        item_gap,
-        inner_gap,
-        icon_size,
-        chevron_size,
-        drag_handle_padding
-    ],
-    unit[disabled_opacity]
-);
-
-impl AccordionStylesheet {
-    /// Native SDK geometry, equivalent to the retained stylesheet.
-    pub fn native_default() -> Self {
-        Self {
-            geometry: AccordionGeometryStylesheet {
-                drag_handle_padding: Some(2.0),
-                disabled_opacity: Some(0.56),
-                content_padding_scale: Some(1.5),
-                item_gap: Some(0.0),
-                icon_size: Some(16.0),
-                chevron_size: Some(14.0),
-                ..Default::default()
-            },
-            ..Default::default()
-        }
-    }
+    THEME.get_or_init(|| Arc::new(super::styled::StyledAccordionTheme::sdk())).clone()
 }

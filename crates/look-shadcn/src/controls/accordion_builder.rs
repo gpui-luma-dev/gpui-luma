@@ -53,7 +53,7 @@ impl Accordion {
         callback: impl Fn(&mut M, gpui::EntityId, &Vec<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let gpui_luma::infra::drag_drop::DragDropEvent::DragStarted { source, keys } = event {
+            if let gpui_luma::infra::drag_drop::DragDropEvent::DragStarted { source, item_keys: keys } = event {
                 callback(owner, *source, keys, cx);
             }
         })
@@ -66,7 +66,8 @@ impl Accordion {
         callback: impl Fn(&mut M, gpui::EntityId, gpui::EntityId, &Vec<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let gpui_luma::infra::drag_drop::DragDropEvent::ItemsRemoved { source, target, keys } = event {
+            if let gpui_luma::infra::drag_drop::DragDropEvent::ItemsRemoved { source, target, item_keys: keys } = event
+            {
                 callback(owner, *source, *target, keys, cx);
             }
         })
@@ -86,7 +87,9 @@ impl Accordion {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let gpui_luma::infra::drag_drop::DragDropEvent::ItemsAdded { source, target, keys, before } = event {
+            if let gpui_luma::infra::drag_drop::DragDropEvent::ItemsAdded { source, target, item_keys: keys, before } =
+                event
+            {
                 callback(owner, *source, *target, keys, before, cx);
             }
         })
@@ -105,7 +108,9 @@ impl Accordion {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let gpui_luma::infra::drag_drop::DragDropEvent::ItemsReordered { target, keys, before } = event {
+            if let gpui_luma::infra::drag_drop::DragDropEvent::ItemsReordered { target, item_keys: keys, before } =
+                event
+            {
                 callback(owner, *target, keys, before, cx);
             }
         })
@@ -126,7 +131,13 @@ impl Accordion {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let gpui_luma::infra::drag_drop::DragDropEvent::Dropped { source, target, keys, before, changed } = event
+            if let gpui_luma::infra::drag_drop::DragDropEvent::Dropped {
+                source,
+                target,
+                item_keys: keys,
+                before,
+                changed,
+            } = event
             {
                 callback(owner, *source, *target, keys, before, *changed, cx);
             }
@@ -148,8 +159,13 @@ impl Accordion {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let gpui_luma::infra::drag_drop::DragDropEvent::DropRejected { source, target, keys, before, error } =
-                event
+            if let gpui_luma::infra::drag_drop::DragDropEvent::DropRejected {
+                source,
+                target,
+                item_keys: keys,
+                before,
+                error,
+            } = event
             {
                 callback(owner, *source, *target, keys, before, error, cx);
             }
@@ -169,7 +185,7 @@ impl Accordion {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let gpui_luma::infra::drag_drop::DragDropEvent::DragEnded { source, keys, reason } = event {
+            if let gpui_luma::infra::drag_drop::DragDropEvent::DragEnded { source, item_keys: keys, reason } = event {
                 callback(owner, *source, keys, *reason, cx);
             }
         })
@@ -201,15 +217,29 @@ impl Accordion {
         })
     }
 
-    /// Handle `AccordionEvent::ItemFocused` through the existing event stream.
-    pub fn on_item_focused<M: 'static>(
+    /// Handle `AccordionEvent::ActiveItemChanged` through the existing event stream.
+    pub fn on_active_item_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::accordion::AccordionEvent::ItemFocused { item_id } = event {
+            if let gpui_luma::controls::accordion::AccordionEvent::ActiveItemChanged { item_id } = event {
                 callback(owner, item_id, cx);
+            }
+        })
+    }
+
+    /// Handle item presses: which item, down or up, and the key (`None` for the mouse).
+    pub fn on_item_pressed_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, &gpui::SharedString, bool, &Option<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let gpui_luma::controls::accordion::AccordionEvent::ItemPressedChanged { item_id, pressed, key } = event
+            {
+                callback(owner, item_id, *pressed, key, cx);
             }
         })
     }
@@ -223,19 +253,6 @@ impl Accordion {
         self.on_event(cx, move |owner, event, cx| {
             if let gpui_luma::controls::accordion::AccordionEvent::ItemHoverChanged { item_id, hovered } = event {
                 callback(owner, item_id, *hovered, cx);
-            }
-        })
-    }
-
-    /// Handle `AccordionEvent::EnabledChanged` through the existing event stream.
-    pub fn on_enabled_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::accordion::AccordionEvent::EnabledChanged { enabled } = event {
-                callback(owner, *enabled, cx);
             }
         })
     }
@@ -270,6 +287,18 @@ impl Accordion {
     /// Enable native same-Accordion reordering through header drag handles.
     pub fn reordering(mut self, enabled: bool) -> Self {
         self.builder = self.builder.reordering(enabled);
+        self
+    }
+
+    /// Give the accordion a localized group name.
+    pub fn aria_label(mut self, name: impl Into<gpui_luma::prelude::UiText>) -> Self {
+        self.builder = self.builder.aria_label(name);
+        self
+    }
+
+    /// Set the accessible name and tooltip for the optional reorder handles.
+    pub fn drag_handle_label(mut self, label: impl Into<gpui_luma::prelude::UiText>) -> Self {
+        self.builder = self.builder.drag_handle_label(label);
         self
     }
 
@@ -360,9 +389,12 @@ impl Accordion {
     }
 
     fn into_sdk_builder(self, look: ShadcnLook) -> AccordionBuilder {
-        let self_builder =
-            self.builder.stylesheet(&look.stylesheet().common).motion_defaults(look.motion_defaults().accordion);
-        let builder = self_builder.size(self.size.control_size());
+        let look = look.with_size(self.size);
+        let self_builder = self
+            .builder
+            .stylesheet(look.mode_tokens().common())
+            .motion_defaults(look.motion_defaults().accordion);
+        let builder = self_builder;
         if self.custom_template {
             builder
         } else {
@@ -380,6 +412,8 @@ mod tests {
     fn into_sdk_builder_does_not_panic() {
         let look = ShadcnLook::built_in();
         let _builder = Accordion::new("ok")
+            .aria_label("Policies")
+            .drag_handle_label("Reorder")
             .look(&look)
             .single()
             .item(AccordionItem::new("one", AccordionTrigger::new("One"), AccordionContent::new("Body")))

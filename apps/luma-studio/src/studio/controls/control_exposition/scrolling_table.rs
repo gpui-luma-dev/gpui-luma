@@ -15,12 +15,8 @@ use gpui_luma_look_shadcn::ShadcnLook;
 use lucide_svg_static::Icon as LucideIcon;
 
 use crate::studio::controls::catalog::{ControlDocEntry, catalog_entry};
-use super::collection_theme_inspectors::TableThemeInspector;
 use super::event_stream::ControlEventStream;
-use super::exposition_inspector::{spawn_viewport_inspector, sync_viewport_inspector, ViewportInspectorPane};
-use super::inspector_split::InspectorSplitShell;
 use super::table_demo::{Task, build_task_rows_with_count, email_column, status_cell, tag_pill};
-use super::inspector::{TableInspectorAdapter, TABLE_INSPECTOR_SPEC, table_motion_report};
 use super::model::{ControlExpositionLayout};
 use super::template::render_control_exposition_card;
 
@@ -30,8 +26,6 @@ pub struct ScrollingTableControlExposition {
     look: Arc<ShadcnLook>,
     entry: ControlDocEntry,
     left_pane: Entity<ScrollingTableExpositionLeftPane>,
-    theme_inspector: Entity<TableThemeInspector>,
-    inspector_split: Entity<InspectorSplitShell>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -189,17 +183,20 @@ impl ScrollingTableControlExposition {
                 }),
             ])
             .with_row_template(|model, cells, _window, _cx| {
+                use gpui_luma::style::PartRead;
+                let row = model.style.part(gpui_luma::style::lss::PartId::new("row"));
+                let typography = row.typography(14.0, 20.0);
                 div()
                     .w_full()
                     .flex()
                     .items_center()
-                    .min_h(px(model.look.min_height))
-                    .py(px(model.look.padding_y))
-                    .bg(model.look.background)
-                    .text_color(model.look.label_color)
-                    .text_size(px(model.look.label_typography.size))
-                    .line_height(px(model.look.label_typography.line_height))
-                    .font_weight(model.look.label_typography.weight)
+                    .min_h(px(model.layout.min_height))
+                    .py(px(model.layout.padding_y))
+                    .bg(row.color("background"))
+                    .text_color(row.color("foreground"))
+                    .text_size(px(typography.size))
+                    .line_height(px(typography.line_height))
+                    .font_weight(typography.weight)
                     .child(cells)
             })
             .spawn(cx);
@@ -220,7 +217,7 @@ impl ScrollingTableControlExposition {
             .outline()
             .label("Jump to last row")
             .spawn(cx);
-        jump_button.clone().on_click(cx, {
+        jump_button.clone().on_activate(cx, {
             let table = table.downgrade();
             move |_, cx| {
                 if let Some(table) = table.upgrade() {
@@ -228,7 +225,7 @@ impl ScrollingTableControlExposition {
                 }
             }
         });
-        sort_button.clone().on_click(cx, {
+        sort_button.clone().on_activate(cx, {
             let table = table.downgrade();
             move |_, cx| {
                 let Some(table) = table.upgrade() else {
@@ -241,7 +238,7 @@ impl ScrollingTableControlExposition {
                 });
             }
         });
-        select_button.clone().on_click(cx, {
+        select_button.clone().on_activate(cx, {
             let table = table.downgrade();
             move |_, cx| {
                 let Some(table) = table.upgrade() else {
@@ -304,20 +301,6 @@ impl ScrollingTableControlExposition {
                 details,
             }
         });
-        let ViewportInspectorPane { theme_inspector, inspector_split } = spawn_viewport_inspector(
-            cx,
-            look.clone(),
-            "controls-doc-scrolling-table-pane",
-            {
-                let left_pane = left_pane.clone();
-                move || left_pane.clone().into_any_element()
-            },
-            &TABLE_INSPECTOR_SPEC,
-            TableInspectorAdapter::shared(),
-        );
-        theme_inspector.update(cx, |inspector, cx| {
-            inspector.set_motion_report(table_motion_report([("Tasks", table.clone())]), cx);
-        });
 
         table.clone().on_event(cx, {
             let event_stream = event_stream.downgrade();
@@ -336,7 +319,7 @@ impl ScrollingTableControlExposition {
             }
         });
 
-        Self { look, entry, left_pane, theme_inspector, inspector_split, _subscriptions: { Vec::new() } }
+        Self { look, entry, left_pane, _subscriptions: { Vec::new() } }
     }
 
     pub fn entry(&self) -> ControlDocEntry {
@@ -347,18 +330,9 @@ impl ScrollingTableControlExposition {
         true
     }
 
-    pub fn request_layout_refresh(&mut self, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.request_layout_refresh(cx));
-    }
-
-    pub fn set_viewport_size(&mut self, size: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.set_viewport_size(size, cx));
-    }
-
     pub fn sync_look(&mut self, look: Arc<ShadcnLook>, cx: &mut Context<Self>) {
         self.look = look.clone();
         self.left_pane.update(cx, |pane, cx| pane.sync_look(look.clone(), cx));
-        sync_viewport_inspector(look, &self.theme_inspector, &self.inspector_split, cx);
         cx.notify();
     }
 }
@@ -371,7 +345,7 @@ impl Render for ScrollingTableControlExposition {
                 .size_full()
                 .min_h(px(0.0))
                 .min_w(px(0.0))
-                .child(self.inspector_split.clone())
+                .child(self.left_pane.clone())
         })
     }
 }
@@ -383,8 +357,8 @@ fn format_table_event(event: &TableEvent) -> Option<String> {
             Some(format!("TableEvent::SelectionChanged {{ selected_indices: {selected_indices:?} }}"))
         }
         TableEvent::SelectedKeysChanged { selected_keys } => Some(format!("Selected task IDs: {selected_keys:?}")),
-        TableEvent::ActiveIndexChanged { active_index } => {
-            Some(format!("TableEvent::ActiveIndexChanged {{ active_index: {active_index:?} }}"))
+        TableEvent::ActiveItemChanged { index: active_index } => {
+            Some(format!("TableEvent::ActiveItemChanged {{ active_index: {active_index:?} }}"))
         }
         TableEvent::ScrollChanged { top_index } => {
             Some(format!("TableEvent::ScrollChanged {{ top_index: {top_index} }}"))
@@ -394,10 +368,9 @@ fn format_table_event(event: &TableEvent) -> Option<String> {
             Some(format!("TableEvent::PageSizeChanged {{ page_size: {page_size} }}"))
         }
         TableEvent::FocusChanged { focused } => Some(format!("TableEvent::FocusChanged {{ focused: {focused} }}")),
-        TableEvent::RowHoverChanged { index, hovered } => {
-            Some(format!("TableEvent::RowHoverChanged {{ index: {index}, hovered: {hovered} }}"))
+        TableEvent::ItemHoverChanged { index, hovered } => {
+            Some(format!("TableEvent::ItemHoverChanged {{ index: {index}, hovered: {hovered} }}"))
         }
-        TableEvent::EnabledChanged { enabled } => Some(format!("TableEvent::EnabledChanged {{ enabled: {enabled} }}")),
-        _ => None,
+        other => Some(format!("{other:?}")),
     }
 }

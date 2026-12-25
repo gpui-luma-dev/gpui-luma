@@ -1,12 +1,14 @@
-use gpui::{Context, IntoElement, MouseButton, Render, Window, div, list, prelude::*, px};
+use gpui::{Context, IntoElement, MouseButton, MouseDownEvent, Render, Window, div, list, prelude::*, px};
 
 use super::super::layout::{
     body_rows_height as layout_body_rows_height, compute_shell_height, effective_visible_rows, visible_row_height,
 };
 use super::super::model::{render_grid_view_cells, TableRenderModel, TableRowRenderModel};
 use super::super::row::render_table_row;
-use super::super::theme::{TableLook, TableRowLook};
+use super::super::styled::{StyledTable, TableRowLayout};
+use crate::style::PartRead;
 use super::TableControl;
+use super::super::accessibility;
 use crate::infra::state::ControlFocusState;
 use crate::theme::{InteractionState, ListRowScale};
 
@@ -14,47 +16,49 @@ impl<T> TableControl<T>
 where
     T: 'static,
 {
-    pub(super) fn resolve_look(&self, window: &Window) -> TableLook {
-        let focus = ControlFocusState::from_focus_handle(self.model.enabled, &self.focus_handle, window);
-        let mut look = self.model.theme.resolve_look(self.model.enabled, focus.focused, self.model.size);
-        if let Some(override_fn) = &self.model.look_override {
-            look = override_fn(look);
-        }
-        look
+    /// The frame's style with this table's overrides (#433).
+    pub(super) fn styled(&self) -> StyledTable {
+        self.with_overrides(self.model.theme.style())
     }
 
-    pub(super) fn resolve_row_look(&self, window: &Window, _cx: &mut Context<Self>) -> TableRowLook {
-        let focus = ControlFocusState::from_focus_handle(self.model.enabled, &self.focus_handle, window);
-        let scale_factor = window.scale_factor();
-        let scale = ListRowScale::compute(self.model.size, &self.model.theme.metrics(), scale_factor);
-        self.model.theme.resolve_row_look(
-            false,
-            InteractionState { focused: focus.focused, ..Default::default() },
-            self.model.size,
-            &scale,
-        )
+    /// The rows' style with this table's overrides.
+    pub(super) fn styled_rows(&self) -> StyledTable {
+        self.with_overrides(self.model.theme.row_style())
     }
 
-    pub(super) fn resolve_row_look_for_metrics(&self, scale_factor: f32) -> TableRowLook {
-        let scale = ListRowScale::compute(self.model.size, &self.model.theme.metrics(), scale_factor);
-        self.model.theme.resolve_row_look(false, InteractionState::default(), self.model.size, &scale)
+    fn with_overrides(&self, binding: crate::style::StyleBinding) -> StyledTable {
+        StyledTable::new(match &self.model.style_overrides {
+            Some(overrides) => binding.overrides(overrides.clone()),
+            None => binding,
+        })
+    }
+
+    /// A row's padding and height at `scale_factor`.
+    pub(super) fn row_layout(&self, scale_factor: f32) -> TableRowLayout {
+        TableRowLayout::new(&ListRowScale::compute(&self.model.theme.metrics(), scale_factor))
     }
 
     pub(super) fn render_model(&self, window: &Window, cx: &mut Context<Self>) -> TableRenderModel<'_> {
-        let look = self.resolve_look(window);
-        let row_look = self.resolve_row_look(window, cx);
+        let _ = cx;
+        let focus = ControlFocusState::from_focus_handle(self.model.enabled, &self.focus_handle, window);
+        let style = self.styled().resolve(self.model.enabled, focus.focused);
+        let row_style = self
+            .styled_rows()
+            .resolve_row(false, InteractionState { focused: focus.focused, ..Default::default() });
+        let row_layout = self.row_layout(window.scale_factor());
         let has_header = self.model.grid_header || self.model.header_template.is_some();
         let visible_rows =
             effective_visible_rows(self.model.visible_rows, self.model.scroll_mode, self.model.fill_height);
-        let row_height = visible_row_height(&row_look, self.model.visible_row_height);
-        let body_rows_height =
-            visible_rows.map(|count| layout_body_rows_height(count, row_height, row_look.row_divider_width));
-        let shell_height = visible_rows.map(|count| compute_shell_height(count, row_height, &look, has_header));
+        let row_height = visible_row_height(&row_layout, self.model.visible_row_height).max(self.page_row_height);
+        let body_rows_height = visible_rows
+            .map(|count| layout_body_rows_height(count, row_height, row_style.root().number("row_divider_width")));
+        let shell_height = visible_rows.map(|count| compute_shell_height(count, row_height, &style, has_header));
 
         TableRenderModel {
             id: &self.model.id,
-            look,
-            row_look,
+            style,
+            row_style,
+            row_layout,
             row_count: self.model.items.len(),
             selection_mode: self.model.selection_mode,
             scroll_mode: self.model.scroll_mode,
@@ -67,7 +71,6 @@ where
             page_count: self.page_count(),
             selected_count: self.model.selected_indices.len(),
             enabled: self.model.enabled,
-            size: self.model.size,
             focus: ControlFocusState::from_focus_handle(self.model.enabled, &self.focus_handle, window),
         }
     }
@@ -85,28 +88,33 @@ where
 
         let focus = ControlFocusState::from_focus_handle(self.model.enabled, &self.focus_handle, window);
         let enabled = self.model.enabled && self.model.row_is_enabled(item);
-        let selected = self.model.selected_indices.binary_search(&index).is_ok();
+        let is_selected = self.model.selected_indices.binary_search(&index).is_ok();
         let active = self.model.active_index == Some(index);
-        let hovered = enabled && self.hovered_index == Some(index);
-        let pressed = enabled && self.pressed_index == Some(index);
+        let hovered = enabled && self.rows_pointer.is_hovered(&index);
+        let pressed = enabled && self.rows_pointer.is_pressed(&index);
         let keyboard_active = active && focus.focused;
-        let interaction = InteractionState {
+        let state = crate::infra::state::CompositeItemState {
             hovered,
             pressed,
-            focused: keyboard_active,
             disabled: !enabled && !keyboard_active,
-            invalid: false,
+            selected: is_selected,
+            active: keyboard_active,
+            focus_visible: keyboard_active && focus.focus_visible,
         };
-        let scale_factor = window.scale_factor();
-        let scale = ListRowScale::compute(self.model.size, &self.model.theme.metrics(), scale_factor);
-        let mut look = self.model.theme.resolve_row_look(selected, interaction, self.model.size, &scale);
+        // A state override changes only the look: the drawn hover, press, selection, focus and disabled.
+        let state = self.item_state_override.as_ref().map_or(state, |map| map(&index, state));
+        let (hovered, pressed, selected) = (state.hovered, state.pressed, state.selected);
+        let interaction =
+            InteractionState { hovered, pressed, focused: state.active, disabled: state.disabled, invalid: false };
+        let style = self.styled_rows().resolve_row(selected, interaction);
+        let mut layout = self.row_layout(window.scale_factor());
         if let Some(fill_height) = self.fill_row_height {
-            look.min_height = fill_height;
+            layout.min_height = fill_height;
         }
         if !self.model.columns.is_empty() {
             // Grid column slots own their horizontal alignment and padding. Keep the
             // body grid on the same column geometry as the header grid.
-            look.padding_x = 0.0;
+            layout.padding_x = 0.0;
         }
 
         let row_model = TableRowRenderModel {
@@ -121,13 +129,20 @@ where
             focused: focus.focused,
             focus_visible: focus.focus_visible,
             enabled,
-            look,
+            style: style.clone(),
+            layout,
         };
 
+        let label = self.model.label_for_row(item, cx);
+        let row_index = index + usize::from(self.model.grid_header);
         let cells = if !self.model.columns.is_empty() {
-            render_grid_view_cells(&row_model, &self.model.columns, window, cx)
+            render_grid_view_cells(&row_model, &self.model.columns, row_index, window, cx)
         } else {
-            div().flex_1().min_w(px(0.0)).truncate().child(self.model.label_for_row(item)).into_any_element()
+            accessibility::cell(div().w_full(), row_index, 0)
+                .when_some(label.as_ref(), |cell, label| {
+                    cell.child(super::super::column_template::label_content(label, &style, false, cx))
+                })
+                .into_any_element()
         };
 
         let is_custom = self.model.row_template.is_some();
@@ -137,35 +152,57 @@ where
             cells
         };
 
-        let row_height = self.fill_row_height.or(self.model.visible_row_height);
+        // Standard rows can grow past the distributed minimum for descriptions.
+        let row_height = if is_custom || self.model.visible_row_height.is_some() {
+            self.fill_row_height.or(self.model.visible_row_height)
+        } else {
+            None
+        };
         let row = render_table_row(
             self.row_keys
                 .get(index)
                 .map(|key| gpui::ElementId::from((gpui::ElementId::from(self.model.id.clone()), key.clone())))
                 .unwrap_or_else(|| gpui::ElementId::from((self.model.id.clone(), index))),
             content,
-            look,
+            &style,
+            layout,
             enabled,
             local_index > 0,
             is_custom,
             row_height,
-        )
-        .on_hover(cx.listener(move |this, hovered, _window, cx| {
-            this.handle_item_hover(index, *hovered, cx);
-        }))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, event, window, cx| {
+        );
+        let row = accessibility::row(row, row_index, is_selected, active, enabled, label.as_ref())
+            .on_hover(cx.listener(move |this, hovered, _window, cx| {
+                this.handle_item_hover(index, *hovered, cx);
+            }))
+            .on_any_mouse_down(cx.listener(move |this, event, window, cx| {
                 this.handle_item_mouse_down(index, event, window, cx);
-            }),
-        )
-        .on_mouse_up(MouseButton::Left, cx.listener(Self::handle_item_mouse_up))
-        .on_mouse_up_out(MouseButton::Left, cx.listener(Self::handle_item_mouse_up))
-        .on_click(cx.listener(move |this, event, _window, cx| {
-            this.handle_item_click(index, event, cx);
-        }));
+            }))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::handle_item_mouse_up))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::handle_item_mouse_up))
+            .when(enabled, |row| {
+                let owner = cx.weak_entity();
+                let key = self.row_keys.get(index).cloned();
+                let click_owner = cx.weak_entity();
+                let click_key = key.clone();
+                row.on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
+                    let _ = click_owner.update(cx, |table, cx| {
+                        table.accessible_row_click(index, click_key.as_ref(), window, cx);
+                    });
+                })
+                .on_a11y_action(gpui::AccessibleAction::ShowContextMenu, move |_, _, cx| {
+                    let _ = owner.update(cx, |table, cx| {
+                        if table.row_keys.get(index) == key.as_ref() {
+                            table.request_row_context(index, cx);
+                        }
+                    });
+                })
+                .on_click(cx.listener(move |this, event, _window, cx| {
+                    this.handle_item_click(index, event, cx);
+                }))
+            });
 
-        let row = self.bind_row_drag(row, index, cx);
+        let row = self.bind_row_drag(row, index, label.map(|label| label.title), cx);
         if let Some(key) = self.row_keys.get(index) {
             #[cfg(any(test, feature = "test-support"))]
             let row = {
@@ -184,18 +221,16 @@ where
     T: 'static,
 {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.column_resize.as_ref().is_some_and(|resize| resize.rtl != super::super::is_rtl(cx)) {
+            self.cancel_column_resize(cx);
+        }
         self.sync_row_measurement_policy();
         if !self.model.enabled && self.focus_handle.contains_focused(window, cx) {
             window.blur(cx);
         }
-        if self.focus_in_subscription.is_none() {
-            let focus_handle = self.focus_handle.clone();
-            self.focus_in_subscription = Some(cx.on_focus(&focus_handle, window, Self::handle_focus_in));
-        }
-        if self.focus_out_subscription.is_none() {
-            let focus_handle = self.focus_handle.clone();
-            self.focus_out_subscription = Some(cx.on_focus_out(&focus_handle, window, Self::handle_focus_out));
-        }
+        let focus_handle = self.focus_handle.clone();
+        self.focus_subscriptions
+            .ensure(&focus_handle, window, cx, Self::handle_focus_in, Self::handle_focus_out);
 
         let policy = self.model.scroll_interaction;
         if !self.model.enabled
@@ -205,7 +240,7 @@ where
         }
         let render_model = self.render_model(window, cx);
         let header = if self.model.grid_header {
-            Some(self.render_grid_header(&render_model.look, cx))
+            Some(self.render_grid_header(&render_model.style, cx))
         } else {
             self.model.header_template.as_ref().map(|template| template(&render_model, window, cx))
         };
@@ -239,11 +274,13 @@ where
             .child(list_element)
             .into_any_element();
 
-        let shell = self
-            .model
-            .template
-            .render(&render_model, header, body, window, cx)
-            .track_focus(&self.focus_handle)
+        let shell = self.model.template.render(&render_model, header, body, window, cx);
+        let shell = accessibility::table(shell, &self.model, cx)
+            .when(self.model.enabled, |root| root.track_focus(&self.focus_handle))
+            // A preserving table claims the press before GPUI focuses it; see `PointerFocusPolicy::claim_press`.
+            .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, window, _| {
+                this.model.pointer_focus.claim_press(window);
+            }))
             .key_context("LumaTableControl")
             .on_drag_move(cx.listener(Self::handle_drag_move))
             .on_drag_move(cx.listener(Self::handle_column_resize_move))
@@ -300,19 +337,28 @@ where
                 }
             }));
 
-        let sync_page_size = self.should_sync_page_size_to_viewport();
+        let sync_page_size = self.is_paged() && self.uniform_row_height.is_none();
         let entity = cx.entity();
         let mut root = div().w_full();
         if render_model.shell_height.is_none() {
             root = root.h_full();
         }
-        if sync_page_size || self.uniform_row_height.is_some() {
+        if sync_page_size || self.uniform_row_height.is_some() || self.reveal_active_after_measurement {
             root = root.on_children_prepainted(move |_child_bounds, window, cx| {
                 entity.update(cx, |this, cx| {
                     if sync_page_size {
-                        this.sync_fill_height_page_size(window, cx);
+                        this.sync_page_layout(window, cx);
                     }
                     this.sync_uniform_row_hints(cx);
+                    if std::mem::take(&mut this.reveal_active_after_measurement)
+                        && !this.is_paged()
+                        && let Some(index) = this.model.active_index
+                        && !this.is_active_index_in_viewport(index)
+                    {
+                        this.reveal_row(index);
+                        this.emit_scroll_changed_if_needed(cx);
+                        cx.notify();
+                    }
                 });
             });
         }

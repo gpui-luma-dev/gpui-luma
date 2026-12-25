@@ -1,5 +1,10 @@
 # SDK styling inventory (#146)
 
+> **Historical.** This records the audit for #146, before the `.lss` style language (#285).
+> It no longer describes the code: control appearance is now written in `.lss` files, not Rust
+> constructors or semantic recipes. See the [style language](style-language-design.md) and its
+> [API](style-crate-api.md).
+
 The SDK Rust constructors own configurable vanilla appearance. All SDK control families and
 shared styling helpers are accounted for below. The typed public schema and
 factories supply the same baseline to SDK-only apps and custom looks.
@@ -66,6 +71,13 @@ expressions and includes the newly authored shared/shell/recipe fields.
 Line numbers for historical rows are snapshot locations; line zero is a
 family-level summary. A `superseded` row records an expression absent from the
 current source and does not assert that a live literal is migrated.
+
+After the `.lss` migration (#285, #287, #355) the CSV is a historical record:
+rows that were `migrated` to a `common.*` family other than `recipes`, `icons`,
+`row_limits`, `font_features` or `motion` are `superseded`, since those values now
+come from `.lss`; their rationale still names the old field. Rows whose source file
+was deleted in #285 point at the `.lss` file that replaced it and keep the old
+file's line number.
 
 | Classification | Rationale |
 | --- | --- |

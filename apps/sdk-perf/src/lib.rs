@@ -232,7 +232,10 @@ impl Scene {
         self.add(
             tabs::TabsBuilder::new("tabs")
                 .motion_enabled(false)
-                .items((0..count.min(20)).map(|index| tabs::TabsItem::new(format!("tab-{index}"))))
+                .items(
+                    (0..count.min(20))
+                        .map(|index| tabs::TabsItem::new(format!("tab-{index}")).label(format!("Tab {index}"))),
+                )
                 .spawn(cx),
         );
         self.add(
@@ -252,12 +255,18 @@ impl Scene {
         self.add(
             popup_menu::PopupMenuBuilder::new("menu")
                 .label("Actions")
-                .items((0..count).map(|index| gpui_luma::infra::menu_item::MenuItem::new(format!("action-{index}"))))
+                .items((0..count).map(|index| {
+                    gpui_luma::infra::menu_item::MenuItem::new(format!("action-{index}"))
+                        .label(format!("Action {index}"))
+                }))
                 .spawn(cx),
         );
-        let selector = selector::SelectorBuilder::new("selector")
-            .items((0..count).map(|index| selector::SelectorItem::new(format!("option-{index}"))))
-            .spawn(cx);
+        let selector =
+            selector::SelectorBuilder::new("selector")
+                .items((0..count).map(|index| {
+                    selector::SelectorItem::new(format!("option-{index}")).label(format!("Option {index}"))
+                }))
+                .spawn(cx);
         let select = selector.clone();
         self.updates.push(Box::new(move |step, app| {
             select.update(app, |control, cx| {
@@ -336,7 +345,7 @@ impl Scene {
                 120.0,
                 Arc::new(gpui_luma_color::color_ring::HueRingDelegate { saturation: 0.8, lightness: 0.5 }),
             )
-            .size(px(120.0))
+            .dial_size(120.0)
             .spawn(cx);
             ring.update(cx, |control, cx| control.set_motion_enabled(false, cx));
             let update = ring.clone();

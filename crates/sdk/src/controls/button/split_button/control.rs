@@ -6,13 +6,22 @@ use super::{SplitButtonBuilder, SplitButtonTemplate, SplitButtonTriggerModel};
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum SplitButtonEvent {
-    ActionClick,
-    Select { item_id: SharedString, label: SharedString },
-    OpenChanged { open: bool },
+    Activate,
+    /// The stable item ID and a snapshot of its display text at activation.
+    Select {
+        item_id: SharedString,
+        label: SharedString,
+    },
+    OpenChanged {
+        open: bool,
+    },
     Dismiss,
-    FocusChanged { focused: bool },
-    HoverChanged { hovered: bool },
-    EnabledChanged { enabled: bool },
+    FocusChanged {
+        focused: bool,
+    },
+    HoverChanged {
+        hovered: bool,
+    },
 }
 
 /// A distinct retained control; one shared popup engine owns all input and focus.
@@ -37,7 +46,7 @@ impl SplitButton {
         let popup = builder.into_popup_builder().spawn(cx);
         let events = cx.subscribe(&popup, |_, _, event, cx| {
             let event = match event {
-                PopupMenuEvent::ActionClick => SplitButtonEvent::ActionClick,
+                PopupMenuEvent::Activate => SplitButtonEvent::Activate,
                 PopupMenuEvent::Select { item_id, label } => {
                     SplitButtonEvent::Select { item_id: item_id.clone(), label: label.clone() }
                 }
@@ -45,21 +54,32 @@ impl SplitButton {
                 PopupMenuEvent::Dismiss => SplitButtonEvent::Dismiss,
                 PopupMenuEvent::FocusChanged { focused } => SplitButtonEvent::FocusChanged { focused: *focused },
                 PopupMenuEvent::HoverChanged { hovered } => SplitButtonEvent::HoverChanged { hovered: *hovered },
-                PopupMenuEvent::EnabledChanged { enabled } => SplitButtonEvent::EnabledChanged { enabled: *enabled },
             };
             cx.emit(event);
             cx.notify();
         });
         Self { popup, attachments: Default::default(), _events: events }
     }
-    pub fn set_label(&mut self, label: impl Into<SharedString>, cx: &mut Context<Self>) {
+    /// Change the primary title and any accessible names that follow it.
+    pub fn set_label(&mut self, label: impl Into<crate::infra::label::UiText>, cx: &mut Context<Self>) {
         self.popup.update(cx, |popup, cx| popup.set_label(label, cx));
+        cx.notify();
+    }
+    /// Override the primary and group name, or clear it to follow the visible title.
+    pub fn set_aria_label(&mut self, label: Option<crate::infra::label::UiText>, cx: &mut Context<Self>) {
+        self.popup.update(cx, |popup, cx| popup.set_aria_label(label, cx));
         cx.notify();
     }
     pub fn set_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
         self.popup.update(cx, |popup, cx| popup.set_enabled(enabled, cx));
         cx.notify();
     }
+    /// Draw both faces as `:invalid`.
+    pub fn set_invalid(&mut self, invalid: bool, cx: &mut Context<Self>) {
+        self.popup.update(cx, |popup, cx| popup.set_invalid(invalid, cx));
+        cx.notify();
+    }
+
     /// Enable or disable only the primary action; menu access stays available.
     pub fn set_primary_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
         self.popup.update(cx, |popup, cx| popup.set_primary_enabled(enabled, cx));

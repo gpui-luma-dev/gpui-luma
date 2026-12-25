@@ -22,12 +22,13 @@ pub struct Switch {
     size: SwitchSize,
     radius: Radius,
     checked: bool,
+    aria_label: Option<gpui_luma::prelude::UiText>,
     enabled: bool,
     tab_stop: bool,
     compact: bool,
     without_elevation: bool,
     motion_enabled: bool,
-    motion: gpui_luma::motion::MotionOverrides<gpui_luma::controls::switch::SwitchMotion>,
+    transition: Option<gpui_luma::motion::Transition>,
     orientation: Option<SwitchOrientation>,
     content: Option<ControlPresenter<ButtonContentContext<SwitchData>>>,
 }
@@ -73,13 +74,13 @@ impl Switch {
         self
     }
 
-    /// Append an owner-bound callback; registrations are additive and owners are weak.
-    pub fn on_enabled_changed<M: 'static>(
+    /// Handle presses: down or up, and the key (`None` for the mouse).
+    pub fn on_pressed_changed<M: 'static>(
         mut self,
         cx: &Context<M>,
-        callback: impl Fn(&mut M, bool, &mut Context<M>) + 'static,
+        callback: impl Fn(&mut M, bool, &Option<gpui::SharedString>, &mut Context<M>) + 'static,
     ) -> Self {
-        self.callbacks = self.callbacks.on_enabled_changed(cx, callback);
+        self.callbacks = self.callbacks.on_pressed_changed(cx, callback);
         self
     }
 
@@ -93,12 +94,13 @@ impl Switch {
             size: SwitchSize::default(),
             radius: Radius::default(),
             checked: false,
+            aria_label: None,
             enabled: true,
             tab_stop: true,
             compact: false,
             without_elevation: false,
             motion_enabled: true,
-            motion: Default::default(),
+            transition: None,
             orientation: None,
             content: None,
         }
@@ -163,6 +165,12 @@ impl Switch {
         self.with_data(checked)
     }
 
+    /// Name the choice independently of its visible content.
+    pub fn aria_label(mut self, name: impl Into<gpui_luma::prelude::UiText>) -> Self {
+        self.aria_label = Some(name.into());
+        self
+    }
+
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self
@@ -183,7 +191,11 @@ impl Switch {
         self
     }
 
-    gpui_luma::forward_motion!(gpui_luma::controls::switch::SwitchMotion, edits motion);
+    /// Animate changes with `transition` instead of the look's `.lss` `transition`.
+    pub fn transition(mut self, transition: gpui_luma::motion::Transition) -> Self {
+        self.transition = Some(transition);
+        self
+    }
 
     pub fn motion_enabled(mut self, motion_enabled: bool) -> Self {
         self.motion_enabled = motion_enabled;
@@ -214,17 +226,21 @@ impl Switch {
     }
 
     fn into_sdk_builder(self, look: Look) -> SwitchBuilder {
+        let look = look.with_size(self.size.control_size());
         let template = switch_template_for(&look, self.variant, self.paint, self.size, self.radius);
         let mut builder = gpui_luma::controls::switch::new(self.id)
             .template(template)
-            .size(self.size.control_size())
             .with_data(self.checked)
             .enabled(self.enabled)
             .tab_stop(self.tab_stop)
             .motion_enabled(self.motion_enabled)
-            .motion_defaults(look.motion_defaults().switch)
-            .with_motion_overrides(self.motion)
             .with_callbacks(self.callbacks);
+        if let Some(name) = self.aria_label {
+            builder = builder.aria_label(name);
+        }
+        if let Some(transition) = self.transition {
+            builder = builder.transition(transition);
+        }
         if let Some(orientation) = self.orientation {
             builder = builder.orientation(orientation);
         }
@@ -253,20 +269,20 @@ impl HasPresenter<ButtonContentContext<SwitchData>> for Switch {
 mod tests {
     use super::*;
     use gpui_luma::controls::button::HasPresenter;
-    use gpui_luma::theme::ControlSize;
+    use crate::RadixSize;
 
     #[test]
     fn independent_look_copy_keeps_its_motion_defaults() {
         use gpui_luma::motion::{Easing, MotionState, Transition};
         use std::time::Duration;
         let look = Look::built_in();
-        look.motion(|m| m.switch.state = Transition::timed(Duration::from_millis(400), Easing::Linear));
+        look.motion(|m| m.stepper.selection = Transition::timed(Duration::from_millis(400), Easing::Linear));
         let copy = look.fork();
-        look.motion(|m| m.switch.state = Transition::instant());
+        look.motion(|m| m.stepper.selection = Transition::instant());
         assert_eq!(
             copy.motion_defaults()
-                .switch
-                .state
+                .stepper
+                .selection
                 .start(MotionState::default(), 1.0)
                 .sample(Duration::from_millis(100))
                 .state
@@ -275,8 +291,8 @@ mod tests {
         );
         assert!(
             look.motion_defaults()
-                .switch
-                .state
+                .stepper
+                .selection
                 .start(MotionState::default(), 1.0)
                 .sample(Duration::ZERO)
                 .complete
@@ -284,28 +300,10 @@ mod tests {
     }
 
     #[test]
-    fn switch_inherits_look_motion_and_forwards_sdk_overrides() {
-        use gpui_luma::motion::{Easing, MotionState, Transition};
-        use std::time::Duration;
-        let look = Look::built_in();
-        look.motion(|m| m.switch.state = Transition::timed(Duration::from_millis(400), Easing::Linear));
-        let inherited = Switch::new("inherited").into_sdk_builder(look.clone());
-        let edited =
-            Switch::new("edited").motion(|m| m.state = Transition::instant()).look(&look).into_sdk_builder(look);
-        let sample = inherited
-            .motion_profile()
-            .state
-            .start(MotionState::default(), 1.0)
-            .sample(Duration::from_millis(100));
-        assert_eq!(sample.state.value, 0.25);
-        assert!(edited.motion_profile().state.start(MotionState::default(), 1.0).sample(Duration::ZERO).complete);
-    }
-
-    #[test]
     fn size_maps_to_sdk_control_size() {
-        assert_eq!(Switch::new("s").size(SwitchSize::One).size.control_size(), ControlSize::Sm);
-        assert_eq!(Switch::new("s").size(SwitchSize::Two).size.control_size(), ControlSize::Md);
-        assert_eq!(Switch::new("s").size(SwitchSize::Three).size.control_size(), ControlSize::Lg);
+        assert_eq!(Switch::new("s").size(SwitchSize::One).size.control_size(), RadixSize::One);
+        assert_eq!(Switch::new("s").size(SwitchSize::Two).size.control_size(), RadixSize::Two);
+        assert_eq!(Switch::new("s").size(SwitchSize::Three).size.control_size(), RadixSize::Three);
     }
 
     #[test]
@@ -354,7 +352,6 @@ mod callback_tests {
                     .on_value_changed(cx, |owner, value, _| owner.log.push(value))
                     .on_focus_changed(cx, |owner, value, _| owner.log.push(value))
                     .on_hover_changed(cx, |owner, value, _| owner.log.push(value))
-                    .on_enabled_changed(cx, |owner, value, _| owner.log.push(value))
                     .with_data(true)
                     .spawn(cx);
                 Owner { control, log: vec![] }
@@ -364,12 +361,11 @@ mod callback_tests {
         app.read(|cx| assert!(*control.read(cx).data()));
         app.update(|cx| {
             control.update(cx, |_, cx| {
-                cx.emit(SwitchEvent::Change { on: true });
+                cx.emit(SwitchEvent::ValueChanged { on: true });
                 cx.emit(SwitchEvent::FocusChanged { focused: true });
                 cx.emit(SwitchEvent::HoverChanged { hovered: true });
-                cx.emit(SwitchEvent::EnabledChanged { enabled: true });
             })
         });
-        app.read(|cx| assert_eq!(owner.read(cx).log, [false, true, false, true, false, true, false, true]));
+        app.read(|cx| assert_eq!(owner.read(cx).log, [false, true, false, true, false, true]));
     }
 }

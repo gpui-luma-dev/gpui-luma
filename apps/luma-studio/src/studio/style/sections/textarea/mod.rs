@@ -5,7 +5,6 @@ use gpui_luma::controls::textarea::{
     TextAreaLineMetric, TextAreaRenderModel, TextAreaState, TextAreaTemplate, TextAreaTheme, ThemedTextAreaTemplate,
 };
 use gpui_luma::controls::tabs::Tabs;
-use gpui_luma::theme::{ControlSize, StandardBoxScale};
 use gpui_luma_look_shadcn::ShadcnLook;
 
 use crate::studio::style::shared::preview_handlers::input_textarea_handlers;
@@ -160,7 +159,6 @@ fn render_textarea_cell(
         value: &value,
         enabled: sample.enabled,
         full_width: true,
-        size: ControlSize::Md,
         rows: 3,
         state: sample.state,
         caret_visible: sample.state.focused && sample.enabled,
@@ -251,25 +249,27 @@ fn input_textarea_shape_metric(
     end: usize,
     text: String,
     line_ix: usize,
-    look: &gpui_luma::controls::textarea::TextAreaLook,
+    look: &gpui_luma::style::lss::Resolved,
     window: &mut Window,
 ) -> TextAreaLineMetric {
+    use gpui_luma::style::PartRead;
+    let root = look.root();
+    let typography = root.typography(14.0, 20.0);
     let run = TextRun {
         len: text.len(),
         font: {
             let mut font = font(".SystemUIFont");
-            font.weight = look.typography.weight;
+            font.weight = typography.weight;
             font
         },
-        color: look.foreground,
+        color: root.color("foreground"),
         background_color: None,
         underline: None,
         strikethrough: None,
     };
-    let line =
-        window
-            .text_system()
-            .shape_line(SharedString::from(text.to_owned()), px(look.typography.size), &[run], None);
+    let line = window
+        .text_system()
+        .shape_line(SharedString::from(text.to_owned()), px(typography.size), &[run], None);
     let chars = text.chars().count();
     let mut character_offsets = Vec::with_capacity(chars + 1);
     for char_offset in 0..=chars {
@@ -281,8 +281,8 @@ fn input_textarea_shape_metric(
         start,
         end,
         text,
-        y: line_ix as f32 * look.typography.line_height,
-        height: look.typography.line_height,
+        y: line_ix as f32 * typography.line_height,
+        height: typography.line_height,
         character_offsets,
     }
 }
@@ -292,7 +292,7 @@ fn input_textarea_look(
     state: TextAreaState,
     enabled: bool,
     window: &Window,
-) -> gpui_luma::controls::textarea::TextAreaLook {
-    let scale = StandardBoxScale::compute(ControlSize::Md, &theme.metrics(), window.scale_factor());
-    theme.resolve_look(state, enabled, ControlSize::Md, &scale)
+) -> std::sync::Arc<gpui_luma::style::lss::Resolved> {
+    let _ = window;
+    theme.resolve_style(state, enabled)
 }

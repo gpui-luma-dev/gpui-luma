@@ -1,14 +1,32 @@
 use std::sync::Arc;
 
-use gpui_luma::controls::sidebar::{SidebarPanelTemplate, SidebarTheme, ThemedSidebarPanelTemplate};
-use gpui_luma::theme::{ControlSize, InteractionState};
+use gpui_luma::controls::sidebar::{SidebarPanelTemplate, SidebarTheme, StyledSidebar, ThemedSidebarPanelTemplate};
 
 use super::floating_menu::floating_menu_theme;
-use crate::controls::sidebar::{sidebar_branch_look, sidebar_container_look, sidebar_item_look, sidebar_section_look};
 use crate::look::ShadcnLook;
 
+/// The Shadcn sidebar: rows and section labels from `.lss` (`style/sidebar.lss`); the shell layout,
+/// typography roles and drag preview from the look.
 struct ShadcnSidebarTheme {
     theme: ShadcnLook,
+    styled: StyledSidebar,
+}
+
+impl ShadcnSidebarTheme {
+    fn new(theme: ShadcnLook) -> Self {
+        let size = theme.size();
+        let style = theme.clone();
+        let binding = gpui_luma::style::StyleBinding::new(
+            "sidebar",
+            gpui_luma::style::ThemeSource::Live(Arc::new(move || style.style_theme())),
+        );
+        let binding = if size != crate::ShadcnSize::Md {
+            binding.attr("size", size.key())
+        } else {
+            binding
+        };
+        Self { theme, styled: StyledSidebar::new(binding) }
+    }
 }
 
 impl SidebarTheme for ShadcnSidebarTheme {
@@ -20,61 +38,29 @@ impl SidebarTheme for ShadcnSidebarTheme {
     }
 
     fn geometry(&self) -> gpui_luma::theme::stylesheet::SidebarGeometry {
-        self.theme.mode_tokens().stylesheet().common.sidebar.resolve_geometry("", Default::default())
+        gpui_luma::theme::stylesheet::SidebarGeometry::from_binding(&self.theme.style_binding("sidebar"))
     }
-    fn resolve_drag(&self, size: ControlSize) -> gpui_luma::infra::drag_drop::DragDropLook {
-        let tokens = self.theme.mode_tokens();
-        let palette = &tokens.palette;
-        gpui_luma::infra::drag_drop::DragDropLook {
-            geometry: self.theme.stylesheet().common.shared_geometry(),
-            background: self.theme.token_color("popover").unwrap_or(palette.panel_background),
-            foreground: self.theme.token_color("popover-foreground").unwrap_or(palette.body_text),
-            valid_marker: self.theme.token_color("ring").unwrap_or(palette.focus_ring),
-            invalid_marker: self.theme.token_color("destructive").unwrap_or(palette.destructive_background),
-            radius: tokens.metrics.radius(size),
-            typography: tokens.typography.text.label,
-            font_family: tokens.typography.font.sans.family.clone().into(),
-        }
+    fn drag_style(&self) -> Arc<gpui_luma::style::lss::Resolved> {
+        super::drag::drag_style(&self.theme)
     }
 
-    fn foreground(&self) -> gpui::Hsla {
-        sidebar_container_look(self.theme.mode_tokens().as_ref()).foreground
-    }
-
-    fn resolve_section(&self) -> gpui_luma::controls::sidebar::SidebarSectionLook {
-        sidebar_section_look(&self.theme)
-    }
-
-    fn resolve_branch(
-        &self,
-        state: InteractionState,
-        size: ControlSize,
-    ) -> gpui_luma::controls::sidebar::SidebarItemLook {
-        sidebar_branch_look(&self.theme, state, size)
-    }
-
-    fn resolve_item(
-        &self,
-        selected: bool,
-        state: InteractionState,
-        size: ControlSize,
-    ) -> gpui_luma::controls::sidebar::SidebarItemLook {
-        sidebar_item_look(&self.theme, selected, state, size)
+    fn style(&self) -> gpui_luma::style::StyleBinding {
+        self.styled.binding()
     }
 
     fn metrics(&self) -> gpui_luma::theme::MetricTokens {
-        self.theme.mode_tokens().metrics
+        self.theme.mode_tokens().metrics_for(self.theme.size())
     }
 }
 
 pub fn sidebar_panel_template(theme: ShadcnLook) -> Arc<dyn SidebarPanelTemplate> {
     let menu_theme = floating_menu_theme(theme.clone());
     Arc::new(ThemedSidebarPanelTemplate::new_with_floating_menu_theme(
-        Arc::new(ShadcnSidebarTheme { theme: theme.clone() }),
+        Arc::new(ShadcnSidebarTheme::new(theme.clone())),
         menu_theme,
     ))
 }
 
 pub fn sidebar_theme(theme: ShadcnLook) -> Arc<dyn SidebarTheme> {
-    Arc::new(ShadcnSidebarTheme { theme: theme.clone() })
+    Arc::new(ShadcnSidebarTheme::new(theme))
 }

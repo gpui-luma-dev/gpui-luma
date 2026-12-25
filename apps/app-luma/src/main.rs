@@ -1,0 +1,55 @@
+#![windows_subsystem = "windows"]
+
+mod app;
+mod assets;
+mod color_rgb;
+mod color_stop;
+mod color_stop_list;
+mod compositions;
+mod custom_controls;
+mod fonts;
+mod lab_controls;
+mod language;
+mod settings;
+// The lab's screen layout kit, copied whole; not every slot is used here.
+#[allow(dead_code, unused_imports)]
+mod screen;
+mod theme;
+mod workshop;
+
+use assets::Assets;
+use gpui::{App, KeyBinding, Menu, MenuItem, actions};
+use language::messages::{msg_app_title, msg_menu_quit};
+use gpui_luma_l10n::{L10nExt, Localizer};
+
+actions!(app_luma, [Quit]);
+
+fn quit(_: &Quit, cx: &mut App) {
+    cx.quit();
+}
+
+fn set_menus(cx: &mut App) {
+    let title = cx.tr_message(msg_app_title());
+    let quit = cx.tr_message(msg_menu_quit());
+    cx.set_menus([Menu::new(title).items([MenuItem::action(quit, Quit)])]);
+}
+
+fn main() {
+    let app = gpui_platform::application().with_assets(Assets);
+
+    app.run(move |cx| {
+        cx.on_action(quit);
+        cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+        if let Err(error) = gpui_luma::init(cx).and_then(|_| {
+            fonts::register(cx)?;
+            language::install_messages(cx)?;
+            gpui_luma::focus::bind_default_focus_keys(cx);
+            gpui_luma::key_handling::bind_default_control_keys(cx);
+            set_menus(cx);
+            cx.observe_global::<Localizer>(set_menus).detach();
+            app::open_shell(cx)
+        }) {
+            eprintln!("failed to open app-luma: {error:?}");
+        }
+    });
+}

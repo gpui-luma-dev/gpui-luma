@@ -65,12 +65,12 @@ impl TooltipPlayground {
         let text_input = radix::TextField::new("tooltip-text")
             .look(look)
             .value(DEFAULT_TEXT)
-            .with_template_modifier(|root, _| root.flex_none().debug_selector(|| "tooltip-text".into()))
+            .with_template_modifier(|root, _| root.flex_none().debug_selector(|| "tooltip-text-input".into()))
             .spawn(cx);
         let shortcut_input = radix::TextField::new("tooltip-shortcut")
             .look(look)
             .value(DEFAULT_HINT)
-            .with_template_modifier(|root, _| root.flex_none().debug_selector(|| "tooltip-shortcut".into()))
+            .with_template_modifier(|root, _| root.flex_none().debug_selector(|| "tooltip-shortcut-input".into()))
             .spawn(cx);
         let reset_text = reset_button("tooltip-reset-text", "Reset tooltip text", look, cx);
         let reset_shortcut = reset_button("tooltip-reset-shortcut", "Restore sample hint", look, cx);
@@ -113,27 +113,27 @@ impl TooltipPlayground {
             .with_template_modifier(|root, _| root.flex_none().debug_selector(|| "tooltip-reset-all".into()))
             .spawn(cx);
 
-        reset_all.clone().on_click(cx, |this, cx| {
+        reset_all.clone().on_activate(cx, |this, cx| {
             this.reset_properties(cx);
         });
-        reset_text.clone().on_click(cx, |this, cx| {
+        reset_text.clone().on_activate(cx, |this, cx| {
             this.text = DEFAULT_TEXT.into();
             this.text_input.update(cx, |field, cx| field.set_value(DEFAULT_TEXT, cx));
             this.apply(cx);
         });
-        reset_shortcut.clone().on_click(cx, |this, cx| {
+        reset_shortcut.clone().on_activate(cx, |this, cx| {
             this.shortcut = DEFAULT_HINT.into();
             this.shortcut_input.update(cx, |field, cx| field.set_value(DEFAULT_HINT, cx));
             this.apply(cx);
         });
         text_input.clone().on_event(cx, |this, event: &TextFieldEvent, cx| {
-            if let TextFieldEvent::Change { value } = event {
+            if let TextFieldEvent::ValueChanged { value } = event {
                 this.text = value.clone();
                 this.apply(cx);
             }
         });
         shortcut_input.clone().on_event(cx, |this, event: &TextFieldEvent, cx| {
-            if let TextFieldEvent::Change { value } = event {
+            if let TextFieldEvent::ValueChanged { value } = event {
                 this.shortcut = value.clone();
                 this.apply(cx);
             }
@@ -142,7 +142,7 @@ impl TooltipPlayground {
             this.custom = on;
             this.apply(cx);
         });
-        preview.clone().on_click(cx, |this, cx| {
+        preview.clone().on_activate(cx, |this, cx| {
             this.clicks = this.clicks.saturating_add(1);
             this.preview.update(cx, |button, cx| {
                 button.set_label(
@@ -153,19 +153,19 @@ impl TooltipPlayground {
             cx.notify();
         });
         delay.clone().on_event(cx, |this, event: &SliderEvent, cx| {
-            if let SliderEvent::Change { value, .. } = event {
+            if let SliderEvent::ValueChanged { value, .. } = event {
                 this.delay_ms = value.round() as u64;
                 this.apply(cx);
             }
         });
         hide_delay.clone().on_event(cx, |this, event: &SliderEvent, cx| {
-            if let SliderEvent::Change { value, .. } = event {
+            if let SliderEvent::ValueChanged { value, .. } = event {
                 this.hide_delay_ms = value.round() as u64;
                 this.apply(cx);
             }
         });
         duration.clone().on_event(cx, |this, event: &SliderEvent, cx| {
-            if let SliderEvent::Change { value, .. } = event {
+            if let SliderEvent::ValueChanged { value, .. } = event {
                 this.duration_ms = value.round() as u64;
                 this.apply(cx);
             }
@@ -186,7 +186,7 @@ impl TooltipPlayground {
             this.once = on;
             this.apply(cx);
         });
-        rearm.clone().on_click(cx, |this, cx| {
+        rearm.clone().on_activate(cx, |this, cx| {
             this.apply(cx);
         });
         Self {
@@ -300,7 +300,7 @@ fn reset_button<M: 'static>(id: &'static str, help: &'static str, look: &Look, c
         .role(gpui_luma::controls::button_family::ButtonFamilyRole::Icon)
         .content(|model, _| {
             icon_named("reset")
-                .map(|icon| react_icon(icon, model.look.foreground, 15.0))
+                .map(|icon| react_icon(icon, model.foreground(), 15.0))
                 .unwrap_or_else(|| div().into_any_element())
         })
         .with_template_modifier(move |root, _| root.flex_none().debug_selector(move || id.into()))
@@ -599,10 +599,10 @@ mod tests {
                 }));
             })
         });
-        for (selector, value) in [("tooltip-text", "Changed help"), ("tooltip-shortcut", "Ctrl+S")] {
+        for (selector, value) in [("tooltip-text-input", "Changed help"), ("tooltip-shortcut-input", "Ctrl+S")] {
             let bounds = cx.debug_bounds(selector).unwrap();
             cx.simulate_click(bounds.center(), Default::default());
-            cx.simulate_keystrokes("cmd-a");
+            cx.simulate_keystrokes("secondary-a");
             cx.simulate_input(value);
             cx.run_until_parked();
         }
@@ -615,11 +615,16 @@ mod tests {
         };
         hover(cx);
         assert_eq!(painted.lock().unwrap().last(), Some(&("Changed help".into(), Some("Ctrl+S".into()))));
-        let bounds = cx.debug_bounds("tooltip-text").unwrap();
+        let bounds = cx.debug_bounds("tooltip-text-input").unwrap();
         cx.simulate_click(bounds.center(), Default::default());
-        cx.simulate_keystrokes("cmd-a backspace");
+        cx.simulate_keystrokes("secondary-a backspace");
         cx.run_until_parked();
         let count = painted.lock().unwrap().len();
+        cx.update(|_, app| {
+            let state = playground.read(app);
+            assert!(state.text.is_empty());
+            assert_eq!(state.shortcut, "Ctrl+S");
+        });
         hover(cx);
         assert_eq!(painted.lock().unwrap().len(), count);
         for (selector, expected_shortcut) in [
@@ -652,10 +657,10 @@ mod tests {
             cx.run_until_parked();
             assert_eq!(cx.update(|_, app| playground.read(app).clicks), clicks);
         }
-        for (selector, value) in [("tooltip-text", "Updated help"), ("tooltip-shortcut", "Ctrl+S")] {
+        for (selector, value) in [("tooltip-text-input", "Updated help"), ("tooltip-shortcut-input", "Ctrl+S")] {
             let bounds = cx.debug_bounds(selector).expect("painted text input");
             cx.simulate_click(bounds.center(), Default::default());
-            cx.simulate_keystrokes("cmd-a");
+            cx.simulate_keystrokes("secondary-a");
             cx.simulate_input(value);
             cx.run_until_parked();
         }
@@ -772,10 +777,10 @@ mod tests {
         use gpui_luma::controls::tooltip::TooltipEvent;
         cx.executor().advance_clock(Duration::from_millis(duration_ms - 1));
         cx.run_until_parked();
-        assert_eq!(events.lock().unwrap().last(), Some(&TooltipEvent::Shown));
+        assert_eq!(events.lock().unwrap().last(), Some(&TooltipEvent::OpenChanged { open: true }));
         cx.executor().advance_clock(Duration::from_millis(1));
         cx.run_until_parked();
-        assert_eq!(events.lock().unwrap().last(), Some(&TooltipEvent::Hidden));
+        assert_eq!(events.lock().unwrap().last(), Some(&TooltipEvent::OpenChanged { open: false }));
         let expired_count = rendered.load(Ordering::Relaxed);
         cx.simulate_event(MouseMoveEvent { position: preview_bounds.center(), ..Default::default() });
         cx.executor().advance_clock(Duration::from_millis(delay_ms));

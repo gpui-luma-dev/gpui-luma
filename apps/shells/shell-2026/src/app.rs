@@ -55,10 +55,10 @@ impl Shell2026App {
                 cx.notify();
             }
         });
-        titlebar.sidebar_toggle.clone().on_click(cx, |this, cx| {
+        titlebar.sidebar_toggle.clone().on_activate(cx, |this, cx| {
             this.panels.update(cx, |panels, cx| panels.toggle_panel_hidden(0, PanelHideMode::Completely, cx));
         });
-        titlebar.theme_toggle.clone().on_click(cx, |this, cx| {
+        titlebar.theme_toggle.clone().on_activate(cx, |this, cx| {
             handle_theme_toggle(this, cx);
         });
 
@@ -171,7 +171,9 @@ fn spawn_panels(look: &ShadcnLook, cx: &mut Context<Shell2026App>) -> Entity<Res
         .look(look)
         .sidebar(shadcn::Sidebar::panel("shell-2026-sidebar-panel"))
         .spawn(cx);
-    look.resizable_panels("shell-2026-panels")
+    // Compact handle, matching the former SDK builder default.
+    look.with_size(gpui_luma_look_shadcn::ShadcnSize::Sm)
+        .resizable_panels("shell-2026-panels")
         .show_border(false)
         .motion_enabled(true)
         .handle_visibility(ResizeHandleVisibility::Hover)

@@ -33,7 +33,7 @@ fn record(tree: &Entity<TreeViewControl<()>>, cx: &mut VisualTestContext) -> Rc<
         app.subscribe(tree, move |_, event, _| {
             // Relayout may move the pointer to another row or shift a keyed
             // scroll anchor. These tests assert semantic state transactions.
-            if !matches!(event, TreeViewEvent::RowHoverChanged { .. } | TreeViewEvent::ScrollChanged { .. }) {
+            if !matches!(event, TreeViewEvent::ItemHoverChanged { .. } | TreeViewEvent::ScrollChanged { .. }) {
                 events.borrow_mut().push(event.clone());
             }
         })
@@ -83,7 +83,7 @@ fn active_reparenting_prefers_new_visible_ancestor_and_removal_prefers_old_ances
         assert!(tree.selected_ids().contains("x"));
     });
     cx.run_until_parked();
-    assert_eq!(events.borrow().iter().filter(|e| matches!(e, TreeViewEvent::ActiveNodeChanged { .. })).count(), 1);
+    assert_eq!(events.borrow().iter().filter(|e| matches!(e, TreeViewEvent::ActiveItemChanged { .. })).count(), 1);
     events.borrow_mut().clear();
     tree.update(cx, |tree, cx| {
         tree.expand("b", cx);
@@ -99,7 +99,9 @@ fn active_reparenting_prefers_new_visible_ancestor_and_removal_prefers_old_ances
     cx.run_until_parked();
     let events = events.borrow();
     assert!(matches!(&events[0], TreeViewEvent::SelectionChanged { selected_ids } if selected_ids.is_empty()));
-    assert!(matches!(&events[1], TreeViewEvent::ActiveNodeChanged { node_id } if node_id.as_deref() == Some("b")));
+    assert!(
+        matches!(&events[1], TreeViewEvent::ActiveItemChanged { item_id: node_id } if node_id.as_deref() == Some("b"))
+    );
     assert_eq!(events.len(), 2, "{events:?}");
 }
 
@@ -135,8 +137,8 @@ fn duplicate_descendants_leave_data_motion_scroll_and_events_untouched() {
         tree.select_node_by_id("x", cx);
         tree.set_motion_enabled(true, cx);
         tree.collapse("a", cx);
-        tree.hovered_node_id = Some("a".into());
-        tree.pressed_node_id = Some("a".into());
+        tree.rows_pointer.hover("a".into(), true);
+        tree.rows_pointer.press("a".into());
     });
     let events = record(&tree, cx);
     tree.update(cx, |tree, cx| {
@@ -164,8 +166,8 @@ fn duplicate_descendants_leave_data_motion_scroll_and_events_untouched() {
                 .collect::<HashMap<_, _>>(),
             motion
         );
-        assert_eq!(tree.hovered_node_id, Some("a".into()));
-        assert_eq!(tree.pressed_node_id, Some("a".into()));
+        assert!(tree.rows_pointer.is_hovered(&"a".into()));
+        assert!(tree.rows_pointer.is_pressed(&"a".into()));
         assert_eq!(tree.list_state.logical_scroll_top().item_ix, old_top.item_ix);
         assert_eq!(tree.list_state.logical_scroll_top().offset_in_item, old_top.offset_in_item);
     });
@@ -227,7 +229,7 @@ fn no_selection_mode_only_changes_active_state() {
     cx.run_until_parked();
     assert_eq!(events.borrow().len(), 1);
     assert!(
-        matches!(&events.borrow()[0], TreeViewEvent::ActiveNodeChanged { node_id } if node_id.as_deref() == Some("x"))
+        matches!(&events.borrow()[0], TreeViewEvent::ActiveItemChanged { item_id: node_id } if node_id.as_deref() == Some("x"))
     );
 }
 
@@ -267,5 +269,62 @@ fn only_existing_branches_can_have_expansion_state() {
         assert!(!tree.is_expanded(&"a".into())); // branch became a leaf
         assert!(tree.is_expanded(&"new".into())); // newly loaded lazy branch
         assert_eq!(tree.expand_transitions.len(), 1);
+    });
+}
+
+/// A state override draws the mapped row in its mapped state and leaves the real state alone (#397).
+#[test]
+fn a_state_override_draws_one_row_hovered_without_changing_state() {
+    let mut app = TestAppContext::single();
+    let (tree, cx) = setup(&mut app, TreeViewSelectionMode::Single);
+    let hover = crate::controls::tree_view::StyledTreeView::sdk()
+        .row(crate::theme::InteractionState { hovered: true, ..Default::default() }, false)
+        .background
+        .expect("the SDK paints a hovered row");
+    let hovered_rows = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|window, _| {
+            // GPUI paints a rounded or bordered box as several clipped quads sharing its bounds.
+            let mut rows = Vec::new();
+            for quad in window.painted_quads() {
+                if quad.background == gpui::Background::from(hover) && !rows.contains(&quad.bounds) {
+                    rows.push(quad.bounds);
+                }
+            }
+            rows.len()
+        })
+    };
+    let before = hovered_rows(cx);
+    tree.update(cx, |tree, cx| {
+        tree.set_item_state_override(
+            Some(std::sync::Arc::new(|id: &SharedString, state: CompositeItemState| CompositeItemState {
+                hovered: state.hovered || id.as_ref() == "x",
+                ..state
+            })),
+            cx,
+        );
+    });
+    assert_eq!(hovered_rows(cx), before + 1, "only the mapped row draws hovered");
+    cx.update(|_, app| assert!(tree.read(app).selected_ids().is_empty(), "state is untouched"));
+    tree.update(cx, |tree, cx| tree.set_item_state_override(None, cx));
+    assert_eq!(hovered_rows(cx), before, "cleared");
+}
+
+#[test]
+fn accessible_disclosure_is_idempotent_and_checks_current_eligibility() {
+    let mut app = TestAppContext::single();
+    let (tree, cx) = setup(&mut app, TreeViewSelectionMode::Single);
+    cx.run_until_parked();
+    tree.update(cx, |tree, cx| {
+        let key = "a".into();
+        tree.request_disclosure(&key, false, cx);
+        tree.request_disclosure(&key, false, cx);
+        assert!(!tree.is_expanded(&key));
+        tree.set_enabled(false, cx);
+        tree.request_disclosure(&key, true, cx);
+        assert!(!tree.is_expanded(&key));
+        tree.set_enabled(true, cx);
+        tree.request_disclosure(&key, true, cx);
+        assert!(tree.is_expanded(&key));
     });
 }

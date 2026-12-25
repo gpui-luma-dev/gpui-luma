@@ -1,4 +1,8 @@
-use gpui::{ClickEvent, Context, FocusOutEvent, MouseDownEvent, MouseUpEvent, ScrollEvent, TouchPhase, Window, px};
+use crate::infra::item_tracker::ItemChange;
+use crate::infra::focus_report::ReportsFocus as _;
+use gpui::{
+    ClickEvent, Context, FocusOutEvent, MouseButton, MouseDownEvent, MouseUpEvent, ScrollEvent, TouchPhase, Window, px,
+};
 
 use super::selection::{TableDirection, next_enabled_index};
 use super::{TableControl, TableEvent, TableSelectionMode};
@@ -15,6 +19,21 @@ where
     /// keep their shortcuts and Space activation.
     pub(super) fn handle_key_down(&mut self, event: &gpui::KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if !self.model.enabled || !self.focus_handle.is_focused(window) {
+            return;
+        }
+        if crate::key_handling::context_key(event)
+            && let Some(index) = self.model.active_index
+        {
+            self.request_row_context(index, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if self.row_reordering
+            && let Some(direction) = crate::infra::drag_drop::Move::key(event, gpui::Axis::Vertical, cx)
+            && let Some(index) = self.model.active_index
+        {
+            self.move_row(index, direction, window, cx);
+            cx.stop_propagation();
             return;
         }
         if event.keystroke.key == "escape" && self.column_resize.is_some() {
@@ -78,7 +97,7 @@ where
                 "down" => self.move_active(TableDirection::Next, cx),
                 "home" => self.move_active_to_boundary(true, cx),
                 "end" => self.move_active_to_boundary(false, cx),
-                "space" | "enter" => self.handle_activate_control(&ActivateControl, window, cx),
+                "space" | "enter" => self.handle_activate_control(&ActivateControl::key(key.to_string()), window, cx),
                 "pageup" => self.handle_decrease_value_large(&DecreaseValueLarge, window, cx),
                 "pagedown" => self.handle_increase_value_large(&IncreaseValueLarge, window, cx),
                 _ => return,
@@ -88,60 +107,86 @@ where
     }
 
     pub(super) fn clear_pointer_interaction(&mut self, cx: &mut Context<Self>) {
-        if self.hovered_index.is_none() && self.pressed_index.is_none() {
+        let changes = self.rows_pointer.clear();
+        self.emit_row_changes(changes, cx);
+    }
+
+    /// Report row hover changes, in the order the tracker made them, and redraw. Rows report no press events.
+    pub(super) fn emit_row_changes(&mut self, changes: Vec<ItemChange<usize>>, cx: &mut Context<Self>) {
+        if changes.is_empty() {
             return;
         }
-
-        self.clear_hovered_index(cx);
-        self.pressed_index = None;
+        for change in changes {
+            if let ItemChange::Hovered { key, hovered } = change {
+                cx.emit(TableEvent::ItemHoverChanged { index: key, hovered });
+            }
+        }
         cx.notify();
     }
 
-    pub(super) fn clear_hovered_index(&mut self, cx: &mut Context<Self>) {
-        if let Some(index) = self.hovered_index.take() {
-            cx.emit(TableEvent::RowHoverChanged { index, hovered: false });
-        }
-    }
-
     pub(super) fn handle_item_hover(&mut self, index: usize, hovered: bool, cx: &mut Context<Self>) {
-        if !self.can_use_item(index) {
+        // Only a usable row can be entered; any row can be left.
+        if hovered && !self.can_use_item(index) {
             return;
         }
+        let changes = self.rows_pointer.hover(index, hovered);
+        self.emit_row_changes(changes, cx);
+    }
 
-        if hovered {
-            if self.hovered_index != Some(index) {
-                self.clear_hovered_index(cx);
-                self.hovered_index = Some(index);
-                cx.emit(TableEvent::RowHoverChanged { index, hovered: true });
-                cx.notify();
-            }
-        } else if self.hovered_index == Some(index) {
-            self.clear_hovered_index(cx);
-            if self.pressed_index == Some(index) {
-                self.pressed_index = None;
-            }
-            cx.notify();
+    pub(super) fn request_row_context(&self, index: usize, cx: &mut Context<Self>) {
+        if self.can_use_item(index)
+            && let Some(local) = index.checked_sub(self.local_to_global_index(0))
+            && local < self.list_state.item_count()
+            && let Some(bounds) = self.list_state.bounds_for_item(local)
+        {
+            let item_key = self.row_keys.get(index).cloned();
+            cx.emit(TableEvent::ItemContextRequested { index, item_key, position: bounds.center() });
         }
     }
 
     pub(super) fn handle_item_mouse_down(
         &mut self,
         index: usize,
-        _event: &MouseDownEvent,
+        event: &MouseDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.can_use_item(index) {
-            self.pressed_index = Some(index);
+        if event.button == MouseButton::Right && self.can_use_item(index) {
+            let item_key = self.row_keys.get(index).cloned();
+            cx.emit(TableEvent::ItemContextRequested { index, item_key, position: event.position });
+        }
+        if event.button == MouseButton::Left && self.can_use_item(index) {
+            let changes = self.rows_pointer.press(index);
+            self.emit_row_changes(changes, cx);
             self.model.pointer_focus.apply(&self.focus_handle, window, cx);
-            cx.notify();
         }
     }
 
     pub(super) fn handle_item_mouse_up(&mut self, _event: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.pressed_index.is_some() {
-            self.pressed_index = None;
-            cx.notify();
+        let changes = self.rows_pointer.release();
+        self.emit_row_changes(changes, cx);
+    }
+
+    pub(super) fn accessible_row_click(
+        &mut self,
+        index: usize,
+        key: Option<&gpui::SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let index = match key {
+            Some(key) => {
+                let Some(index) = self.row_keys.iter().position(|candidate| candidate == key) else {
+                    return;
+                };
+                index
+            }
+            None if self.row_keys.is_empty() => index,
+            None => return,
+        };
+        if self.can_use_item(index) {
+            self.focus_handle.focus(window, cx);
+            self.click_row(index, gpui::Modifiers::default(), cx);
         }
     }
 
@@ -153,12 +198,22 @@ where
         if !self.can_use_item(index) {
             return;
         }
+        self.click_row(index, event.modifiers(), cx);
+        if event.click_count() == 2 {
+            self.emit_activate(index, cx);
+        }
+    }
+
+    fn click_row(&mut self, index: usize, modifiers: gpui::Modifiers, cx: &mut Context<Self>) {
         if self.model.select_on_row_click {
-            let modifiers = event.modifiers();
             self.select_index(index, modifiers.platform || modifiers.control, modifiers.shift, cx);
         } else {
             self.set_active_index_internal(Some(index), None, cx);
         }
+    }
+
+    fn emit_activate(&mut self, index: usize, cx: &mut Context<Self>) {
+        cx.emit(TableEvent::Activate { index, item_key: self.row_keys.get(index).cloned() });
     }
 
     pub(super) fn move_active(&mut self, direction: TableDirection, cx: &mut Context<Self>) {
@@ -218,13 +273,17 @@ where
 
     pub(super) fn handle_activate_control(
         &mut self,
-        _: &ActivateControl,
+        action: &ActivateControl,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.clear_pointer_interaction(cx);
         if let Some(index) = self.model.active_index {
             self.select_index(index, false, false, cx);
+            // Space only selects; Enter also activates.
+            if action.key.as_ref() == "enter" && self.can_use_item(index) {
+                self.emit_activate(index, cx);
+            }
         }
     }
 
@@ -331,15 +390,5 @@ where
         if self.emit_focus_changed(false, cx) {
             cx.notify();
         }
-    }
-
-    pub(super) fn emit_focus_changed(&mut self, focused: bool, cx: &mut Context<Self>) -> bool {
-        if self.emitted_focused == focused {
-            return false;
-        }
-
-        self.emitted_focused = focused;
-        cx.emit(TableEvent::FocusChanged { focused });
-        true
     }
 }

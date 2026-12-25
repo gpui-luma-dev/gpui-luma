@@ -1,6 +1,8 @@
+use crate::infra::item_tracker::ItemChange;
+use crate::infra::focus_report::ReportsFocus as _;
 use gpui::{
-    App, Bounds, ClickEvent, Context, FocusOutEvent, Modifiers, MouseDownEvent, MouseUpEvent, Pixels, SharedString,
-    Window,
+    App, Bounds, ClickEvent, Context, FocusOutEvent, KeyUpEvent, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent,
+    Pixels, SharedString, Window,
 };
 
 use super::super::model::{
@@ -100,7 +102,7 @@ where
         let selected = selected_ids_contain(&next_selected_ids, &item_id);
 
         if next_selected_ids == current {
-            cx.emit(ControlGroupEvent::Activate { activated_id: item_id });
+            cx.emit(ControlGroupEvent::Activate { item_id: item_id });
             return false;
         }
 
@@ -111,8 +113,12 @@ where
 
         self.sync_selection_transitions_to(&next_selected_ids);
 
-        cx.emit(ControlGroupEvent::Change { changed_id: item_id.clone(), selected, selected_ids: next_selected_ids });
-        cx.emit(ControlGroupEvent::Activate { activated_id: item_id });
+        cx.emit(ControlGroupEvent::SelectionChanged {
+            item_id: item_id.clone(),
+            selected,
+            selected_ids: next_selected_ids,
+        });
+        cx.emit(ControlGroupEvent::Activate { item_id: item_id });
         cx.notify();
         true
     }
@@ -166,7 +172,12 @@ where
             return true;
         }
 
-        !target.arrow_policy.child_owns_axis(axis)
+        if target.arrow_policy.child_owns_axis(axis) {
+            // GPUI dispatches actions before raw key events. Let the focused editor receive the key.
+            cx.propagate();
+            return false;
+        }
+        true
     }
 
     pub(super) fn set_active_id_from_focus(&mut self, item_id: SharedString, cx: &mut Context<Self>) {
@@ -183,24 +194,12 @@ where
         }
 
         self.model.active_id = Some(item_id.clone());
-        cx.emit(ControlGroupEvent::ItemFocused { item_id });
+        cx.emit(ControlGroupEvent::ActiveItemChanged { item_id });
         cx.notify();
     }
 
-    pub(super) fn emit_focus_changed(&mut self, focused: bool, cx: &mut Context<Self>) -> bool {
-        let focused = self.model.enabled && focused;
-        if self.emitted_focused == focused {
-            return false;
-        }
-
-        self.emitted_focused = focused;
-        cx.emit(ControlGroupEvent::FocusChanged { focused });
-        true
-    }
-
     pub(super) fn clear_focus_subscriptions(&mut self) {
-        self.focus_in_subscription = None;
-        self.focus_out_subscription = None;
+        self.focus_subscriptions.reset();
     }
 
     pub(super) fn clear_item_focus_subscriptions(&mut self) {
@@ -286,7 +285,7 @@ where
 
         let item_id = item.id().clone();
         self.model.active_id = Some(item_id.clone());
-        cx.emit(ControlGroupEvent::ItemFocused { item_id });
+        cx.emit(ControlGroupEvent::ActiveItemChanged { item_id });
         if let Some(window) = window {
             self.focus_item_for_strategy(index, window, cx);
         }
@@ -295,22 +294,15 @@ where
     }
 
     pub(super) fn handle_item_hover(&mut self, index: usize, hovered: bool, cx: &mut Context<Self>) {
-        if !self.can_use_item(index) {
+        // Only a usable item can be entered; any item can be left.
+        if hovered && !self.can_use_item(index) {
             return;
         }
-
-        if hovered {
-            if self.hovered_item != Some(index) {
-                self.hovered_item = Some(index);
-                cx.notify();
-            }
-        } else if self.hovered_item == Some(index) {
-            self.hovered_item = None;
-            if self.pressed_item == Some(index) {
-                self.pressed_item = None;
-            }
-            cx.notify();
-        }
+        let Some(item_id) = self.model.items.get(index).map(|item| item.id().clone()) else {
+            return;
+        };
+        let changes = self.items_pointer.hover(item_id, hovered);
+        self.emit_item_changes(changes, cx);
     }
 
     pub(super) fn handle_item_bounds(&mut self, index: usize, bounds: Bounds<Pixels>, cx: &mut Context<Self>) {
@@ -330,12 +322,19 @@ where
     pub(super) fn handle_item_mouse_down(
         &mut self,
         index: usize,
-        _event: &MouseDownEvent,
+        event: &MouseDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.can_use_item(index) {
-            self.pressed_item = Some(index);
+        if event.button == MouseButton::Right && self.can_use_item(index) {
+            let item_id = self.model.items[index].id().clone();
+            cx.emit(ControlGroupEvent::ItemContextRequested { item_id, position: event.position });
+        }
+        if event.button == MouseButton::Left && self.can_use_item(index) {
+            // The mouse takes over from a held key.
+            self.release_key(cx);
+            let changes = self.items_pointer.press(self.model.items[index].id().clone());
+            self.emit_item_changes(changes, cx);
             let changed = self.set_active_index(index, Some(window), cx);
             if !changed {
                 self.focus_item_for_strategy(index, window, cx);
@@ -345,10 +344,38 @@ where
     }
 
     pub(super) fn handle_item_mouse_up(&mut self, _event: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.pressed_item.is_some() {
-            self.pressed_item = None;
-            cx.notify();
+        let changes = self.items_pointer.release();
+        self.emit_item_changes(changes, cx);
+    }
+
+    /// Report item hover and press changes, in the order the tracker made them, and redraw.
+    pub(super) fn emit_item_changes(&mut self, changes: Vec<ItemChange<SharedString>>, cx: &mut Context<Self>) {
+        if changes.is_empty() {
+            return;
         }
+        for change in changes {
+            cx.emit(match change {
+                ItemChange::Hovered { key, hovered } => ControlGroupEvent::ItemHoverChanged { item_id: key, hovered },
+                ItemChange::Pressed { key, pressed } => {
+                    ControlGroupEvent::ItemPressedChanged { item_id: key, pressed, key: self.key_held.clone() }
+                }
+            });
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn accessible_tab_click(&mut self, id: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = enabled_item_index_by_id(&self.model.items, Some(id)) else {
+            return;
+        };
+        if !self.model.enabled {
+            return;
+        }
+        self.release_key(cx);
+        if !self.set_active_index(index, Some(window), cx) {
+            self.focus_item_for_strategy(index, window, cx);
+        }
+        self.commit_toggle_index(index, cx);
     }
 
     pub(super) fn handle_item_click(&mut self, index: usize, event: &ClickEvent, cx: &mut Context<Self>) {
@@ -396,21 +423,33 @@ where
         }
     }
 
+    pub(super) fn move_horizontal(&mut self, right: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.group_handles_arrow_action(ControlGroupArrowAxis::Horizontal, window, cx) {
+            return;
+        }
+        // Follow the actual row. Custom hosts that lay out their own controls without
+        // reporting item bounds keep their existing navigation order.
+        let reversed = self.model.layout == super::super::ControlGroupLayout::Horizontal
+            && matches!(self.item_bounds.as_slice(), [Some(first), Some(second), ..] if first.left() > second.left());
+        let direction = if right != reversed {
+            ControlGroupDirection::Next
+        } else {
+            ControlGroupDirection::Previous
+        };
+        self.move_active(direction, window, cx);
+    }
+
     pub(super) fn handle_select_previous_item(
         &mut self,
         _: &SelectPreviousItem,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.group_handles_arrow_action(ControlGroupArrowAxis::Horizontal, window, cx) {
-            self.move_active(ControlGroupDirection::Previous, window, cx);
-        }
+        self.move_horizontal(false, window, cx);
     }
 
     pub(super) fn handle_select_next_item(&mut self, _: &SelectNextItem, window: &mut Window, cx: &mut Context<Self>) {
-        if self.group_handles_arrow_action(ControlGroupArrowAxis::Horizontal, window, cx) {
-            self.move_active(ControlGroupDirection::Next, window, cx);
-        }
+        self.move_horizontal(true, window, cx);
     }
 
     pub(super) fn handle_select_previous_row(
@@ -449,16 +488,43 @@ where
 
     pub(super) fn handle_activate_control(
         &mut self,
-        _: &ActivateControl,
-        _window: &mut Window,
+        activate: &ActivateControl,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // A hosted control handles its own Enter and Space, including text entry.
+        if self.any_item_focus_target_focused(window) {
+            cx.propagate();
+            return;
+        }
         if !self.model.enabled {
             return;
         }
 
         if let Some(index) = self.active_index() {
+            if self.can_use_item(index) {
+                let changes = self.items_pointer.press(self.model.items[index].id().clone());
+                // Nothing changes while the key repeats, or while the mouse already holds the item.
+                if !changes.is_empty() {
+                    self.key_held = Some(activate.key.clone());
+                    self.emit_item_changes(changes, cx);
+                }
+            }
             self.commit_toggle_index(index, cx);
+        }
+    }
+
+    /// Any key: the activating one is not known here, and bindings can be changed.
+    pub(super) fn handle_key_up(&mut self, _: &KeyUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        self.release_key(cx);
+    }
+
+    fn release_key(&mut self, cx: &mut Context<Self>) {
+        if self.key_held.is_some() {
+            // The release is reported with the key still held, then forgotten.
+            let changes = self.items_pointer.release();
+            self.emit_item_changes(changes, cx);
+            self.key_held = None;
         }
     }
 
@@ -469,6 +535,8 @@ where
     }
 
     pub(super) fn handle_group_focus_out(&mut self, _: FocusOutEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // The key's release goes wherever focus went.
+        self.release_key(cx);
         if !self.any_item_focus_target_focused(window) && self.emit_focus_changed(false, cx) {
             cx.notify();
         }
@@ -480,7 +548,10 @@ where
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // GPUI stops an action here unless told otherwise; Tab the group does not use has to reach the focus
+        // scope above, or focus can never leave the group.
         if self.model.focus_strategy != ControlGroupFocusStrategy::RovingItemFocus {
+            cx.propagate();
             return;
         }
 
@@ -492,6 +563,8 @@ where
                 self.commit_toggle_index(next_index, cx);
             }
             cx.stop_propagation();
+        } else {
+            cx.propagate();
         }
     }
 
@@ -501,7 +574,10 @@ where
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // GPUI stops an action here unless told otherwise; Tab the group does not use has to reach the focus
+        // scope above, or focus can never leave the group.
         if self.model.focus_strategy != ControlGroupFocusStrategy::RovingItemFocus {
+            cx.propagate();
             return;
         }
 
@@ -513,6 +589,136 @@ where
                 self.commit_toggle_index(prev_index, cx);
             }
             cx.stop_propagation();
+        } else {
+            // The previous tab stop in order is this group's own root, which hands focus straight back to the
+            // item: step off the root first.
+            self.focus_handle.focus(window, cx);
+            window.focus_prev(cx);
+        }
+    }
+}
+
+#[cfg(all(test, feature = "test-support"))]
+mod visual_event_tests {
+    use std::{cell::RefCell, rc::Rc};
+
+    use gpui::TestAppContext;
+
+    use crate::controls::control_group::{ControlGroupControl, ControlGroupEvent, ControlGroupItem};
+
+    /// Hover and press are reported item by item, the one left before the one entered, and disabling the
+    /// group releases both (#397).
+    #[test]
+    fn hover_and_press_are_reported_left_before_entered() {
+        let mut cx = TestAppContext::single();
+        let group = cx.update(|cx| {
+            ControlGroupControl::new("group")
+                .items([ControlGroupItem::new("a"), ControlGroupItem::new("b")])
+                .spawn(cx)
+        });
+        let events = Rc::new(RefCell::new(Vec::<String>::new()));
+        let log = events.clone();
+        cx.update(|cx| {
+            cx.subscribe(&group, move |_, event: &ControlGroupEvent, _| match event {
+                ControlGroupEvent::ItemHoverChanged { item_id, hovered } => {
+                    log.borrow_mut().push(format!("hover {item_id} {hovered}"))
+                }
+                ControlGroupEvent::ItemPressedChanged { item_id, pressed, .. } => {
+                    log.borrow_mut().push(format!("press {item_id} {pressed}"))
+                }
+                _ => {}
+            })
+            .detach()
+        });
+        group.update(&mut cx, |group, cx| {
+            group.handle_item_hover(0, true, cx);
+            group.handle_item_hover(1, true, cx);
+            let changes = group.items_pointer.press("b".into());
+            group.emit_item_changes(changes, cx);
+            group.set_enabled(false, cx);
+        });
+        assert_eq!(
+            *events.borrow(),
+            ["hover a true", "hover a false", "hover b true", "press b true", "press b false", "hover b false"]
+        );
+    }
+}
+
+#[cfg(test)]
+mod focus_strategy_tests {
+    use gpui::{Context, FocusHandle, Focusable, Render, TestAppContext, Window, div, prelude::*, px};
+
+    use crate::controls::control_group::{self, ControlGroup, ControlGroupFocusStrategy, ControlGroupItem};
+    use crate::focus::LumaFocusScopeExt;
+
+    /// A group, then something else to Tab to.
+    struct Host {
+        group: ControlGroup<ControlGroupItem>,
+        scope: FocusHandle,
+        after: FocusHandle,
+    }
+
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .luma_focus_scope(&self.scope)
+                .child(self.group.clone())
+                .child(div().track_focus(&self.after).size(px(10.)))
+        }
+    }
+
+    /// Keys, each with where focus is after it: the group's active item, or `None` past the group.
+    type Steps = &'static [(&'static str, Option<&'static str>)];
+
+    /// Where focus is after each key: on the group's active item, or past the group (#409).
+    #[test]
+    fn tab_leaves_an_active_descendant_group_and_walks_a_roving_one() {
+        let cases: [(ControlGroupFocusStrategy, Steps); 2] = [
+            (
+                ControlGroupFocusStrategy::ActiveDescendant,
+                &[("right", Some("b")), ("tab", None), ("shift-tab", Some("b"))],
+            ),
+            (
+                ControlGroupFocusStrategy::RovingItemFocus,
+                &[
+                    ("tab", Some("b")),
+                    ("tab", Some("c")),
+                    ("tab", None),
+                    ("shift-tab", Some("c")),
+                    ("shift-tab", Some("b")),
+                ],
+            ),
+        ];
+        for (strategy, steps) in cases {
+            let mut app = TestAppContext::single();
+            app.update(|cx| {
+                crate::focus::bind_default_focus_keys(cx);
+                crate::key_handling::bind_default_control_keys(cx);
+            });
+            let (host, cx) = app.add_window_view(|window, cx| {
+                window.activate_window();
+                let group = control_group::new("focus")
+                    .items(["a", "b", "c"].map(ControlGroupItem::new))
+                    .focus_strategy(strategy)
+                    .spawn(cx);
+                group.read(cx).focus_handle(cx).focus(window, cx);
+                Host { group, scope: cx.focus_handle(), after: cx.focus_handle().tab_stop(true) }
+            });
+            cx.run_until_parked();
+            for (key, expected) in steps {
+                cx.simulate_keystrokes(key);
+                cx.run_until_parked();
+                cx.update(|window, cx| {
+                    let host = host.read(cx);
+                    let at = if host.after.is_focused(window) {
+                        None
+                    } else {
+                        assert!(host.group.read(cx).focus_handle(cx).is_focused(window), "{strategy:?} {key}");
+                        host.group.read(cx).active_id().map(|id| id.to_string())
+                    };
+                    assert_eq!(at.as_deref(), *expected, "{strategy:?} {key}");
+                });
+            }
         }
     }
 }

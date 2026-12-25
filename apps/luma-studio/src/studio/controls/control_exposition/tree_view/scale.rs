@@ -62,10 +62,6 @@ pub(super) struct Scale {
     _subscriptions: Vec<Subscription>,
 }
 impl Scale {
-    pub(super) fn tree(&self) -> TreeView<()> {
-        self.tree.clone()
-    }
-
     pub(super) fn new(look: Arc<ShadcnLook>, cx: &mut Context<Self>) -> Self {
         let counts = Arc::new(Mutex::new(Counts::default()));
         let tree = shadcn::TreeView::new("tree-scale")
@@ -86,15 +82,10 @@ impl Scale {
         });
         let subscriptions = {
             tree.clone().on_event(cx, |this: &mut Self, event, cx| {
-                if matches!(
-                    event,
-                    TreeViewEvent::NodeExpanded { .. }
-                        | TreeViewEvent::NodeCollapsed { .. }
-                        | TreeViewEvent::SelectionChanged { .. }
-                ) {
+                if matches!(event, TreeViewEvent::ExpandedChanged { .. } | TreeViewEvent::SelectionChanged { .. }) {
                     cx.notify();
                 }
-                if let TreeViewEvent::NodeCollapsed { node_id, .. } = event {
+                if let TreeViewEvent::ExpandedChanged { item_id: node_id, expanded: false, .. } = event {
                     this.log(format!("Closed: {node_id}"), cx);
                 }
             });
@@ -120,7 +111,7 @@ impl Scale {
                 .label(label)
                 .with_template_modifier(move |root, _| root.debug_selector(move || format!("tree-scale-{id}")))
                 .spawn(cx)
-                .on_click(cx, move |this: &mut Self, cx| {
+                .on_activate(cx, move |this: &mut Self, cx| {
                     this.act(id, cx);
                 });
             (id, button)

@@ -13,6 +13,7 @@ pub struct Toolbar {
     callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::toolbar::ToolbarEvent>,
 
     id: SharedString,
+    aria_label: Option<gpui_luma::prelude::UiText>,
     look: Option<ShadcnLook>,
     items: Vec<ToolbarItem>,
     enabled: bool,
@@ -34,31 +35,50 @@ impl Toolbar {
         self
     }
 
-    /// Handle `ToolbarEvent::Click` through the existing event stream.
-    pub fn on_click<M: 'static>(
+    /// Handle `ToolbarEvent::Activate` through the existing event stream.
+    pub fn on_activate<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::toolbar::ToolbarEvent::Click { id } = event {
+            if let gpui_luma::controls::toolbar::ToolbarEvent::Activate { item_id: id } = event {
                 callback(owner, id, cx);
             }
         })
     }
 
-    /// Handle `ToolbarEvent::Change` through the existing event stream.
-    pub fn on_value_changed<M: 'static>(
+    /// Handle `ToolbarEvent::ItemValueChanged` through the existing event stream.
+    pub fn on_item_value_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui_luma::controls::toolbar::ToolbarValue, &mut gpui::Context<M>)
         + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::toolbar::ToolbarEvent::Change { id, value } = event {
+            if let gpui_luma::controls::toolbar::ToolbarEvent::ItemValueChanged { item_id: id, value } = event {
                 callback(owner, id, value, cx);
             }
         })
+    }
+
+    /// Handle focus entering or leaving the toolbar.
+    pub fn on_focus_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let gpui_luma::controls::toolbar::ToolbarEvent::FocusChanged { focused } = event {
+                callback(owner, *focused, cx);
+            }
+        })
+    }
+
+    /// Name the toolbar for assistive technology.
+    pub fn aria_label(mut self, name: impl Into<gpui_luma::prelude::UiText>) -> Self {
+        self.aria_label = Some(name.into());
+        self
     }
 
     pub fn new(id: impl Into<SharedString>) -> Self {
@@ -66,6 +86,7 @@ impl Toolbar {
             callbacks: Default::default(),
 
             id: id.into(),
+            aria_label: None,
             look: None,
             items: Vec::new(),
             enabled: true,
@@ -128,10 +149,6 @@ impl Toolbar {
         self.focus_strategy(ControlGroupFocusStrategy::RovingItemFocus)
     }
 
-    pub fn sequential_focus(self) -> Self {
-        self.focus_strategy(ControlGroupFocusStrategy::ActiveDescendant)
-    }
-
     pub fn with_template_modifier<F>(mut self, modifier: F) -> Self
     where
         F: Fn(Stateful<Div>, &ToolbarRenderModel<'_>) -> Stateful<Div> + Send + Sync + 'static,
@@ -155,13 +172,16 @@ impl Toolbar {
     }
 
     fn into_sdk_builder(self, look: ShadcnLook) -> ToolbarBuilder {
+        let look = look.with_size(self.size);
         let mut builder = gpui_luma::controls::toolbar::new(self.id)
             .template(look.toolbar_template())
             .items(self.items)
             .enabled(self.enabled)
-            .size(self.size.control_size())
             .variant(self.variant)
             .focus_strategy(self.focus_strategy);
+        if let Some(name) = self.aria_label {
+            builder = builder.aria_label(name);
+        }
         for modifier in self.modifiers {
             builder = builder.with_template_modifier(move |root, model| (modifier)(root, model));
         }

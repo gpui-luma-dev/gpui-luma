@@ -10,7 +10,7 @@ use crate::size::ShadcnSize;
 
 /// Builder in the guise of a toggle: Shadcn axes plus SDK options, until `.spawn(cx)`.
 pub struct Toggle {
-    motion: gpui_luma::motion::MotionOverrides<gpui_luma::controls::toggle::ToggleMotion>,
+    transition: Option<gpui_luma::motion::Transition>,
     callbacks: ToggleCallbacks,
     id: SharedString,
     look: Option<ShadcnLook>,
@@ -68,13 +68,13 @@ impl Toggle {
         self
     }
 
-    /// Append an owner-bound callback; registrations are additive and owners are weak.
-    pub fn on_enabled_changed<M: 'static>(
+    /// Handle presses: down or up, and the key (`None` for the mouse).
+    pub fn on_pressed_changed<M: 'static>(
         mut self,
         cx: &Context<M>,
-        callback: impl Fn(&mut M, bool, &mut Context<M>) + 'static,
+        callback: impl Fn(&mut M, bool, &Option<gpui::SharedString>, &mut Context<M>) + 'static,
     ) -> Self {
-        self.callbacks = self.callbacks.on_enabled_changed(cx, callback);
+        self.callbacks = self.callbacks.on_pressed_changed(cx, callback);
         self
     }
 
@@ -83,7 +83,7 @@ impl Toggle {
             callbacks: ToggleCallbacks::default(),
             id: id.into(),
             look: None,
-            motion: Default::default(),
+            transition: None,
             style: ShadcnButtonStyle::Secondary,
             size: ShadcnSize::Md,
             selected: false,
@@ -98,7 +98,11 @@ impl Toggle {
         }
     }
 
-    gpui_luma::forward_motion!(gpui_luma::controls::toggle::ToggleMotion, edits motion);
+    /// Animate selection changes with `transition` instead of the look's `.lss` `transition`.
+    pub fn transition(mut self, transition: gpui_luma::motion::Transition) -> Self {
+        self.transition = Some(transition);
+        self
+    }
 
     /// Bind a look. Draft / fork paths must call this; ambient Global is not enough.
     pub fn look(mut self, look: &ShadcnLook) -> Self {
@@ -194,17 +198,18 @@ impl Toggle {
     }
 
     fn into_sdk_builder(self, look: ShadcnLook) -> ToggleBuilder {
+        let look = look.with_size(self.size);
         let template = look.toggle_template(self.style);
         let mut builder = gpui_luma::controls::toggle::new(self.id)
-            .motion_defaults(look.motion_defaults().toggle)
-            .with_motion_overrides(self.motion)
             .template(template)
-            .size(self.size.control_size())
             .with_data(self.selected)
             .enabled(self.enabled)
             .tab_stop(self.tab_stop)
             .motion_enabled(self.motion_enabled)
             .with_callbacks(self.callbacks);
+        if let Some(transition) = self.transition {
+            builder = builder.transition(transition);
+        }
         if let Some(icon) = self.icon {
             builder = builder.icon(icon);
         }
@@ -274,7 +279,6 @@ mod callback_tests {
                     .on_value_changed(cx, |owner, value, _| owner.log.push(value))
                     .on_focus_changed(cx, |owner, value, _| owner.log.push(value))
                     .on_hover_changed(cx, |owner, value, _| owner.log.push(value))
-                    .on_enabled_changed(cx, |owner, value, _| owner.log.push(value))
                     .with_data(true)
                     .spawn(cx);
                 Owner { control, log: vec![] }
@@ -284,12 +288,11 @@ mod callback_tests {
         app.read(|cx| assert!(*control.read(cx).data()));
         app.update(|cx| {
             control.update(cx, |_, cx| {
-                cx.emit(ToggleEvent::Change { selected: true });
+                cx.emit(ToggleEvent::ValueChanged { selected: true });
                 cx.emit(ToggleEvent::FocusChanged { focused: true });
                 cx.emit(ToggleEvent::HoverChanged { hovered: true });
-                cx.emit(ToggleEvent::EnabledChanged { enabled: true });
             })
         });
-        app.read(|cx| assert_eq!(owner.read(cx).log, [false, true, false, true, false, true, false, true]));
+        app.read(|cx| assert_eq!(owner.read(cx).log, [false, true, false, true, false, true]));
     }
 }

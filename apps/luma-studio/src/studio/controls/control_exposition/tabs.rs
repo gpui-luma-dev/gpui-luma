@@ -12,19 +12,13 @@ use gpui_luma_look_shadcn::ShadcnLook;
 
 use crate::studio::controls::catalog::{ControlDocEntry, catalog_entry};
 use super::event_stream::ControlEventStream;
-use super::exposition_inspector::{spawn_viewport_inspector, sync_viewport_inspector, ViewportInspectorPane};
-use super::inspector_split::InspectorSplitShell;
 use super::model::{ControlExpositionLayout};
-use super::shell_theme_inspectors::TabsThemeInspector;
-use super::inspector::{TabsInspectorAdapter, TabsMotionReport, TABS_INSPECTOR_SPEC};
 use super::template::render_control_exposition_card;
 
 pub struct TabsControlExposition {
     look: Arc<ShadcnLook>,
     entry: ControlDocEntry,
     left_pane: Entity<TabsExpositionLeftPane>,
-    theme_inspector: Entity<TabsThemeInspector>,
-    inspector_split: Entity<InspectorSplitShell>,
 }
 
 struct TabsExpositionLeftPane {
@@ -137,26 +131,6 @@ impl TabsControlExposition {
             active_label: "Activity".to_string(),
             uniform_active_label: "Recent Activity".to_string(),
         });
-        let ViewportInspectorPane { theme_inspector, inspector_split } = spawn_viewport_inspector(
-            cx,
-            look.clone(),
-            "controls-doc-tabs-navigation-pane",
-            {
-                let left_pane = left_pane.clone();
-                move || left_pane.clone().into_any_element()
-            },
-            &TABS_INSPECTOR_SPEC,
-            TabsInspectorAdapter::shared(),
-        );
-        theme_inspector.update(cx, |inspector, cx| {
-            inspector.set_motion_report(
-                Arc::new(TabsMotionReport::new([
-                    ("Intrinsic width", tabs.clone()),
-                    ("Uniform width", uniform_tabs.clone()),
-                ])),
-                cx,
-            );
-        });
 
         for (entity, label_field, left_pane) in
             [(tabs.clone(), "intrinsic", left_pane.clone()), (uniform_tabs.clone(), "uniform", left_pane.clone())]
@@ -178,7 +152,7 @@ impl TabsControlExposition {
             });
         }
 
-        Self { look, entry, left_pane, theme_inspector, inspector_split }
+        Self { look, entry, left_pane }
     }
 
     pub fn entry(&self) -> ControlDocEntry {
@@ -189,18 +163,9 @@ impl TabsControlExposition {
         true
     }
 
-    pub fn request_layout_refresh(&mut self, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.request_layout_refresh(cx));
-    }
-
-    pub fn set_viewport_size(&mut self, size: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.set_viewport_size(size, cx));
-    }
-
     pub fn sync_look(&mut self, look: Arc<ShadcnLook>, cx: &mut Context<Self>) {
         self.look = look.clone();
         self.left_pane.update(cx, |pane, cx| pane.sync_look(look.clone(), cx));
-        sync_viewport_inspector(look, &self.theme_inspector, &self.inspector_split, cx);
         cx.notify();
     }
 }
@@ -213,7 +178,7 @@ impl Render for TabsControlExposition {
                 .size_full()
                 .min_h(px(0.0))
                 .min_w(px(0.0))
-                .child(self.inspector_split.clone())
+                .child(self.left_pane.clone())
         })
     }
 }
@@ -221,20 +186,21 @@ impl Render for TabsControlExposition {
 fn format_tabs_event(event: &TabsEvent) -> Option<String> {
     match event {
         TabsEvent::DragDrop(event) => Some(format!("TabsEvent::DragDrop {event:?}")),
-        TabsEvent::Activate { tab_id, label } => {
-            Some(format!("TabsEvent::Activate {{ tab_id: \"{tab_id}\", label: \"{label}\" }}"))
+        TabsEvent::Activate { item_id: tab_id, label } => {
+            Some(format!("TabsEvent::Activate {{ item_id: \"{tab_id}\", label: \"{label}\" }}"))
         }
-        TabsEvent::Change { tab_id, label } => {
-            Some(format!("TabsEvent::Change {{ tab_id: \"{tab_id}\", label: \"{label}\" }}"))
+        TabsEvent::SelectionChanged { item_id: tab_id, label } => {
+            Some(format!("TabsEvent::SelectionChanged {{ item_id: \"{tab_id}\", label: \"{label}\" }}"))
         }
         TabsEvent::FocusChanged { focused } => Some(format!("TabsEvent::FocusChanged {{ focused: {focused} }}")),
-        TabsEvent::ItemFocused { tab_id, label } => {
-            Some(format!("TabsEvent::ItemFocused {{ tab_id: \"{tab_id}\", label: \"{label}\" }}"))
+        TabsEvent::ActiveItemChanged { item_id: tab_id, label } => {
+            Some(format!("TabsEvent::ActiveItemChanged {{ item_id: \"{tab_id}\", label: \"{label}\" }}"))
         }
-        TabsEvent::Reactivate { tab_id, label } => {
-            Some(format!("TabsEvent::Reactivate {{ tab_id: \"{tab_id}\", label: \"{label}\" }}"))
+        TabsEvent::Reactivate { item_id: tab_id, label } => {
+            Some(format!("TabsEvent::Reactivate {{ item_id: \"{tab_id}\", label: \"{label}\" }}"))
         }
-        _ => None,
+        TabsEvent::ItemBoundsChanged { .. } => None,
+        other => Some(format!("{other:?}")),
     }
 }
 
@@ -323,7 +289,7 @@ impl RetainedTabPage {
         let increment = shadcn::Button::new("tabs-dnd-increment")
             .look(look.as_ref())
             .label("Increment")
-            .on_click(cx, |page: &mut Self, cx| {
+            .on_activate(cx, |page: &mut Self, cx| {
                 page.count += 1;
                 cx.notify();
             })

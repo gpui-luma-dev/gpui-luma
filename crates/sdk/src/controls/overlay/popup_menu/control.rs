@@ -1,7 +1,9 @@
+use crate::infra::trigger::{TriggerToggle, toggle_on_click, toggle_on_press};
+use crate::infra::focus_report::ReportsFocus as _;
 use crate::infra::attachments::{AttachmentHost, AttachmentTarget};
 use gpui::{
     App, Bounds, ClickEvent, Context, EventEmitter, FocusOutEvent, Focusable, IntoElement, MouseDownEvent,
-    MouseUpEvent, Pixels, Render, SharedString, Subscription, Window, div, prelude::*,
+    MouseUpEvent, Pixels, Render, SharedString, Window, div, prelude::*,
 };
 use lucide_svg_static::Icon as LucideIcon;
 
@@ -25,13 +27,22 @@ use crate::key_handling::{
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum PopupMenuEvent {
-    ActionClick,
-    Select { item_id: SharedString, label: SharedString },
-    OpenChanged { open: bool },
+    Activate,
+    /// The stable item ID and a snapshot of its display text at activation.
+    Select {
+        item_id: SharedString,
+        label: SharedString,
+    },
+    OpenChanged {
+        open: bool,
+    },
     Dismiss,
-    FocusChanged { focused: bool },
-    HoverChanged { hovered: bool },
-    EnabledChanged { enabled: bool },
+    FocusChanged {
+        focused: bool,
+    },
+    HoverChanged {
+        hovered: bool,
+    },
 }
 
 pub struct PopupMenu {
@@ -39,6 +50,9 @@ pub struct PopupMenu {
     attachments: AttachmentHost,
     lifecycle: PopupLifecycle,
     menu_state: FloatingMenuState,
+    root_scroll: gpui::ScrollHandle,
+    submenu_scroll: gpui::ScrollHandle,
+    reveal_active: bool,
     highlight_from: Option<MenuPath>,
     highlight_to: Option<MenuPath>,
     highlight_transition: VisualTransition,
@@ -47,10 +61,9 @@ pub struct PopupMenu {
     submenu_transition_index: Option<usize>,
     submenu_target_open: bool,
     interaction: ControlInteraction,
-    emitted_focused: bool,
+    focus_report: crate::infra::focus_report::FocusReport,
     split_state: crate::controls::split_button::SplitButtonState,
-    focus_in_subscription: Option<Subscription>,
-    focus_out_subscription: Option<Subscription>,
+    focus_subscriptions: crate::infra::focus_report::FocusSubscriptions,
 }
 
 impl EventEmitter<PopupMenuEvent> for PopupMenu {}
@@ -90,6 +103,9 @@ impl PopupMenu {
             attachments: AttachmentHost::with_accessible_role(gpui::Role::Button),
             lifecycle: PopupLifecycle::with_motion(motion_enabled, motion.presence.clone()),
             menu_state: FloatingMenuState::default(),
+            root_scroll: gpui::ScrollHandle::new(),
+            submenu_scroll: gpui::ScrollHandle::new(),
+            reveal_active: false,
             highlight_from: None,
             highlight_to: None,
             highlight_transition: VisualTransition::with_transition(1.0, motion.highlight.enabled(motion_enabled)),
@@ -98,15 +114,20 @@ impl PopupMenu {
             submenu_transition_index: None,
             submenu_target_open: false,
             interaction: ControlInteraction::new_with_tab_stop(enabled, tab_stop, cx),
-            emitted_focused: false,
+            focus_report: Default::default(),
             split_state: Default::default(),
-            focus_in_subscription: None,
-            focus_out_subscription: None,
+            focus_subscriptions: Default::default(),
         }
     }
 
-    pub fn set_label(&mut self, label: impl Into<SharedString>, cx: &mut Context<Self>) {
+    pub fn set_label(&mut self, label: impl Into<crate::infra::label::UiText>, cx: &mut Context<Self>) {
         self.model.label = label.into();
+        cx.notify();
+    }
+
+    /// Replace the accessible name or clear it to follow the visible title again.
+    pub fn set_aria_label(&mut self, label: Option<crate::infra::label::UiText>, cx: &mut Context<Self>) {
+        self.model.aria_label = label;
         cx.notify();
     }
 
@@ -153,21 +174,33 @@ impl PopupMenu {
         cx.notify();
     }
 
+    /// Whether the control takes input.
+    pub fn is_enabled(&self) -> bool {
+        self.model.enabled
+    }
+
     pub fn set_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
-        let changed = self.model.enabled != enabled;
         self.model.enabled = enabled;
         self.interaction.set_enabled(enabled);
-        self.focus_in_subscription = None;
-        self.focus_out_subscription = None;
+        self.focus_subscriptions.reset();
         if !enabled {
             self.split_state = Default::default();
             self.close_menu(cx);
             self.emit_focus_changed(false, cx);
         }
-        if changed {
-            cx.emit(PopupMenuEvent::EnabledChanged { enabled });
-        }
         cx.notify();
+    }
+
+    /// Draw the trigger as `:invalid`.
+    pub fn set_invalid(&mut self, invalid: bool, cx: &mut Context<Self>) {
+        if self.model.invalid != invalid {
+            self.model.invalid = invalid;
+            cx.notify();
+        }
+    }
+
+    pub fn is_invalid(&self) -> bool {
+        self.model.invalid
     }
 
     /// Disable only the primary face of a split trigger, preserving menu access.
@@ -180,15 +213,19 @@ impl PopupMenu {
     }
 
     pub(crate) fn split_state(&self, window: &Window) -> crate::controls::split_button::SplitButtonState {
-        self.split_state.resolved(
+        let mut state = self.split_state.resolved(
             self.model.enabled,
             self.model.primary_enabled,
             self.interaction.render_state(self.model.enabled, window).focused,
-        )
+        );
+        // Both faces of an invalid split trigger draw `:invalid`.
+        state.primary.invalid = self.model.invalid;
+        state.disclosure.invalid = self.model.invalid;
+        state
     }
 
     pub(crate) fn attachment_state(&self, window: &Window) -> crate::theme::InteractionState {
-        let mut state = self.interaction.render_state(self.model.enabled, window);
+        let mut state = self.interaction.attachment_state(self.model.enabled, window);
         state.disabled |= self.lifecycle.is_open();
         state
     }
@@ -196,8 +233,7 @@ impl PopupMenu {
     pub fn set_tab_stop(&mut self, tab_stop: bool, cx: &mut Context<Self>) {
         self.model.tab_stop = tab_stop;
         self.interaction.set_tab_stop(self.model.enabled, tab_stop);
-        self.focus_in_subscription = None;
-        self.focus_out_subscription = None;
+        self.focus_subscriptions.reset();
         cx.notify();
     }
 
@@ -216,10 +252,10 @@ impl PopupMenu {
         cx.notify();
     }
 
-    fn render_model<'a>(&'a self, window: &Window) -> PopupMenuRenderModel<'a> {
+    fn render_model<'a>(&'a self, window: &Window, label: &'a SharedString, cx: &App) -> PopupMenuRenderModel<'a> {
         PopupMenuRenderModel {
             id: &self.model.id,
-            label: &self.model.label,
+            label,
             content: self.model.content.clone(),
             items: &self.model.items,
             open: self.lifecycle.is_open(),
@@ -229,8 +265,6 @@ impl PopupMenu {
             trigger_bounds: self.lifecycle.trigger_bounds(),
             placement: self.model.placement,
             trigger_style: self.model.trigger_style,
-            trigger_size: self.model.trigger_size,
-            menu_size: self.model.menu_size,
             icon_only: self.model.icon_only,
             icon: self.model.icon,
             end_icon: self.model.end_icon,
@@ -238,6 +272,16 @@ impl PopupMenu {
             full_width: self.model.full_width,
             without_elevation: self.model.without_elevation,
             split: self.model.split,
+            split_accessibility: crate::controls::split_button::SplitButtonAccessibility {
+                primary_label: self.model.aria_label.as_ref().map(|text| text.resolve(cx)).filter(|s| !s.is_empty()),
+                menu_label: self.model.menu_aria_label.as_ref().map(|text| text.resolve(cx)).filter(|s| !s.is_empty()),
+                description: self.model.split_description.as_ref().map(|text| text.resolve(cx)),
+                primary_disabled_description: self
+                    .model
+                    .primary_disabled_description
+                    .as_ref()
+                    .map(|text| text.resolve(cx)),
+            },
             split_state: self.split_state(window),
             trigger_radius_override: None,
             open_submenu: self.menu_state.open_submenu(),
@@ -245,8 +289,15 @@ impl PopupMenu {
             highlight: self.highlight_model(),
             enabled: self.model.enabled,
             focus: ControlFocusState::from_focus_handle(self.model.enabled, self.interaction.focus_handle(), window),
-            state: self.interaction.render_state(self.model.enabled, window),
+            state: self.render_state(window),
         }
+    }
+
+    /// The trigger's interaction state, with `invalid` from the model.
+    fn render_state(&self, window: &Window) -> crate::theme::InteractionState {
+        let mut state = self.interaction.render_state(self.model.enabled, window);
+        state.invalid = self.model.invalid;
+        state
     }
 
     fn highlight_model(&self) -> Option<FloatingMenuHighlight> {
@@ -295,11 +346,38 @@ impl PopupMenu {
         }
     }
 
-    fn template_handlers(&self, cx: &mut Context<Self>) -> PopupMenuTemplateHandlers {
-        let item_paths = self.menu_state.item_click_paths(&self.model.items);
-
+    fn template_handlers(&self, name: SharedString, cx: &mut Context<Self>) -> PopupMenuTemplateHandlers {
+        let owner = cx.weak_entity();
         PopupMenuTemplateHandlers {
-            split_faces: Some(super::template::SplitFaceHandlers {
+            menu_interaction: Some(crate::controls::floating_menu::MenuInteraction {
+                current_page: None,
+                context: None,
+                name,
+                root_scroll: self.root_scroll.clone(),
+                submenu_scroll: self.submenu_scroll.clone(),
+                reveal_active: self.reveal_active,
+                submenu: std::rc::Rc::new(move |id, expand, _, cx| {
+                    let _ = owner.update(cx, |menu, cx| menu.set_submenu_expanded(id, expand, cx));
+                }),
+            }),
+            split_faces: self.model.split.then(|| super::template::SplitFaceHandlers {
+                activate_primary: {
+                    let owner = cx.weak_entity();
+                    std::rc::Rc::new(move |window, cx| {
+                        let _ = owner.update(cx, |menu, cx| {
+                            if menu.model.enabled && menu.model.primary_enabled {
+                                menu.focus_handle(cx).focus(window, cx);
+                                menu.activate_primary(cx);
+                            }
+                        });
+                    })
+                },
+                set_menu_expanded: {
+                    let owner = cx.weak_entity();
+                    std::rc::Rc::new(move |expanded, window, cx| {
+                        let _ = owner.update(cx, |menu, cx| menu.set_expanded(expanded, window, cx));
+                    })
+                },
                 primary_hover: Box::new(cx.listener(|this, hovered, _, cx| {
                     this.split_state.primary.hovered = *hovered;
                     cx.notify();
@@ -315,6 +393,8 @@ impl PopupMenu {
                 disclosure_down: Box::new(cx.listener(|this, _, _, cx| {
                     this.split_state.disclosure.pressed = this.model.enabled;
                     cx.notify();
+                    let toggle = toggle_on_press(this.model.open_on, this.model.enabled, this.lifecycle.is_open());
+                    this.apply_trigger_toggle(toggle, cx);
                 })),
             }),
             trigger_bounds: Box::new(cx.listener(Self::handle_trigger_bounds)),
@@ -355,14 +435,67 @@ impl PopupMenu {
                         .collect()
                 })
                 .collect(),
-            item_clicks: item_paths
-                .into_iter()
-                .map(|path| {
-                    Box::new(cx.listener(move |this, event, window, cx| {
-                        this.handle_item_click(&path, event, window, cx);
+            item_clicks: self
+                .menu_state
+                .item_click_targets(&self.model.items)
+                .map(|(parent, id)| {
+                    Box::new(cx.listener(move |this, _, _, cx| {
+                        this.activate_leaf(parent.as_ref(), &id, cx);
                     })) as _
                 })
                 .collect(),
+        }
+    }
+
+    fn accessible_trigger(
+        &self,
+        root: gpui::Stateful<gpui::Div>,
+        name: SharedString,
+        cx: &Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        use gpui::{
+            Element, Role,
+            accesskit::{Action, HasPopup, Invalid},
+        };
+        if self.model.split || root.a11y_role() != Some(Role::Button) {
+            return root;
+        }
+        let open = self.lifecycle.is_open();
+        let enabled = self.model.enabled;
+        let invalid = self.model.invalid;
+        let mut root = root
+            .when(!name.is_empty(), |root| root.aria_label(name))
+            .aria_expanded(open)
+            .a11y_synthetic_children(move |tree| {
+                let node = tree.parent_node();
+                node.set_has_popup(HasPopup::Menu);
+                if !enabled {
+                    node.set_disabled();
+                }
+                if invalid {
+                    node.set_invalid(Invalid::True);
+                }
+            });
+        if enabled {
+            for action in [Action::Click, if open { Action::Collapse } else { Action::Expand }] {
+                let owner = cx.weak_entity();
+                root = root.on_a11y_action(action, move |_, window, cx| {
+                    let _ = owner.update(cx, |menu, cx| menu.set_expanded(!open, window, cx));
+                });
+            }
+        }
+        root
+    }
+
+    fn set_expanded(&mut self, expand: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.model.enabled || self.lifecycle.is_open() == expand {
+            return;
+        }
+        if expand {
+            self.focus_handle(cx).focus(window, cx);
+            self.open_menu_at_boundary(true, cx);
+        } else {
+            self.dismiss(cx);
         }
     }
 
@@ -399,6 +532,11 @@ impl PopupMenu {
         let previous = self.menu_state.active_path();
         let selection_changed = self.menu_state.open_with(active_path);
         let changed = !was_open || selection_changed;
+        if !was_open {
+            self.root_scroll.set_offset(Default::default());
+            self.submenu_scroll.set_offset(Default::default());
+        }
+        self.reveal_active = active_path.is_some();
         self.lifecycle.open();
         self.disclosure_transition.set_target(1.0);
         self.sync_highlight(previous);
@@ -408,46 +546,44 @@ impl PopupMenu {
         changed
     }
 
-    fn emit_focus_changed(&mut self, focused: bool, cx: &mut Context<Self>) -> bool {
-        if self.emitted_focused == focused {
-            return false;
+    fn activate_leaf(&mut self, parent: Option<&SharedString>, id: &SharedString, cx: &mut Context<Self>) {
+        if !self.model.enabled || !self.lifecycle.is_open() {
+            return;
         }
-        self.emitted_focused = focused;
-        cx.emit(PopupMenuEvent::FocusChanged { focused });
-        true
-    }
-
-    fn select_item_at_path(&mut self, path: &[usize], cx: &mut Context<Self>) -> bool {
-        if !self.model.enabled {
-            return false;
-        }
-
-        if let Some((item_id, label)) = self.menu_state.select_at_path(&self.model.items, path) {
+        if let Some(item) = self.menu_state.leaf_by_id(&self.model.items, parent, id) {
+            let event = PopupMenuEvent::Select { item_id: item.id().clone(), label: item.label_text().clone() };
             self.close_menu(cx);
-            cx.emit(PopupMenuEvent::Select { item_id, label });
-            return true;
+            cx.emit(event);
+            cx.notify();
         }
-
-        false
     }
 
-    fn handle_trigger_bounds(&mut self, bounds: &Bounds<Pixels>, _window: &mut Window, _cx: &mut Context<Self>) {
-        self.lifecycle.set_trigger_bounds(*bounds);
+    fn handle_trigger_bounds(&mut self, bounds: &Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.lifecycle.trigger_bounds() != Some(*bounds) {
+            self.lifecycle.set_trigger_bounds(*bounds);
+            if self.lifecycle.is_open() {
+                // A translated title can resize the trigger after menu placement for this frame.
+                cx.on_next_frame(window, |_, _, cx| cx.notify());
+            }
+        }
     }
 
     fn handle_trigger_click(&mut self, event: &ClickEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        if event.is_keyboard() {
-            return;
-        }
+        let toggle = toggle_on_click(self.model.open_on, event, self.model.enabled, self.lifecycle.is_open());
+        self.apply_trigger_toggle(toggle, cx);
+    }
 
-        if self.model.enabled {
-            if self.lifecycle.is_open() {
-                self.dismiss_menu(cx);
-            } else {
+    fn apply_trigger_toggle(&mut self, toggle: Option<TriggerToggle>, cx: &mut Context<Self>) {
+        match toggle {
+            Some(TriggerToggle::Open) => {
                 self.open_menu_with(None, cx);
             }
-            cx.notify();
+            Some(TriggerToggle::Close) => {
+                self.dismiss_menu(cx);
+            }
+            None => return,
         }
+        cx.notify();
     }
 
     fn handle_action_click(&mut self, event: &ClickEvent, _window: &mut Window, cx: &mut Context<Self>) {
@@ -461,18 +597,8 @@ impl PopupMenu {
             return;
         }
         self.dismiss_menu(cx);
-        cx.emit(PopupMenuEvent::ActionClick);
+        cx.emit(PopupMenuEvent::Activate);
         cx.notify();
-    }
-
-    fn handle_item_click(&mut self, path: &[usize], event: &ClickEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        if event.is_keyboard() {
-            return;
-        }
-
-        if self.select_item_at_path(path, cx) {
-            cx.notify();
-        }
     }
 
     fn handle_item_hover(&mut self, index: usize, hovered: bool, cx: &mut Context<Self>) {
@@ -482,6 +608,7 @@ impl PopupMenu {
 
         let previous = self.menu_state.active_path();
         if self.menu_state.hover_root_item(&self.model.items, index) {
+            self.submenu_scroll.set_offset(Default::default());
             self.sync_highlight(previous);
             cx.notify();
         }
@@ -498,6 +625,11 @@ impl PopupMenu {
         if self.interaction.handle_mouse_down(self.model.enabled, window, cx) {
             cx.notify();
         }
+        // A split trigger opens from its disclosure face alone (its own handler).
+        if !self.model.split {
+            let toggle = toggle_on_press(self.model.open_on, self.model.enabled, self.lifecycle.is_open());
+            self.apply_trigger_toggle(toggle, cx);
+        }
     }
 
     fn handle_mouse_up(&mut self, _event: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
@@ -509,7 +641,10 @@ impl PopupMenu {
     }
 
     fn handle_mouse_down_out(&mut self, event: &MouseDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.lifecycle.is_open() && !self.lifecycle.is_inside_trigger(event.position) {
+        if self.lifecycle.is_open()
+            && self.model.dismiss.click_outside
+            && !self.lifecycle.is_inside_trigger(event.position)
+        {
             self.dismiss_menu(cx);
             cx.notify();
         }
@@ -540,6 +675,7 @@ impl PopupMenu {
 
         let previous = self.menu_state.active_path();
         if self.menu_state.step(&self.model.items, direction) {
+            self.reveal_active = true;
             self.sync_highlight(previous);
             cx.notify();
         }
@@ -553,6 +689,21 @@ impl PopupMenu {
         let previous = self.menu_state.active_path();
         if self.menu_state.move_to_boundary(&self.model.items, first) {
             self.sync_highlight(previous);
+        }
+        if self.menu_state.active_path().is_some() {
+            self.reveal_active = true;
+            cx.notify();
+        }
+    }
+
+    fn set_submenu_expanded(&mut self, id: &SharedString, expand: bool, cx: &mut Context<Self>) {
+        if !self.model.enabled || !self.lifecycle.is_open() {
+            return;
+        }
+        let previous = self.menu_state.active_path();
+        if self.menu_state.set_submenu_expanded(&self.model.items, id, expand) {
+            self.reveal_active = true;
+            self.sync_highlight(previous);
             cx.notify();
         }
     }
@@ -564,6 +715,7 @@ impl PopupMenu {
 
         let previous = self.menu_state.active_path();
         if self.menu_state.open_active_submenu(&self.model.items) {
+            self.reveal_active = true;
             self.sync_highlight(previous);
             cx.notify();
         }
@@ -576,6 +728,7 @@ impl PopupMenu {
 
         let previous = self.menu_state.active_path();
         if self.menu_state.close_active_submenu() {
+            self.reveal_active = true;
             self.sync_highlight(previous);
             cx.notify();
         }
@@ -595,6 +748,7 @@ impl PopupMenu {
         match self.menu_state.activate(&self.model.items) {
             FloatingMenuActivateResult::None => {}
             FloatingMenuActivateResult::OpenedSubmenu => {
+                self.reveal_active = true;
                 self.sync_highlight(previous);
                 cx.notify();
             }
@@ -667,9 +821,13 @@ impl PopupMenu {
     }
 
     fn handle_escape_focus(&mut self, _: &EscapeFocus, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.lifecycle.is_open() {
-            self.dismiss_menu(cx);
-            cx.notify();
+        if self.lifecycle.is_open() && self.model.dismiss.escape {
+            if self.menu_state.open_submenu().is_some() {
+                self.close_active_submenu(cx);
+            } else {
+                self.dismiss_menu(cx);
+                cx.notify();
+            }
         } else {
             cx.propagate();
         }
@@ -685,7 +843,7 @@ impl PopupMenu {
         self.split_state = Default::default();
         self.interaction.handle_mouse_up();
         let focused = self.emit_focus_changed(false, cx);
-        let closed = self.dismiss_menu(cx);
+        let closed = self.model.dismiss.focus_loss && self.dismiss_menu(cx);
         if focused || closed {
             cx.notify();
         }
@@ -698,17 +856,12 @@ impl Focusable for PopupMenu {
     }
 }
 
-impl Render for PopupMenu {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl PopupMenu {
+    fn trigger_root(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         self.sync_submenu_transition_target();
-        if self.focus_in_subscription.is_none() {
-            let focus_handle = self.interaction.focus_handle().clone();
-            self.focus_in_subscription = Some(cx.on_focus(&focus_handle, window, Self::handle_focus_in));
-        }
-        if self.focus_out_subscription.is_none() {
-            let focus_handle = self.interaction.focus_handle().clone();
-            self.focus_out_subscription = Some(cx.on_focus_out(&focus_handle, window, Self::handle_focus_out));
-        }
+        let focus_handle = self.interaction.focus_handle().clone();
+        self.focus_subscriptions
+            .ensure(&focus_handle, window, cx, Self::handle_focus_in, Self::handle_focus_out);
 
         if self.lifecycle.sync() {
             self.lifecycle.schedule_frame(window, cx);
@@ -726,17 +879,29 @@ impl Render for PopupMenu {
             self.highlight_transition.schedule_frame(window, cx);
         }
 
-        let mut tip_state = self.interaction.render_state(self.model.enabled, window);
+        let mut tip_state = self.interaction.attachment_state(self.model.enabled, window);
         tip_state.disabled |= self.lifecycle.is_open();
-        let model = self.render_model(window);
-        let handlers = self.template_handlers(cx);
+        let label = self.model.label.resolve(cx);
+        if self.lifecycle.presence().should_paint() {
+            crate::infra::menu_item::MenuItem::resolve_labels(&mut self.model.items, cx);
+        }
+        let model = self.render_model(window, &label, cx);
+        let name = model.menu_name().clone();
+        let handlers = self.template_handlers(name.clone(), cx);
         let root = self.model.template.render(&model, handlers, window, cx);
         let root = self.attachments.render(root, tip_state, cx);
+        self.reveal_active = false;
+        self.accessible_trigger(root, name, cx)
+    }
+}
 
+impl Render for PopupMenu {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let root = self.trigger_root(window, cx);
         div()
             .child(
-                root.track_focus(self.interaction.focus_handle())
-                    .key_context(ControlKeyProfile::Menu.context())
+                root.when(self.model.enabled, |root| root.track_focus(self.interaction.focus_handle()))
+                    .key_context(ControlKeyProfile::Menu.menu_context(cx))
                     .on_action(cx.listener(Self::handle_escape_focus))
                     .on_action(cx.listener(Self::handle_select_previous_item))
                     .on_action(cx.listener(Self::handle_select_next_item))
@@ -761,3 +926,115 @@ impl AttachmentTarget for PopupMenu {
         self.lifecycle.trigger_bounds().unwrap_or(bounds)
     }
 }
+
+#[cfg(all(test, feature = "test-support"))]
+mod dismiss_tests {
+    use gpui::{Entity, TestAppContext};
+
+    use super::*;
+    use crate::infra::menu_item::MenuItem;
+    use crate::infra::popup_dismiss::PopupDismiss;
+
+    fn open_menu_with_policy(
+        cx: &mut TestAppContext,
+        dismiss: PopupDismiss,
+    ) -> (Entity<PopupMenu>, &mut gpui::VisualTestContext) {
+        let (menu, cx) = cx.add_window_view(|_, cx| {
+            PopupMenu::from_builder(PopupMenu::new("menu").items([MenuItem::new("one")]).dismiss(dismiss), cx)
+        });
+        menu.update(cx, |menu, cx| {
+            menu.open_menu_with(None, cx);
+        });
+        (menu, cx)
+    }
+
+    #[gpui::test]
+    fn escape_and_focus_loss_follow_the_policy(cx: &mut TestAppContext) {
+        let (menu, cx) = open_menu_with_policy(cx, PopupDismiss::NEVER);
+        menu.update_in(cx, |menu, window, cx| {
+            menu.handle_escape_focus(&EscapeFocus, window, cx);
+            menu.handle_focus_out(FocusOutEvent { blurred: cx.focus_handle().downgrade() }, window, cx);
+            assert!(menu.lifecycle.is_open(), "NEVER keeps the menu open");
+        });
+
+        menu.update_in(cx, |menu, window, cx| {
+            menu.model.dismiss = PopupDismiss::LIGHT;
+            menu.handle_escape_focus(&EscapeFocus, window, cx);
+            assert!(!menu.lifecycle.is_open(), "Escape closes under LIGHT");
+        });
+    }
+}
+
+impl crate::infra::focus_report::ReportsFocus for PopupMenu {
+    type FocusEvent = PopupMenuEvent;
+
+    fn focus_report(&mut self) -> &mut crate::infra::focus_report::FocusReport {
+        &mut self.focus_report
+    }
+
+    fn focus_event(focused: bool) -> PopupMenuEvent {
+        PopupMenuEvent::FocusChanged { focused }
+    }
+
+    fn focus_enabled(&self) -> bool {
+        self.model.enabled
+    }
+}
+
+#[cfg(all(test, feature = "test-support"))]
+mod trigger_tests {
+    use gpui::{ClickEvent, MouseClickEvent, MouseDownEvent, TestAppContext};
+
+    use super::*;
+    use crate::infra::menu_item::MenuItem;
+    use crate::infra::trigger::TriggerOpenOn;
+
+    #[gpui::test]
+    fn submenu_keys_follow_reading_direction(cx: &mut TestAppContext) {
+        use crate::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
+        let (menu, cx) = cx.add_window_view(|window, cx| {
+            window.activate_window();
+            cx.bind_keys(ControlKeyProfile::Menu.default_bindings());
+            let item = MenuItem::new("export").submenu([MenuItem::new("pdf")]);
+            PopupMenu::from_builder(PopupMenu::new("menu").items([item]), cx)
+        });
+        cx.update(|window, app| menu.read(app).focus_handle(app).focus(window, app));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("space");
+        for (direction, open, close) in [
+            (ReadingDirection(|_| LayoutDirection::LeftToRight), "right", "left"),
+            (ReadingDirection(|_| LayoutDirection::RightToLeft), "left", "right"),
+        ] {
+            cx.update(|_, app| {
+                app.set_global(direction);
+                app.refresh_windows();
+            });
+            cx.run_until_parked();
+            cx.simulate_keystrokes(open);
+            cx.run_until_parked();
+            cx.update(|_, app| assert_eq!(menu.read(app).menu_state.open_submenu(), Some(0), "{open} opens"));
+            cx.simulate_keystrokes(close);
+            cx.run_until_parked();
+            cx.update(|_, app| assert_eq!(menu.read(app).menu_state.active_path(), Some(MenuPath::Root(0))));
+        }
+    }
+
+    #[gpui::test]
+    fn open_on_chooses_press_or_click(cx: &mut TestAppContext) {
+        for (open_on, opens_on_press) in [(TriggerOpenOn::Press, true), (TriggerOpenOn::Click, false)] {
+            let (menu, cx) = cx.add_window_view(|_, cx| {
+                PopupMenu::from_builder(PopupMenu::new("menu").items([MenuItem::new("one")]).open_on(open_on), cx)
+            });
+            menu.update_in(cx, |menu, window, cx| {
+                menu.handle_mouse_down(&MouseDownEvent::default(), window, cx);
+                assert_eq!(menu.lifecycle.is_open(), opens_on_press, "{open_on:?}: press");
+                menu.handle_trigger_click(&ClickEvent::Mouse(MouseClickEvent::default()), window, cx);
+                assert!(menu.lifecycle.is_open(), "{open_on:?}: the click does not undo the press, or opens");
+            });
+        }
+    }
+}
+
+#[cfg(all(test, feature = "test-support"))]
+#[path = "interaction_tests.rs"]
+mod interaction_tests;

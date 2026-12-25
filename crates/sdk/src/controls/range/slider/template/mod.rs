@@ -1,7 +1,9 @@
+use crate::style::PartRead;
 mod angular_dial;
 mod circular_ring;
 mod linear;
 
+use crate::infra::template::{ModifiedTemplate, RenderModel};
 use std::sync::Arc;
 use std::f32::consts::FRAC_PI_2;
 
@@ -70,14 +72,15 @@ impl From<SliderTemplateHandlers> for (SliderBoundsHandler, SliderInteractionHan
 }
 
 pub trait SliderTemplate: Send + Sync {
-    /// Resolve the same geometry for pointer hit testing and painted chrome.
-    fn resolve_look(
-        &self,
-        size: crate::theme::ControlSize,
-        thumb_size: Option<super::SliderThumbSize>,
-        state: crate::theme::InteractionState,
-    ) -> super::SliderLook {
-        super::theme::default_slider_theme().resolve(size, thumb_size, state)
+    /// Horizontal minimum before explicit reversal. Custom templates retain their physical
+    /// default unless they opt into directional placement. Wrappers should delegate this.
+    fn minimum_position(&self, _state: crate::theme::InteractionState, _cx: &App) -> crate::style::lss::InlinePosition {
+        crate::style::lss::InlinePosition::Left
+    }
+
+    /// The style in `state` (#433): the same geometry for pointer hit testing and painted chrome.
+    fn resolve_style(&self, state: crate::theme::InteractionState) -> Arc<crate::style::lss::Resolved> {
+        super::resolve_slider(&super::theme::default_slider_theme().style(), state)
     }
 
     fn render(
@@ -90,44 +93,24 @@ pub trait SliderTemplate: Send + Sync {
     ) -> Stateful<Div>;
 }
 
-struct ModifiedSliderTemplate {
-    base: Arc<dyn SliderTemplate>,
-    modifiers: Vec<SliderTemplateModifier>,
-}
-
-impl ModifiedSliderTemplate {
-    fn new(base: Arc<dyn SliderTemplate>) -> Self {
-        Self { base, modifiers: Vec::new() }
-    }
-
-    fn with_modifier(mut self, modifier: SliderTemplateModifier) -> Self {
-        self.modifiers.push(modifier);
-        self
-    }
-
-    fn apply_modifiers(&self, mut root: Stateful<Div>, model: &SliderRenderModel<'_>) -> Stateful<Div> {
-        for modifier in &self.modifiers {
-            root = (modifier)(root, model);
-        }
-        root
-    }
+impl RenderModel for dyn SliderTemplate {
+    type Model<'a> = SliderRenderModel<'a>;
 }
 
 pub(super) fn modified_slider_template<F>(template: Arc<dyn SliderTemplate>, modifier: F) -> Arc<dyn SliderTemplate>
 where
     F: Fn(Stateful<Div>, &SliderRenderModel<'_>) -> Stateful<Div> + Send + Sync + 'static,
 {
-    Arc::new(ModifiedSliderTemplate::new(template).with_modifier(Box::new(modifier)))
+    Arc::new(ModifiedTemplate::new(template, Box::new(modifier)))
 }
 
-impl SliderTemplate for ModifiedSliderTemplate {
-    fn resolve_look(
-        &self,
-        size: crate::theme::ControlSize,
-        thumb_size: Option<super::SliderThumbSize>,
-        state: crate::theme::InteractionState,
-    ) -> super::SliderLook {
-        self.base.resolve_look(size, thumb_size, state)
+impl SliderTemplate for ModifiedTemplate<dyn SliderTemplate> {
+    fn minimum_position(&self, state: crate::theme::InteractionState, cx: &App) -> crate::style::lss::InlinePosition {
+        self.base.minimum_position(state, cx)
+    }
+
+    fn resolve_style(&self, state: crate::theme::InteractionState) -> Arc<crate::style::lss::Resolved> {
+        self.base.resolve_style(state)
     }
 
     fn render(
@@ -139,7 +122,7 @@ impl SliderTemplate for ModifiedSliderTemplate {
         cx: &mut App,
     ) -> Stateful<Div> {
         let root = self.base.render(model, handlers, primary_thumb_id, window, cx);
-        self.apply_modifiers(root, model)
+        self.apply(root, model)
     }
 }
 
@@ -147,39 +130,41 @@ pub(crate) fn uses_static_track_surface(model: &SliderRenderModel<'_>) -> bool {
     model.thumb_policy.is_multi_thumb() || model.presentation == super::model::TrackPresentation::Domain
 }
 
-pub(crate) fn track_surface_background(
-    model: &SliderRenderModel<'_>,
-    look: &crate::controls::slider::SliderLook,
-) -> Hsla {
+pub(crate) fn track_surface_background(model: &SliderRenderModel<'_>, look: &crate::style::lss::Resolved) -> Hsla {
     if uses_static_track_surface(model) {
-        look.fill_background
+        look.part(crate::style::lss::PartId::new("fill")).color("background")
     } else {
-        look.track_background
+        look.part(crate::style::lss::PartId::new("track")).color("background")
     }
 }
 
-pub(crate) fn track_muted_background(look: &crate::controls::slider::SliderLook) -> Hsla {
-    look.track_background
+pub(crate) fn track_muted_background(look: &crate::style::lss::Resolved) -> Hsla {
+    look.part(crate::style::lss::PartId::new("track")).color("background")
 }
 
 pub(crate) fn effective_thumb_radius(
     model: &SliderRenderModel<'_>,
-    look: &crate::controls::slider::SliderLook,
+    look: &crate::style::lss::Resolved,
     rem_size: Pixels,
 ) -> f32 {
-    model.thumb_radius.map(|radius| f32::from(radius.to_pixels(rem_size))).unwrap_or(look.radius)
+    model
+        .thumb_radius
+        .map(|radius| f32::from(radius.to_pixels(rem_size)))
+        .unwrap_or(look.root().number("radius"))
 }
 
 pub(crate) fn render_slider_thumb_at(
-    look: &crate::controls::slider::SliderLook,
+    look: &crate::style::lss::Resolved,
     id: impl Into<gpui::ElementId>,
     center_x: f32,
     center_y: f32,
     thumb_radius: f32,
     thumb: Option<&SliderThumbValue>,
 ) -> Stateful<Div> {
-    let thumb_fill = thumb.and_then(|thumb| thumb.preview).unwrap_or(look.thumb_background);
-    let offset = look.thumb_size * 0.5;
+    let thumb_fill = thumb
+        .and_then(|thumb| thumb.preview)
+        .unwrap_or(look.part(crate::style::lss::PartId::new("thumb")).color("background"));
+    let offset = look.root().number("thumb_size") * 0.5;
 
     div()
         .id(id)
@@ -192,19 +177,19 @@ pub(crate) fn render_slider_thumb_at(
         .rounded(px(thumb_radius))
         .child(
             div()
-                .size(px(look.thumb_size))
+                .size(px(look.root().number("thumb_size")))
                 .bg(thumb_fill)
-                .border(px(look.thumb_border_width))
-                .border_color(look.thumb_border)
+                .border(px(look.part(crate::style::lss::PartId::new("thumb")).number("border_width")))
+                .border_color(look.part(crate::style::lss::PartId::new("thumb")).color("border"))
                 .rounded(px(thumb_radius))
-                .shadow(look.thumb_shadow.clone()),
+                .shadow(look.part(crate::style::lss::PartId::new("thumb")).box_shadow()),
         )
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_linear_thumb(
     model: &SliderRenderModel<'_>,
-    look: &crate::controls::slider::SliderLook,
+    look: &crate::style::lss::Resolved,
     id: impl Into<gpui::ElementId>,
     display_percentage: f32,
     top: f32,
@@ -216,7 +201,9 @@ pub(crate) fn render_linear_thumb(
     use super::model::SliderOrientation;
     use gpui::relative;
 
-    let thumb_fill = thumb.and_then(|thumb| thumb.preview).unwrap_or(look.thumb_background);
+    let thumb_fill = thumb
+        .and_then(|thumb| thumb.preview)
+        .unwrap_or(look.part(crate::style::lss::PartId::new("thumb")).color("background"));
     let mut thumb = div()
         .id(id)
         .absolute()
@@ -227,12 +214,12 @@ pub(crate) fn render_linear_thumb(
         .rounded(px(thumb_radius))
         .child(
             div()
-                .size(px(look.thumb_size))
+                .size(px(look.root().number("thumb_size")))
                 .bg(thumb_fill)
-                .border(px(look.thumb_border_width))
-                .border_color(look.thumb_border)
+                .border(px(look.part(crate::style::lss::PartId::new("thumb")).number("border_width")))
+                .border_color(look.part(crate::style::lss::PartId::new("thumb")).color("border"))
                 .rounded(px(thumb_radius))
-                .shadow(look.thumb_shadow.clone()),
+                .shadow(look.part(crate::style::lss::PartId::new("thumb")).box_shadow()),
         );
 
     thumb = match model.orientation {
@@ -270,7 +257,7 @@ pub fn attach_radial_interaction(
 
     root = root
         .on_hover(hover)
-        .on_mouse_down(MouseButton::Left, mouse_down)
+        .on_any_mouse_down(mouse_down)
         .on_mouse_move(mouse_move)
         .on_mouse_up(MouseButton::Left, mouse_up)
         .on_mouse_up_out(MouseButton::Left, mouse_up_out)
@@ -299,7 +286,7 @@ pub fn attach_linear_interaction(
 
     root = root
         .on_hover(hover)
-        .on_mouse_down(MouseButton::Left, mouse_down)
+        .on_any_mouse_down(mouse_down)
         .on_mouse_move(mouse_move)
         .on_mouse_up(MouseButton::Left, mouse_up)
         .on_mouse_up_out(MouseButton::Left, mouse_up_out)
@@ -323,8 +310,11 @@ pub fn attach_thumb_drag(
     drag_move: SliderDragMoveHandler,
     enabled: bool,
 ) -> Stateful<Div> {
+    if !enabled {
+        return thumb;
+    }
     thumb = thumb
-        .on_mouse_down(MouseButton::Left, {
+        .on_any_mouse_down({
             let mouse_down = mouse_down.clone();
             move |event, window, cx| mouse_down(&thumb_id, event, window, cx)
         })
@@ -337,11 +327,7 @@ pub fn attach_thumb_drag(
             move |event, window, cx| drag_move(event, window, cx)
         });
 
-    if enabled {
-        thumb = thumb.cursor_pointer();
-    }
-
-    thumb
+    thumb.cursor_pointer()
 }
 
 pub(crate) fn arc_annulus_radii(arc_thickness: f32, track_radius: f32) -> (f32, f32) {
@@ -382,6 +368,7 @@ pub(crate) fn paint_radial_fill_track(
     min_angle: f32,
     max_angle: f32,
     percentage: f32,
+    reversed: bool,
     track_background: Hsla,
     fill_background: Hsla,
     arc_thickness: f32,
@@ -393,8 +380,12 @@ pub(crate) fn paint_radial_fill_track(
     paint_radial_annulus(bounds, track_radius, min_angle, max_angle, track_background, arc_thickness, window);
 
     if percentage > f32::EPSILON {
-        let fill_end = min_angle + span * percentage;
-        paint_radial_annulus(bounds, track_radius, min_angle, fill_end, fill_background, arc_thickness, window);
+        let (start, end) = if reversed {
+            (max_angle - span * percentage, max_angle)
+        } else {
+            (min_angle, min_angle + span * percentage)
+        };
+        paint_radial_annulus(bounds, track_radius, start, end, fill_background, arc_thickness, window);
     }
 
     let center = bounds.center();
@@ -402,7 +393,44 @@ pub(crate) fn paint_radial_fill_track(
     let segment_count = if percentage >= 1.0 - f32::EPSILON { 1 } else { 2 };
     let (start_color, end_color) =
         arc_fill_end_cap_colors(fill_segments, segment_count, track_background, fill_background);
+    let (start_color, end_color) = if reversed {
+        (end_color, start_color)
+    } else {
+        (start_color, end_color)
+    };
     paint_arc_open_end_caps(center, track_radius, min_angle, max_angle, start_color, end_color, arc_thickness, window);
+}
+
+/// The thickness a radial track and its fill are drawn at inside an outline `border_width` wide, so the outline
+/// shows within the track's size like the linear track's. Without a border it is the whole thickness.
+pub(crate) fn radial_track_inner_thickness(thickness: f32, border_width: f32) -> f32 {
+    if border_width > 0.0 {
+        (thickness - border_width * 2.0).max(0.0)
+    } else {
+        thickness
+    }
+}
+
+/// Paint a radial track's outline: the whole track shape (with its round end caps when the arc is open) in
+/// `border`, and return the thickness to draw the track and fill at on top (see
+/// [`radial_track_inner_thickness`]). Without a border it paints nothing.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn paint_radial_track_outline(
+    bounds: Bounds<Pixels>,
+    track_radius: f32,
+    min_angle: f32,
+    max_angle: f32,
+    border: Hsla,
+    border_width: f32,
+    thickness: f32,
+    window: &mut Window,
+) -> f32 {
+    if border_width <= 0.0 {
+        return thickness;
+    }
+    paint_radial_annulus(bounds, track_radius, min_angle, max_angle, border, thickness, window);
+    paint_arc_open_end_caps(bounds.center(), track_radius, min_angle, max_angle, border, border, thickness, window);
+    radial_track_inner_thickness(thickness, border_width)
 }
 
 pub(crate) fn paint_arc_round_cap(
@@ -482,6 +510,14 @@ mod tests {
     use gpui::hsla;
 
     use super::*;
+
+    /// A bordered radial track is drawn thinner by the border on both sides, inside the outline (#397).
+    #[test]
+    fn radial_tracks_draw_inside_their_outline() {
+        assert_eq!(radial_track_inner_thickness(8.0, 0.0), 8.0, "no border: full thickness");
+        assert_eq!(radial_track_inner_thickness(8.0, 1.0), 6.0, "a 1px outline on each side");
+        assert_eq!(radial_track_inner_thickness(2.0, 2.0), 0.0, "never negative");
+    }
 
     #[test]
     fn arc_fill_end_cap_colors_match_outer_segment_ends() {

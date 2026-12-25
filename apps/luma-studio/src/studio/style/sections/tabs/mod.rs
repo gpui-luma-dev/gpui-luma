@@ -7,7 +7,6 @@ use gpui_luma::controls::tabs::{
     TabsItemState, TabsMouseDownHandler, TabsMouseUpHandler, TabsRenderItem, TabsRenderModel, TabsTemplate,
     TabsTemplateHandlers, TabsWidthMode,
 };
-use gpui_luma::theme::ControlSize;
 use gpui_luma_look_shadcn::ShadcnLook;
 
 use crate::studio::style::shared::preview_handlers::{
@@ -88,6 +87,8 @@ fn render_tabs_state_sample(
             TabsRenderItem {
                 id: item.id(),
                 label: item.label_text(),
+                aria_label: None,
+                description: None,
                 trigger_kind: item.trigger_kind_value(),
                 leading_accessory: item.leading_accessory_ref(),
                 trailing_accessory: item.trailing_accessory_ref(),
@@ -101,7 +102,6 @@ fn render_tabs_state_sample(
     let model = TabsRenderModel {
         drag_drop: None,
         id: &id,
-        size: ControlSize::Md,
         width_mode: TabsWidthMode::Intrinsic,
         items: render_items,
         active_id,

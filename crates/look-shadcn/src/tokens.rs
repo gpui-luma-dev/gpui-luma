@@ -1,4 +1,4 @@
-use gpui_luma::theme::{LumaTextRole, LumaTextScale};
+use gpui_luma::theme::{LumaTextRole, LumaTextStyle};
 
 /// Semantic shadcn color tokens mapped from CSS custom properties.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -219,15 +219,18 @@ impl ShadcnTextSize {
     }
 }
 
-impl From<ShadcnTextSize> for LumaTextScale {
-    fn from(value: ShadcnTextSize) -> Self {
-        match value {
-            ShadcnTextSize::Xs => Self::Xs,
-            ShadcnTextSize::Sm => Self::Sm,
-            ShadcnTextSize::Base => Self::Md,
-            ShadcnTextSize::Lg => Self::Lg,
-            ShadcnTextSize::Xl => Self::Xl,
-            ShadcnTextSize::TwoXl => Self::TwoXl,
+impl ShadcnTextSize {
+    /// The built-in look's style for this size, from its `.lss` `text.scale` tokens, for text drawn
+    /// without a look. The SDK has no text size scale.
+    pub fn native_style(self) -> LumaTextStyle {
+        crate::ShadcnLook::built_in().typography_scale(self)
+    }
+
+    /// This size's key in the `.lss` `text.scale` token group.
+    pub(crate) fn token_key(self) -> &'static str {
+        match self {
+            Self::TwoXl => "two_xl",
+            other => other.as_str(),
         }
     }
 }

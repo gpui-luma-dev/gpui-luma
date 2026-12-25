@@ -1,10 +1,10 @@
+use gpui_luma::style::PartRead;
 use std::sync::Arc;
 
 use gpui::{AnyElement, App, Entity, FontWeight, IntoElement, SharedString, Window, div, prelude::*, px};
-use gpui_luma::controls::button_family::{ButtonFamilyRole, ButtonSize};
-use gpui_luma::controls::floating_menu::{
-    FloatingMenuClickHandler, FloatingMenuHoverHandler, FloatingMenuLook, render_floating_menu,
-};
+use gpui_luma::controls::button_family::ButtonFamilyRole;
+use gpui_luma_look_shadcn::ShadcnSize;
+use gpui_luma::controls::floating_menu::{FloatingMenuClickHandler, FloatingMenuHoverHandler, render_floating_menu};
 use gpui_luma::infra::menu_item::MenuItem;
 use gpui_luma::controls::popup_menu::{
     ControlFocusState as PopupMenuControlFocusState, PopupMenuPlacement, PopupMenuRenderModel, PopupMenuTemplate,
@@ -83,8 +83,8 @@ const MENU_TRIGGER_TABLE_SIZE_HEADER_HEIGHT: f32 = 40.0;
 
 const MENU_TRIGGER_SIZE_PREVIEW_STYLE: PopupMenuTriggerStyle = PopupMenuTriggerStyle::Outline;
 
-const MENU_TRIGGER_SIZES: [(ButtonSize, &str); 3] =
-    [(ButtonSize::Sm, "Small"), (ButtonSize::Md, "Medium"), (ButtonSize::Lg, "Large")];
+const MENU_TRIGGER_SIZES: [(ShadcnSize, &str); 3] =
+    [(ShadcnSize::Sm, "Small"), (ShadcnSize::Md, "Medium"), (ShadcnSize::Lg, "Large")];
 
 struct MenuTriggerStyleDef {
     label: &'static str,
@@ -155,7 +155,6 @@ fn render_menu_trigger_template_matrix(look: &Arc<ShadcnLook>, window: &mut Wind
 }
 
 fn render_menu_trigger_size_matrix(look: &Arc<ShadcnLook>, window: &mut Window, cx: &mut App) -> AnyElement {
-    let template = look.popup_menu_template();
     let chrome = look.chrome();
 
     VariantStateTable::new(
@@ -172,6 +171,8 @@ fn render_menu_trigger_size_matrix(look: &Arc<ShadcnLook>, window: &mut Window, 
             .map(|preset| render_button_radius_header_cell(preset.label(), chrome.muted_text)),
     )
     .rows(MENU_TRIGGER_SIZES.iter().map(|(size, label)| {
+        // Each size row renders with a Look sized to that row.
+        let template = look.with_size(*size).popup_menu_template();
         VariantStateTableRow {
             label: SharedString::from(*label),
             description: SharedString::from(""),
@@ -216,10 +217,10 @@ fn render_floating_menu_size_matrix(look: &Arc<ShadcnLook>, scroll_wheel: MenuPr
 
 fn render_floating_menu_size_cell(
     look: &Arc<ShadcnLook>,
-    size: ButtonSize,
+    size: ShadcnSize,
     scroll_wheel: MenuPreviewScrollWheelHandler,
 ) -> AnyElement {
-    let menu_look = floating_menu_look_for_size(look, size);
+    let menu_look = floating_menu_style_for_size(look, size);
     let id = SharedString::from(format!("luma-studio-floating-menu-size-{}", menu_trigger_size_id(size)));
     let items = floating_menu_default_items();
     let cell_scroll_wheel = scroll_wheel.clone();
@@ -247,8 +248,8 @@ fn render_floating_menu_size_cell(
         .into_any_element()
 }
 
-fn floating_menu_look_for_size(look: &Arc<ShadcnLook>, size: ButtonSize) -> FloatingMenuLook {
-    gpui_luma_look_shadcn::paint::floating_menu_look(look.mode_tokens().as_ref(), look.mode(), size)
+fn floating_menu_style_for_size(look: &Arc<ShadcnLook>, size: ShadcnSize) -> gpui_luma::style::StyleBinding {
+    look.with_size(size).floating_menu_theme().style()
 }
 
 fn render_menu_trigger_state_cell(
@@ -281,8 +282,6 @@ fn render_menu_trigger_state_cell(
         trigger_bounds: None,
         placement: PopupMenuPlacement::BelowStart,
         trigger_style,
-        trigger_size: ButtonSize::Md,
-        menu_size: ButtonSize::Md,
         icon_only: false,
         icon: None,
         end_icon: None,
@@ -290,6 +289,7 @@ fn render_menu_trigger_state_cell(
         full_width: false,
         without_elevation: false,
         split: false,
+        split_accessibility: Default::default(),
         split_state: Default::default(),
         trigger_radius_override: None,
         open_submenu: None,
@@ -312,7 +312,7 @@ fn render_menu_trigger_size_radius_cell(
     template: &Arc<dyn PopupMenuTemplate>,
     look: &ShadcnLook,
     trigger_style: PopupMenuTriggerStyle,
-    size: ButtonSize,
+    size: ShadcnSize,
     radius: ButtonRadiusPreset,
     window: &mut Window,
     cx: &mut App,
@@ -340,8 +340,6 @@ fn render_menu_trigger_size_radius_cell(
         trigger_bounds: None,
         placement: PopupMenuPlacement::BelowStart,
         trigger_style,
-        trigger_size: size,
-        menu_size: ButtonSize::Md,
         icon_only: false,
         icon: None,
         end_icon: None,
@@ -349,6 +347,7 @@ fn render_menu_trigger_size_radius_cell(
         full_width: false,
         without_elevation: false,
         split: false,
+        split_accessibility: Default::default(),
         split_state: Default::default(),
         trigger_radius_override: Some(menu_trigger_radius_px(look, size, radius)),
         open_submenu: None,
@@ -375,17 +374,16 @@ fn menu_trigger_focus_for_sample(sample: &ButtonStateSample) -> PopupMenuControl
     }
 }
 
-fn menu_trigger_radius_px(look: &ShadcnLook, size: ButtonSize, radius: ButtonRadiusPreset) -> f32 {
-    gpui_luma_look_shadcn::paint::button_look_semantic(
-        look.mode_tokens().as_ref(),
-        look.mode(),
+fn menu_trigger_radius_px(look: &ShadcnLook, size: ShadcnSize, radius: ButtonRadiusPreset) -> f32 {
+    look.button_face_style(
         ShadcnButtonStyle::Outline,
         ButtonFamilyRole::Text,
         size,
         Some(radius),
         InteractionState::default(),
     )
-    .radius
+    .root()
+    .number("radius")
 }
 
 fn menu_trigger_style_id(style: PopupMenuTriggerStyle) -> &'static str {
@@ -397,11 +395,11 @@ fn menu_trigger_style_id(style: PopupMenuTriggerStyle) -> &'static str {
     }
 }
 
-fn menu_trigger_size_id(size: ButtonSize) -> &'static str {
+fn menu_trigger_size_id(size: ShadcnSize) -> &'static str {
     match size {
-        ButtonSize::Sm => "sm",
-        ButtonSize::Md => "md",
-        ButtonSize::Lg => "lg",
+        ShadcnSize::Sm => "sm",
+        ShadcnSize::Md => "md",
+        ShadcnSize::Lg => "lg",
     }
 }
 
@@ -468,6 +466,7 @@ fn popup_menu_preview_handlers(root_count: usize, submenu_click_count: usize) ->
     let click_count = root_count + submenu_click_count;
 
     PopupMenuTemplateHandlers {
+        menu_interaction: None,
         split_faces: None,
         trigger_bounds: Box::new(input_noop_bounds),
         action_click: Box::new(input_noop_click),
@@ -550,7 +549,7 @@ fn render_floating_menu_template_preview(
     scroll_wheel: MenuPreviewScrollWheelHandler,
 ) -> AnyElement {
     let chrome = look.chrome();
-    let menu_look = floating_menu_look_for_size(look, ButtonSize::Md);
+    let menu_look = floating_menu_style_for_size(look, ShadcnSize::Md);
 
     div()
         .flex()
@@ -596,7 +595,7 @@ fn render_floating_menu_template_preview(
 #[allow(clippy::too_many_arguments)]
 fn render_floating_menu_state_sample(
     label: &'static str,
-    look: &FloatingMenuLook,
+    look: &gpui_luma::style::StyleBinding,
     label_color: gpui::Hsla,
     items: &[MenuItem],
     active_path: Option<MenuPath>,

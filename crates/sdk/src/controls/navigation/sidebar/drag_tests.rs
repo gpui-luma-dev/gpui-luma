@@ -83,7 +83,7 @@ fn native_group_move_and_reparent_preserve_selection_and_branch() {
     cx.update(|_,cx| { let page=page.read(cx);let sidebar=page.sidebar.read(cx);let panel=sidebar.model.sidebar.as_ref().unwrap();
         assert_eq!(location(panel,&"a".into()),Some(SidebarDropLocation{group_id:"two".into(),parent_id:None,before:Some("c".into())}));
         assert_eq!(sidebar.model.selected_id.as_deref(),Some("a")); assert!(item(panel,&"branch".into()).unwrap().expanded.unwrap());
-        assert!(!page.events.iter().any(|e| matches!(e,SidebarEvent::Select{..}|SidebarEvent::SubMenuToggle{..})));
+        assert!(!page.events.iter().any(|e| matches!(e,SidebarEvent::Activate{..}|SidebarEvent::ExpandedChanged{..})));
         let events=page.events.iter().filter_map(|e| if let SidebarEvent::DragDrop(e)=e{Some(e)}else{None}).collect::<Vec<_>>();
         assert_eq!(events.len(),4);assert!(matches!(events[1],SidebarDragEvent::ItemsReordered{location,..} if location.group_id.as_ref()=="two" && location.before.as_deref()==Some("c")));
         assert!(matches!(events[3],SidebarDragEvent::DragEnded{reason:DragEndReason::Reordered,..}));
@@ -220,6 +220,8 @@ fn reparenting_animates_row_positions_without_changing_selection() {
     let (page, cx) = setup_animated(&mut app, true);
     let sidebar = cx.update(|_, cx| page.read(cx).sidebar.clone());
     let old = cx.debug_bounds("sidebar-drag-a").unwrap();
+    // Freeze the first frame of the drop so machine speed cannot advance the animation before the assertion.
+    sidebar.update(cx, |s, cx| s.drop_layout_motion(cx).elapse_for_test(Duration::ZERO));
     drag(cx, "a", "c", 0.2);
     assert!((cx.debug_bounds("sidebar-drag-a").unwrap().top() - old.top()).abs() < px(1.));
     cx.update(|_, cx| {
@@ -241,4 +243,22 @@ fn reparenting_animates_row_positions_without_changing_selection() {
     cx.run_until_parked();
     let end = cx.debug_bounds("sidebar-drag-a").unwrap().top();
     assert!(mid > old.top() && mid < end);
+}
+
+#[test]
+fn keyboard_reorder_moves_the_focused_sibling() {
+    let mut app = TestAppContext::single();
+    let (page, cx) = setup(&mut app);
+    let point = cx.debug_bounds("sidebar-drag-a").unwrap().center();
+    cx.simulate_click(point, Default::default());
+    cx.run_until_parked();
+    cx.simulate_keystrokes("alt-shift-down");
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let nav = page.read(cx).sidebar.read(cx);
+        let b = nav.item_location("b").unwrap();
+        assert_eq!(b.before.as_deref(), Some("a"));
+        assert_eq!(b.parent_id.as_deref(), Some("branch"));
+        assert_eq!(nav.selected_id().map(|id| id.as_ref()), Some("a"));
+    });
 }

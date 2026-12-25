@@ -1,27 +1,27 @@
+use crate::controls::text::paragraph_layout::{TextDirection};
 use crate::interaction::{ScrollInteraction, WheelScrollPolicy, ScrollBoundaryPolicy, WheelFocusScope};
 use std::sync::Arc;
 
 use gpui::{AppContext, Entity, SharedString};
 
 use super::template::template_with_modifier;
-use super::{TextArea, TextAreaLook, TextAreaState, TextAreaTemplate, default_textarea_template};
+use super::{TextArea, TextAreaState, TextAreaTemplate, default_textarea_template};
 use crate::controls::textarea::{TextAreaTheme, default_textarea_theme};
 use crate::infra::icon::IconSource;
-use crate::theme::ControlSize;
+use crate::infra::label::UiText;
 
 pub type Validator = Arc<dyn Fn(&str) -> bool + Send + Sync>;
-pub type TextAreaLookOverride = Arc<dyn Fn(TextAreaLook) -> TextAreaLook + Send + Sync + 'static>;
-
 #[derive(Clone)]
 pub struct TextAreaModel {
     pub(crate) id: SharedString,
-    pub(crate) placeholder: SharedString,
+    pub(crate) placeholder: UiText,
+    pub(crate) aria_label: Option<UiText>,
+    pub(crate) direction: TextDirection,
     pub(crate) value: SharedString,
     pub(crate) enabled: bool,
     pub(crate) scroll_interaction: ScrollInteraction,
     pub(crate) pointer_focus: crate::interaction::PointerFocusPolicy,
     pub(crate) full_width: bool,
-    pub(crate) size: ControlSize,
     pub(crate) rows: usize,
     pub(crate) clean_on_escape: bool,
     pub(crate) select_all_on_tab_focus: bool,
@@ -29,7 +29,8 @@ pub struct TextAreaModel {
     pub(crate) resize_handle_icon_explicit: bool,
     pub(crate) resize_handle_icon: IconSource,
     pub(crate) validator: Option<Validator>,
-    pub(crate) look_override: Option<TextAreaLookOverride>,
+    /// Style overrides set on this area, over its theme's style (#433).
+    pub(crate) overrides: crate::style::lss::Overrides,
     pub(crate) template: Arc<dyn TextAreaTemplate>,
     pub(crate) theme: Arc<dyn TextAreaTheme>,
 }
@@ -50,7 +51,6 @@ pub struct TextAreaRenderModel<'a> {
     pub value: &'a SharedString,
     pub enabled: bool,
     pub full_width: bool,
-    pub size: ControlSize,
     pub rows: usize,
     pub state: TextAreaState,
     pub caret_visible: bool,
@@ -76,15 +76,41 @@ impl TextAreaBuilder {
         self
     }
 
-    /// Handle `TextAreaEvent::Change` through the existing event stream.
+    /// Handle `TextAreaEvent::ValueChanged` through the existing event stream.
     pub fn on_value_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &String, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::textarea::TextAreaEvent::Change { value } = event {
+            if let crate::controls::textarea::TextAreaEvent::ValueChanged { value } = event {
                 callback(owner, value, cx);
+            }
+        })
+    }
+
+    /// Handle focus leaving after the user changed the value.
+    pub fn on_commit<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, &String, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let crate::controls::textarea::TextAreaEvent::Commit { value } = event {
+                callback(owner, value, cx);
+            }
+        })
+    }
+
+    /// Handle the pointer moving onto or off the control.
+    pub fn on_hover_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let crate::controls::textarea::TextAreaEvent::HoverChanged { hovered } = event {
+                callback(owner, *hovered, cx);
             }
         })
     }
@@ -102,32 +128,20 @@ impl TextAreaBuilder {
         })
     }
 
-    /// Handle `TextAreaEvent::EnabledChanged` through the existing event stream.
-    pub fn on_enabled_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::textarea::TextAreaEvent::EnabledChanged { enabled } = event {
-                callback(owner, *enabled, cx);
-            }
-        })
-    }
-
     pub fn new(id: impl Into<SharedString>) -> Self {
         Self {
             callbacks: Default::default(),
 
             model: TextAreaModel {
                 id: id.into(),
-                placeholder: SharedString::default(),
+                placeholder: UiText::from(""),
+                aria_label: None,
+                direction: TextDirection::Auto,
                 value: SharedString::default(),
                 enabled: true,
                 scroll_interaction: ScrollInteraction::DOCUMENT,
                 pointer_focus: Default::default(),
                 full_width: false,
-                size: ControlSize::Md,
                 rows: 4,
                 clean_on_escape: false,
                 select_all_on_tab_focus: false,
@@ -137,20 +151,34 @@ impl TextAreaBuilder {
                     .icons
                     .resolve(crate::theme::stylesheet::IconRole::TextareaResize),
                 validator: None,
-                look_override: None,
+                overrides: crate::style::lss::Overrides::new(),
                 template: default_textarea_template(),
                 theme: default_textarea_theme(),
             },
         }
     }
 
-    pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    /// Hint shown in an empty area. Localized messages resolve at render time.
+    pub fn placeholder(mut self, placeholder: impl Into<UiText>) -> Self {
         self.model.placeholder = placeholder.into();
         self
     }
 
+    /// Accessible name, independent of the hint and the editable value.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(label.into());
+        self
+    }
+
+    /// Set a base direction for every paragraph. Auto follows each paragraph's first strong character.
+    pub fn direction(mut self, direction: TextDirection) -> Self {
+        self.model.direction = direction;
+        self
+    }
+
     pub fn value(mut self, value: impl Into<SharedString>) -> Self {
-        self.model.value = value.into();
+        let value = value.into();
+        self.model.value = super::super::stacked::normalize(&value).into();
         self
     }
 
@@ -185,11 +213,6 @@ impl TextAreaBuilder {
 
     pub fn full_width(mut self, full_width: bool) -> Self {
         self.model.full_width = full_width;
-        self
-    }
-
-    pub fn size(mut self, size: ControlSize) -> Self {
-        self.model.size = size;
         self
     }
 
@@ -238,11 +261,9 @@ impl TextAreaBuilder {
         self
     }
 
-    pub fn look_override<F>(mut self, look_override: F) -> Self
-    where
-        F: Fn(TextAreaLook) -> TextAreaLook + Send + Sync + 'static,
-    {
-        self.model.look_override = Some(Arc::new(look_override));
+    /// Style overrides for this area (#433): values set over its style, such as `padding_x` or `font_size`.
+    pub fn overrides(mut self, overrides: crate::style::lss::Overrides) -> Self {
+        self.model.overrides = overrides;
         self
     }
 

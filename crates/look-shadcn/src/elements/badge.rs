@@ -1,25 +1,10 @@
-use serde::Deserialize;
-
-use gpui::Div;
-use gpui::FontWeight;
-use gpui::IntoElement;
-use gpui::SharedString;
-use gpui::div;
-use gpui::px;
-use gpui::prelude::*;
-use gpui_luma::infra::icon::IconSource;
-use gpui_luma::infra::icon::lucide_icon;
-use gpui_luma::theme::LumaTextStyle;
+use gpui::{Div, IntoElement};
+use gpui_luma::controls::badge::Badge as SdkBadge;
+pub use gpui_luma::controls::badge::BadgeIconPlacement;
+use gpui_luma::infra::{icon::IconSource, label::UiText};
 
 use crate::look::ShadcnLook;
 use crate::size::ShadcnSize;
-use crate::provenance::ColorSource;
-use crate::provenance::LookResolver;
-use crate::provenance::ResolvedColor;
-use crate::stylesheet::find_badge_color_rule;
-use crate::stylesheet::resolve_badge_color_rule;
-use crate::tokens::ShadcnFont;
-use crate::tokens::ShadcnToken;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum BadgeVariant {
@@ -41,97 +26,18 @@ impl BadgeVariant {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum BadgeIconPlacement {
-    #[default]
-    Start,
-    End,
-}
-
 #[derive(Clone)]
 pub struct Badge {
     look: ShadcnLook,
-    label: SharedString,
+    label: UiText,
     variant: BadgeVariant,
     size: ShadcnSize,
     icon: Option<IconSource>,
     icon_placement: BadgeIconPlacement,
 }
 
-#[derive(Clone, Debug)]
-pub struct BadgeColorTable {
-    pub background: ResolvedColor,
-    pub foreground: ResolvedColor,
-    pub border: Option<ResolvedColor>,
-}
-
-#[derive(Clone, Debug)]
-pub struct BadgeLook {
-    pub background: gpui::Hsla,
-    pub foreground: gpui::Hsla,
-    pub border: Option<gpui::Hsla>,
-    pub radius: f32,
-    pub min_height: f32,
-    pub padding_x: f32,
-    pub padding_y: f32,
-    pub gap: f32,
-    pub icon_size: f32,
-    pub typography: LumaTextStyle,
-    pub font_family: SharedString,
-}
-
-impl BadgeColorTable {
-    pub fn fallback(look: &ShadcnLook, variant: BadgeVariant) -> Self {
-        let (background, foreground, border) = match variant {
-            BadgeVariant::Default => (
-                ResolvedColor {
-                    value: look.color(ShadcnToken::Primary),
-                    source: ColorSource::Derived { note: "badge fallback primary".into() },
-                },
-                ResolvedColor {
-                    value: look.color(ShadcnToken::PrimaryForeground),
-                    source: ColorSource::Derived { note: "badge fallback primary-foreground".into() },
-                },
-                None,
-            ),
-            BadgeVariant::Secondary => (
-                ResolvedColor {
-                    value: look.color(ShadcnToken::Secondary),
-                    source: ColorSource::Derived { note: "badge fallback secondary".into() },
-                },
-                ResolvedColor {
-                    value: look.color(ShadcnToken::SecondaryForeground),
-                    source: ColorSource::Derived { note: "badge fallback secondary-foreground".into() },
-                },
-                None,
-            ),
-            BadgeVariant::Outline => (
-                ResolvedColor::transparent(),
-                ResolvedColor {
-                    value: look.color(ShadcnToken::Foreground),
-                    source: ColorSource::Derived { note: "badge fallback foreground".into() },
-                },
-                Some(ResolvedColor {
-                    value: look.color(ShadcnToken::Border),
-                    source: ColorSource::Derived { note: "badge fallback border".into() },
-                }),
-            ),
-            BadgeVariant::Ghost => (
-                ResolvedColor::transparent(),
-                ResolvedColor {
-                    value: look.color(ShadcnToken::Foreground),
-                    source: ColorSource::Derived { note: "badge fallback foreground".into() },
-                },
-                None,
-            ),
-        };
-
-        Self { background, foreground, border }
-    }
-}
-
 impl Badge {
-    pub fn new(look: ShadcnLook, label: impl Into<SharedString>) -> Self {
+    pub fn new(look: ShadcnLook, label: impl Into<UiText>) -> Self {
         Self {
             look,
             label: label.into(),
@@ -142,7 +48,7 @@ impl Badge {
         }
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn label(mut self, label: impl Into<UiText>) -> Self {
         self.label = label.into();
         self
     }
@@ -172,138 +78,45 @@ impl Badge {
     }
 }
 
-pub fn resolve_badge_colors(theme: &ShadcnLook, variant: BadgeVariant) -> anyhow::Result<BadgeColorTable> {
-    resolve_badge_colors_with_stylesheet(theme, theme.stylesheet().as_ref(), variant)
-}
-
-pub fn resolve_badge_colors_with_stylesheet(
+/// The badge's `.lss` (`style/badge.lss`) for `variant` at `size` (#433): the badge draws from its resolved root.
+pub fn badge_style(
     theme: &ShadcnLook,
-    stylesheet: &crate::stylesheet::StylesheetConfig,
     variant: BadgeVariant,
-) -> anyhow::Result<BadgeColorTable> {
-    let tokens = theme.mode_tokens();
-    let resolver = LookResolver::new(&tokens.catalog, theme.mode(), "badge");
-    let rule = find_badge_color_rule(stylesheet, variant, theme.mode())
-        .ok_or_else(|| anyhow::anyhow!("no matching badge color rule"))?;
-    let colors = resolve_badge_color_rule(&resolver, rule)?;
-
-    Ok(BadgeColorTable { background: colors.background, foreground: colors.foreground, border: colors.border })
-}
-
-pub fn badge_look(theme: &ShadcnLook, variant: BadgeVariant, size: ShadcnSize) -> BadgeLook {
-    let tokens = theme.mode_tokens();
-    let metrics = &tokens.metrics;
-    let control_size = size.control_size();
-    let typography = badge_typography(tokens.as_ref(), theme.stylesheet().as_ref(), size);
-    let min_height = typography.line_height + metrics.padding_y(control_size);
-    let colors = resolve_badge_colors(theme, variant).unwrap_or_else(|_| BadgeColorTable::fallback(theme, variant));
-
-    let mut look = BadgeLook {
-        background: colors.background.hsla(),
-        foreground: colors.foreground.hsla(),
-        border: colors.border.map(|border| border.hsla()),
-        radius: tokens.metrics.radius.pill,
-        min_height,
-        padding_x: metrics.padding_x(control_size),
-        padding_y: ((min_height - typography.line_height) * 0.5).max(0.0),
-        gap: (metrics.gap(control_size) * 0.75).max(4.0),
-        icon_size: typography.size,
-        typography,
-        font_family: theme.font(ShadcnFont::Sans),
+    size: ShadcnSize,
+) -> gpui_luma::controls::badge::StyledBadge {
+    let look = theme.clone();
+    let binding = gpui_luma::style::StyleBinding::new(
+        "badge",
+        gpui_luma::style::ThemeSource::Live(std::sync::Arc::new(move || look.style_theme())),
+    );
+    let binding = if size != ShadcnSize::Md {
+        binding.attr("size", size.key())
+    } else {
+        binding
     };
-    let geometry = tokens.stylesheet().common.badge.inspect_geometry(
-        crate::tables::metrics::helpers::control_size_key(control_size),
-        gpui_luma::theme::stylesheet::BadgeGeometry {
-            padding_x: look.padding_x,
-            padding_y: look.padding_y,
-            min_height: look.min_height,
-            gap: look.gap,
-            icon_size: look.icon_size,
-            font_size: look.typography.size,
-            line_height: look.typography.line_height,
-        },
-    );
-    look.padding_x = geometry.padding_x.value_px;
-    look.padding_y = geometry.padding_y.value_px;
-    look.min_height = geometry.min_height.value_px;
-    look.gap = geometry.gap.value_px;
-    look.icon_size = geometry.icon_size.value_px;
-    crate::tables::typography::apply_resolved_geometry_typography(
-        &mut look.typography,
-        &geometry.font_size,
-        &geometry.line_height,
-    );
-
-    look
+    let binding = if variant != BadgeVariant::Default {
+        binding.variant(variant.as_str())
+    } else {
+        binding
+    };
+    gpui_luma::controls::badge::StyledBadge::new(binding)
 }
 
 impl IntoElement for Badge {
     type Element = Div;
 
     fn into_element(self) -> Self::Element {
-        let look = badge_look(&self.look, self.variant, self.size);
-        let mut root = div()
-            .flex()
-            .items_center()
-            .justify_center()
-            .gap(px(look.gap))
-            .min_h(px(look.min_height))
-            .px(px(look.padding_x))
-            .py(px(look.padding_y))
-            .rounded(px(look.radius))
-            .bg(look.background)
-            .text_color(look.foreground)
-            .font_family(look.font_family)
-            .font_weight(look.typography.weight)
-            .text_size(px(look.typography.size))
-            .line_height(px(look.typography.line_height))
-            .when_some(look.border, |root, border| root.border_1().border_color(border));
-
-        if let Some(icon) = self.icon.as_ref() {
-            let rendered = render_badge_icon(icon, look.foreground, look.icon_size);
-            if self.icon_placement == BadgeIconPlacement::Start {
-                root = root.child(rendered).child(self.label);
-            } else {
-                root = root.child(self.label).child(rendered);
-            }
-        } else {
-            root = root.child(self.label);
+        let badge = SdkBadge::new(self.label).styled(badge_style(&self.look, self.variant, self.size));
+        match self.icon {
+            Some(icon) => badge.icon(icon).icon_placement(self.icon_placement),
+            None => badge,
         }
-
-        root
+        .into_element()
     }
-}
-
-fn badge_typography(
-    tokens: &crate::mode::ShadcnModeTokens,
-    stylesheet: &crate::stylesheet::StylesheetConfig,
-    size: ShadcnSize,
-) -> LumaTextStyle {
-    let mut typography = crate::tables::typography::resolve_control_typography_with_stylesheet(
-        tokens,
-        stylesheet,
-        size.control_size(),
-        false,
-    )
-    .style;
-    typography.weight = FontWeight::MEDIUM;
-    typography
-}
-
-fn render_badge_icon(icon: &IconSource, color: gpui::Hsla, size: f32) -> gpui::AnyElement {
-    if let Some(icon) = icon.lucide() {
-        return lucide_icon(icon, color, size);
-    }
-
-    if let Some(path) = icon.svg_path() {
-        return gpui::svg().external_path(path.clone()).size(px(size)).text_color(color).into_any_element();
-    }
-
-    div().size(px(size)).into_any_element()
 }
 
 impl ShadcnLook {
-    pub fn badge(&self, label: impl Into<SharedString>) -> Badge {
+    pub fn badge(&self, label: impl Into<UiText>) -> Badge {
         Badge::new(self.clone(), label)
     }
 }
@@ -311,170 +124,105 @@ impl ShadcnLook {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui_luma::style::PartRead;
+    use crate::tokens::ShadcnToken;
 
     fn sample_look() -> ShadcnLook {
         crate::test_support::fallback_look()
     }
 
+    #[cfg(feature = "test-support")]
+    #[test]
+    fn start_and_end_icons_follow_the_language_of_a_retained_label() {
+        use gpui::{App, Context, ParentElement, Render, TestAppContext, Window};
+        use gpui_luma::infra::{label::ReadingDirection, popup_placement::LayoutDirection};
+
+        struct Host(Badge);
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                gpui::div().child(self.0.clone())
+            }
+        }
+
+        let mut app = TestAppContext::single();
+        let label = UiText::localized(|cx: &App| match ReadingDirection::of(cx) {
+            LayoutDirection::LeftToRight => "A long label".into(),
+            LayoutDirection::RightToLeft => "تم".into(),
+        });
+        let badge = sample_look().badge(label);
+        let icon = lucide_svg_static::Icon::Check;
+        let (host, cx) = app.add_window_view(|_, _| Host(badge.clone().start_icon(icon)));
+        cx.run_until_parked();
+        let bounds = |cx: &mut gpui::VisualTestContext| {
+            let label = cx.debug_bounds("badge-label").unwrap();
+            let icon = cx.debug_bounds("badge-icon").unwrap();
+            (icon.left() < label.left(), label.size.width)
+        };
+        let (left, english) = bounds(cx);
+        assert!(left);
+        cx.update(|_, cx| {
+            cx.set_global(LayoutDirection::RightToLeft);
+            cx.refresh_windows();
+        });
+        cx.run_until_parked();
+        let (left, arabic) = bounds(cx);
+        assert!(!left && arabic < english);
+        host.update(cx, |host, cx| {
+            host.0 = badge.end_icon(icon);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(bounds(cx).0);
+    }
+
     #[test]
     fn default_badge_uses_primary_tokens() {
         let shadcn = sample_look();
-        let look = badge_look(&shadcn, BadgeVariant::Default, ShadcnSize::Md);
+        let resolved = badge_style(&shadcn, BadgeVariant::Default, ShadcnSize::Md).resolve();
+        let look = resolved.root();
 
-        assert_eq!(look.background, shadcn.color(ShadcnToken::Primary));
-        assert_eq!(look.foreground, shadcn.color(ShadcnToken::PrimaryForeground));
+        crate::assert_close(look.color("background"), shadcn.color(ShadcnToken::Primary));
+        crate::assert_close(look.color("foreground"), shadcn.color(ShadcnToken::PrimaryForeground));
     }
 
     #[test]
     fn outline_badge_uses_border_in_dark_mode() {
         let shadcn = sample_look();
         shadcn.set_mode(gpui_luma::theme::ThemeMode::Dark);
-        let look = badge_look(&shadcn, BadgeVariant::Outline, ShadcnSize::Md);
+        let resolved = badge_style(&shadcn, BadgeVariant::Outline, ShadcnSize::Md).resolve();
+        let look = resolved.root();
 
-        assert_eq!(look.foreground, shadcn.color(ShadcnToken::Foreground));
-        assert_eq!(look.border, Some(shadcn.token_color("input").expect("input")));
+        crate::assert_close(look.color("foreground"), shadcn.color(ShadcnToken::Foreground));
+        crate::assert_close(
+            look.painted("border").expect("outline border"),
+            shadcn.token_color("input").expect("input"),
+        );
     }
 
     #[test]
     fn ghost_badge_is_transparent() {
         let shadcn = sample_look();
-        let look = badge_look(&shadcn, BadgeVariant::Ghost, ShadcnSize::Md);
+        let resolved = badge_style(&shadcn, BadgeVariant::Ghost, ShadcnSize::Md).resolve();
+        let look = resolved.root();
 
-        assert_eq!(look.background.a, 0.0);
-        assert!(look.border.is_none());
+        assert_eq!(look.color("background").a, 0.0);
+        assert!(look.painted("border").is_none());
     }
 
     #[test]
     fn badge_size_resolves_button_typography() {
         let shadcn = sample_look();
-        let small = badge_look(&shadcn, BadgeVariant::Secondary, ShadcnSize::Sm);
-        let medium = badge_look(&shadcn, BadgeVariant::Secondary, ShadcnSize::Md);
-        let large = badge_look(&shadcn, BadgeVariant::Secondary, ShadcnSize::Lg);
+        let small = badge_style(&shadcn, BadgeVariant::Secondary, ShadcnSize::Sm).resolve();
+        let small = small.root();
+        let medium = badge_style(&shadcn, BadgeVariant::Secondary, ShadcnSize::Md).resolve();
+        let medium = medium.root();
+        let large = badge_style(&shadcn, BadgeVariant::Secondary, ShadcnSize::Lg).resolve();
+        let large = large.root();
 
-        assert!(small.typography.size < medium.typography.size);
-        assert!(medium.typography.size < large.typography.size);
-        assert_eq!(small.icon_size, small.typography.size);
-        assert_eq!(large.icon_size, large.typography.size);
+        let size = |badge: gpui_luma::style::lss::PartView<'_>| badge.typography(12.0, 16.0).size;
+        assert!(size(small) < size(medium));
+        assert!(size(medium) < size(large));
+        assert_eq!(small.number("icon_size"), size(small));
+        assert_eq!(large.number("icon_size"), size(large));
     }
-}
-
-#[derive(Debug, Deserialize, Clone, Default, PartialEq)]
-pub struct BadgeStylesheet {
-    #[serde(default)]
-    pub color_rules: Vec<BadgeColorRule>,
-}
-
-impl BadgeStylesheet {
-    /// Native bundled rules in matching order.
-    pub fn native_default() -> Self {
-        Self {
-            color_rules: [
-                ("default", None, "primary", "primary-foreground", None),
-                ("secondary", None, "secondary", "secondary-foreground", None),
-                ("outline", Some("light"), "background", "foreground", Some("border")),
-                ("outline", Some("dark"), "input/30", "foreground", Some("input")),
-                ("ghost", None, "transparent", "foreground", None),
-            ]
-            .into_iter()
-            .map(|(style, mode, background, foreground, border)| BadgeColorRule {
-                style: Some(style.into()),
-                mode: mode.map(Into::into),
-                background: background.into(),
-                foreground: foreground.into(),
-                border: border.map(Into::into),
-            })
-            .collect(),
-        }
-    }
-
-    pub fn find_color_rule(&self, style: &str, mode: &str) -> Option<&BadgeColorRule> {
-        self.color_rules.iter().find(|rule| rule.matches(style, mode))
-    }
-}
-
-#[derive(Debug, Deserialize, Clone, PartialEq)]
-pub struct BadgeColorRule {
-    pub style: Option<String>,
-    pub mode: Option<String>,
-    pub background: String,
-    pub foreground: String,
-    pub border: Option<String>,
-}
-
-impl BadgeColorRule {
-    pub fn matches(&self, style: &str, mode: &str) -> bool {
-        self.style.as_deref().is_none_or(|value| value == "any" || value == style)
-            && self.mode.as_deref().is_none_or(|value| value == "any" || value == mode)
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct BadgeMetricTable {
-    pub min_height: crate::ResolvedMetric,
-    pub padding_x: crate::ResolvedMetric,
-    pub padding_y: crate::ResolvedMetric,
-    pub gap: crate::ResolvedMetric,
-    pub icon_size: crate::ResolvedMetric,
-    pub radius: crate::ResolvedMetric,
-}
-
-pub fn resolve_badge_metrics(
-    mode: &crate::ShadcnModeTokens,
-    look: &crate::ShadcnLook,
-    variant: crate::BadgeVariant,
-    size: gpui_luma::theme::ControlSize,
-    _theme_mode: gpui_luma::theme::ThemeMode,
-) -> BadgeMetricTable {
-    let look = crate::badge_look(
-        look,
-        variant,
-        match size {
-            gpui_luma::theme::ControlSize::Sm => crate::ShadcnSize::Sm,
-            gpui_luma::theme::ControlSize::Md => crate::ShadcnSize::Md,
-            gpui_luma::theme::ControlSize::Lg => crate::ShadcnSize::Lg,
-        },
-    );
-
-    let mut table = BadgeMetricTable {
-        min_height: crate::tables::metrics::helpers::derived_metric("badge min height", look.min_height),
-        padding_x: crate::tables::metrics::helpers::spacing_control_metric(
-            &mode.catalog,
-            size,
-            crate::catalog::SpacingField::PaddingX,
-            look.padding_x,
-        ),
-        padding_y: crate::tables::metrics::helpers::derived_metric(
-            "badge vertical inset from typography",
-            look.padding_y,
-        ),
-        gap: crate::tables::metrics::helpers::spacing_control_metric(
-            &mode.catalog,
-            size,
-            crate::catalog::SpacingField::Gap,
-            look.gap,
-        ),
-        icon_size: crate::tables::metrics::helpers::derived_metric(
-            "badge icon size follows typography size",
-            look.icon_size,
-        ),
-        radius: crate::tables::metrics::helpers::pill_radius_metric(&mode.catalog, look.radius),
-    };
-    let geometry = mode.stylesheet().common.badge.inspect_geometry(
-        crate::tables::metrics::helpers::control_size_key(size),
-        gpui_luma::theme::stylesheet::BadgeGeometry {
-            min_height: table.min_height.value_px,
-            padding_x: table.padding_x.value_px,
-            padding_y: table.padding_y.value_px,
-            gap: table.gap.value_px,
-            icon_size: table.icon_size.value_px,
-            ..Default::default()
-        },
-    );
-    table.min_height = crate::tables::metrics::helpers::prefer_shared_metric(geometry.min_height, table.min_height);
-    table.padding_x = crate::tables::metrics::helpers::prefer_shared_metric(geometry.padding_x, table.padding_x);
-    table.padding_y = crate::tables::metrics::helpers::prefer_shared_metric(geometry.padding_y, table.padding_y);
-    table.gap = crate::tables::metrics::helpers::prefer_shared_metric(geometry.gap, table.gap);
-    table.icon_size = crate::tables::metrics::helpers::prefer_shared_metric(geometry.icon_size, table.icon_size);
-
-    table
 }

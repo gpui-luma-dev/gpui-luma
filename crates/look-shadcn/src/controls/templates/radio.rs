@@ -2,71 +2,43 @@ use std::sync::Arc;
 
 use gpui_luma::controls::button::ButtonTemplate;
 use gpui_luma::controls::control_group::{ControlGroupItemLike, ControlGroupTemplate};
-use gpui_luma::controls::radio_button::{RadioButtonData, RadioButtonTheme, ThemedRadioButtonTemplate};
-use gpui_luma::controls::radio_group::{RadioGroupLayout, radio_group_buttons_template};
-use gpui_luma::theme::{ControlSize, InteractionState};
+use gpui_luma::controls::radio_button::{RadioButtonData, StyledRadioButtonTemplate};
+use gpui_luma::controls::radio_group::{radio_group_buttons_template_with};
 
 use crate::controls::button::ShadcnButtonStyle;
-use crate::controls::radio::{radio_button_look_with_stylesheet, radio_scale_with_stylesheet};
 use crate::look::ShadcnLook;
 
-struct ShadcnStyledRadioButtonTheme {
-    theme: ShadcnLook,
-    style: ShadcnButtonStyle,
-}
-
-impl RadioButtonTheme for ShadcnStyledRadioButtonTheme {
-    fn resolve(
-        &self,
-        selected: bool,
-        state: InteractionState,
-        size: ControlSize,
-    ) -> gpui_luma::controls::radio_button::RadioButtonPalette {
-        let tokens = self.theme.mode_tokens();
-        radio_button_look_with_stylesheet(
-            &crate::LookContext::new(tokens.as_ref(), self.theme.mode(), state),
-            self.theme.stylesheet().as_ref(),
-            self.style,
-            selected,
-            size,
-        )
-    }
-
-    fn scale(&self, size: ControlSize, scale_factor: f32) -> gpui_luma::controls::radio_button::RadioScale {
-        let tokens = self.theme.mode_tokens();
-        radio_scale_with_stylesheet(
-            &crate::LookContext::new(tokens.as_ref(), self.theme.mode(), InteractionState::default()),
-            self.theme.stylesheet().as_ref(),
-            size,
-            scale_factor,
-        )
-        .0
-    }
-
-    fn metrics(&self) -> gpui_luma::theme::MetricTokens {
-        self.theme.mode_tokens().metrics
-    }
-}
-
-pub fn radio_button_theme(theme: ShadcnLook) -> Arc<dyn RadioButtonTheme> {
-    radio_button_theme_with_style(theme, ShadcnButtonStyle::Primary)
-}
-
-pub fn radio_button_theme_with_style(theme: ShadcnLook, style: ShadcnButtonStyle) -> Arc<dyn RadioButtonTheme> {
-    Arc::new(ShadcnStyledRadioButtonTheme { theme: theme.clone(), style })
-}
-
+/// The Shadcn radio drawn from `.lss` (`style/radio.lss`), following the look's mode and catalog.
 pub fn radio_button_template(theme: ShadcnLook, style: ShadcnButtonStyle) -> Arc<dyn ButtonTemplate<RadioButtonData>> {
-    Arc::new(ThemedRadioButtonTemplate::new(radio_button_theme_with_style(theme, style)))
+    Arc::new(styled_radio_button_template(theme, style))
 }
 
-pub fn radio_group_template<T>(
-    theme: ShadcnLook,
-    style: ShadcnButtonStyle,
-    layout: RadioGroupLayout,
-) -> ControlGroupTemplate<T>
+/// [`radio_button_template`] before it is shared, for adding modifiers.
+pub fn styled_radio_button_template(theme: ShadcnLook, style: ShadcnButtonStyle) -> StyledRadioButtonTemplate {
+    let size = theme.size();
+    let look = theme.clone();
+    let mut template = StyledRadioButtonTemplate::live(Arc::new(move || look.style_theme()));
+    if let Some(variant) = super::checkbox::checkbox_variant(style) {
+        template = template.variant(variant);
+    }
+    if size != crate::ShadcnSize::Md {
+        template = template.attr("size", size.key());
+    }
+    template
+}
+
+pub fn radio_group_template<T>(theme: ShadcnLook, style: ShadcnButtonStyle) -> ControlGroupTemplate<T>
 where
     T: ControlGroupItemLike + 'static,
 {
-    radio_group_buttons_template(theme.radio_button_template(style), layout)
+    radio_group_buttons_template_with(radio_group_binding(&theme), theme.radio_button_template(style))
+}
+
+/// The look's `radio_group` control, following its live theme.
+pub(crate) fn radio_group_binding(look: &ShadcnLook) -> gpui_luma::style::StyleBinding {
+    let look = look.clone();
+    gpui_luma::style::StyleBinding::new(
+        "radio_group",
+        gpui_luma::style::ThemeSource::Live(Arc::new(move || look.style_theme())),
+    )
 }

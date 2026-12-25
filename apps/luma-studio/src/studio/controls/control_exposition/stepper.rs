@@ -9,17 +9,13 @@ use gpui_luma::infra::icon::SelectionStatusIcons;
 use gpui_luma::infra::presenter::HasPresenter;
 use gpui_luma::controls::progress::ProgressDirection;
 use gpui_luma::controls::stepper::{StepState, Stepper, StepperLabelPlacement, StepperRenderModel, StepperTemplate};
-use gpui_luma::theme::ControlSize;
+use gpui_luma_look_shadcn::ShadcnSize;
 use gpui_luma_look_shadcn::prelude::*;
 use gpui_luma_look_shadcn as shadcn;
 use gpui_luma_look_shadcn::ShadcnLook;
 
 use crate::studio::controls::catalog::{ControlDocEntry, catalog_entry};
-use super::exposition_inspector::{spawn_viewport_inspector, sync_viewport_inspector, ViewportInspectorPane};
-use super::inspector_split::InspectorSplitShell;
 use super::model::{ControlExpositionLayout};
-use super::standalone_theme_inspectors::StepperThemeInspector;
-use super::inspector::{StepperInspectorAdapter, STEPPER_INSPECTOR_SPEC, stepper_motion_report};
 use super::template::render_control_exposition_card;
 
 const DEMO_STEP_COUNT: usize = 4;
@@ -34,14 +30,11 @@ const SECTION_WIDTH: f32 = 520.0;
 const VERTICAL_DEMO_HEIGHT: f32 = 260.0;
 const VERTICAL_DEMO_WIDTH: f32 = 200.0;
 const DEMO_CONTENT_HEIGHT: f32 = 96.0;
-const DEMO_SIZE: ControlSize = ControlSize::Md;
 
 pub struct StepperControlExposition {
     look: Arc<ShadcnLook>,
     entry: ControlDocEntry,
     left_pane: Entity<StepperExpositionLeftPane>,
-    theme_inspector: Entity<StepperThemeInspector>,
-    inspector_split: Entity<InspectorSplitShell>,
 }
 
 struct StepperExpositionLeftPane {
@@ -271,22 +264,7 @@ impl StepperControlExposition {
             awaiting_start: false,
         });
 
-        let ViewportInspectorPane { theme_inspector, inspector_split } = spawn_viewport_inspector(
-            cx,
-            look.clone(),
-            "controls-doc-stepper-pane",
-            {
-                let left_pane = left_pane.clone();
-                move || left_pane.clone().into_any_element()
-            },
-            &STEPPER_INSPECTOR_SPEC,
-            StepperInspectorAdapter::shared(),
-        );
-        theme_inspector.update(cx, |inspector, cx| {
-            inspector.set_motion_report(stepper_motion_report([("Interactive wizard", stepper)]), cx);
-        });
-
-        start_button.clone().on_click(cx, {
+        start_button.clone().on_activate(cx, {
             let left_pane = left_pane.downgrade();
             move |_, cx| {
                 let Some(left_pane) = left_pane.upgrade() else {
@@ -296,7 +274,7 @@ impl StepperControlExposition {
                 left_pane.update(cx, |pane, cx| pane.handle_start(cx));
             }
         });
-        previous_button.clone().on_click(cx, {
+        previous_button.clone().on_activate(cx, {
             let left_pane = left_pane.downgrade();
             move |_, cx| {
                 let Some(left_pane) = left_pane.upgrade() else {
@@ -306,7 +284,7 @@ impl StepperControlExposition {
                 left_pane.update(cx, |pane, cx| pane.handle_previous(cx));
             }
         });
-        next_button.clone().on_click(cx, {
+        next_button.clone().on_activate(cx, {
             let left_pane = left_pane.downgrade();
             move |_, cx| {
                 let Some(left_pane) = left_pane.upgrade() else {
@@ -316,7 +294,7 @@ impl StepperControlExposition {
                 left_pane.update(cx, |pane, cx| pane.handle_next(cx));
             }
         });
-        enable_toggle_button.clone().on_click(cx, {
+        enable_toggle_button.clone().on_activate(cx, {
             let left_pane = left_pane.downgrade();
             move |_, cx| {
                 let Some(left_pane) = left_pane.upgrade() else {
@@ -327,7 +305,7 @@ impl StepperControlExposition {
             }
         });
 
-        Self { look, entry, left_pane, theme_inspector, inspector_split }
+        Self { look, entry, left_pane }
     }
 
     pub fn entry(&self) -> ControlDocEntry {
@@ -338,18 +316,9 @@ impl StepperControlExposition {
         true
     }
 
-    pub fn request_layout_refresh(&mut self, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.request_layout_refresh(cx));
-    }
-
-    pub fn set_viewport_size(&mut self, size: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.set_viewport_size(size, cx));
-    }
-
     pub fn sync_look(&mut self, look: Arc<ShadcnLook>, cx: &mut Context<Self>) {
         self.look = look.clone();
         self.left_pane.update(cx, |pane, cx| pane.sync_look(look.clone(), cx));
-        sync_viewport_inspector(look, &self.theme_inspector, &self.inspector_split, cx);
         cx.notify();
     }
 }
@@ -362,7 +331,7 @@ impl Render for StepperControlExposition {
                 .size_full()
                 .min_h(px(0.0))
                 .min_w(px(0.0))
-                .child(self.inspector_split.clone())
+                .child(self.left_pane.clone())
         })
     }
 }
@@ -465,7 +434,6 @@ fn render_stepper_sample(
         labels: &labels,
         label_placement,
         direction,
-        size: DEMO_SIZE,
         enabled,
         step_contents: &empty_contents,
         content_height: None,

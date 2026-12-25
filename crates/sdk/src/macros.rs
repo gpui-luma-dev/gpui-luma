@@ -235,6 +235,12 @@ macro_rules! dock_panel {
     (@build $panel:expr; bottom: $child:expr, $($rest:tt)*) => {
         $crate::dock_panel!(@build $panel.bottom($child); $($rest)*)
     };
+    (@build $panel:expr; start: $child:expr, $($rest:tt)*) => {
+        $crate::dock_panel!(@build $panel.start($child); $($rest)*)
+    };
+    (@build $panel:expr; end: $child:expr, $($rest:tt)*) => {
+        $crate::dock_panel!(@build $panel.end($child); $($rest)*)
+    };
     (@build $panel:expr; left: $child:expr, $($rest:tt)*) => {
         $crate::dock_panel!(@build $panel.left($child); $($rest)*)
     };
@@ -254,6 +260,12 @@ macro_rules! dock_panel {
     (@build $panel:expr; bottom: $child:expr $(,)?) => {
         $panel.bottom($child)
     };
+    (@build $panel:expr; start: $child:expr $(,)?) => {
+        $panel.start($child)
+    };
+    (@build $panel:expr; end: $child:expr $(,)?) => {
+        $panel.end($child)
+    };
     (@build $panel:expr; left: $child:expr $(,)?) => {
         $panel.left($child)
     };
@@ -268,7 +280,7 @@ macro_rules! dock_panel {
     };
 
     (@build $panel:expr; $field:ident : $child:expr $(, $($rest:tt)*)?) => {
-        compile_error!(concat!("dock_panel! only supports top, bottom, left, right, child, and fill entries; found `", stringify!($field), "`."))
+        compile_error!(concat!("dock_panel! only supports top, bottom, start, end, left, right, child, and fill entries; found `", stringify!($field), "`."))
     };
 
     () => {
@@ -466,16 +478,16 @@ macro_rules! declare_form {
     };
 }
 
-/// Wraps a control in a labeled column with the standard 4px gap.
+/// Places a literal or localized caption above one control or a row of controls.
+/// The caption wraps within the column. Set accessible names on the individual controls.
 #[macro_export]
 macro_rules! form_field {
     ($label:expr, $chrome:expr; $control:expr) => {
         ::gpui::div()
             .flex()
             .flex_col()
-            .gap(::gpui::px(
-                $crate::theme::stylesheet::CommonStylesheet::sdk_default().shared_geometry().form_field_gap,
-            ))
+            .min_w(::gpui::px(0.))
+            .gap(::gpui::px($crate::theme::stylesheet::SharedGeometry::sdk().form_field_gap))
             .child($crate::infra::field_label::field_label($label, $chrome.body_text))
             .child($control)
     };

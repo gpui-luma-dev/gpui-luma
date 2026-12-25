@@ -1,22 +1,26 @@
 //! Selector / combobox dropdown panel — same surface as floating menu (`popover` + accent item hover).
 
-use gpui_luma::controls::selector_list::SelectorItemsPanelLook;
-use gpui_luma::theme::{ControlSize, ThemeMode};
-
-use super::floating_menu::floating_menu_look;
 use crate::mode::ShadcnModeTokens;
 
-pub fn selector_items_panel_look(
+/// A binding of `control` to the mode's `.lss` at `size`.
+pub(crate) fn mode_binding(
     mode: &ShadcnModeTokens,
-    theme_mode: ThemeMode,
-    size: ControlSize,
-) -> SelectorItemsPanelLook {
-    SelectorItemsPanelLook::from_menu(
-        floating_menu_look(mode, theme_mode, size),
-        &mode.metrics,
-        &mode.stylesheet().common,
-        size.stylesheet_key(),
-    )
+    control: &'static str,
+    size: crate::ShadcnSize,
+) -> gpui_luma::style::StyleBinding {
+    let binding =
+        gpui_luma::style::StyleBinding::new(control, gpui_luma::style::ThemeSource::Fixed(mode.style_theme()));
+    if size != crate::ShadcnSize::Md {
+        binding.attr("size", size.key())
+    } else {
+        binding
+    }
+}
+
+/// The selector and combobox dropdown panel's style (#433): the `.lss` floating menu (`style/floating_menu.lss`) at
+/// `size`, which the SDK's panel templates resolve and draw from.
+pub fn selector_items_panel_style(mode: &ShadcnModeTokens, size: crate::ShadcnSize) -> gpui_luma::style::StyleBinding {
+    mode_binding(mode, "floating_menu", size)
 }
 
 #[cfg(test)]
@@ -25,11 +29,12 @@ mod tests {
     use std::collections::BTreeMap;
     use gpui_luma::theme::ThemeMode;
 
-    use gpui_luma::theme::ControlSize;
+    use crate::size::ShadcnSize;
 
     use crate::catalog::CssTokenMap;
     use crate::mode::ShadcnModeTokens;
-    use super::selector_items_panel_look;
+    use super::selector_items_panel_style;
+    use gpui_luma::controls::floating_menu::MenuStyle;
 
     fn sample_catalog() -> CssTokenMap {
         CssTokenMap::from_map(BTreeMap::from([
@@ -56,10 +61,31 @@ mod tests {
     fn selector_items_panel_uses_popover_surface_and_accent_item_hover() {
         let catalog = sample_catalog();
         let mode = ShadcnModeTokens::from_catalog(catalog.clone(), ThemeMode::Light).expect("catalog");
-        let look = selector_items_panel_look(&mode, gpui_luma::theme::ThemeMode::Light, ControlSize::Md);
+        let look = MenuStyle::resolve(&selector_items_panel_style(&mode, ShadcnSize::Md));
+        use gpui_luma::style::PartRead;
 
-        assert_eq!(look.background, catalog.color("popover").expect("popover"));
-        assert_eq!(look.item_hover_background, catalog.color("accent").expect("accent"));
-        assert_eq!(look.item_hover_foreground, catalog.color("accent-foreground").expect("accent-foreground"));
+        crate::assert_close(look.panel().color("background"), catalog.color("popover").expect("popover"));
+        crate::assert_close(look.row_colors().hover_background, catalog.color("accent").expect("accent"));
+        crate::assert_close(
+            look.row_colors().hover_foreground,
+            catalog.color("accent-foreground").expect("accent-foreground"),
+        );
+    }
+}
+
+/// The panel style draws the border width the old look took from the size's metrics, at every size (#433).
+#[cfg(test)]
+mod parity_tests {
+    use gpui_luma::style::PartRead;
+
+    #[test]
+    fn the_style_keeps_each_sizes_border_width() {
+        let look = crate::ShadcnLook::from_css_str(crate::FALLBACK_CSS).unwrap();
+        let mode = look.mode_tokens();
+        for size in [crate::ShadcnSize::Sm, crate::ShadcnSize::Md, crate::ShadcnSize::Lg] {
+            let style = super::selector_items_panel_style(mode.as_ref(), size);
+            let border_width = style.resolve(&[], 1.0).root().number("border_width");
+            assert_eq!(border_width, mode.metrics_for(size).border_width, "{size:?}");
+        }
     }
 }

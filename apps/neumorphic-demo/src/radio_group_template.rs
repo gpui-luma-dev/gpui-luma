@@ -2,10 +2,9 @@ use std::cell::Cell;
 use std::sync::{Arc, OnceLock};
 
 use gpui::{App, FontWeight, MouseButton, Stateful, Window, div, hsla, px, prelude::*};
-use gpui_luma::controls::button_family::{ButtonFamilyRole, ButtonSize};
+use gpui_luma::controls::button_family::{ButtonFamilyRole};
 use gpui_luma::infra::ElementExt;
-use gpui_luma::controls::button::{ButtonRenderModel, ButtonTemplate, button_content_context};
-use gpui_luma::controls::button_family::ButtonFamilyLook;
+use gpui_luma::controls::button::{ButtonRenderModel, ButtonTemplate, ButtonContentFace, button_content_context_painted};
 use gpui_luma::theme::LumaTextStyle;
 use gpui_luma::controls::control_group::{ControlGroupItemLike, ControlGroupRenderModel, ControlGroupTemplateHandlers};
 use gpui_luma::controls::radio_group::RadioGroupTemplate;
@@ -104,9 +103,9 @@ impl ButtonTemplate<bool> for NeumorphicSegmentedButtonTemplate {
             Vec::new()
         };
 
-        let content_model = button_content_context(
+        let content_model = button_content_context_painted(
             model,
-            ButtonFamilyLook {
+            ButtonContentFace {
                 background,
                 foreground: text_color,
                 muted_foreground: text_color,
@@ -114,12 +113,9 @@ impl ButtonTemplate<bool> for NeumorphicSegmentedButtonTemplate {
                 typography: LumaTextStyle { size: 11.0, line_height: 12.0, weight: FontWeight::MEDIUM },
                 font_family: "System UI".into(),
                 radius: 17.0,
-                padding_x: 0.0,
-                padding_y: 0.0,
                 gap: 0.0,
                 height: 34.0,
                 icon_size: 14.0,
-                shadow: None,
             },
         );
 
@@ -203,13 +199,11 @@ where
                 move |_, _| div().child(label.clone()).into_any_element()
             }),
             role: ButtonFamilyRole::Text,
-            size: ButtonSize::Md,
             state: item.state.interaction_state(),
             round: false,
             radius_override: Cell::new(None),
             elevation: true,
             compact: false,
-            look: None,
             ..Default::default()
         };
 

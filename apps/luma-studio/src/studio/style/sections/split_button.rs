@@ -6,7 +6,7 @@ use gpui_luma::controls::popup_menu::{
 };
 use gpui_luma::infra::menu_item::MenuItem;
 use gpui_luma::motion::overlay_presence::OverlayPresence;
-use gpui_luma::theme::{ControlSize, InteractionState};
+use gpui_luma::theme::{InteractionState};
 use gpui_luma_look_shadcn::ShadcnLook;
 use lucide_svg_static::Icon as LucideIcon;
 
@@ -110,8 +110,6 @@ fn render_split_button_template_cell(
         trigger_bounds: None,
         placement: PopupMenuPlacement::BelowStart,
         trigger_style: style,
-        trigger_size: ControlSize::Md,
-        menu_size: ControlSize::Md,
         icon_only: false,
         icon: None,
         end_icon: None,
@@ -119,6 +117,7 @@ fn render_split_button_template_cell(
         full_width: false,
         without_elevation: false,
         split: true,
+        split_accessibility: Default::default(),
         split_state: gpui_luma::controls::split_button::SplitButtonState {
             primary: sample.state,
             disclosure: InteractionState {
@@ -147,6 +146,7 @@ fn render_split_button_template_cell(
 
 fn split_button_template_handlers(item_count: usize) -> PopupMenuTemplateHandlers {
     PopupMenuTemplateHandlers {
+        menu_interaction: None,
         split_faces: None,
         trigger_bounds: Box::new(input_noop_bounds),
         action_click: Box::new(input_noop_click),

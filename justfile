@@ -1,13 +1,16 @@
 # Run from the repository root. Windows: put Git for Windows Bash on PATH.
 set shell := ["bash", "-cu"]
-set windows-shell := ["bash", "-cu"]
+set windows-shell := ["bash.exe", "-cu"]
 set positional-arguments
 
-# App launches and explicit builds default to release; checks/tests use Cargo defaults.
+# Explicit builds and profiling default to release; app launches default to debug.
+# App recipes consume --release for Cargo; other arguments go to the app.
 profile := "release"
 python := if os() == "windows" { "python" } else { "python3" }
 run-options := "--locked --profile " + profile
-lib-packages := "-p gpui-luma -p gpui-luma-color -p gpui-luma-look-radix -p gpui-luma-look-shadcn -p gpui-luma-plot"
+# Parse app recipe arguments once, preserving quoting and an explicit -- escape.
+app-run := 'build_args=(--profile dev); app_args=(--); parse_options=true; for arg in "$@"; do if $parse_options && [[ "$arg" == --release ]]; then build_args=(--release); elif $parse_options && [[ "$arg" == -- ]]; then parse_options=false; else app_args+=("$arg"); fi; done; cargo run --locked "${build_args[@]}"'
+lib-packages := "-p gpui-luma -p gpui-luma-color -p gpui-luma-look-radix -p gpui-luma-look-shadcn -p gpui-luma-plot -p gpui-luma-l10n"
 
 # List development commands without launching an app.
 default:
@@ -17,41 +20,49 @@ default:
 
 # Run Luma Studio; accepts a theme and --light/--dark.
 app-studio *args:
-    cargo run {{ run-options }} -p luma-studio -- "$@"
+    {{ app-run }} -p luma-studio "${app_args[@]}"
+
+# Run the standalone Luma app.
+app-luma *args:
+    {{ app-run }} -p app-luma "${app_args[@]}"
 
 # Run Radix Studio.
 app-radix *args:
-    cargo run {{ run-options }} -p luma-radix-studio -- "$@"
+    {{ app-run }} -p luma-radix-studio "${app_args[@]}"
 
 # Run Plot Viz.
 app-plot *args:
-    cargo run {{ run-options }} -p luma-plot-viz -- "$@"
+    {{ app-run }} -p luma-plot-viz "${app_args[@]}"
 
 # Run the Neumorphic Demo.
 app-neumorphic *args:
-    cargo run {{ run-options }} -p luma-neumorphic-demo -- "$@"
+    {{ app-run }} -p luma-neumorphic-demo "${app_args[@]}"
 
 # Run Luma Studio with panic backtraces enabled.
 app-studio-backtrace *args:
-    RUST_BACKTRACE=1 cargo run {{ run-options }} -p luma-studio -- "$@"
+    export RUST_BACKTRACE=1; {{ app-run }} -p luma-studio "${app_args[@]}"
 
 # --- Shells (optional theme; defaults to default) ---
 
 # Run the detached shell.
 shell-detached *args:
-    cargo run {{ run-options }} -p luma-shell-detached -- "$@"
+    {{ app-run }} -p luma-shell-detached "${app_args[@]}"
 
 # Run the split-titlebar shell.
 shell-split-titlebar *args:
-    cargo run {{ run-options }} -p luma-shell-split-titlebar -- "$@"
+    {{ app-run }} -p luma-shell-split-titlebar "${app_args[@]}"
+
+# Run the Chat shell.
+shell-chat *args:
+    {{ app-run }} -p luma-shell-chat "${app_args[@]}"
 
 # Run the VS Code-style shell.
 shell-vscode *args:
-    cargo run {{ run-options }} -p luma-shell-vscode -- "$@"
+    {{ app-run }} -p luma-shell-vscode "${app_args[@]}"
 
 # Run the 2026 shell.
 shell-2026 *args:
-    cargo run {{ run-options }} -p luma-shell-2026 -- "$@"
+    {{ app-run }} -p luma-shell-2026 "${app_args[@]}"
 
 # --- Profiling ---
 
@@ -75,7 +86,7 @@ sdk-build *args:
 
 # Run the library suites selected by CI, excluding benchmarks and demo binaries.
 sdk-test *args:
-    @{{ python }} -B scripts/quiet_check.py cargo test --locked --lib --bins --tests --all-features -p gpui-luma -p gpui-luma-color -p gpui-luma-plot -p gpui-luma-look-radix -p gpui-luma-look-shadcn -p luma-app-common "$@"
+    cargo test --locked --lib --bins --tests --all-features -p gpui-luma -p gpui-luma-color -p gpui-luma-plot -p gpui-luma-look-radix -p gpui-luma-look-shadcn -p gpui-luma-l10n -p luma-app-common "$@"
 
 # Lint default SDK/library members with every target and feature.
 sdk-clippy *args:
@@ -83,9 +94,13 @@ sdk-clippy *args:
 
 # Run documentation tests for the library packages selected by CI.
 sdk-doc-test *args:
-    @{{ python }} -B scripts/quiet_check.py cargo test --locked --doc --all-features -p gpui-luma -p gpui-luma-look-radix -p gpui-luma-look-shadcn -p gpui-luma-plot "$@"
+    cargo test --locked --doc --all-features -p gpui-luma -p gpui-luma-look-radix -p gpui-luma-look-shadcn -p gpui-luma-plot "$@"
 
 # --- Workspace ---
+
+# Run Rust suites with live output, timings and logs (--list, --only <name>).
+test *args:
+    bash scripts/test.sh "$@"
 
 # Check all workspace targets and features, including the native profiling app.
 workspace-check *args:
@@ -97,7 +112,11 @@ workspace-build *args:
 
 # Run workspace unit/integration tests, excluding benchmark executables.
 workspace-test *args:
-    @{{ python }} -B scripts/quiet_check.py cargo test --locked --workspace --lib --bins --tests --all-features "$@"
+    cargo test --locked --workspace --lib --bins --tests --all-features "$@"
+
+# Run documentation tests across the workspace.
+workspace-doc-test *args:
+    cargo test --locked --workspace --doc --all-features "$@"
 
 # Lint the full workspace with the same targets and features as CI.
 workspace-clippy *args:
@@ -105,7 +124,7 @@ workspace-clippy *args:
 
 # Build all native app binaries without launching them.
 apps-build *args:
-    cargo build {{ run-options }} --bins -p luma-studio -p luma-radix-studio -p luma-plot-viz -p luma-neumorphic-demo -p luma-shell-detached -p luma-shell-split-titlebar -p luma-shell-vscode -p luma-shell-2026 -p luma-sdk-perf --features luma-sdk-perf/native "$@"
+    cargo build {{ run-options }} --bins -p luma-studio -p luma-radix-studio -p luma-plot-viz -p luma-neumorphic-demo -p luma-shell-detached -p luma-shell-split-titlebar -p luma-shell-chat -p luma-shell-vscode -p luma-shell-2026 -p luma-sdk-perf --features luma-sdk-perf/native "$@"
 
 # --- Formatting ---
 
@@ -120,15 +139,16 @@ fmt-check:
 # --- Documentation / Supporting Checks ---
 
 # Build and package the embedded WASM demos (profile: release or dev).
-docs-build:
+pages-build:
     sh apps/docs-embed/build.sh "{{ profile }}"
 
 # Compile the control documentation examples using the Python/Rust checker.
-docs-check: _control-docs-check
+pages-check: _control-docs-check
+    {{ python }} -B scripts/check_site_images.py
 
 # Serve the documentation locally without opening a browser.
-docs-serve port="8766":
-    {{ python }} -m http.server "$1" --bind 127.0.0.1 --directory docs
+pages-serve port="8766":
+    {{ python }} -m http.server "$1" --bind 127.0.0.1 --directory pages
 
 # Test repository and embedded-demo Python helpers.
 scripts-check:
@@ -145,40 +165,31 @@ wasm-check:
 
 # --- Aggregate Checks ---
 
+# Publish the library crates using Rust tooling (default: publish; --mode plan|dry-run).
+publish-crates *args:
+    cargo run --locked -p luma-release --bin luma-release -- "$@"
+
 # Run the local equivalents of CI formatting, script, lint and library/doc checks.
 ci: fmt-check scripts-check workspace-clippy sdk-test sdk-doc-test _control-docs-check
 
 # Check a PR without launching apps or building deployment artifacts.
-pre-pr: ci workflows-check docs-check wasm-check
+pre-pr: ci workflows-check pages-check wasm-check
     git diff --check
 
-# Check release changes before committing; clean candidates also get final archive verification.
-preflight-release: _preflight-source-check _release-registry-check ci
-    #!/usr/bin/env bash
-    set -euo pipefail
-    release_package_id=$(cargo pkgid --locked --package gpui-luma)
-    VERSION=${release_package_id##*@}
-    GITHUB_SHA=$(git rev-parse HEAD)
-    export VERSION GITHUB_SHA
-    export LIB_PACKAGES="gpui-luma gpui-luma-color gpui-luma-look-radix gpui-luma-look-shadcn gpui-luma-plot"
-    export PUBLISH_RELEASE=false
-    if [[ -n "$(git status --porcelain)" ]]; then
-        cargo package --locked --allow-dirty --registry crates-io {{ lib-packages }}
-        echo "Local pre-flight checks passed for uncommitted changes."
-        echo "Final release archive verification is pending: commit changes and rerun just preflight-release."
-        exit 0
-    fi
-    cargo package --locked --registry crates-io {{ lib-packages }}
-    # With PUBLISH_RELEASE=false this only verifies archives, including already published versions.
-    {{ python }} -B scripts/release.py publish
-    echo "Release pre-flight passed. Publishing remains a separate action."
+# Print the latest completed release tag (read-only; needs gh).
+release-baseline:
+    {{ python }} -B scripts/release_record.py baseline
+
+# Verify crates.io candidates without uploading.
+preflight-release:
+    cargo run --locked -p luma-release --bin luma-release -- --mode dry-run
 
 # Build and verify the release Pages artifact locally; never deploy or open a browser.
-preflight-pages: _preflight-source-check fmt-check scripts-check workflows-check docs-check wasm-check
+preflight-pages: _preflight-source-check fmt-check scripts-check workflows-check pages-check wasm-check
     just --justfile "{{ justfile() }}" _wasm-bindgen-check
     sh apps/docs-embed/build.sh release
     {{ python }} -B apps/docs-embed/package_runtime.py --check
-    test -s docs/CNAME
+    test -s pages/index.html
     git diff --check
     @echo "Pages pre-flight passed. Deployment remains a separate action."
 
@@ -189,16 +200,6 @@ loc:
     tokei --types Rust
 
 # --- Internal Prerequisites ---
-
-_release-registry-check:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    release_package_id=$(cargo pkgid --locked --package gpui-luma)
-    VERSION=${release_package_id##*@}
-    GITHUB_SHA=$(git rev-parse HEAD)
-    export VERSION GITHUB_SHA
-    export LIB_PACKAGES="gpui-luma gpui-luma-color gpui-luma-look-radix gpui-luma-look-shadcn gpui-luma-plot"
-    PUBLISH_RELEASE=false {{ python }} -B scripts/release.py preflight --require-unpublished
 
 _preflight-source-check:
     #!/usr/bin/env {{ python }}

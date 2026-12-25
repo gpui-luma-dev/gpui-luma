@@ -1,21 +1,20 @@
 mod control;
 mod model;
+pub(crate) mod styled;
+pub use styled::{MenuSource, StyledPopupMenuTheme, resolve_trigger as resolve_popup_menu_trigger};
 mod template;
 pub(crate) mod theme;
 
 pub use control::{PopupMenu, PopupMenuEvent};
 pub use model::{
     PopupMenuBuilder, PopupMenuModel, PopupMenuPlacement, PopupMenuRenderModel, PopupMenuTriggerModel,
-    PopupMenuTriggerStyle, icon_content,
+    PopupMenuTriggerStyle,
 };
 pub use template::{
     SplitFaceHandlers, PopupMenuTemplate, PopupMenuTemplateHandlers, PopupMenuTemplateModifier,
-    ThemedPopupMenuTemplate, default_popup_menu_template,
+    ThemedPopupMenuTemplate, default_popup_menu_template, icon_content,
 };
-pub use theme::{
-    DefaultPopupMenuTheme, PopupMenuLook, PopupMenuPalette, PopupMenuTheme, PopupMenuTriggerMetrics,
-    compose_popup_menu_look, default_popup_menu_theme,
-};
+pub use theme::{PopupMenuPalette, PopupMenuTheme, PopupMenuTriggerMetrics, default_popup_menu_theme};
 
 pub use crate::infra::presenter::{ControlPresenter, HasPresenter};
 pub use crate::infra::state::{ControlFocusState, MenuPath};

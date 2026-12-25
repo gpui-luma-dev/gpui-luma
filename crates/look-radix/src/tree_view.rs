@@ -6,12 +6,15 @@ use gpui::{Context, Div, SharedString, div, prelude::*};
 use gpui_luma::controls::tree_view::{
     TreeNode, TreeViewBuilder, TreeViewPalette, TreeViewTemplate, TreeViewTheme, ThemedTreeViewTemplate,
 };
-use gpui_luma::theme::{ControlSize, InteractionState, MetricTokens};
+use gpui_luma::theme::{InteractionState, MetricTokens};
 
 use crate::{Look, ScaleFamily};
 
+/// The Radix tree view: rows, outline and layout from `.lss` (`style/tree_view.lss`); icons and the drag
+/// shadow from the look.
 struct RadixTreeViewTheme {
     look: Look,
+    styled: gpui_luma::controls::tree_view::StyledTreeView,
 }
 
 /// Neutral frame for a tree viewport. The application supplies its dimensions.
@@ -27,7 +30,7 @@ impl TreeViewTheme for RadixTreeViewTheme {
     fn drag_preview_shadow(&self) -> Vec<gpui::BoxShadow> {
         self.look
             .common_stylesheet()
-            .theme_tokens(self.look.mode(), gpui_luma::color::GamutMapping::CssLocalMinde)
+            .theme_tokens(self.look.mode(), xgpui_color::GamutMapping::CssLocalMinde)
             .map(|tokens| tokens.elevation.drag_preview.to_box_shadows())
             .unwrap_or_default()
     }
@@ -35,64 +38,37 @@ impl TreeViewTheme for RadixTreeViewTheme {
     fn icon(&self, role: gpui_luma::theme::stylesheet::IconRole) -> gpui_luma::infra::icon::IconSource {
         self.look.common_stylesheet().icons.resolve(role)
     }
-    fn resolve_row(&self, state: InteractionState, selected: bool, size: ControlSize) -> TreeViewPalette {
-        let gray = |step| self.look.resolve_step(ScaleFamily::Gray, step).hsla();
-        let accent = |step| self.look.resolve_step(ScaleFamily::Color, step).hsla();
-        let background = if state.disabled {
-            None
-        } else if state.pressed {
-            Some(accent(5))
-        } else if selected {
-            Some(accent(3))
-        } else if state.focused {
-            Some(accent(4))
-        } else {
-            None
-        };
-        let foreground = if state.disabled {
-            gray(11)
-        } else if selected {
-            accent(12)
-        } else {
-            gray(12)
-        };
-        let icon = if selected && !state.disabled {
-            foreground
-        } else {
-            gray(9)
-        };
-        TreeViewPalette {
-            background,
-            foreground,
-            icon_color: icon,
-            chevron_color: icon,
-            typography: crate::typography::label_typography(size),
-            font_family: crate::typography::font_family(&self.look),
-        }
+    fn resolve_row(&self, state: InteractionState, selected: bool) -> TreeViewPalette {
+        self.styled.row(state, selected)
     }
 
-    fn row_outline(&self, state: InteractionState, _size: ControlSize) -> Option<gpui::Hsla> {
-        (state.hovered && !state.disabled).then(|| self.look.resolve_step(ScaleFamily::Color, 8).hsla())
+    fn row_outline(&self, state: InteractionState) -> Option<gpui::Hsla> {
+        self.styled.outline(state)
     }
 
-    fn resolve_scale(&self, size: ControlSize, scale_factor: f32) -> gpui_luma::controls::tree_view::TreeViewScale {
-        gpui_luma::controls::tree_view::TreeViewScale::compute_with_stylesheet(
-            size,
-            &self.metrics(),
-            scale_factor,
-            &self.look.common_stylesheet(),
-        )
+    fn resolve_scale(&self, scale_factor: f32) -> gpui_luma::controls::tree_view::TreeViewScale {
+        self.styled.scale(scale_factor)
     }
 
     fn metrics(&self) -> MetricTokens {
-        self.look.metrics()
+        self.look.metrics_for(self.look.size())
     }
 }
 
 /// Live theme adapter; rows resolve current colors when rendered.
 /// Notify affected views after mutating the look; see [`Look`].
 pub fn tree_view_theme(look: &Look) -> Arc<dyn TreeViewTheme> {
-    Arc::new(RadixTreeViewTheme { look: look.clone() })
+    let size = look.size();
+    let binding = gpui_luma::style::StyleBinding::new("tree_view", crate::textfield::live_source(look));
+    let binding = if size != crate::RadixSize::Two {
+        binding.attr("size", size.key())
+    } else {
+        binding
+    };
+    Arc::new(RadixTreeViewTheme {
+        look: look.clone(),
+        styled: gpui_luma::controls::tree_view::StyledTreeView::new(binding),
+    })
 }
 
 /// SDK row shells retain selection, disclosure, and keyboard behavior.
@@ -143,8 +119,8 @@ impl<T: Clone + Send + Sync + 'static> TreeView<T> {
             if let gpui_luma::controls::tree_view::TreeViewDragEvent::ItemsRemoved {
                 source,
                 target,
-                node_id,
-                node_ids,
+                item_id: node_id,
+                item_ids: node_ids,
             } = event
             {
                 callback(owner, *source, *target, node_id, node_ids, cx);
@@ -170,8 +146,8 @@ impl<T: Clone + Send + Sync + 'static> TreeView<T> {
             if let gpui_luma::controls::tree_view::TreeViewDragEvent::ItemsAdded {
                 source,
                 target,
-                node_id,
-                node_ids,
+                item_id: node_id,
+                item_ids: node_ids,
                 location,
             } = event
             {
@@ -196,8 +172,8 @@ impl<T: Clone + Send + Sync + 'static> TreeView<T> {
         self.on_drag_drop(cx, move |owner, event, cx| {
             if let gpui_luma::controls::tree_view::TreeViewDragEvent::ItemsReordered {
                 target,
-                node_id,
-                node_ids,
+                item_id: node_id,
+                item_ids: node_ids,
                 location,
             } = event
             {
@@ -214,7 +190,12 @@ impl<T: Clone + Send + Sync + 'static> TreeView<T> {
         + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tree_view::TreeViewDragEvent::Started { source, node_id, node_ids } = event {
+            if let gpui_luma::controls::tree_view::TreeViewDragEvent::DragStarted {
+                source,
+                item_id: node_id,
+                item_ids: node_ids,
+            } = event
+            {
                 callback(owner, *source, node_id, node_ids, cx);
             }
         })
@@ -239,8 +220,8 @@ impl<T: Clone + Send + Sync + 'static> TreeView<T> {
             if let gpui_luma::controls::tree_view::TreeViewDragEvent::Dropped {
                 source,
                 target,
-                node_id,
-                node_ids,
+                item_id: node_id,
+                item_ids: node_ids,
                 location,
                 changed,
             } = event
@@ -265,11 +246,11 @@ impl<T: Clone + Send + Sync + 'static> TreeView<T> {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tree_view::TreeViewDragEvent::Rejected {
+            if let gpui_luma::controls::tree_view::TreeViewDragEvent::DropRejected {
                 source,
                 target,
-                node_id,
-                node_ids,
+                item_id: node_id,
+                item_ids: node_ids,
                 error,
             } = event
             {
@@ -292,8 +273,12 @@ impl<T: Clone + Send + Sync + 'static> TreeView<T> {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tree_view::TreeViewDragEvent::Ended { source, node_id, node_ids, reason } =
-                event
+            if let gpui_luma::controls::tree_view::TreeViewDragEvent::DragEnded {
+                source,
+                item_id: node_id,
+                item_ids: node_ids,
+                reason,
+            } = event
             {
                 callback(owner, *source, node_id, node_ids, *reason, cx);
             }
@@ -313,54 +298,28 @@ impl<T: Clone + Send + Sync + 'static> TreeView<T> {
         })
     }
 
-    /// Handle `TreeViewEvent::NodeActivated` through the existing event stream.
-    pub fn on_node_activated<M: 'static>(
+    /// Handle `TreeViewEvent::Activate` through the existing event stream.
+    pub fn on_activate<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, &T, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tree_view::TreeViewEvent::NodeActivated { node_id, data } = event {
+            if let gpui_luma::controls::tree_view::TreeViewEvent::Activate { item_id: node_id, data } = event {
                 callback(owner, node_id, data, cx);
             }
         })
     }
 
-    /// Handle `TreeViewEvent::SelectionPolicyChanged` through the existing event stream.
-    pub fn on_selection_policy_changed<M: 'static>(
+    /// Handle `TreeViewEvent::ExpandedChanged` through the existing event stream.
+    pub fn on_expanded_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &gpui_luma::controls::tree_view::TreeViewSelectionPolicy, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui::SharedString, &T, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tree_view::TreeViewEvent::SelectionPolicyChanged { policy } = event {
-                callback(owner, policy, cx);
-            }
-        })
-    }
-
-    /// Handle `TreeViewEvent::NodeExpanded` through the existing event stream.
-    pub fn on_node_expanded<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &gpui::SharedString, &T, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tree_view::TreeViewEvent::NodeExpanded { node_id, data } = event {
-                callback(owner, node_id, data, cx);
-            }
-        })
-    }
-
-    /// Handle `TreeViewEvent::NodeCollapsed` through the existing event stream.
-    pub fn on_node_collapsed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &gpui::SharedString, &T, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tree_view::TreeViewEvent::NodeCollapsed { node_id, data } = event {
-                callback(owner, node_id, data, cx);
+            if let gpui_luma::controls::tree_view::TreeViewEvent::ExpandedChanged { item_id, data, expanded } = event {
+                callback(owner, item_id, data, *expanded, cx);
             }
         })
     }
@@ -378,14 +337,14 @@ impl<T: Clone + Send + Sync + 'static> TreeView<T> {
         })
     }
 
-    /// Handle `TreeViewEvent::ActiveNodeChanged` through the existing event stream.
-    pub fn on_active_node_changed<M: 'static>(
+    /// Handle `TreeViewEvent::ActiveItemChanged` through the existing event stream.
+    pub fn on_active_item_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &Option<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tree_view::TreeViewEvent::ActiveNodeChanged { node_id } = event {
+            if let gpui_luma::controls::tree_view::TreeViewEvent::ActiveItemChanged { item_id: node_id } = event {
                 callback(owner, node_id, cx);
             }
         })
@@ -404,6 +363,20 @@ impl<T: Clone + Send + Sync + 'static> TreeView<T> {
         })
     }
 
+    /// Handle a right-click on an item: which one, and where in the window.
+    pub fn on_item_context_requested<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, &gpui::SharedString, gpui::Point<gpui::Pixels>, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let gpui_luma::controls::tree_view::TreeViewEvent::ItemContextRequested { item_id, position, .. } = event
+            {
+                callback(owner, item_id, *position, cx);
+            }
+        })
+    }
+
     /// Handle `TreeViewEvent::FocusChanged` through the existing event stream.
     pub fn on_focus_changed<M: 'static>(
         self,
@@ -417,28 +390,20 @@ impl<T: Clone + Send + Sync + 'static> TreeView<T> {
         })
     }
 
-    /// Handle `TreeViewEvent::RowHoverChanged` through the existing event stream.
-    pub fn on_row_hover_changed<M: 'static>(
+    /// Handle `TreeViewEvent::ItemHoverChanged` through the existing event stream.
+    pub fn on_item_hover_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, usize, bool, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tree_view::TreeViewEvent::RowHoverChanged { node_id, index, hovered } = event {
+            if let gpui_luma::controls::tree_view::TreeViewEvent::ItemHoverChanged {
+                item_id: node_id,
+                index,
+                hovered,
+            } = event
+            {
                 callback(owner, node_id, *index, *hovered, cx);
-            }
-        })
-    }
-
-    /// Handle `TreeViewEvent::EnabledChanged` through the existing event stream.
-    pub fn on_enabled_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tree_view::TreeViewEvent::EnabledChanged { enabled } = event {
-                callback(owner, *enabled, cx);
             }
         })
     }
@@ -449,6 +414,18 @@ impl<T: Clone + Send + Sync + 'static> TreeView<T> {
 
     pub fn look(mut self, look: &Look) -> Self {
         self.look = Some(look.clone());
+        self
+    }
+
+    /// Localize mounted rows by node ID and data while preserving source text.
+    pub fn display_label(mut self, label: impl Fn(&str, &T) -> gpui_luma::prelude::Label + 'static) -> Self {
+        self.builder = self.builder.display_label(label);
+        self
+    }
+
+    /// Accessible name for the tree.
+    pub fn aria_label(mut self, label: impl Into<gpui_luma::prelude::UiText>) -> Self {
+        self.builder = self.builder.aria_label(label);
         self
     }
 
@@ -474,7 +451,7 @@ impl<T: Clone + Send + Sync + 'static> TreeView<T> {
         let control = {
             let look = crate::look::resolve_look(self.look.as_ref(), cx.try_global::<Look>());
             self.builder
-                .stylesheet(&look.common_stylesheet())
+                .stylesheet(&look.stylesheet_snapshot())
                 .motion_defaults(look.motion_defaults().tree_view)
                 .template(tree_view_template(&look))
                 .spawn(cx)
@@ -495,14 +472,20 @@ mod tests {
         let theme = tree_view_theme(&look);
         for mode in [ThemeMode::Light, ThemeMode::Dark] {
             look.set_mode(mode);
-            let selected = theme.resolve_row(Default::default(), true, ControlSize::Md);
-            assert_eq!(selected.background, Some(look.resolve_step(ScaleFamily::Color, 3).hsla()));
-            assert_eq!(selected.foreground, look.resolve_step(ScaleFamily::Color, 12).hsla());
+            let selected = theme.resolve_row(Default::default(), true);
+            crate::control_group::assert_close(
+                selected.background.unwrap(),
+                look.resolve_step(ScaleFamily::Color, 3).hsla(),
+            );
+            crate::control_group::assert_close(selected.foreground, look.resolve_step(ScaleFamily::Color, 12).hsla());
             let before = selected.background;
             look.set_accent_seed(gpui_luma::color::gpui_bridge::from_rgba(gpui::rgb(0xd6409f))).unwrap();
-            let custom = theme.resolve_row(Default::default(), true, ControlSize::Md);
+            let custom = theme.resolve_row(Default::default(), true);
             assert_ne!(custom.background, before);
-            assert_eq!(custom.background, Some(look.resolve_step(ScaleFamily::Color, 3).hsla()));
+            crate::control_group::assert_close(
+                custom.background.unwrap(),
+                look.resolve_step(ScaleFamily::Color, 3).hsla(),
+            );
             look.set_palettes(crate::Accent::Indigo, crate::Gray::Auto);
         }
     }
@@ -514,17 +497,17 @@ mod tests {
         for mode in [ThemeMode::Light, ThemeMode::Dark] {
             look.set_mode(mode);
             let hovered = InteractionState { hovered: true, ..Default::default() };
-            assert_eq!(theme.resolve_row(hovered, false, ControlSize::Md).background, None);
+            assert_eq!(theme.resolve_row(hovered, false).background, None);
             assert_eq!(
-                theme.resolve_row(hovered, true, ControlSize::Md).background,
-                theme.resolve_row(Default::default(), true, ControlSize::Md).background,
+                theme.resolve_row(hovered, true).background,
+                theme.resolve_row(Default::default(), true).background,
             );
-            assert_eq!(
-                theme.row_outline(hovered, ControlSize::Md),
-                Some(look.resolve_step(ScaleFamily::Color, 8).hsla()),
+            crate::control_group::assert_close(
+                theme.row_outline(hovered).unwrap(),
+                look.resolve_step(ScaleFamily::Color, 8).hsla(),
             );
-            assert_eq!(theme.row_outline(Default::default(), ControlSize::Md), None);
-            assert_eq!(theme.row_outline(InteractionState { disabled: true, ..hovered }, ControlSize::Md), None);
+            assert_eq!(theme.row_outline(Default::default()), None);
+            assert_eq!(theme.row_outline(InteractionState { disabled: true, ..hovered }), None);
         }
     }
 
@@ -536,9 +519,9 @@ mod tests {
             look.set_mode(mode);
             let state =
                 InteractionState { disabled: true, hovered: true, pressed: true, focused: true, invalid: false };
-            let row = theme.resolve_row(state, true, ControlSize::Md);
+            let row = theme.resolve_row(state, true);
             assert_eq!(row.background, None);
-            assert_eq!(row.foreground, look.resolve_step(ScaleFamily::Gray, 11).hsla());
+            crate::control_group::assert_close(row.foreground, look.resolve_step(ScaleFamily::Gray, 11).hsla());
         }
     }
 }

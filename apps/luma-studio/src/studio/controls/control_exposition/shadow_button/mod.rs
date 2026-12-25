@@ -9,7 +9,7 @@ use gpui::{
     AnyElement, App, Context, Entity, FontWeight, Hsla, IntoElement, Render, SharedString, Window, div, prelude::*, px,
 };
 use gpui_luma::controls::button::ButtonEventExt;
-use gpui_luma::controls::button_family::{ButtonFamilyRole, ButtonSize};
+use gpui_luma::controls::button_family::ButtonFamilyRole;
 use gpui_luma::controls::button::{Button, ButtonContentContext, ButtonEvent, ButtonRenderModel, ButtonTemplate};
 use gpui_luma::infra::presenter::HasPresenter;
 use gpui_luma::controls::slider::{Slider, SliderEvent};
@@ -201,7 +201,7 @@ impl ShadowButtonControlExposition {
         if self.suppress_control_events {
             return;
         }
-        if matches!(event, ButtonEvent::Click) {
+        if matches!(event, ButtonEvent::Activate) {
             self.demo_clicks += 1;
             let label = format!("Floating Action ({})", self.demo_clicks);
             self.demo_button.update(cx, |button, cx| button.set_label(label, cx));
@@ -212,7 +212,7 @@ impl ShadowButtonControlExposition {
         if self.suppress_control_events {
             return;
         }
-        if matches!(event, ButtonEvent::Click) {
+        if matches!(event, ButtonEvent::Activate) {
             self.shadow = ShadowButtonControls::default();
             self.color_input = SharedString::default();
             self.color_override = None;
@@ -229,7 +229,7 @@ impl ShadowButtonControlExposition {
         if self.suppress_control_events {
             return;
         }
-        if let ToggleEvent::Change { selected } = event {
+        if let ToggleEvent::ValueChanged { selected } = event {
             self.show_bounds = *selected;
             cx.notify();
         }
@@ -240,7 +240,7 @@ impl ShadowButtonControlExposition {
             return;
         }
         match event {
-            TextFieldEvent::Change { value } | TextFieldEvent::Submit { value } => {
+            TextFieldEvent::ValueChanged { value } | TextFieldEvent::Submit { value } => {
                 self.color_input = value.clone().into();
                 let trimmed = value.trim();
 
@@ -267,7 +267,7 @@ impl ShadowButtonControlExposition {
             return;
         }
         let value = match event {
-            SliderEvent::Change { value, .. } | SliderEvent::Release { value, .. } => *value,
+            SliderEvent::ValueChanged { value, .. } | SliderEvent::Commit { value, .. } => *value,
             _ => return,
         };
         match field {
@@ -739,13 +739,11 @@ fn render_button_state_sample(
         data: (),
         content,
         role: ButtonFamilyRole::Text,
-        size: ButtonSize::Md,
         state: sample.state,
         round: false,
         radius_override: std::cell::Cell::new(None),
         elevation: true,
         compact: false,
-        look: None,
         ..Default::default()
     };
 

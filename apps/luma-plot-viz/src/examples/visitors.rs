@@ -1,7 +1,6 @@
 use gpui_luma::controls::button;
 use gpui_luma::controls::selector;
 use gpui_luma::controls::selector_list;
-use gpui_luma::prelude::HasPresenter;
 use gpui_luma::motion::{Transition, Easing};
 mod data;
 
@@ -47,12 +46,12 @@ impl VisitorsExample {
                 )
                 .selected_id("90")
                 .template(std::sync::Arc::new(selector::ThemedSelectorTemplate::new(
-                    std::sync::Arc::new(look.clone()),
+                    look.selector_theme(),
                     selector_list::default_selector_items_template(),
                 )))
                 .spawn(cx);
             range.clone().on_event(cx, |this, event: &SelectorEvent, cx| {
-                if let SelectorEvent::Change { item_id, .. } = event {
+                if let SelectorEvent::SelectionChanged { item_id, .. } = event {
                     this.days = match item_id.as_ref() {
                         "7" => 7,
                         "30" => 30,
@@ -63,10 +62,10 @@ impl VisitorsExample {
                 }
             });
             let replay = button::Button::new("visitors-replay")
-                .template(std::sync::Arc::new(button::DefaultButtonTemplate::new(std::sync::Arc::new(look.clone()))))
+                .template(look.button_template())
                 .label("Replay")
                 .spawn(cx)
-                .on_click(cx, |this, cx| {
+                .on_activate(cx, |this, cx| {
                     this.restart_motion();
                     cx.notify();
                 });
@@ -126,7 +125,7 @@ impl Render for VisitorsExample {
                 vstack! { gap=0;
                     hstack! { gap=16;
                         vstack! { gap=4;
-                            div().typography_style(typography.text.scale.lg).font_weight(gpui::FontWeight::SEMIBOLD)
+                            div().typography_style(typography.text.role.h4).font_weight(gpui::FontWeight::SEMIBOLD)
                                 .child(if self.area { "Area Chart – Interactive" } else { "Line Chart – Interactive" }),
                             div().typography_style(typography.text.body).text_color(chrome.muted_text).child(caption),
                         }.flex_1().min_w_0(),

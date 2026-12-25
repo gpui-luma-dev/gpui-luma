@@ -7,6 +7,7 @@ use std::sync::Arc;
 use gpui::{AnyElement, App, AppContext, Bounds, Context, Entity, IntoElement, Pixels, SharedString, Size, Window};
 
 use super::control::PopoverPanel;
+use crate::infra::popup_dismiss::PopupDismiss;
 
 pub type PopoverPanelContent = Arc<dyn Fn(&PopoverPanelRenderModel<'_>, &mut Window, &mut App) -> AnyElement>;
 
@@ -19,30 +20,25 @@ pub enum PopoverPanelPlacement {
     SmartStart,
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum PopoverPanelDismissPolicy {
-    #[default]
-    KeepOpen,
-    CloseOnClickAway,
-    CloseOnFocusLoss,
-    CloseOnClickAwayOrFocusLoss,
-}
-
 #[derive(Clone)]
 pub struct PopoverPanelModel {
     pub(crate) motion: crate::motion::MotionConfig<PopoverMotion>,
     pub(crate) id: SharedString,
     pub(crate) content: PopoverPanelContent,
+    pub(crate) role: gpui::Role,
+    pub(crate) aria_label: Option<crate::infra::label::UiText>,
     pub(crate) open: bool,
     pub(crate) motion_enabled: bool,
     pub(crate) anchor_bounds: Option<Bounds<Pixels>>,
     pub(crate) placement: PopoverPanelPlacement,
-    pub(crate) dismiss_policy: PopoverPanelDismissPolicy,
-    pub(crate) dismissible: bool,
+    pub(crate) dismiss: PopupDismiss,
     pub(crate) offset_y: Pixels,
     pub(crate) window_margin: Pixels,
     pub(crate) focus_on_open: bool,
     pub(crate) initial_content_size: Option<Size<Pixels>>,
+    /// The panel drawn around the content (`popover.lss`'s `panel` part).
+    /// The panel's style: a `popover` control (#433).
+    pub(crate) style: crate::style::StyleBinding,
 }
 
 pub struct PopoverPanelRenderModel<'a> {
@@ -50,8 +46,7 @@ pub struct PopoverPanelRenderModel<'a> {
     pub open: bool,
     pub anchor_bounds: Option<Bounds<Pixels>>,
     pub placement: PopoverPanelPlacement,
-    pub dismiss_policy: PopoverPanelDismissPolicy,
-    pub dismissible: bool,
+    pub dismiss: PopupDismiss,
     pub focused: bool,
     pub content_bounds: Option<Bounds<Pixels>>,
 }
@@ -70,39 +65,28 @@ impl PopoverPanelBuilder {
     crate::motion_methods!(PopoverMotion, model.motion);
 
     pub fn new(id: impl Into<SharedString>) -> Self {
-        let geometry = crate::theme::stylesheet::CommonStylesheet::sdk_default().popover.authored_geometry("panel");
+        let geometry = crate::theme::stylesheet::PopoverGeometry::sdk();
         Self {
             explicit_offset_y: false,
             explicit_window_margin: false,
             model: PopoverPanelModel {
                 motion: Default::default(),
                 id: id.into(),
+                role: gpui::Role::Dialog,
+                aria_label: None,
                 content: Arc::new(|_, _, _| gpui::div().into_any_element()),
                 open: false,
                 motion_enabled: true,
                 anchor_bounds: None,
                 placement: PopoverPanelPlacement::BelowStart,
-                dismiss_policy: PopoverPanelDismissPolicy::KeepOpen,
-                dismissible: true,
-                offset_y: gpui::px(geometry.offset_y.unwrap_or_default()),
-                window_margin: gpui::px(geometry.window_margin.unwrap_or_default()),
+                dismiss: PopupDismiss::ESCAPE,
+                offset_y: gpui::px(geometry.panel_offset_y),
+                window_margin: gpui::px(geometry.window_margin),
                 focus_on_open: true,
                 initial_content_size: None,
+                style: crate::style::StyleBinding::sdk("popover"),
             },
         }
-    }
-
-    /// Capture placement defaults without replacing explicit builder values.
-    pub fn stylesheet(mut self, stylesheet: &crate::theme::stylesheet::CommonStylesheet) -> Self {
-        let baseline = crate::theme::stylesheet::CommonStylesheet::sdk_default().popover.authored_geometry("panel");
-        let geometry = stylesheet.popover.authored_geometry("panel").with_fallback(&baseline);
-        if !self.explicit_offset_y {
-            self.model.offset_y = gpui::px(geometry.offset_y.unwrap_or_default());
-        }
-        if !self.explicit_window_margin {
-            self.model.window_margin = gpui::px(geometry.window_margin.unwrap_or_default());
-        }
-        self
     }
 
     pub fn content<F>(mut self, content: F) -> Self
@@ -133,13 +117,9 @@ impl PopoverPanelBuilder {
         self
     }
 
-    pub fn dismiss_policy(mut self, dismiss_policy: PopoverPanelDismissPolicy) -> Self {
-        self.model.dismiss_policy = dismiss_policy;
-        self
-    }
-
-    pub fn dismissible(mut self, dismissible: bool) -> Self {
-        self.model.dismissible = dismissible;
+    /// What closes the panel; only Escape by default.
+    pub fn dismiss(mut self, dismiss: PopupDismiss) -> Self {
+        self.model.dismiss = dismiss;
         self
     }
 
@@ -165,6 +145,12 @@ impl PopoverPanelBuilder {
         self
     }
 
+    /// The panel drawn around the content: a `popover` style (#433); the SDK's (off) by default.
+    pub fn style(mut self, style: crate::style::StyleBinding) -> Self {
+        self.model.style = style;
+        self
+    }
+
     pub fn spawn<M: 'static>(self, cx: &mut Context<M>) -> Entity<PopoverPanel> {
         cx.new(|cx| PopoverPanel::from_builder(self, cx))
     }
@@ -173,24 +159,18 @@ impl PopoverPanelBuilder {
 #[cfg(test)]
 mod stylesheet_tests {
     use super::*;
-    use crate::theme::stylesheet::CommonStylesheet;
     use gpui::px;
 
+    /// Placement defaults are `popover.lss`'s (#287), and an explicit zero is kept.
     #[test]
-    fn panel_placement_inherits_and_preserves_explicit_zero() {
+    fn panel_placement_reads_popover_lss_and_preserves_explicit_zero() {
+        let sdk = |name| crate::style::sdk_number("popover", name);
         let baseline = PopoverPanelBuilder::new("baseline");
-        assert_eq!((baseline.model.offset_y, baseline.model.window_margin), (px(4.0), px(8.0)));
-        let sheet = CommonStylesheet::resolve_layers(&[
-            "[common.popover.geometry]\nwindow_margin=17\n[common.popover.sizes.panel]\noffset_y=9",
-        ])
-        .unwrap();
-        let panel = PopoverPanelBuilder::new("panel").stylesheet(&sheet);
-        assert_eq!((panel.model.offset_y, panel.model.window_margin), (px(9.0), px(17.0)));
-        for panel in [
-            PopoverPanelBuilder::new("before").offset_y(px(0.0)).window_margin(px(0.0)).stylesheet(&sheet),
-            PopoverPanelBuilder::new("after").stylesheet(&sheet).offset_y(px(0.0)).window_margin(px(0.0)),
-        ] {
-            assert_eq!((panel.model.offset_y, panel.model.window_margin), (px(0.0), px(0.0)));
-        }
+        assert_eq!(
+            (baseline.model.offset_y, baseline.model.window_margin),
+            (px(sdk("panel_offset_y")), px(sdk("window_margin")))
+        );
+        let panel = PopoverPanelBuilder::new("explicit").offset_y(px(0.0)).window_margin(px(0.0));
+        assert_eq!((panel.model.offset_y, panel.model.window_margin), (px(0.0), px(0.0)));
     }
 }

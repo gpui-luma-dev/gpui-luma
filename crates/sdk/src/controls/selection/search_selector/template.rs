@@ -1,3 +1,7 @@
+use crate::infra::template::RootModifiers;
+use crate::infra::template::ModifiedElementTemplate;
+use crate::infra::template::ModifiedTemplate;
+use crate::infra::template::RenderModel;
 use std::sync::{Arc, OnceLock};
 
 use gpui::{
@@ -5,15 +9,18 @@ use gpui::{
     SharedString, Stateful, Window, div, prelude::*, px,
 };
 
-use crate::controls::button_family::button_family_effective_border;
-use crate::controls::selector::SelectorLook;
-use crate::controls::selector_list::{SelectorItemsPanelLook, SelectorPanelClickHandler, SelectorPanelHoverHandler};
+use crate::controls::button::face::{Face, FaceLook, FaceShape};
+use crate::style::PartRead;
+use crate::style::lss::{InlinePosition, Prop};
+use crate::infra::label::ReadingDirection;
+use crate::infra::popup_placement::LayoutDirection;
+use crate::controls::selector_list::{SelectorPanelClickHandler, SelectorPanelHoverHandler};
 use crate::motion::overlay_presence::OverlayPresence;
 
 use super::behavior::SelectionItem;
-use super::item_template::{SearchSelectorItemRenderModel, SearchSelectorItemTemplate};
+use super::item_template::SearchSelectorItemTemplate;
 use crate::controls::textfield::TextFieldState;
-use crate::theme::{ControlSize, LumaTextStyle};
+use crate::theme::LumaTextStyle;
 
 pub type SearchSelectorKeyDownHandler = Box<dyn Fn(&KeyDownEvent, &mut Window, &mut App) + 'static>;
 pub type SearchSelectorScrollWheelHandler = Box<dyn Fn(&ScrollEvent, &mut Window, &mut App) + 'static>;
@@ -68,10 +75,12 @@ pub struct SearchSelectorRenderModel {
     pub trigger_label: SharedString,
     pub trigger_label_is_placeholder: bool,
     pub trigger_state: TextFieldState,
-    pub trigger_look: SelectorLook,
+    /// The trigger's resolved selector style (see `resolve_selector_trigger`), read through the shared face reader.
+    pub trigger: Arc<crate::style::lss::Resolved>,
+    /// Drop the trigger's shadow.
+    pub without_elevation: bool,
     pub trigger_typography_override: Option<LumaTextStyle>,
     pub enabled: bool,
-    pub size: ControlSize,
     pub full_width: bool,
     pub minimum_trigger_width: Pixels,
     pub status_label: SharedString,
@@ -93,25 +102,6 @@ pub trait SearchSelectorTemplate: Send + Sync {
     ) -> Stateful<gpui::Div>;
 }
 
-struct ModifiedSearchSelectorTemplate {
-    base: Arc<dyn SearchSelectorTemplate>,
-    modifiers: Vec<SearchSelectorTemplateModifier>,
-}
-
-impl ModifiedSearchSelectorTemplate {
-    fn new(base: Arc<dyn SearchSelectorTemplate>) -> Self {
-        Self { base, modifiers: Vec::new() }
-    }
-
-    fn with_modifier<F>(mut self, modifier: F) -> Self
-    where
-        F: Fn(Stateful<gpui::Div>, &mut App) -> Stateful<gpui::Div> + Send + Sync + 'static,
-    {
-        self.modifiers.push(Box::new(modifier));
-        self
-    }
-}
-
 pub struct DefaultSearchSelectorTemplate;
 
 pub fn default_search_selector_template() -> Arc<dyn SearchSelectorTemplate> {
@@ -125,7 +115,7 @@ impl SearchSelectorTemplate for DefaultSearchSelectorTemplate {
         model: SearchSelectorRenderModel,
         handlers: SearchSelectorTemplateHandlers,
         _window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) -> Stateful<gpui::Div> {
         let SearchSelectorTemplateHandlers {
             key_down,
@@ -138,74 +128,67 @@ impl SearchSelectorTemplate for DefaultSearchSelectorTemplate {
             trigger_bounds,
         } = handlers;
 
-        let mut trigger_look = model.trigger_look;
-        if let Some(typography) = model.trigger_typography_override {
-            trigger_look.trigger_typography = typography;
-            trigger_look.trigger_icon_size = typography.size;
-        }
-        let border = button_family_effective_border(trigger_look.trigger_border);
+        let root = model.trigger.root();
+        let face_look = trigger_face_look(
+            &model.trigger,
+            &model.geometry,
+            model.without_elevation,
+            model.trigger_typography_override,
+        );
+        let icon_color = root.color("icon");
         let label_color = if model.trigger_label_is_placeholder {
-            trigger_look.trigger_icon
+            icon_color
         } else {
-            trigger_look.trigger_foreground
+            face_look.foreground
         };
 
-        let mut trigger = div()
-            .id("trigger")
-            .relative()
-            .w_full()
-            .h(px(trigger_look.trigger_height))
-            .px(px(trigger_look.trigger_padding_x))
-            .py(px(trigger_look.trigger_padding_y))
-            .rounded(px(trigger_look.trigger_radius))
-            .bg(trigger_look.trigger_background)
-            .text_size(px(trigger_look.trigger_typography.size))
-            .line_height(px(trigger_look.trigger_typography.line_height))
-            .font_weight(trigger_look.trigger_typography.weight)
-            .when(model.enabled, |row| row.cursor_pointer())
+        // The trigger is a button face (#430), dense: its focus ring paints inside the edge so focusing never
+        // changes the trigger's size (the selector reserves room around its trigger; this one never has).
+        let face = Face {
+            id: "trigger".into(),
+            shape: FaceShape::Padded,
+            radius: root.number("radius"),
+            full_width: true,
+            min_height: false,
+            focused: model.trigger_state.focus_visible && model.enabled && !model.trigger_state.invalid,
+            disabled: !model.enabled,
+            elevation: true,
+            compact: true,
+        };
+        let label = div()
+            .debug_selector(|| "search-selector-label".into())
+            .min_w(px(0.0))
+            .flex_1()
+            .flex()
+            .when(ReadingDirection::of(cx) == LayoutDirection::RightToLeft, |label| label.justify_end())
+            .text_color(label_color)
+            .child(div().min_w(px(0.)).truncate().child(model.trigger_label))
+            .into_any_element();
+        let icon = div()
+            .id("icon")
+            .debug_selector(|| "search-selector-icon".into())
+            .w(px(model.geometry.search_icon_width))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_color(icon_color)
+            .child(crate::infra::icon::render_icon_source(
+                &model.icons.resolve(crate::theme::stylesheet::IconRole::Search),
+                icon_color,
+                model.geometry.search_icon_size,
+            ))
+            .into_any_element();
+        let trigger = face
+            .control(&face_look, label, Some(icon))
+            .when(root.get(Prop::new("search_icon_position")) == Some(InlinePosition::Left), |face| {
+                face.flex_row_reverse()
+            })
             .on_hover(trigger_hover)
             .on_mouse_down(MouseButton::Left, trigger_mouse_down)
             .on_mouse_up(MouseButton::Left, trigger_mouse_up)
             .on_mouse_up_out(MouseButton::Left, trigger_mouse_up_out)
-            .on_click(trigger_click)
-            .child(
-                div()
-                    .h_full()
-                    .w_full()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(trigger_look.trigger_gap))
-                    .child(div().min_w(px(0.0)).truncate().text_color(label_color).child(model.trigger_label))
-                    .child(
-                        div()
-                            .id("icon")
-                            .w(px(model.geometry.search_icon_width))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_color(trigger_look.trigger_icon)
-                            .child(crate::infra::icon::render_icon_source(
-                                &model.icons.resolve(crate::theme::stylesheet::IconRole::Search),
-                                trigger_look.trigger_icon,
-                                model.geometry.search_icon_size,
-                            )),
-                    ),
-            );
-
-        if border.a > 0.0 {
-            trigger = trigger.border(px(model.geometry.border_width)).border_color(border);
-        }
-
-        let has_elevation = trigger_look.trigger_shadow.as_ref().is_some_and(|shadows| !shadows.is_empty());
-        if model.enabled
-            && has_elevation
-            && let Some(shadows) = trigger_look.trigger_shadow.take()
-        {
-            trigger = trigger.shadow(shadows);
-        }
-
-        let trigger_chrome = div().id("trigger").relative().w_full().child(trigger);
+            .on_click(trigger_click);
+        let trigger_chrome = face.root(trigger, &face_look);
 
         div()
             .id((model.id.clone(), 0usize))
@@ -232,7 +215,26 @@ impl SearchSelectorTemplate for DefaultSearchSelectorTemplate {
     }
 }
 
-impl SearchSelectorTemplate for ModifiedSearchSelectorTemplate {
+/// The trigger's face (#433): the shared face reader over the resolved selector style, with the search selector's
+/// own border width so border visibility changes paint only and never move the label or icon.
+fn trigger_face_look(
+    trigger: &crate::style::lss::Resolved,
+    geometry: &crate::theme::stylesheet::SearchSelectorGeometry,
+    without_elevation: bool,
+    typography_override: Option<LumaTextStyle>,
+) -> FaceLook {
+    let mut face_look = FaceLook::from_part(trigger.root());
+    face_look.border_width = geometry.border_width;
+    if without_elevation {
+        face_look.shadow = None;
+    }
+    if let Some(typography) = typography_override {
+        face_look.typography = typography;
+    }
+    face_look
+}
+
+impl SearchSelectorTemplate for ModifiedElementTemplate<dyn SearchSelectorTemplate, Stateful<gpui::Div>> {
     fn render(
         &self,
         model: SearchSelectorRenderModel,
@@ -240,13 +242,9 @@ impl SearchSelectorTemplate for ModifiedSearchSelectorTemplate {
         window: &mut Window,
         cx: &mut App,
     ) -> Stateful<gpui::Div> {
-        let mut element = self.base.render(model, handlers, window, cx);
+        let element = self.base.render(model, handlers, window, cx);
 
-        for modifier in &self.modifiers {
-            element = (modifier)(element, cx);
-        }
-
-        element
+        self.apply(element, cx)
     }
 }
 
@@ -257,7 +255,7 @@ pub(super) fn template_with_modifier<F>(
 where
     F: Fn(Stateful<gpui::Div>, &mut App) -> Stateful<gpui::Div> + Send + Sync + 'static,
 {
-    Arc::new(ModifiedSearchSelectorTemplate::new(template).with_modifier(modifier))
+    Arc::new(ModifiedElementTemplate::new(template, Box::new(modifier)))
 }
 
 pub struct SearchSelectorItemsRenderModel<'a> {
@@ -271,7 +269,8 @@ pub struct SearchSelectorItemsRenderModel<'a> {
     pub open: bool,
     pub enabled: bool,
     pub item_template: Option<&'a SearchSelectorItemTemplate<SelectionItem>>,
-    pub look: SelectorItemsPanelLook,
+    /// The panel's style (a `floating_menu` binding, #433): the template resolves it and draws from its parts.
+    pub menu: crate::style::StyleBinding,
 }
 
 pub struct SearchSelectorItemsTemplateHandlers {
@@ -293,13 +292,17 @@ pub trait SearchSelectorItemsTemplate: Send + Sync {
     ) -> Stateful<gpui::Div>;
 }
 
+impl RenderModel for dyn SearchSelectorItemsTemplate {
+    type Model<'a> = SearchSelectorItemsRenderModel<'a>;
+}
+
 pub struct DefaultSearchSelectorItemsTemplate {
-    modifiers: Vec<SearchSelectorItemsTemplateModifier>,
+    modifiers: RootModifiers<dyn SearchSelectorItemsTemplate>,
 }
 
 impl DefaultSearchSelectorItemsTemplate {
     pub fn new() -> Self {
-        Self { modifiers: Vec::new() }
+        Self { modifiers: RootModifiers::default() }
     }
 
     #[allow(dead_code)]
@@ -310,49 +313,11 @@ impl DefaultSearchSelectorItemsTemplate {
         self.modifiers.push(Box::new(modifier));
         self
     }
-
-    fn apply_modifiers(
-        &self,
-        mut root: Stateful<gpui::Div>,
-        model: &SearchSelectorItemsRenderModel<'_>,
-    ) -> Stateful<gpui::Div> {
-        for modifier in &self.modifiers {
-            root = (modifier)(root, model);
-        }
-        root
-    }
 }
 
 impl Default for DefaultSearchSelectorItemsTemplate {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-struct ModifiedSearchSelectorItemsTemplate {
-    base: Arc<dyn SearchSelectorItemsTemplate>,
-    modifiers: Vec<SearchSelectorItemsTemplateModifier>,
-}
-
-impl ModifiedSearchSelectorItemsTemplate {
-    fn new(base: Arc<dyn SearchSelectorItemsTemplate>) -> Self {
-        Self { base, modifiers: Vec::new() }
-    }
-
-    fn with_modifier(mut self, modifier: SearchSelectorItemsTemplateModifier) -> Self {
-        self.modifiers.push(modifier);
-        self
-    }
-
-    fn apply_modifiers(
-        &self,
-        mut root: Stateful<gpui::Div>,
-        model: &SearchSelectorItemsRenderModel<'_>,
-    ) -> Stateful<gpui::Div> {
-        for modifier in &self.modifiers {
-            root = (modifier)(root, model);
-        }
-        root
     }
 }
 
@@ -368,7 +333,7 @@ pub fn search_selector_items_template_with_modifier<F>(
 where
     F: Fn(Stateful<gpui::Div>, &SearchSelectorItemsRenderModel<'_>) -> Stateful<gpui::Div> + Send + Sync + 'static,
 {
-    Arc::new(ModifiedSearchSelectorItemsTemplate::new(template).with_modifier(Box::new(modifier)))
+    Arc::new(ModifiedTemplate::new(template, Box::new(modifier)))
 }
 
 impl SearchSelectorItemsTemplate for DefaultSearchSelectorItemsTemplate {
@@ -379,89 +344,38 @@ impl SearchSelectorItemsTemplate for DefaultSearchSelectorItemsTemplate {
         cx: &mut App,
     ) -> Stateful<gpui::Div> {
         let SearchSelectorItemsTemplateHandlers { item_hovers, item_clicks } = handlers;
-        let look = &model.look;
-
-        let mut root =
-            div().id((model.menu_id.clone(), 0usize)).relative().flex().flex_col().w_full().p(px(look.padding));
-        let mut clicks = item_clicks.into_iter();
-
-        for (visible_index, (source_index, hover)) in model.visible_indices.iter().copied().zip(item_hovers).enumerate()
-        {
-            let click = clicks.next();
-            let Some(item) = model.items.get(source_index) else {
-                continue;
+        use super::super::filtered_list::{self, FilteredList};
+        let list = FilteredList {
+            id: model.search_selector_id,
+            menu_id: model.menu_id,
+            menu: &model.menu,
+            items: model.items,
+            visible_indices: model.visible_indices,
+            selected_source_index: model.selected_source_index,
+            active_visible_index: model.active_visible_index,
+            enabled: model.enabled,
+            trailing_icon_size: Some(model.trailing_icon_size),
+            open: model.open,
+        };
+        let root = filtered_list::render(list, item_hovers, item_clicks, cx, |row, cx| {
+            let template = model.item_template.as_ref()?;
+            let item = super::item_template::SearchSelectorItemRenderModel {
+                search_selector_id: model.search_selector_id,
+                item: row.item,
+                source_index: row.source_index,
+                visible_index: row.visible_index,
+                selected: row.selected,
+                active: row.active,
+                enabled: row.enabled,
+                open: model.open,
             };
-
-            let enabled_item = model.enabled && item.enabled;
-            let color = if enabled_item {
-                look.foreground
-            } else {
-                look.item_disabled_foreground
-            };
-            let selected = model.selected_source_index == Some(source_index);
-            let active = enabled_item && model.active_visible_index == Some(visible_index);
-            let content = if let Some(item_template) = model.item_template {
-                item_template(
-                    &SearchSelectorItemRenderModel {
-                        search_selector_id: model.search_selector_id,
-                        item,
-                        source_index,
-                        visible_index,
-                        selected,
-                        active,
-                        open: model.open,
-                        enabled: enabled_item,
-                    },
-                    cx,
-                )
-            } else {
-                let mut content = div().flex().items_center().justify_between().flex_1().child(item.label.clone());
-                if let Some(icon) = item.trailing_icon {
-                    content =
-                        content.child(crate::infra::icon::lucide_icon(icon, look.positive, model.trailing_icon_size));
-                }
-                content.into_any_element()
-            };
-
-            let mut row = div()
-                .id(("row", visible_index))
-                .flex()
-                .items_center()
-                .min_h(px(look.item_height))
-                .px(px(look.item_padding_x))
-                .rounded(px(look.item_radius))
-                .text_color(color)
-                .text_size(px(look.item_typography.size))
-                .line_height(px(look.item_typography.line_height))
-                .font_weight(look.item_typography.weight)
-                .child(content);
-
-            if enabled_item {
-                row = row.cursor_pointer().on_hover(hover).hover({
-                    let hover_background = look.item_hover_background;
-                    let hover_foreground = look.item_hover_foreground;
-                    move |style| style.bg(hover_background).text_color(hover_foreground)
-                });
-
-                if active {
-                    row = row.bg(look.item_hover_background).text_color(look.item_hover_foreground);
-                }
-
-                if let Some(click) = click {
-                    row = row.on_click(click);
-                }
-            } else {
-                row = row.opacity(look.disabled_opacity);
-            }
-
-            root = root.child(row);
-        }
-
-        self.apply_modifiers(root, model)
+            Some(template(&item, cx))
+        });
+        self.modifiers.apply(root, model)
     }
 }
 
-impl SearchSelectorItemsTemplate for ModifiedSearchSelectorItemsTemplate {
+impl SearchSelectorItemsTemplate for ModifiedTemplate<dyn SearchSelectorItemsTemplate> {
     fn render(
         &self,
         model: &SearchSelectorItemsRenderModel<'_>,
@@ -469,13 +383,38 @@ impl SearchSelectorItemsTemplate for ModifiedSearchSelectorItemsTemplate {
         cx: &mut App,
     ) -> Stateful<gpui::Div> {
         let root = self.base.render(model, handlers, cx);
-        self.apply_modifiers(root, model)
+        self.apply(root, model)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "test-support")]
+    #[test]
+    fn trigger_content_stays_put_across_interaction_states() {
+        crate::infra::focus_adorner::testing::assert_search_selector_layout(
+            crate::controls::selector::default_selector_theme(),
+        );
+    }
+
+    #[test]
+    fn a_typography_override_replaces_the_styled_typography() {
+        use crate::controls::selector::{default_selector_theme, resolve_selector_trigger};
+
+        let theme = default_selector_theme();
+        let resolved = resolve_selector_trigger(&theme.style(), Default::default(), Default::default(), 1.0);
+        let mut typography = FaceLook::from_part(resolved.root()).typography;
+        typography.size += 3.0;
+        let face = trigger_face_look(
+            &resolved,
+            &crate::theme::stylesheet::SearchSelectorGeometry::sdk(),
+            false,
+            Some(typography),
+        );
+        assert_eq!(face.typography, typography);
+    }
 
     #[test]
     fn items_template_with_modifier_wraps_template() {

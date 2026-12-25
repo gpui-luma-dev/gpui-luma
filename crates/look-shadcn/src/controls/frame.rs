@@ -3,11 +3,9 @@
 //! `Frame::new` uses general panel tokens. `Frame::sidebar` explicitly selects
 //! sidebar tokens. GPUI's `Styled` methods override either preset, including
 //! border widths per edge, asymmetric padding, min/max bounds, and flex layout.
-use gpui::{App, Context, Edges, Entity, IntoElement, SharedString, Stateful, Div, StyleRefinement, Styled, px};
-use gpui_luma::controls::frame::{FrameBuilder, FrameControl, FrameLook};
+use gpui::{App, Context, Entity, IntoElement, SharedString, Stateful, Div, StyleRefinement, Styled};
+use gpui_luma::controls::frame::{FrameBuilder, FrameControl};
 use crate::look::{ShadcnLook, resolve_look_from};
-use crate::ShadcnRadius;
-use super::sidebar::sidebar_container_look;
 
 /// Look-owned builder; rendering and retained state live in the SDK.
 pub struct Frame {
@@ -39,12 +37,12 @@ impl Frame {
     /// Bind the look handle now, while resolving its current colors every render.
     pub fn into_sdk_builder(self, cx: &App) -> FrameBuilder {
         let look = resolve_look_from(self.look.as_ref(), cx);
-        self.builder.look_provider(move |_| frame_look(&look, self.sidebar))
+        self.builder.style_source(move |_| frame_style(&look, self.sidebar))
     }
     pub fn render(&self, cx: &App) -> Stateful<Div> {
         let look = resolve_look_from(self.look.as_ref(), cx);
         let sidebar = self.sidebar;
-        self.builder.clone().look_provider(move |_| frame_look(&look, sidebar)).render(cx)
+        self.builder.clone().style_source(move |_| frame_style(&look, sidebar)).render(cx)
     }
     pub fn spawn<M: 'static>(self, cx: &mut Context<M>) -> Entity<FrameControl> {
         self.into_sdk_builder(cx).spawn(cx)
@@ -56,25 +54,18 @@ impl Styled for Frame {
     }
 }
 
-fn frame_look(look: &ShadcnLook, sidebar: bool) -> FrameLook {
-    let (background, border_color, radius) = if sidebar {
-        let container = sidebar_container_look(look.mode_tokens().as_ref());
-        (container.background, container.border, px(container.radius))
-    } else {
-        (look.chrome().panel_background, look.chrome().border, px(look.radius(ShadcnRadius::Lg)))
-    };
-    FrameLook {
-        background,
-        border_color,
-        radius,
-        padding: Edges::all(px(if sidebar { 8.0 } else { 0.0 })),
-        ..FrameLook::default()
-    }
+/// The frame's style: `frame.lss` (the sidebar variant for a sidebar), live with the look (#433).
+fn frame_style(look: &ShadcnLook, sidebar: bool) -> gpui_luma::style::StyleBinding {
+    let binding = look.style_binding("frame");
+    if sidebar { binding.variant("sidebar") } else { binding }
 }
 
 #[cfg(all(test, feature = "test-support"))]
 mod tests {
     use super::*;
+    use super::super::sidebar::sidebar_container_look;
+    use crate::ShadcnRadius;
+    use gpui::px;
     use gpui::TestAppContext;
     use gpui_luma::theme::ThemeMode;
 
@@ -90,11 +81,16 @@ mod tests {
                 let mut panel_root = panel.render(cx);
                 let mut sidebar_root = sidebar.render(cx);
                 let sidebar_defaults = sidebar_container_look(look.mode_tokens().as_ref());
-                assert_eq!(panel_root.style().background, Some(look.chrome().panel_background.into()));
-                assert_eq!(sidebar_root.style().background, Some(sidebar_defaults.background.into()));
+                // The `.lss` and the Rust palette agree to float rounding, not bit for bit.
+                let solid = |fill: Option<gpui::Fill>| match fill {
+                    Some(gpui::Fill::Color(color)) => color.as_solid().expect("a solid fill"),
+                    other => panic!("expected a solid fill, got {other:?}"),
+                };
+                crate::assert_close(solid(panel_root.style().background.clone()), look.chrome().panel_background);
+                crate::assert_close(solid(sidebar_root.style().background.clone()), sidebar_defaults.background);
                 assert_ne!(panel_root.style().background, sidebar_root.style().background);
-                assert_eq!(panel_root.style().border_color, Some(look.chrome().border));
-                assert_eq!(sidebar_root.style().border_color, Some(sidebar_defaults.border));
+                crate::assert_close(panel_root.style().border_color.unwrap(), look.chrome().border);
+                crate::assert_close(sidebar_root.style().border_color.unwrap(), sidebar_defaults.border);
                 assert_eq!(panel_root.style().corner_radii.top_left, Some(px(look.radius(ShadcnRadius::Lg)).into()));
             });
         }

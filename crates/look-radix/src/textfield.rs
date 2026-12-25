@@ -1,19 +1,13 @@
-//! Radix text-field theme adapter.
+//! Radix text fields, drawn from `.lss` (`style/textfield.lss`).
 //!
 //! Variants match Radix Themes Text Field: `classic` | `surface` | `soft`.
 
 use std::sync::Arc;
 
-use gpui::{BoxShadow, FontWeight, SharedString, point, px};
-use gpui_luma::controls::textfield::{
-    TextFieldLook, TextFieldPalette, TextFieldState, TextFieldTemplate, TextFieldTheme, ThemedTextFieldTemplate,
-    compose_textfield_look,
-};
-use gpui_luma::theme::{ControlSize, LumaTextStyle, MetricTokens, StandardBoxScale};
+use gpui_luma::controls::text::StyledTextFieldTheme;
+use gpui_luma::controls::textfield::{TextFieldTemplate, TextFieldTheme, ThemedTextFieldTemplate};
 
 use crate::look::Look;
-use crate::scale::ScaleFamily;
-use crate::semantic::SemanticRole;
 
 /// Radix Themes text-field / text-area visual variants.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -72,69 +66,49 @@ impl TextFieldSize {
         }
     }
 
-    pub fn control_size(self) -> ControlSize {
+    pub fn control_size(self) -> crate::RadixSize {
         match self {
-            Self::One => ControlSize::Sm,
-            Self::Two => ControlSize::Md,
-            Self::Three => ControlSize::Lg,
+            Self::One => crate::RadixSize::One,
+            Self::Two => crate::RadixSize::Two,
+            Self::Three => crate::RadixSize::Three,
         }
     }
 }
 
-struct TextFieldThemeAdapter {
-    look: Look,
+/// The binding for a Radix text input: the variant (surface is the base) at the look's size.
+pub(crate) fn text_input_binding(
+    look: &Look,
     variant: TextFieldVariant,
+) -> impl FnOnce(gpui_luma::style::StyleBinding) -> gpui_luma::style::StyleBinding {
+    let size = look.size();
+    move |binding| {
+        let binding = match variant {
+            TextFieldVariant::Surface => binding,
+            TextFieldVariant::Classic => binding.variant("classic"),
+            TextFieldVariant::Soft => binding.variant("soft"),
+        };
+        if size != crate::RadixSize::Two {
+            binding.attr("size", size.key())
+        } else {
+            binding
+        }
+    }
 }
 
-impl TextFieldTheme for TextFieldThemeAdapter {
-    fn resolve(&self, state: TextFieldState, enabled: bool) -> TextFieldPalette {
-        resolve_text_chrome_palette(&self.look, self.variant, state.hovered, state.focused, state.invalid, enabled)
-    }
+/// The live `.lss` theme source for a look.
+pub(crate) fn live_source(look: &Look) -> gpui_luma::style::ThemeSource {
+    let look = look.clone();
+    gpui_luma::style::ThemeSource::Live(Arc::new(move || look.style_theme()))
+}
 
-    fn metrics(&self) -> MetricTokens {
-        self.look.metrics()
-    }
-
-    fn resolve_look(
-        &self,
-        state: TextFieldState,
-        enabled: bool,
-        size: ControlSize,
-        scale: &StandardBoxScale,
-    ) -> TextFieldLook {
-        let mut palette = self.resolve(state, enabled);
-        palette.typography = typography_for_size(size);
-        let mut look = compose_textfield_look(&palette, scale, self.metrics().border_width.default);
-        let stylesheet = self.look.stylesheet_snapshot();
-        look.helper_geometry = stylesheet.shared_geometry();
-        let geometry = stylesheet.textfield.resolve_geometry(
-            crate::look::sdk_size_key(size),
-            gpui_luma::theme::stylesheet::TextFieldGeometry {
-                min_height: look.min_height,
-                padding_x: look.padding_x,
-                padding_y: look.padding_y,
-                gap: look.gap,
-                icon_size: look.icon_size,
-                font_size: look.typography.size,
-                line_height: look.typography.line_height,
-                ..Default::default()
-            },
-        );
-        look.caret_width = geometry.caret_width;
-        look.caret_height_extra = geometry.caret_height_extra;
-        look.disabled_opacity = geometry.disabled_opacity;
-        look.min_height = geometry.min_height;
-        look.padding_x = geometry.padding_x;
-        look.padding_y = geometry.padding_y;
-        look.gap = geometry.gap;
-        look.icon_size = geometry.icon_size;
-        look.typography.size = geometry.font_size;
-        look.typography.line_height = geometry.line_height;
-        if matches!(self.variant, TextFieldVariant::Soft | TextFieldVariant::Classic) {
-            // Soft has no rim; Classic draws its edge via shadow-1.
-            look.border_width = 0.0;
-        }
-        look
+/// A live binding of `control` to the look's `.lss` at the look's size.
+pub(crate) fn sized_binding(look: &Look, control: &'static str) -> gpui_luma::style::StyleBinding {
+    let binding = gpui_luma::style::StyleBinding::new(control, live_source(look));
+    let size = look.size();
+    if size != crate::RadixSize::Two {
+        binding.attr("size", size.key())
+    } else {
+        binding
     }
 }
 
@@ -142,161 +116,30 @@ pub fn textfield_theme(look: &Look) -> Arc<dyn TextFieldTheme> {
     textfield_theme_with(look, TextFieldVariant::default())
 }
 
+/// The Radix text field drawn from `.lss` (`style/textfield.lss`) at the look's size.
 pub fn textfield_theme_with(look: &Look, variant: TextFieldVariant) -> Arc<dyn TextFieldTheme> {
-    Arc::new(TextFieldThemeAdapter { look: look.clone(), variant })
+    Arc::new(StyledTextFieldTheme::new(live_source(look)).with(text_input_binding(look, variant)))
 }
 
 pub fn textfield_template(look: &Look, variant: TextFieldVariant) -> Arc<dyn TextFieldTemplate> {
     Arc::new(ThemedTextFieldTemplate::new(textfield_theme_with(look, variant)))
 }
 
-pub(crate) fn resolve_text_chrome_palette(
-    look: &Look,
-    variant: TextFieldVariant,
-    hovered: bool,
-    focused: bool,
-    invalid: bool,
-    enabled: bool,
-) -> TextFieldPalette {
-    let foreground = look.resolve_role(SemanticRole::Foreground).hsla();
-    let placeholder = look.resolve_role(SemanticRole::MutedForeground).hsla();
-    let selection_background = look.resolve_role(SemanticRole::Soft).hsla();
-    let selection_foreground = look.resolve_role(SemanticRole::SoftForeground).hsla();
-    let gray = |n| look.resolve_step(ScaleFamily::Gray, n).hsla();
-    let accent = |n| look.resolve_step(ScaleFamily::Color, n).hsla();
-    let surface = look.resolve_role(SemanticRole::Surface).hsla();
-
-    if !enabled {
-        return TextFieldPalette {
-            background: match variant {
-                TextFieldVariant::Soft => alpha(gray(3), 0.55),
-                TextFieldVariant::Classic | TextFieldVariant::Surface => surface,
-            },
-            foreground: placeholder,
-            border: match variant {
-                TextFieldVariant::Soft => gpui::transparent_black(),
-                TextFieldVariant::Classic | TextFieldVariant::Surface => gray(6),
-            },
-            placeholder,
-            icon: placeholder,
-            selection_background,
-            selection_foreground,
-            caret: placeholder,
-            shadow: None,
-            typography: typography_for_size(ControlSize::Md),
-            font_family: SharedString::from("System UI"),
-        };
-    }
-
-    // Radix: surface = inset gray rim; classic = raised shadow-1; soft = accent tint, no border.
-    let (background, border, shadow) = if invalid {
-        let bg = match variant {
-            TextFieldVariant::Soft => accent(3),
-            TextFieldVariant::Classic | TextFieldVariant::Surface => surface,
-        };
-        (bg, look.resolve_role(SemanticRole::Destructive).hsla(), None)
-    } else if focused {
-        let bg = match variant {
-            TextFieldVariant::Soft => accent(3),
-            TextFieldVariant::Classic | TextFieldVariant::Surface => surface,
-        };
-        let focus = look.resolve_role(SemanticRole::Focus).hsla();
-        (bg, focus, None)
-    } else {
-        match variant {
-            TextFieldVariant::Surface => {
-                let border = if hovered { gray(8) } else { gray(7) };
-                (surface, border, None)
-            }
-            TextFieldVariant::Classic => {
-                // Classic draws its edge via `--shadow-1`, not a gray stroke.
-                (surface, gpui::transparent_black(), Some(classic_field_shadow(gray(5), alpha(gray(2), 0.45))))
-            }
-            TextFieldVariant::Soft => {
-                let bg = if hovered { accent(4) } else { accent(3) };
-                (bg, gpui::transparent_black(), None)
-            }
-        }
-    };
-
-    TextFieldPalette {
-        background,
-        foreground,
-        border,
-        placeholder,
-        icon: placeholder,
-        selection_background,
-        selection_foreground,
-        caret: foreground,
-        shadow,
-        typography: typography_for_size(ControlSize::Md),
-        font_family: SharedString::from("System UI"),
-    }
-}
-
-fn alpha(color: gpui::Hsla, a: f32) -> gpui::Hsla {
-    gpui::Hsla { a, ..color }
-}
-
-/// Radix `--shadow-1` approximation: hairline rim + soft top fade.
-fn classic_field_shadow(edge: gpui::Hsla, fade: gpui::Hsla) -> Vec<BoxShadow> {
-    vec![
-        BoxShadow {
-            offset: point(px(0.0), px(0.0)),
-            blur_radius: px(0.0),
-            spread_radius: px(1.0),
-            color: edge,
-            inset: true,
-        },
-        BoxShadow {
-            offset: point(px(0.0), px(1.5)),
-            blur_radius: px(2.0),
-            spread_radius: px(0.0),
-            color: fade,
-            inset: true,
-        },
-    ]
-}
-
-fn typography_for_size(size: ControlSize) -> LumaTextStyle {
-    let geometry = crate::look::embedded_common_stylesheet()
-        .textfield
-        .resolve_geometry(crate::look::sdk_size_key(size), Default::default());
-    LumaTextStyle { size: geometry.font_size, line_height: geometry.line_height, weight: FontWeight::NORMAL }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scale::ScaleFamily;
+    use crate::semantic::SemanticRole;
+    use gpui_luma::controls::textfield::TextFieldState;
 
     #[test]
-    fn existing_theme_resolves_replaced_geometry_in_both_modes() {
-        let look = Look::built_in();
-        let fork = look.fork();
-        let theme = textfield_theme(&look);
-        let fork_theme = textfield_theme(&fork);
-        let scale = StandardBoxScale::compute(ControlSize::Md, &look.metrics(), 1.0);
-        let original = fork_theme.resolve_look(TextFieldState::default(), true, ControlSize::Md, &scale);
-        let mut sheet = look.common_stylesheet();
-        sheet.textfield.geometry.min_height = Some(73.0);
-        look.set_common_stylesheet(sheet);
-        for mode in [gpui_luma::theme::ThemeMode::Light, gpui_luma::theme::ThemeMode::Dark] {
-            look.set_mode(mode);
-            assert_eq!(theme.resolve_look(TextFieldState::default(), true, ControlSize::Md, &scale).min_height, 73.0);
-            assert_eq!(
-                fork_theme.resolve_look(TextFieldState::default(), true, ControlSize::Md, &scale).min_height,
-                original.min_height
-            );
-        }
-    }
-
-    #[test]
-    fn focused_border_uses_focus_role() {
+    fn focus_adorner_uses_focus_role_without_replacing_face_border() {
         let look = Look::built_in();
         let theme = textfield_theme(&look);
         let palette = theme.resolve(TextFieldState { focused: true, focus_visible: true, ..Default::default() }, true);
         let expected = look.resolve_role(SemanticRole::Focus).hsla();
-        assert_eq!(palette.border.l, expected.l);
+        crate::control_group::assert_close(palette.focus_border, expected);
+        assert_eq!(palette.border, theme.resolve(TextFieldState::default(), true).border);
     }
 
     #[test]
@@ -304,7 +147,7 @@ mod tests {
         let look = Look::built_in();
         let theme = textfield_theme_with(&look, TextFieldVariant::Soft);
         let palette = theme.resolve(TextFieldState::default(), true);
-        assert_eq!(palette.background, look.resolve_step(ScaleFamily::Color, 3).hsla());
+        crate::control_group::assert_close(palette.background, look.resolve_step(ScaleFamily::Color, 3).hsla());
     }
 
     #[test]
@@ -317,26 +160,5 @@ mod tests {
         assert!(classic.shadow.is_some(), "classic carries shadow-1");
         assert!(surface.shadow.is_none(), "surface stays flat");
         assert_ne!(classic.border.a, surface.border.a);
-    }
-}
-
-/// Native common geometry owned by this control.
-pub(crate) fn native_textfield_stylesheet() -> gpui_luma::theme::stylesheet::TextFieldStylesheet {
-    use gpui_luma::theme::stylesheet::*;
-    TextFieldStylesheet {
-        sizes: [("1", 12.5, 18.0), ("2", 14.0, 20.0), ("3", 16.0, 22.0)]
-            .into_iter()
-            .map(|(key, font, line)| {
-                (
-                    key.into(),
-                    TextFieldGeometryStylesheet {
-                        font_size: Some(font),
-                        line_height: Some(line),
-                        ..Default::default()
-                    },
-                )
-            })
-            .collect(),
-        ..Default::default()
     }
 }

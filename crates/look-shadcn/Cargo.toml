@@ -7,16 +7,15 @@ publish = ["crates-io"]
 description = "Shadcn themes, CSS tokens, and styled controls for GPUI-Luma"
 repository.workspace = true
 homepage.workspace = true
-keywords = ["gpui", "gui", "shadcn", "themes", "widgets"]
+keywords = ["gpui", "shadcn", "themes", "widgets"]
 categories = ["gui"]
 
 [features]
-# Optional inspection data and formatting for developer tools.
-inspect = []
 # Headless ListBox composition and DnD dispatch tests.
 test-support = ["gpui-luma/test-support"]
 
 [dependencies]
+xgpui-color.workspace = true
 gpui.workspace = true
 gpui-luma.workspace = true
 gpui-luma-color.workspace = true

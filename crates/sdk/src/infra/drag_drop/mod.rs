@@ -2,10 +2,13 @@
 //! hit testing, and previews; hosts own acceptance policy and collection mutation.
 
 mod appearance;
-pub use appearance::DragDropLook;
-pub(crate) use appearance::{DragPreview, bind_feedback};
+
+pub use appearance::{drag_preview_over, resolve_drag_preview, sdk_drag_preview};
+pub(crate) use appearance::{DragPreview, bind_feedback, drag_marker_color};
 mod binding;
 pub(crate) use binding::bind_edge_scroll;
+mod movement;
+pub(crate) use movement::Move;
 mod reorder;
 pub(crate) use reorder::reorder_indices;
 
@@ -28,13 +31,13 @@ pub enum DragEndReason {
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum DragDropEvent<S, K> {
-    DragStarted { source: S, keys: Vec<K> },
-    ItemsRemoved { source: S, target: S, keys: Vec<K> },
-    ItemsAdded { source: S, target: S, keys: Vec<K>, before: Option<K> },
-    ItemsReordered { target: S, keys: Vec<K>, before: Option<K> },
-    Dropped { source: S, target: S, keys: Vec<K>, before: Option<K>, changed: bool },
-    DropRejected { source: S, target: S, keys: Vec<K>, before: Option<K>, error: SharedString },
-    DragEnded { source: S, keys: Vec<K>, reason: DragEndReason },
+    DragStarted { source: S, item_keys: Vec<K> },
+    ItemsRemoved { source: S, target: S, item_keys: Vec<K> },
+    ItemsAdded { source: S, target: S, item_keys: Vec<K>, before: Option<K> },
+    ItemsReordered { target: S, item_keys: Vec<K>, before: Option<K> },
+    Dropped { source: S, target: S, item_keys: Vec<K>, before: Option<K>, changed: bool },
+    DropRejected { source: S, target: S, item_keys: Vec<K>, before: Option<K>, error: SharedString },
+    DragEnded { source: S, item_keys: Vec<K>, reason: DragEndReason },
 }
 
 impl<S, K> DragDropEvent<S, K> {
@@ -94,12 +97,12 @@ impl<S: Clone, K: Clone> KeyedDrag<S, K> {
         self.scope == scope && self.phase.get() == Phase::Active
     }
 
-    fn start(&self) -> Option<DragDropEvent<S, K>> {
+    pub(crate) fn start(&self) -> Option<DragDropEvent<S, K>> {
         if self.phase.get() != Phase::Pending {
             return None;
         }
         self.phase.set(Phase::Active);
-        Some(DragDropEvent::DragStarted { source: self.source.clone(), keys: self.keys.clone() })
+        Some(DragDropEvent::DragStarted { source: self.source.clone(), item_keys: self.keys.clone() })
     }
 
     fn end(&self, reason: DragEndReason) -> Option<DragDropEvent<S, K>> {
@@ -107,7 +110,7 @@ impl<S: Clone, K: Clone> KeyedDrag<S, K> {
             return None;
         }
         self.phase.set(Phase::Ended);
-        Some(DragDropEvent::DragEnded { source: self.source.clone(), keys: self.keys.clone(), reason })
+        Some(DragDropEvent::DragEnded { source: self.source.clone(), item_keys: self.keys.clone(), reason })
     }
 
     /// Native preview release uses this for cancellation. Repeated cancellation
@@ -163,7 +166,7 @@ impl<S: Clone, K: Clone> DropProposal<S, K> {
             DragDropEvent::DropRejected {
                 source: self.drag.source.clone(),
                 target: self.target.clone(),
-                keys: self.drag.keys.clone(),
+                item_keys: self.drag.keys.clone(),
                 before: self.before.clone(),
                 error: error.into(),
             },
@@ -193,19 +196,19 @@ impl<S: Clone + Eq, K: Clone> DropProposal<S, K> {
             if same_list {
                 events.push(DragDropEvent::ItemsReordered {
                     target: self.target.clone(),
-                    keys: ordered_keys.clone(),
+                    item_keys: ordered_keys.clone(),
                     before: self.before.clone(),
                 });
             } else {
                 events.push(DragDropEvent::ItemsRemoved {
                     source: self.drag.source.clone(),
                     target: self.target.clone(),
-                    keys: ordered_keys.clone(),
+                    item_keys: ordered_keys.clone(),
                 });
                 events.push(DragDropEvent::ItemsAdded {
                     source: self.drag.source.clone(),
                     target: self.target.clone(),
-                    keys: ordered_keys.clone(),
+                    item_keys: ordered_keys.clone(),
                     before: self.before.clone(),
                 });
             }
@@ -213,7 +216,7 @@ impl<S: Clone + Eq, K: Clone> DropProposal<S, K> {
         events.push(DragDropEvent::Dropped {
             source: self.drag.source.clone(),
             target: self.target.clone(),
-            keys: ordered_keys,
+            item_keys: ordered_keys,
             before: self.before.clone(),
             changed,
         });

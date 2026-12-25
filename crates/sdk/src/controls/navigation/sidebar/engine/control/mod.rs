@@ -1,3 +1,4 @@
+use crate::infra::focus_report::ReportsFocus as _;
 mod input;
 mod nodes;
 mod render;
@@ -9,7 +10,7 @@ use gpui::{Bounds, Context, EventEmitter, FocusHandle, Pixels, SharedString, Siz
 use super::{NavNode, SidebarPanelEngineBuilder, SidebarPanelEngineModel, RenderedRailSubmenu};
 use crate::controls::scroll_container::ScrollContainer;
 use crate::controls::scrollbar::ScrollbarEvent;
-use crate::infra::state::MenuPath;
+use crate::controls::floating_menu::FloatingMenuState;
 use crate::motion::popup_lifecycle::PopupLifecycle;
 use crate::motion::VisualTransition;
 use crate::theme::observe_theme_revision;
@@ -21,12 +22,14 @@ pub(super) type NavigationFocusTarget = SharedString;
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum SidebarPanelEngineEvent {
-    Activate { node_id: SharedString, label: SharedString },
+    Activate { node_id: SharedString },
     BranchExpandedChanged { node_id: SharedString, expanded: bool },
     CollapsedChanged { collapsed: bool },
     FocusChanged { focused: bool },
-    ItemFocused { node_id: SharedString, label: SharedString },
+    ItemFocused { node_id: SharedString },
+    ItemContextRequested { node_id: SharedString, position: gpui::Point<gpui::Pixels> },
     ItemHoverChanged { node_id: SharedString, hovered: bool },
+    ItemPressedChanged { node_id: SharedString, pressed: bool, key: Option<SharedString> },
     RailSubmenuOpenChanged { node_id: Option<SharedString> },
     EnabledChanged { enabled: bool },
 }
@@ -42,22 +45,29 @@ pub struct SidebarPanelEngine {
     drag_scroll_pending: std::rc::Rc<std::cell::Cell<bool>>,
     hovered_node: Option<SharedString>,
     pressed_node: Option<SharedString>,
+    /// The key the pressed node was pressed by, so a key coming up ends it.
+    key_held: Option<SharedString>,
     row_focus_handles: HashMap<SharedString, FocusHandle>,
     rail_focus_handles: HashMap<SharedString, FocusHandle>,
     rail_node_bounds: HashMap<SharedString, Bounds<Pixels>>,
+    reveal_row: Option<SharedString>,
     open_rail_submenu: Option<SharedString>,
-    rail_submenu_open_submenu: Option<usize>,
-    rail_submenu_active_path: Option<MenuPath>,
+    reveal_rail_item: bool,
+    rail_scroll: gpui::ScrollHandle,
+    child_scroll: gpui::ScrollHandle,
+    rail_menu: FloatingMenuState,
     rail_submenu_lifecycle: PopupLifecycle,
     rail_submenu_content: Option<RenderedRailSubmenu>,
     rail_submenu_content_size: Option<Size<Pixels>>,
     visible_focus_nodes: Vec<(NavigationFocusTarget, FocusHandle)>,
     focus_subscriptions: Vec<Subscription>,
     focus_subscription_keys: Vec<(NavigationFocusTarget, FocusHandle)>,
-    emitted_focused: bool,
+    focus_report: crate::infra::focus_report::FocusReport,
     _subscriptions: Vec<Subscription>,
     branch_transitions: HashMap<SharedString, VisualTransition>,
     branch_heights_px: HashMap<SharedString, f32>,
+    /// Maps each row's drawn state (`set_item_state_override`).
+    pub(super) item_state_override: Option<crate::infra::state::ItemStateOverride<SharedString>>,
 }
 
 impl EventEmitter<SidebarPanelEngineEvent> for SidebarPanelEngine {}
@@ -131,7 +141,7 @@ impl SidebarPanelEngine {
         let scrollbar = main_scroll.scrollbar();
         let subscriptions = vec![
             cx.subscribe(&scrollbar, |this, _, event: &ScrollbarEvent, cx| {
-                if let ScrollbarEvent::Change { value } = event {
+                if let ScrollbarEvent::ValueChanged { value } = event {
                     this.main_scroll.set_vertical_offset(*value, cx);
                 }
             }),
@@ -149,22 +159,27 @@ impl SidebarPanelEngine {
             drag_scroll_pending: Default::default(),
             hovered_node: None,
             pressed_node: None,
+            key_held: None,
             row_focus_handles: HashMap::new(),
             rail_focus_handles: HashMap::new(),
             rail_node_bounds: HashMap::new(),
+            reveal_row: None,
             open_rail_submenu: None,
-            rail_submenu_open_submenu: None,
-            rail_submenu_active_path: None,
+            reveal_rail_item: false,
+            rail_scroll: gpui::ScrollHandle::new(),
+            child_scroll: gpui::ScrollHandle::new(),
+            rail_menu: FloatingMenuState::default(),
             rail_submenu_lifecycle: PopupLifecycle::with_motion(motion_enabled, motion.popup.clone()),
             rail_submenu_content: None,
             rail_submenu_content_size: None,
             visible_focus_nodes: Vec::new(),
             focus_subscriptions: Vec::new(),
             focus_subscription_keys: Vec::new(),
-            emitted_focused: false,
+            focus_report: Default::default(),
             _subscriptions: subscriptions,
             branch_transitions: HashMap::new(),
             branch_heights_px: HashMap::new(),
+            item_state_override: None,
         };
         engine.rebuild_tooltips(cx);
         engine.sync_branch_state();
@@ -261,7 +276,7 @@ impl SidebarPanelEngine {
         }
     }
 
-    pub fn set_title(&mut self, title: impl Into<SharedString>, cx: &mut Context<Self>) {
+    pub fn set_title(&mut self, title: impl Into<crate::infra::label::UiText>, cx: &mut Context<Self>) {
         self.model.title = Some(title.into());
         cx.notify();
     }
@@ -271,7 +286,7 @@ impl SidebarPanelEngine {
         cx.notify();
     }
 
-    pub fn set_subtitle(&mut self, subtitle: impl Into<SharedString>, cx: &mut Context<Self>) {
+    pub fn set_subtitle(&mut self, subtitle: impl Into<crate::infra::label::UiText>, cx: &mut Context<Self>) {
         self.model.subtitle = Some(subtitle.into());
         cx.notify();
     }
@@ -285,6 +300,18 @@ impl SidebarPanelEngine {
         self.model.collapsed
     }
 
+    /// Draw each row in the state `map` gives it, from its id and the state input gives it (`selected` is the current
+    /// page), or as input gives it (`None`). Only the look changes; selection, input and events follow the real state
+    /// (#397).
+    pub fn set_item_state_override(
+        &mut self,
+        map: Option<crate::infra::state::ItemStateOverride<SharedString>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.item_state_override = map;
+        cx.notify();
+    }
+
     pub fn set_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
         if self.model.enabled == enabled {
             return;
@@ -295,7 +322,7 @@ impl SidebarPanelEngine {
         self.focus_subscription_keys.clear();
         if !enabled {
             self.clear_hovered_node(cx);
-            self.pressed_node = None;
+            self.set_pressed_node(None, cx);
             self.close_rail_submenu(cx);
             self.emit_focus_changed(false, cx);
         }
@@ -304,12 +331,18 @@ impl SidebarPanelEngine {
     }
 
     pub fn set_collapsed(&mut self, collapsed: bool, cx: &mut Context<Self>) {
+        self.change_collapsed(collapsed, false, cx);
+    }
+
+    fn change_collapsed(&mut self, collapsed: bool, emit: bool, cx: &mut Context<Self>) {
         if self.model.collapsed != collapsed {
             self.model.collapsed = collapsed;
             self.clear_hovered_node(cx);
-            self.pressed_node = None;
+            self.set_pressed_node(None, cx);
             self.close_rail_submenu(cx);
-            cx.emit(SidebarPanelEngineEvent::CollapsedChanged { collapsed });
+            if emit {
+                cx.emit(SidebarPanelEngineEvent::CollapsedChanged { collapsed });
+            }
             cx.notify();
         }
     }
@@ -318,10 +351,31 @@ impl SidebarPanelEngine {
         if !self.model.enabled {
             return;
         }
-        self.set_collapsed(!self.model.collapsed, cx);
+        self.change_collapsed(!self.model.collapsed, true, cx);
     }
 
-    pub fn set_node_expanded(&mut self, node_id: impl Into<SharedString>, expanded: bool, cx: &mut Context<Self>) {
+    pub(crate) fn reveal_branch(&mut self, id: SharedString, cx: &mut Context<Self>) {
+        if self.model.collapsed
+            || !self.model.enabled
+            || !self
+                .model
+                .nodes
+                .iter()
+                .any(|node| node.id == id && node.visible && node.enabled && node.has_children())
+        {
+            return;
+        }
+        self.change_node_expanded(id.clone(), true, cx);
+        self.reveal_row = Some(id);
+        cx.notify();
+    }
+
+    pub(super) fn change_node_expanded(
+        &mut self,
+        node_id: impl Into<SharedString>,
+        expanded: bool,
+        cx: &mut Context<Self>,
+    ) {
         let node_id = node_id.into();
         if set_expanded_in_nodes(&mut self.model.nodes, &node_id, expanded)
             || set_expanded_in_nodes(&mut self.model.header_nodes, &node_id, expanded)
@@ -345,5 +399,21 @@ impl SidebarPanelEngine {
         self.set_branch_target(&node_id, expanded);
         cx.emit(SidebarPanelEngineEvent::BranchExpandedChanged { node_id, expanded });
         cx.notify();
+    }
+}
+
+impl crate::infra::focus_report::ReportsFocus for SidebarPanelEngine {
+    type FocusEvent = SidebarPanelEngineEvent;
+
+    fn focus_report(&mut self) -> &mut crate::infra::focus_report::FocusReport {
+        &mut self.focus_report
+    }
+
+    fn focus_event(focused: bool) -> SidebarPanelEngineEvent {
+        SidebarPanelEngineEvent::FocusChanged { focused }
+    }
+
+    fn focus_enabled(&self) -> bool {
+        self.model.enabled
     }
 }

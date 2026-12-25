@@ -29,7 +29,8 @@ pub struct ContextMenu {
     look: Option<Look>,
     variant: ContextMenuVariant,
     tone: Tone,
-    label: Option<SharedString>,
+    label: Option<gpui_luma::prelude::UiText>,
+    aria_label: Option<gpui_luma::prelude::UiText>,
     items: Vec<MenuItem>,
     enabled: bool,
     target: Option<gpui_luma::controls::context_menu::ContextMenuTargetContent>,
@@ -113,19 +114,6 @@ impl ContextMenu {
         })
     }
 
-    /// Handle `ContextMenuEvent::EnabledChanged` through the existing event stream.
-    pub fn on_enabled_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::context_menu::ContextMenuEvent::EnabledChanged { enabled } = event {
-                callback(owner, *enabled, cx);
-            }
-        })
-    }
-
     pub fn new(id: impl Into<SharedString>) -> Self {
         Self {
             callbacks: Default::default(),
@@ -137,6 +125,7 @@ impl ContextMenu {
             variant: ContextMenuVariant::default(),
             tone: Tone::Accent,
             label: None,
+            aria_label: None,
             items: Vec::new(),
             enabled: true,
             target: None,
@@ -177,8 +166,14 @@ impl ContextMenu {
         self.tone(Tone::Gray)
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn label(mut self, label: impl Into<gpui_luma::prelude::UiText>) -> Self {
         self.label = Some(label.into());
+        self
+    }
+
+    /// Accessible name for the target and its context menu.
+    pub fn aria_label(mut self, label: impl Into<gpui_luma::prelude::UiText>) -> Self {
+        self.aria_label = Some(label.into());
         self
     }
 
@@ -238,6 +233,9 @@ impl ContextMenu {
             .enabled(self.enabled);
         if let Some(label) = self.label {
             builder = builder.label(label);
+        }
+        if let Some(label) = self.aria_label {
+            builder = builder.aria_label(label);
         }
         if let Some(target) = self.target {
             builder = builder.target_content(move |cx| target(cx));

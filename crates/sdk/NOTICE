@@ -1,0 +1,3 @@
+gpui-luma includes paragraph layout code and tests adapted from xgpui 9.0.1
+(https://github.com/gpui-luma-dev/xgpui), licensed under the Apache License 2.0.
+See src/controls/text/paragraph_layout/.

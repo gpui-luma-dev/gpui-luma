@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
 members = [
+  "tools/release",
+  "apps/app-luma",
   "apps/docs-embed",
   "apps/sdk-perf",
   "crates/sdk",
@@ -8,12 +10,14 @@ members = [
   "crates/look-shadcn",
   "crates/look-radix",
   "crates/plot",
+  "crates/l10n",
   "apps/common",
   "apps/luma-studio",
   "apps/radix-studio",
   "apps/luma-plot-viz",
   "apps/neumorphic-demo",
   "apps/shells/common",
+  "apps/shells/chat",
   "apps/shells/detached",
   "apps/shells/split-titlebar",
   "apps/shells/vscode",
@@ -28,7 +32,7 @@ default-members = [
 ]
 
 [workspace.package]
-version = "3.0.0"
+version = "4.0.0"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/gpui-luma-dev/gpui-luma"
@@ -38,14 +42,16 @@ publish = false
 [workspace.dependencies]
 fasteval = { version = "0.2.4", default-features = false }
 anyhow = "1"
-gpui-luma = { version = "3.0.0", path = "crates/sdk" }
-gpui-luma-color = { version = "3.0.0", path = "crates/luma-color" }
-gpui-luma-look-shadcn = { version = "3.0.0", path = "crates/look-shadcn" }
-gpui-luma-look-radix = { version = "3.0.0", path = "crates/look-radix" }
-gpui-luma-plot = { version = "3.0.0", path = "crates/plot" }
+gpui-luma = { version = "4.0.0", path = "crates/sdk" }
+gpui-luma-color = { version = "4.0.0", path = "crates/luma-color" }
+gpui-luma-look-shadcn = { version = "4.0.0", path = "crates/look-shadcn" }
+gpui-luma-look-radix = { version = "4.0.0", path = "crates/look-radix" }
+gpui-luma-plot = { version = "4.0.0", path = "crates/plot" }
 luma-app-common = { path = "apps/common" }
 # Keep the GPUI crate family aligned with the validated upstream release.
 gpui = { package = "gpui-unofficial", version = "=2.3.0" }
+xgpui-color = "0.5.1"
+unicode-linebreak = "0.1.5"
 lucide-svg-static = { package = "lucide-static-svg", version = "1.45.0" }
 gpui_platform = {
   package = "gpui-platform-gpui-unofficial",
@@ -56,11 +62,12 @@ gpui_platform = {
 image = "0.25"
 serde = "1"
 smallvec = "1"
-tiny-skia = "0.11"
+tiny-skia = "0.12"
 toml = "0.8"
-palette = "0.7.7"
 font-kit = { version = "0.14.1-zed", package = "zed-font-kit" }
 thiserror = "2"
+pest = "2.7"
+pest_derive = "2.7"
 
 [workspace.lints.clippy]
 style = { level = "allow", priority = -1 }
@@ -74,6 +81,9 @@ split-debuginfo = "unpacked"
 
 [profile.dev.package.gpui-luma]
 opt-level = 2
+
+[profile.dev.package.app-luma]
+opt-level = 1
 
 [profile.dev.package.luma-studio]
 opt-level = 1
@@ -114,6 +124,17 @@ opt-level = 3
 [profile.dev.package.harfrust]
 opt-level = 3
 
+# resvg hands drawing to tiny-skia and parsing to usvg; optimize them too so debug SVG
+# benchmarks run near release speed (unoptimized, they were about 22x slower).
+[profile.dev.package.tiny-skia]
+opt-level = 3
+
+[profile.dev.package.tiny-skia-path]
+opt-level = 3
+
+[profile.dev.package.usvg]
+opt-level = 3
+
 [profile.dev.package.ttf-parser]
 opt-level = 3
 
@@ -121,3 +142,21 @@ opt-level = 3
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+[profile.dev.package.naga]
+opt-level = 3
+
+[profile.dev.package.lyon_path]
+opt-level = 3
+
+[profile.dev.package.lyon_geom]
+opt-level = 3
+
+[profile.dev.package.xgpui-color]
+opt-level = 3
+
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+
+[profile.dev.package.image]
+opt-level = 3

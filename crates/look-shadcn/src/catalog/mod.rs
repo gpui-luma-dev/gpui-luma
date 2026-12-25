@@ -1,14 +1,15 @@
 mod metrics;
 mod parse;
 
+use xgpui_color::GamutMapping;
 use std::collections::BTreeMap;
 
 use anyhow::{Context as _, Result, anyhow};
 use gpui::Hsla;
 
-pub use parse::{CssTokenCatalog, parse_css_catalog};
+pub use parse::{CssMode, CssTokenCatalog, parse_css_catalog};
 
-use gpui_luma::color::{ColorValue, GamutMapping, gpui_bridge};
+use gpui_luma::color::{ColorValue, gpui_bridge};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CssTokenMap {
@@ -69,9 +70,21 @@ impl CssTokenCatalog {
     pub fn dark_map(&self) -> CssTokenMap {
         CssTokenMap::from_map(self.dark.clone())
     }
+
+    /// A class-block mode's tokens: its base's (`:root` or `.dark`) with the block's layered over them,
+    /// as the CSS cascade gives an element with that class.
+    pub fn mode_map(&self, mode: &CssMode) -> CssTokenMap {
+        let base = match mode.base {
+            gpui_luma::theme::ThemeMode::Light => &self.light,
+            gpui_luma::theme::ThemeMode::Dark => &self.dark,
+        };
+        let mut tokens = base.clone();
+        tokens.extend(mode.tokens.clone());
+        CssTokenMap::from_map(tokens)
+    }
 }
 
-pub use metrics::{SpacingField, spacing_multiplier};
-pub(crate) use metrics::{metrics_from_catalog, typography_from_catalog};
+pub use metrics::SpacingField;
+pub(crate) use metrics::{metrics_from_theme, radii_from_catalog, typography_from_catalog};
 
-pub(crate) use metrics::parse_length_px;
+pub(crate) use metrics::{first_font_family, parse_length_px};

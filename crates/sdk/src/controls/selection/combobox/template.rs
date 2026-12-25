@@ -1,3 +1,4 @@
+use crate::infra::template::ModifiedElementTemplate;
 use std::sync::{Arc, OnceLock};
 
 use gpui::{
@@ -5,7 +6,6 @@ use gpui::{
     SharedString, Window, div, prelude::*, px,
 };
 
-use crate::controls::selector_list::SelectorItemsPanelLook;
 use crate::motion::overlay_presence::OverlayPresence;
 
 pub type ComboBoxKeyDownHandler = Box<dyn Fn(&KeyDownEvent, &mut Window, &mut App) + 'static>;
@@ -16,7 +16,11 @@ pub type ComboBoxTriggerMouseDownHandler = Box<dyn Fn(&MouseDownEvent, &mut Wind
 pub type ComboBoxTriggerBoundsHandler = Box<dyn Fn(&Bounds<Pixels>, &mut Window, &mut App) + 'static>;
 pub type ComboBoxTemplateModifier = Box<dyn Fn(AnyElement, &mut App) -> AnyElement + Send + Sync + 'static>;
 
+use super::super::accessibility::ClearButtonAccessibility;
+
 pub struct ComboBoxTemplateHandlers {
+    /// Apply the optional accessible name and activation to the clear button.
+    pub clear_button_accessibility: ClearButtonAccessibility,
     pub key_down: ComboBoxKeyDownHandler,
     pub scroll_wheel: ComboBoxScrollWheelHandler,
     pub clear_click: ComboBoxClearClickHandler,
@@ -36,6 +40,7 @@ impl Default for ComboBoxTemplateHandlers {
         Self {
             key_down: Box::new(noop_key_down),
             scroll_wheel: Box::new(noop_scroll_wheel),
+            clear_button_accessibility: Box::new(std::convert::identity),
             clear_click: Box::new(noop_click),
             trigger_click: Box::new(noop_click),
             trigger_mouse_down: Box::new(noop_mouse_down),
@@ -60,7 +65,8 @@ pub struct ComboBoxRenderModel {
     pub status_color: Hsla,
     pub muted_text_color: Hsla,
     pub popup_bounds: Option<Bounds<Pixels>>,
-    pub popup_look: SelectorItemsPanelLook,
+    /// The popup panel's style (a `floating_menu` binding, #433).
+    pub popup_menu: crate::style::StyleBinding,
     pub popup_content: Option<AnyElement>,
     pub presence: OverlayPresence,
 }
@@ -75,22 +81,49 @@ pub trait ComboBoxTemplate: Send + Sync {
     ) -> AnyElement;
 }
 
-struct ModifiedComboBoxTemplate {
-    base: Arc<dyn ComboBoxTemplate>,
-    modifiers: Vec<ComboBoxTemplateModifier>,
+/// The buttons overlay the field. Reserve the same space for text and hit testing.
+#[derive(Clone, Copy)]
+pub(super) struct ButtonLayout {
+    arrow_left: bool,
+    clear_left: bool,
+    clear_inset: f32,
+    pub(super) text_insets: (f32, f32),
 }
 
-impl ModifiedComboBoxTemplate {
-    fn new(base: Arc<dyn ComboBoxTemplate>) -> Self {
-        Self { base, modifiers: Vec::new() }
-    }
+impl ButtonLayout {
+    pub(super) fn resolve(
+        menu: &crate::style::StyleBinding,
+        geometry: &crate::theme::stylesheet::ComboBoxGeometry,
+        arrow: bool,
+        clear: bool,
+        cx: &App,
+    ) -> Self {
+        use crate::style::{StyleBinding, ThemeSource};
+        use crate::style::lss::{InlinePosition, Prop};
 
-    fn with_modifier<F>(mut self, modifier: F) -> Self
-    where
-        F: Fn(AnyElement, &mut App) -> AnyElement + Send + Sync + 'static,
-    {
-        self.modifiers.push(Box::new(modifier));
-        self
+        let style = StyleBinding::new("combobox", ThemeSource::Fixed(menu.theme()))
+            .reading_direction(crate::infra::label::ReadingDirection::of(cx))
+            .resolve(&[], 1.);
+        let left = |name| style.root().get(Prop::new(name)) == Some(InlinePosition::Left);
+        let arrow_left = left("arrow_position");
+        let clear_left = left("clear_button_position");
+        let width = geometry.affordance_width;
+        let inset = geometry.affordance_inset;
+        let clear_inset = if arrow && arrow_left == clear_left {
+            inset + width + geometry.affordance_gap
+        } else {
+            inset
+        };
+        let text_inset = |side| {
+            if clear && clear_left == side {
+                clear_inset + width
+            } else if arrow && arrow_left == side {
+                inset + width
+            } else {
+                0.
+            }
+        };
+        Self { arrow_left, clear_left, clear_inset, text_insets: (text_inset(true), text_inset(false)) }
     }
 }
 
@@ -107,16 +140,50 @@ impl ComboBoxTemplate for DefaultComboBoxTemplate {
         model: ComboBoxRenderModel,
         handlers: ComboBoxTemplateHandlers,
         _window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) -> AnyElement {
+        let layout = ButtonLayout::resolve(
+            &model.popup_menu,
+            &model.geometry,
+            model.show_down_arrow,
+            model.show_clear_button,
+            cx,
+        );
         let ComboBoxTemplateHandlers {
             key_down,
             scroll_wheel,
             clear_click,
+            clear_button_accessibility,
             trigger_click,
             trigger_mouse_down,
             trigger_bounds,
         } = handlers;
+
+        let button = |id: &'static str, left: bool, inset: f32, role| {
+            let button = div()
+                .id(id)
+                .debug_selector(|| id.into())
+                .absolute()
+                .top(px(0.))
+                .h_full()
+                .w(px(model.geometry.affordance_width))
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .text_color(model.muted_text_color)
+                .hover(|style| style.text_color(model.status_color))
+                .child(crate::infra::icon::render_icon_source(
+                    &model.icons.resolve(role),
+                    model.muted_text_color,
+                    model.geometry.affordance_icon_size,
+                ));
+            if left {
+                button.left(px(inset))
+            } else {
+                button.right(px(inset))
+            }
+        };
 
         div()
             .when(model.full_width, |root| root.w_full())
@@ -138,53 +205,24 @@ impl ComboBoxTemplate for DefaultComboBoxTemplate {
                     .child(model.textfield)
                     .when(model.show_down_arrow, |row| {
                         row.child(
-                            div()
-                                .id("combobox-arrow")
-                                .absolute()
-                                .top(px(0.0))
-                                .right(px(model.geometry.affordance_inset))
-                                .h_full()
-                                .w(px(model.geometry.affordance_width))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .cursor_pointer()
-                                .text_color(model.muted_text_color)
-                                .hover(|style| style.text_color(model.status_color))
-                                .on_click(trigger_click)
-                                .child(crate::infra::icon::render_icon_source(
-                                    &model.icons.resolve(crate::theme::stylesheet::IconRole::MenuCollapsed),
-                                    model.muted_text_color,
-                                    model.geometry.affordance_icon_size,
-                                )),
+                            button(
+                                "combobox-arrow",
+                                layout.arrow_left,
+                                model.geometry.affordance_inset,
+                                crate::theme::stylesheet::IconRole::MenuCollapsed,
+                            )
+                            .on_click(trigger_click),
                         )
                     })
                     .when(model.show_clear_button && !model.query_is_empty, |row| {
                         row.child(
-                            div()
-                                .id("combobox-clear")
-                                .absolute()
-                                .top(px(0.0))
-                                .right(px(model.geometry.affordance_inset
-                                    + if model.show_down_arrow {
-                                        model.geometry.affordance_width + model.geometry.affordance_gap
-                                    } else {
-                                        0.0
-                                    }))
-                                .h_full()
-                                .w(px(model.geometry.affordance_width))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .cursor_pointer()
-                                .text_color(model.muted_text_color)
-                                .hover(|style| style.text_color(model.status_color))
-                                .on_click(clear_click)
-                                .child(crate::infra::icon::render_icon_source(
-                                    &model.icons.resolve(crate::theme::stylesheet::IconRole::Clear),
-                                    model.muted_text_color,
-                                    model.geometry.affordance_icon_size,
-                                )),
+                            clear_button_accessibility(button(
+                                "combobox-clear",
+                                layout.clear_left,
+                                layout.clear_inset,
+                                crate::theme::stylesheet::IconRole::Clear,
+                            ))
+                            .on_click(clear_click),
                         )
                     }),
             )
@@ -195,7 +233,7 @@ impl ComboBoxTemplate for DefaultComboBoxTemplate {
     }
 }
 
-impl ComboBoxTemplate for ModifiedComboBoxTemplate {
+impl ComboBoxTemplate for ModifiedElementTemplate<dyn ComboBoxTemplate, AnyElement> {
     fn render(
         &self,
         model: ComboBoxRenderModel,
@@ -203,13 +241,9 @@ impl ComboBoxTemplate for ModifiedComboBoxTemplate {
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
-        let mut element = self.base.render(model, handlers, window, cx);
+        let element = self.base.render(model, handlers, window, cx);
 
-        for modifier in &self.modifiers {
-            element = (modifier)(element, cx);
-        }
-
-        element
+        self.apply(element, cx)
     }
 }
 
@@ -217,7 +251,7 @@ pub(super) fn template_with_modifier<F>(template: Arc<dyn ComboBoxTemplate>, mod
 where
     F: Fn(AnyElement, &mut App) -> AnyElement + Send + Sync + 'static,
 {
-    Arc::new(ModifiedComboBoxTemplate::new(template).with_modifier(modifier))
+    Arc::new(ModifiedElementTemplate::new(template, Box::new(modifier)))
 }
 
 pub use super::items_template::{

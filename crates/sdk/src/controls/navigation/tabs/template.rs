@@ -1,17 +1,23 @@
+use crate::infra::template::RootModifiers;
+use crate::infra::template::{ModifiedTemplate, RenderModel};
 use std::cell::Cell;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use gpui::{
-    Anchor, AnyElement, App, Bounds, Div, MouseDownEvent, Pixels, Point, SharedString, Size, Stateful, TextRun, Window,
-    anchored, deferred, div, font, hsla, point, px, prelude::*,
+    AnyElement, App, Bounds, Div, MouseDownEvent, Pixels, SharedString, Size, Stateful, TextRun, Window, anchored,
+    deferred, div, font, px, prelude::*,
 };
 
 use super::indicator::TabsIndicatorMotion;
 use super::{TabsItem, TabsItemAccessory, TabsRenderItem, TabsRenderModel, model::TabsWidthMode};
-use crate::controls::button_family::{ButtonFamilyLook, ButtonFamilyRole, default_button_family_theme};
+use crate::controls::button_family::ButtonFamilyRole;
 use crate::infra::ElementExt;
+use crate::infra::label::ReadingDirection;
+use crate::infra::popup_placement::LayoutDirection;
+use crate::controls::control_group::ControlGroupItemLike;
+use crate::infra::popup_placement::{PopupAlign, PopupPlacementRequest, PopupSide, PopupSpace, ResolvedPopupPlacement};
 use crate::infra::lock;
-use crate::controls::button::{ButtonRenderModel, ButtonTemplate, DefaultButtonTemplate};
+use crate::controls::button::{ButtonRenderModel, ButtonTemplate, StyledButtonTemplate};
 use crate::controls::control_group::{
     ControlGroupBoundsHandler, ControlGroupClickHandler, ControlGroupHoverHandler, ControlGroupItemHandlerExt,
     ControlGroupMouseDownHandler, ControlGroupMouseUpHandler, ControlGroupRenderModel, ControlGroupTemplate,
@@ -19,8 +25,10 @@ use crate::controls::control_group::{
 };
 use crate::infra::icon::{DisclosureIcons, IconSource, render_icon_source, render_disclosure_icon};
 use crate::motion::overlay_presence::OverlayPresence;
-use crate::controls::tabs::{TabsItemLook, TabsTheme, default_tabs_theme};
-use crate::theme::{ControlSize, InteractionState};
+use crate::controls::tabs::{TabsTheme, default_tabs_theme, resolve_tab, resolve_tabs_list};
+use crate::style::PartRead;
+use crate::style::lss::{Overrides, PartId, Resolved};
+use crate::theme::InteractionState;
 
 pub type TabsClickHandler = ControlGroupClickHandler;
 pub type TabsBoundsHandler = ControlGroupBoundsHandler;
@@ -29,15 +37,14 @@ pub type TabsMouseDownHandler = ControlGroupMouseDownHandler;
 pub type TabsMouseUpHandler = ControlGroupMouseUpHandler;
 pub type TabsTemplateHandlers = ControlGroupTemplateHandlers;
 
-pub type TabsTemplateModifier =
-    Box<dyn Fn(Stateful<Div>, &TabsRenderModel<'_>) -> Stateful<Div> + Send + Sync + 'static>;
-
 #[derive(Clone)]
 pub struct TabsOverlayState {
     motion: Arc<Mutex<crate::motion::MotionConfig<crate::motion::PresenceMotion>>>,
     trigger_bounds: Arc<Mutex<Option<Bounds<Pixels>>>>,
     presence: Arc<Mutex<OverlayPresence>>,
     last_overlay: Arc<Mutex<Option<TabsCachedOverlay>>>,
+    /// The window size and layout direction, read when the trigger is laid out.
+    space: Arc<Mutex<PopupSpace>>,
 }
 
 #[derive(Clone)]
@@ -55,6 +62,7 @@ impl Default for TabsOverlayState {
             trigger_bounds: Arc::new(Mutex::new(None)),
             presence: Arc::new(Mutex::new(OverlayPresence::new(false, true))),
             last_overlay: Arc::new(Mutex::new(None)),
+            space: Arc::new(Mutex::new(PopupSpace::default())),
         }
     }
 }
@@ -133,33 +141,44 @@ pub struct TabsItemOverlay {
     pub window_margin: Pixels,
 }
 
-#[derive(Clone, Copy)]
-struct ResolvedTabsOverlayPlacement {
-    anchor: Anchor,
-    position: Point<Pixels>,
-    offset: Point<Pixels>,
-}
-
 #[derive(Clone)]
 struct TabsButtonData {
-    look: TabsItemLook,
+    /// The tab's resolved style in its state (#433).
+    style: Arc<Resolved>,
+    /// The tab's horizontal padding, less any inset label background's.
+    padding_x: f32,
+    /// The tab's fill, unless an inset label background took it.
+    background: Option<gpui::Hsla>,
     disclosure_icons: DisclosureIcons,
+}
+
+impl TabsButtonData {
+    fn label_color(&self) -> gpui::Hsla {
+        self.style.part(PartId::new("item")).color("foreground")
+    }
+
+    fn accessory_size(&self) -> f32 {
+        self.style.root().number("accessory_size")
+    }
+
+    fn accessory_gap(&self) -> f32 {
+        self.style.root().number("accessory_gap")
+    }
 }
 
 #[derive(Clone)]
 pub struct TabsItemButtonStyle {
-    pub look: TabsItemLook,
+    /// The tab's resolved style in its state (#433; see [`resolve_tab`]): its root and `item` part.
+    pub style: Arc<Resolved>,
     pub font_family: SharedString,
-    pub size: ControlSize,
     pub disclosure_icons: DisclosureIcons,
 }
 
 impl TabsItemButtonStyle {
-    pub fn new(look: TabsItemLook, font_family: SharedString, size: ControlSize) -> Self {
+    pub fn new(style: Arc<Resolved>, font_family: SharedString) -> Self {
         Self {
-            look,
+            style,
             font_family,
-            size,
             disclosure_icons: DisclosureIcons::menu_from_stylesheet(
                 crate::theme::stylesheet::CommonStylesheet::sdk_default(),
             ),
@@ -182,14 +201,18 @@ pub trait TabsTemplate: Send + Sync {
     ) -> Stateful<Div>;
 }
 
+impl RenderModel for dyn TabsTemplate {
+    type Model<'a> = TabsRenderModel<'a>;
+}
+
 pub struct ThemedTabsTemplate {
     theme: Arc<dyn TabsTheme>,
-    modifiers: Vec<TabsTemplateModifier>,
+    modifiers: RootModifiers<dyn TabsTemplate>,
 }
 
 impl ThemedTabsTemplate {
     pub fn new(theme: Arc<dyn TabsTheme>) -> Self {
-        Self { theme, modifiers: Vec::new() }
+        Self { theme, modifiers: RootModifiers::default() }
     }
 
     pub fn with_modifier<F>(mut self, modifier: F) -> Self
@@ -198,36 +221,6 @@ impl ThemedTabsTemplate {
     {
         self.modifiers.push(Box::new(modifier));
         self
-    }
-
-    fn apply_modifiers(&self, mut root: Stateful<Div>, model: &TabsRenderModel<'_>) -> Stateful<Div> {
-        for modifier in &self.modifiers {
-            root = modifier(root, model);
-        }
-        root
-    }
-}
-
-struct ModifiedTabsTemplate {
-    base: Arc<dyn TabsTemplate>,
-    modifiers: Vec<TabsTemplateModifier>,
-}
-
-impl ModifiedTabsTemplate {
-    fn new(base: Arc<dyn TabsTemplate>) -> Self {
-        Self { base, modifiers: Vec::new() }
-    }
-
-    fn with_modifier(mut self, modifier: TabsTemplateModifier) -> Self {
-        self.modifiers.push(modifier);
-        self
-    }
-
-    fn apply_modifiers(&self, mut root: Stateful<Div>, model: &TabsRenderModel<'_>) -> Stateful<Div> {
-        for modifier in &self.modifiers {
-            root = modifier(root, model);
-        }
-        root
     }
 }
 
@@ -241,10 +234,10 @@ pub(super) fn template_with_modifier<F>(template: Arc<dyn TabsTemplate>, modifie
 where
     F: Fn(Stateful<Div>, &TabsRenderModel<'_>) -> Stateful<Div> + Send + Sync + 'static,
 {
-    Arc::new(ModifiedTabsTemplate::new(template).with_modifier(Box::new(modifier)))
+    Arc::new(ModifiedTemplate::new(template, Box::new(modifier)))
 }
 
-impl TabsTemplate for ModifiedTabsTemplate {
+impl TabsTemplate for ModifiedTemplate<dyn TabsTemplate> {
     fn render(
         &self,
         model: &TabsRenderModel<'_>,
@@ -253,7 +246,7 @@ impl TabsTemplate for ModifiedTabsTemplate {
         cx: &mut App,
     ) -> Stateful<Div> {
         let root = self.base.render(model, handlers, window, cx);
-        self.apply_modifiers(root, model)
+        self.apply(root, model)
     }
 }
 
@@ -265,25 +258,45 @@ impl TabsTemplate for ThemedTabsTemplate {
         window: &mut Window,
         cx: &mut App,
     ) -> Stateful<Div> {
-        let list_look = self.theme.resolve_list(model.enabled, model.size);
-        let uniform_width = resolve_tabs_uniform_item_width(model, self.theme.as_ref(), model.size, window);
+        let list_style = resolve_tabs_list(&self.theme.style(), model.enabled);
+        let list = list_style.part(PartId::new("list"));
+        let (list_gap, list_padding, list_background, list_border) =
+            (list.number("gap"), list.number("padding"), list.painted("background"), list.painted("border"));
+        let uniform_width = resolve_tabs_uniform_item_width(model, self.theme.as_ref(), window);
 
         let active_item = model.items.iter().find(|item| item.active);
-        let active_look =
-            active_item.map(|item| self.theme.resolve_item(true, item.state.interaction_state(), model.size));
         if let Some(motion) = model.indicator_motion {
-            let look =
-                active_look.unwrap_or_else(|| self.theme.resolve_item(true, InteractionState::default(), model.size));
+            let state = active_item.map_or_else(InteractionState::default, |item| item.state.interaction_state());
+            let active = resolve_tab(&self.theme.item_style(true, state), true, state);
+            let root = active.root();
             motion.set_metrics(
-                self.theme.indicator_inset(model.size).unwrap_or(look.padding_x),
-                look.indicator_height,
-                look.indicator,
+                self.theme.indicator_inset().unwrap_or(active.part(PartId::new("item")).number("padding_x")),
+                root.number("indicator_height"),
+                root.painted("indicator"),
             );
         }
 
+        let rtl = ReadingDirection::of(cx) == LayoutDirection::RightToLeft;
+        let baseline = self.theme.baseline(model.enabled);
         let drop_scope = model.drag_drop.as_ref().and_then(|owner| {
             owner
                 .update(cx, |tabs, _| {
+                    // Reveal on a change of selection or language, without fighting wheel and drag scrolling.
+                    let reveal = model.items.iter().position(|item| item.active).map(|index| {
+                        let item = &model.items[index];
+                        let physical = if rtl { model.items.len() - 1 - index } else { index };
+                        (item.id.clone(), item.label.clone(), physical, rtl)
+                    });
+                    if reveal != tabs.revealed_tab && tabs.active_drag.is_none() {
+                        if let Some((_, _, index, _)) = &reveal {
+                            // These absolute children also occupy scroll-handle indices.
+                            let drop_canvas = 1;
+                            let list_measurement = usize::from(model.indicator_motion.is_some());
+                            let first_tab = drop_canvas + list_measurement + usize::from(baseline.is_some());
+                            tabs.drag_scroll.scroll_to_item(first_tab + index);
+                        }
+                        tabs.revealed_tab = reveal;
+                    }
                     tabs.drop_layout.configure_transition(&tabs.motion_profile().drop_layout);
                     tabs.drop_layout.set_motion_enabled(tabs.motion_enabled);
                     (tabs.drop_layout.clone(), tabs.drag_scroll.clone())
@@ -292,13 +305,17 @@ impl TabsTemplate for ThemedTabsTemplate {
         });
         let mut root = div()
             .id(model.id.clone())
+            .role(gpui::Role::TabList)
+            .aria_orientation(gpui::Orientation::Horizontal)
+            .aria_size_of_set(model.items.len())
+            .when(!model.enabled, |list| list.a11y_synthetic_children(|tree| tree.parent_node().set_disabled()))
             .relative()
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(list_look.gap))
-            .p(px(list_look.padding))
-            .rounded(px(list_look.radius));
+            .gap(px(list_gap))
+            .p(px(list_padding))
+            .rounded(px(list.number("radius")));
         if let Some((motion, scroll)) = &drop_scope {
             let scroll = scroll.clone();
             root = motion.begin_surface(root, move || scroll.offset());
@@ -310,15 +327,15 @@ impl TabsTemplate for ThemedTabsTemplate {
             });
         }
 
-        if let Some(background) = list_look.background {
+        if let Some(background) = list_background {
             root = root.bg(background);
         }
 
-        if let Some(border) = list_look.border {
-            root = root.border(px(list_look.border_width)).border_color(border);
+        if let Some(border) = list_border {
+            root = root.border(px(list.number("border_width"))).border_color(border);
         }
 
-        if let Some(baseline) = self.theme.baseline(model.enabled, model.size) {
+        if let Some(baseline) = baseline {
             root = root.child(
                 div()
                     .absolute()
@@ -337,21 +354,27 @@ impl TabsTemplate for ThemedTabsTemplate {
                 return div().id(model.id.clone());
             }
         }
-        for (item, item_handlers) in model.items.iter().zip(handlers.into_item_handlers()) {
-            let look = self.theme.resolve_item(item.active, item.state.interaction_state(), model.size);
+        // Keep handlers and positions in logical order. Lay out the children in physical order
+        // so an overflowing RTL row still uses the scroll handle's ordinary horizontal range.
+        let mut buttons = Vec::with_capacity(model.items.len());
+        for (index, (item, item_handlers)) in model.items.iter().zip(handlers.into_item_handlers()).enumerate() {
+            let state = item.state.interaction_state();
+            let style = resolve_tab(&self.theme.item_style(item.active, state), item.active, state);
             let mut tab = render_tab_button_with_content_padding(
                 model.id,
                 item,
-                TabsItemButtonStyle::new(look, self.theme.font_family(), model.size)
+                TabsItemButtonStyle::new(style, self.theme.font_family())
                     .disclosure_icons(model.disclosure_icons.clone()),
-                self.theme.content_padding(model.size),
+                self.theme.content_padding(),
                 window,
                 cx,
             )
-            .control_group_item_handlers(item_handlers);
+            .flex_none()
+            .aria_position_in_set(index)
+            .control_group_item_bindings(item_handlers, item.enabled);
 
             if let Some(width) = uniform_width {
-                tab = tab.w(px(width)).flex_none();
+                tab = tab.w(px(width));
             }
 
             if !item.state.disabled {
@@ -360,24 +383,39 @@ impl TabsTemplate for ThemedTabsTemplate {
 
             if let Some(owner) = &model.drag_drop {
                 if let Ok(bound) = owner.update(cx, |tabs, cx| {
-                    let bound =
-                        tabs.bind_tab_drag(tab, item.id, item.label.clone(), self.theme.resolve_drag(model.size), cx);
+                    let title = if item.label.is_empty() {
+                        item.aria_label.clone().unwrap_or_default()
+                    } else {
+                        item.label.clone()
+                    };
+                    let tab = tab.when(item.enabled, |tab| {
+                        let group = tabs.group.downgrade();
+                        let id = item.id.clone();
+                        tab.on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
+                            let _ = group.update(cx, |group, cx| group.accessible_tab_click(&id, window, cx));
+                        })
+                    });
+                    let bound = tabs.bind_tab_drag(tab, item.id, title, self.theme.drag_style(), cx);
                     tabs.drop_layout.item(item.id.clone(), bound)
                 }) {
-                    root = root.child(bound);
+                    buttons.push(bound);
                 }
             } else {
-                root = root.child(tab);
+                buttons.push(tab.into_any_element());
             }
         }
+        if rtl {
+            buttons.reverse();
+        }
+        root = root.children(buttons);
 
         if let Some(owner) = &model.drag_drop {
             if let Ok(bound) = owner.update(cx, |tabs, cx| {
                 tabs.bind_tab_drop_targets(
                     root,
-                    list_look.gap,
-                    list_look.padding + if list_look.border.is_some() { 1.0 } else { 0.0 },
-                    self.theme.resolve_drag(model.size),
+                    list_gap,
+                    list_padding + if list_border.is_some() { 1.0 } else { 0.0 },
+                    self.theme.drag_style(),
                     cx,
                 )
             }) {
@@ -402,14 +440,13 @@ impl TabsTemplate for ThemedTabsTemplate {
         if let Some((motion, _)) = drop_scope {
             root = motion.end_surface(root);
         }
-        self.apply_modifiers(root, model)
+        self.modifiers.apply(root, model)
     }
 }
 
 pub fn resolve_tabs_uniform_item_width(
     model: &TabsRenderModel<'_>,
     theme: &dyn TabsTheme,
-    size: ControlSize,
     window: &mut Window,
 ) -> Option<f32> {
     if model.width_mode != TabsWidthMode::Uniform {
@@ -420,29 +457,31 @@ pub fn resolve_tabs_uniform_item_width(
     let mut max_width = 0.0_f32;
 
     for item in &model.items {
-        let look = theme.resolve_item(item.active, item.state.interaction_state(), size);
+        let state = item.state.interaction_state();
+        let style = resolve_tab(&theme.item_style(item.active, state), item.active, state);
+        let (root, part) = (style.root(), style.part(PartId::new("item")));
+        let typography = part.typography(14.0, 20.0);
         let run = TextRun {
             len: item.label.len(),
             font: {
                 let mut font = font(font_family.clone());
-                font.weight = look.label_typography.weight;
+                font.weight = typography.weight;
                 font
             },
-            color: look.label_color,
+            color: part.color("foreground"),
             background_color: None,
             underline: None,
             strikethrough: None,
         };
-        let line = window.text_system().shape_line(item.label.clone(), px(look.label_typography.size), &[run], None);
+        let line = window.text_system().shape_line(item.label.clone(), px(typography.size), &[run], None);
         let accessory_count =
             usize::from(item.leading_accessory.is_some()) + usize::from(item.trailing_accessory.is_some());
-        let accessory_width = accessory_count as f32 * look.accessory_size
-            + if accessory_count > 0 {
-                accessory_count as f32 * look.accessory_gap
-            } else {
-                0.0
-            };
-        let width = line.x_for_index(item.label.len()).as_f32() + look.padding_x * 2.0 + accessory_width;
+        let accessory_width = accessory_count as f32 * root.number("accessory_size")
+            + (accessory_count + usize::from(!item.label.is_empty())).saturating_sub(1) as f32
+                * root.number("accessory_gap");
+        // The label is plain text, so size the tab for the width it is drawn at.
+        let label_width = crate::controls::text::plain_text_width(line.width.as_f32());
+        let width = label_width + part.number("padding_x") * 2.0 + accessory_width;
         max_width = max_width.max(width);
     }
 
@@ -464,10 +503,13 @@ where
     let mut root = div()
         .on_children_prepainted({
             let trigger_bounds = overlay_state.trigger_bounds.clone();
-            move |bounds, _, _| {
+            let space = overlay_state.space.clone();
+            move |bounds, window, cx| {
                 if let Some(bounds) = bounds.first() {
                     *lock::mutex(&trigger_bounds) = Some(*bounds);
                 }
+                *lock::mutex(&space) =
+                    PopupSpace { viewport: window.viewport_size(), direction: ReadingDirection::of(cx) };
             }
         })
         .id(id)
@@ -493,12 +535,21 @@ where
             let presence = overlay_state.presence_snapshot();
             let placement = resolve_tabs_overlay_placement(
                 overlay_state.trigger_bounds(),
+                *lock::mutex(&overlay_state.space),
                 overlay.placement,
                 overlay.content_size,
                 overlay.offset_y,
+                overlay.window_margin,
             );
             let offset = presence.adjust_offset(placement.offset, overlay.content_size);
-            let content = div().opacity(presence.opacity()).child(overlay.content);
+            // Taller than the space on its side, the overlay scrolls (#433).
+            let content = div().opacity(presence.opacity()).child(
+                div()
+                    .id("tabs-overlay-scroll")
+                    .max_h(tabs_overlay_max_height(&placement, overlay.content_size))
+                    .overflow_y_scroll()
+                    .child(overlay.content),
+            );
             let anchored_overlay = anchored()
                 .snap_to_window_with_margin(overlay.window_margin)
                 .anchor(placement.anchor)
@@ -515,14 +566,18 @@ where
             {
                 let placement = resolve_tabs_overlay_placement(
                     overlay_state.trigger_bounds(),
+                    *lock::mutex(&overlay_state.space),
                     cached.placement,
                     cached.content_size,
                     cached.offset_y,
+                    cached.window_margin,
                 );
                 let offset = presence.adjust_offset(placement.offset, cached.content_size);
                 // Exit keeps a sized shell while content is unavailable (`AnyElement` is not cloneable).
-                let content =
-                    div().w(cached.content_size.width).h(cached.content_size.height).opacity(presence.opacity());
+                let content = div()
+                    .w(cached.content_size.width)
+                    .h(tabs_overlay_max_height(&placement, cached.content_size))
+                    .opacity(presence.opacity());
                 let anchored_overlay = anchored()
                     .snap_to_window_with_margin(cached.window_margin)
                     .anchor(placement.anchor)
@@ -536,48 +591,57 @@ where
 
     root.into_any_element()
 }
-
 fn resolve_tabs_overlay_placement(
     trigger_bounds: Option<Bounds<Pixels>>,
+    space: impl Into<PopupSpace>,
     placement: TabsOverlayPlacement,
     content_size: Size<Pixels>,
     offset_y: Pixels,
-) -> ResolvedTabsOverlayPlacement {
-    let trigger_bounds = trigger_bounds
-        .unwrap_or_else(|| Bounds::new(point(px(0.0), px(0.0)), Size { width: px(0.0), height: px(0.0) }));
+    window_margin: Pixels,
+) -> ResolvedPopupPlacement {
+    let trigger_bounds = trigger_bounds.unwrap_or_default();
+    let space: PopupSpace = space.into();
+    let align = match placement {
+        TabsOverlayPlacement::BelowStart => PopupAlign::Start,
+        TabsOverlayPlacement::BelowCenter => PopupAlign::Center,
+    };
+    // Until the trigger is laid out the window size is unknown: open below, unlimited.
+    let measured = space.viewport.height > px(0.0);
+    let mut placement = PopupPlacementRequest::new(trigger_bounds, PopupSide::Below, space)
+        .align(align)
+        .flip(measured)
+        .gap(offset_y)
+        .content_size(Some(content_size))
+        .window_margin(window_margin)
+        .resolve();
+    placement.scrolling &= measured;
+    placement
+}
 
-    match placement {
-        TabsOverlayPlacement::BelowStart => ResolvedTabsOverlayPlacement {
-            anchor: Anchor::TopLeft,
-            position: point(trigger_bounds.left(), trigger_bounds.bottom()),
-            offset: point(px(0.0), offset_y),
-        },
-        TabsOverlayPlacement::BelowCenter => ResolvedTabsOverlayPlacement {
-            anchor: Anchor::TopLeft,
-            position: point(trigger_bounds.center().x, trigger_bounds.bottom()),
-            offset: point(-(content_size.width * 0.5), offset_y),
-        },
+/// The height the overlay may take: unlimited until the window size is known.
+fn tabs_overlay_max_height(placement: &ResolvedPopupPlacement, content_size: Size<Pixels>) -> Pixels {
+    if placement.scrolling {
+        placement.max_size.height
+    } else {
+        content_size.height
     }
 }
 
 fn tab_button_template() -> Arc<dyn ButtonTemplate<TabsButtonData>> {
     static TEMPLATE: OnceLock<Arc<dyn ButtonTemplate<TabsButtonData>>> = OnceLock::new();
 
-    TEMPLATE
-        .get_or_init(|| Arc::new(DefaultButtonTemplate::<TabsButtonData>::new(default_button_family_theme())))
-        .clone()
+    TEMPLATE.get_or_init(|| Arc::new(StyledButtonTemplate::<TabsButtonData>::sdk())).clone()
 }
 
 pub fn render_tab_button(
     navigation_id: &SharedString,
     item: &TabsRenderItem<'_>,
-    look: TabsItemLook,
+    style: Arc<Resolved>,
     font_family: SharedString,
-    size: ControlSize,
     window: &mut Window,
     cx: &mut App,
 ) -> Stateful<Div> {
-    render_tab_button_with_style(navigation_id, item, TabsItemButtonStyle::new(look, font_family, size), window, cx)
+    render_tab_button_with_style(navigation_id, item, TabsItemButtonStyle::new(style, font_family), window, cx)
 }
 
 pub fn render_tab_button_with_style(
@@ -598,46 +662,67 @@ fn render_tab_button_with_content_padding(
     window: &mut Window,
     cx: &mut App,
 ) -> Stateful<Div> {
-    tab_button_template().render(
-        &tab_button_model(
-            navigation_id,
-            item,
-            style.look,
-            style.font_family,
-            style.size,
-            style.disclosure_icons,
-            content_padding,
-        ),
-        window,
-        cx,
-    )
+    let rtl = ReadingDirection::of(cx) == LayoutDirection::RightToLeft;
+    let model = tab_button_model(
+        navigation_id,
+        item,
+        style.style,
+        style.font_family,
+        style.disclosure_icons,
+        content_padding,
+        rtl,
+    );
+    tab_accessibility(tab_button_template().render(&model, window, cx), item)
+}
+
+fn tab_accessibility(tab: Stateful<Div>, item: &TabsRenderItem<'_>) -> Stateful<Div> {
+    let name = item.aria_label.as_ref().unwrap_or(item.label);
+    tab.role(gpui::Role::Tab)
+        .aria_selected(item.active)
+        .when(item.state.active, |tab| tab.aria_active_descendant())
+        .when(!name.is_empty(), |tab| tab.aria_label(name.clone()))
+        .when_some(item.description, |tab, text| tab.aria_description(text.clone()))
+        .when_some(item.trailing_accessory.and_then(TabsItemAccessory::is_disclosure_open), |tab, open| {
+            tab.aria_expanded(open)
+        })
+        .when(!item.enabled, |tab| tab.a11y_synthetic_children(|tree| tree.parent_node().set_disabled()))
 }
 
 fn tab_button_model(
     navigation_id: &SharedString,
     item: &TabsRenderItem<'_>,
-    mut look: TabsItemLook,
+    style: Arc<Resolved>,
     font_family: SharedString,
-    size: ControlSize,
     disclosure_icons: DisclosureIcons,
     content_padding: Option<(f32, f32)>,
+    rtl: bool,
 ) -> ButtonRenderModel<TabsButtonData> {
+    let part = style.part(PartId::new("item"));
+    let (mut padding_x, mut background, radius) =
+        (part.number("padding_x"), part.painted("background"), part.number("radius"));
     let inner_background = content_padding.map(|(x, y)| {
-        let x = x.clamp(0.0, look.padding_x.max(0.0));
-        look.padding_x -= x;
-        (x, y.max(0.0), look.background.take(), look.radius)
+        let x = x.clamp(0.0, padding_x.max(0.0));
+        padding_x -= x;
+        (x, y.max(0.0), background.take(), radius)
     });
     let label = item.label.clone();
     let leading_accessory = item.leading_accessory.cloned();
     let trailing_accessory = item.trailing_accessory.cloned();
     let disclosure_progress = item.disclosure_progress;
 
+    let data = TabsButtonData { style, padding_x, background, disclosure_icons };
+    let overrides = tab_button_overrides(&data, font_family);
+
     ButtonRenderModel {
         id: format!("{}-tab-{}", navigation_id, item.id).into(),
-        data: TabsButtonData { look, disclosure_icons },
+        data,
         icon: None,
         content: Arc::new(move |model, _| {
-            let mut label_content = div().flex().items_center().gap(px(model.data.look.accessory_gap));
+            let mut label_content = div()
+                .flex()
+                .items_center()
+                .gap(px(model.data.accessory_gap()))
+                .when(rtl, |row| row.flex_row_reverse());
             if let Some((x, y, background, radius)) = inner_background {
                 label_content = label_content.px(px(x)).py(px(y)).rounded(px(radius));
                 if let Some(background) = background {
@@ -647,31 +732,33 @@ fn tab_button_model(
             if let Some(accessory) = &leading_accessory {
                 label_content = label_content.child(render_accessory(
                     accessory,
-                    model.data.look.label_color,
+                    model.data.label_color(),
                     &model.data.disclosure_icons,
                     disclosure_progress,
-                    model.data.look.accessory_size,
+                    model.data.accessory_size(),
                 ));
             }
-            label_content = label_content.child(label.clone());
+            if !label.is_empty() {
+                label_content = label_content.child(label.clone());
+            }
             if let Some(accessory) = &trailing_accessory {
                 label_content = label_content.child(render_accessory(
                     accessory,
-                    model.data.look.label_color,
+                    model.data.label_color(),
                     &model.data.disclosure_icons,
                     disclosure_progress,
-                    model.data.look.accessory_size,
+                    model.data.accessory_size(),
                 ));
             }
             label_content.into_any_element()
         }),
         role: ButtonFamilyRole::Toggle { selected: item.active },
-        size,
         state: item.state.interaction_state(),
         round: false,
-        radius_override: Cell::new(Some(look.radius)),
+        radius_override: Cell::new(Some(radius)),
         elevation: false,
-        compact: false,
+        // Tabs own their focus indicator; retain the dense item footprint.
+        compact: true,
         switch_track_width_extra: 0.0,
         switch_track_width: None,
         switch_track_height: None,
@@ -679,26 +766,37 @@ fn tab_button_model(
         switch_orientation: crate::controls::switch::SwitchOrientation::Horizontal,
         switch_track_content: None,
         switch_thumb_content: None,
-        look: Some(Arc::new(move |model| tab_button_look(model.data.look, font_family.clone()))),
+        overrides,
     }
 }
 
-fn tab_button_look(look: TabsItemLook, font_family: SharedString) -> ButtonFamilyLook {
-    ButtonFamilyLook {
-        background: look.background.unwrap_or_else(|| hsla(0.0, 0.0, 0.0, 0.0)),
-        foreground: look.label_color,
-        muted_foreground: look.label_color,
-        border: None,
-        typography: look.label_typography,
-        font_family,
-        radius: look.radius,
-        padding_x: look.padding_x,
-        padding_y: 0.0,
-        gap: look.accessory_gap,
-        height: look.height,
-        icon_size: look.accessory_size,
-        shadow: None,
-    }
+/// A tab button's face over the button template's: the tab's own colors, text, box and accessory sizes, no edge, ring or
+/// shadow (#433).
+fn tab_button_overrides(data: &TabsButtonData, font_family: SharedString) -> Overrides {
+    use crate::style::lss::{Color, Prop, ShadowLayer};
+    let part = data.style.part(PartId::new("item"));
+    let text = part.typography(14.0, 20.0);
+    let clear = crate::style::lss_color(gpui::transparent_black());
+    let color = |value| crate::style::lss_color(value);
+    let root = PartId::ROOT;
+    let no_shadow: Arc<[ShadowLayer]> = Arc::from(Vec::new());
+    Overrides::new()
+        .set(root, Prop::<Color>::new("focus_border"), clear)
+        .set(root, Prop::<Color>::new("background"), data.background.map_or(clear, color))
+        .set(root, Prop::<Color>::new("foreground"), color(data.label_color()))
+        .set(root, Prop::<Color>::new("muted_foreground"), color(data.label_color()))
+        .set(root, Prop::<Color>::new("border"), clear)
+        .set(root, Prop::<f32>::new("font_size"), text.size)
+        .set(root, Prop::<f32>::new("line_height"), text.line_height)
+        .set(root, Prop::<f32>::new("font_weight"), text.weight.0)
+        .set(root, Prop::<Arc<str>>::new("font_family"), Arc::<str>::from(font_family.as_ref()))
+        .set(root, Prop::<f32>::new("radius"), part.number("radius"))
+        .set(root, Prop::<f32>::new("padding_x"), data.padding_x)
+        .set(root, Prop::<f32>::new("padding_y"), 0.0)
+        .set(root, Prop::<f32>::new("gap"), data.accessory_gap())
+        .set(root, Prop::<f32>::new("height"), part.number("height"))
+        .set(root, Prop::<f32>::new("text_icon_size"), data.accessory_size())
+        .set(root, Prop::<Arc<[ShadowLayer]>>::new("shadow"), no_shadow)
 }
 
 fn render_accessory(
@@ -721,7 +819,6 @@ fn render_tab_icon_source(icon: &IconSource, color: gpui::Hsla, accessory_size: 
 }
 
 pub(crate) fn tabs_control_group_template(
-    size: crate::theme::ControlSize,
     width_mode: TabsWidthMode,
     template: Arc<dyn TabsTemplate>,
     indicator_motion: TabsIndicatorMotion,
@@ -731,7 +828,7 @@ pub(crate) fn tabs_control_group_template(
 ) -> ControlGroupTemplate<TabsItem> {
     Arc::new(move |model, handlers, window, cx| {
         let mut tabs_model =
-            tabs_render_model(model, size, width_mode, &indicator_motion, &disclosure_icons, &disclosure_progress);
+            tabs_render_model(model, width_mode, &indicator_motion, &disclosure_icons, &disclosure_progress, cx);
         tabs_model.drag_drop = Some(owner.clone());
         template.render(&tabs_model, handlers, window, cx)
     })
@@ -739,31 +836,34 @@ pub(crate) fn tabs_control_group_template(
 
 fn tabs_render_model<'a>(
     model: &'a ControlGroupRenderModel<'a, TabsItem>,
-    size: crate::theme::ControlSize,
     width_mode: TabsWidthMode,
     indicator_motion: &'a TabsIndicatorMotion,
     disclosure_icons: &'a crate::infra::icon::DisclosureIcons,
     disclosure_progress: &std::sync::Arc<std::sync::Mutex<std::collections::HashMap<SharedString, f32>>>,
+    cx: &App,
 ) -> TabsRenderModel<'a> {
-    let progress = lock::mutex(disclosure_progress);
     TabsRenderModel {
         drag_drop: None,
         id: model.id,
-        size,
         width_mode,
         items: model
             .items
             .iter()
             .map(|item| TabsRenderItem {
                 id: item.item.id(),
-                label: item.item.label_text(),
+                label: &item.label.title,
+                aria_label: item.item.accessible_name(cx),
+                description: item.label.description.as_ref(),
                 trigger_kind: item.item.trigger_kind_value(),
                 leading_accessory: item.item.leading_accessory_ref(),
                 trailing_accessory: item.item.trailing_accessory_ref(),
                 active: item.selected,
                 enabled: item.enabled,
                 state: item.state,
-                disclosure_progress: progress.get(item.item.id()).copied().unwrap_or(item.item.disclosure_progress),
+                disclosure_progress: lock::mutex(disclosure_progress)
+                    .get(item.item.id())
+                    .copied()
+                    .unwrap_or(item.item.disclosure_progress),
             })
             .collect(),
         active_id: model.selected_ids.first(),
@@ -777,17 +877,68 @@ fn tabs_render_model<'a>(
 
 #[cfg(test)]
 mod tests {
-    use gpui::{Bounds, point, px, size};
+    use gpui::{Anchor, Bounds, point, px, size};
 
     use super::*;
+
+    #[cfg(feature = "test-support")]
+    #[test]
+    fn tab_list_exposes_localized_names_selection_and_dropdown_state_without_ids() {
+        use crate::infra::label::{Label, UiText};
+        use gpui::{Element, Role, TestAppContext, accesskit::Node};
+
+        struct Host(gpui::Entity<super::super::Tabs>);
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                self.0.clone()
+            }
+        }
+        let mut app = TestAppContext::single();
+        let (_, cx) = app.add_window_view(|_, cx| {
+            let tabs = super::super::Tabs::new("internal-id")
+                .aria_label(UiText::localized(|_| "الإعدادات".into()))
+                .items([
+                    TabsItem::new("a").label(Label::new(UiText::localized(|_| "العرض".into())).description("خيارات")),
+                    TabsItem::new("b").aria_label(UiText::localized(|_| "قائمة".into())).dropdown_trigger(),
+                    TabsItem::new("private-key"),
+                ])
+                .with_template_modifier(|root, model| {
+                    assert_eq!(root.a11y_role(), Some(Role::TabList));
+                    let mut list = Node::new(Role::TabList);
+                    root.write_a11y_info(&mut list);
+                    assert_eq!(list.orientation(), Some(gpui::Orientation::Horizontal));
+                    assert_eq!(list.size_of_set(), Some(3));
+                    let node = |index| {
+                        let tab = tab_accessibility(div().id("tab"), &model.items[index]);
+                        assert_eq!(tab.a11y_role(), Some(Role::Tab));
+                        let mut node = Node::new(Role::Tab);
+                        tab.write_a11y_info(&mut node);
+                        node
+                    };
+                    assert_eq!(node(0).label(), Some("العرض"));
+                    assert_eq!(node(0).description(), Some("خيارات"));
+                    assert_eq!(node(0).is_selected(), Some(true));
+                    assert_eq!(node(1).label(), Some("قائمة"));
+                    assert_eq!(node(1).is_selected(), Some(false));
+                    assert_eq!(node(1).is_expanded(), Some(false));
+                    assert_eq!(node(2).label(), None);
+                    root
+                })
+                .spawn(cx);
+            Host(tabs)
+        });
+        cx.run_until_parked();
+    }
 
     #[test]
     fn overlay_below_start_anchors_to_trigger_bottom_left() {
         let placement = resolve_tabs_overlay_placement(
             Some(Bounds::new(point(px(40.0), px(10.0)), size(px(80.0), px(32.0)))),
+            size(px(800.0), px(600.0)),
             TabsOverlayPlacement::BelowStart,
             size(px(200.0), px(120.0)),
             px(6.0),
+            px(8.0),
         );
 
         assert_eq!(placement.anchor, Anchor::TopLeft);
@@ -799,9 +950,11 @@ mod tests {
     fn overlay_below_center_anchors_to_trigger_center_with_content_offset() {
         let placement = resolve_tabs_overlay_placement(
             Some(Bounds::new(point(px(40.0), px(10.0)), size(px(80.0), px(32.0)))),
+            size(px(800.0), px(600.0)),
             TabsOverlayPlacement::BelowCenter,
             size(px(200.0), px(120.0)),
             px(6.0),
+            px(8.0),
         );
 
         assert_eq!(placement.anchor, Anchor::TopLeft);
@@ -819,5 +972,45 @@ mod tests {
         assert!(!state.should_paint());
         assert!(!state.is_animating());
         assert!(state.trigger_bounds().is_none());
+    }
+}
+
+#[cfg(test)]
+mod height_tests {
+    use gpui::{Bounds, point, px, size};
+
+    use super::*;
+
+    #[test]
+    fn overlay_near_the_window_bottom_flips_and_limits_its_height() {
+        let trigger = Some(Bounds::new(point(px(40.0), px(500.0)), size(px(80.0), px(32.0))));
+        let content = size(px(200.0), px(900.0));
+        let placement = resolve_tabs_overlay_placement(
+            trigger,
+            size(px(800.0), px(600.0)),
+            TabsOverlayPlacement::BelowStart,
+            content,
+            px(6.0),
+            px(8.0),
+        );
+        // Below: 600 - 8 - 538 = 54; above: 500 - 6 - 8 = 486.
+        assert_eq!(placement.side, PopupSide::Above);
+        assert!(placement.scrolling);
+        assert_eq!(tabs_overlay_max_height(&placement, content), px(486.0));
+    }
+
+    #[test]
+    fn overlay_before_layout_opens_below_unlimited() {
+        let content = size(px(200.0), px(900.0));
+        let placement = resolve_tabs_overlay_placement(
+            None,
+            gpui::Size::default(),
+            TabsOverlayPlacement::BelowStart,
+            content,
+            px(6.0),
+            px(8.0),
+        );
+        assert_eq!(placement.side, PopupSide::Below);
+        assert_eq!(tabs_overlay_max_height(&placement, content), content.height);
     }
 }

@@ -7,8 +7,9 @@
 //!
 //! Page chrome often mixes families (e.g. color step 3 → gray step 1).
 
+use xgpui_color::GamutMapping;
 use gpui::Hsla;
-use gpui_luma::color::{ColorValue, GamutMapping, gpui_bridge::SrgbRenderCache};
+use gpui_luma::color::{ColorValue, gpui_bridge::SrgbRenderCache};
 use gpui_luma::theme::ThemeMode;
 use gpui_luma::theme::provenance::ResolvedColor;
 

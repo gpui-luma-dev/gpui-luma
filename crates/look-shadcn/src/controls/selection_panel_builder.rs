@@ -3,7 +3,7 @@
 use gpui::{App, Context, Entity, IntoElement, SharedString};
 use gpui_luma::controls::selection_panel::{
     SelectionPanelBuilder, SelectionPanelControl, SelectionPanelItem, SelectionPanelItemLike,
-    SelectionPanelItemRenderModel, SelectionPanelLookProvider,
+    SelectionPanelItemRenderModel,
 };
 use gpui_luma::infra::icon::SelectionStatusIcons;
 use crate::look::{ShadcnLook, resolve_look_from};
@@ -18,7 +18,7 @@ where
 
     look: Option<ShadcnLook>,
     builder: SelectionPanelBuilder<T>,
-    custom_look_provider: bool,
+    custom_menu: bool,
     size: ShadcnSize,
 }
 
@@ -44,27 +44,29 @@ where
         self
     }
 
-    /// Handle `SelectionPanelEvent::HoverChanged` through the existing event stream.
-    pub fn on_hover_changed<M: 'static>(
+    /// Handle `SelectionPanelEvent::HoveredItemChanged` through the existing event stream.
+    pub fn on_hovered_item_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &Option<usize>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::selection_panel::SelectionPanelEvent::HoverChanged { visible_index } = event {
+            if let gpui_luma::controls::selection_panel::SelectionPanelEvent::HoveredItemChanged { visible_index } =
+                event
+            {
                 callback(owner, visible_index, cx);
             }
         })
     }
 
-    /// Handle `SelectionPanelEvent::ActivateRow` through the existing event stream.
-    pub fn on_activate_row<M: 'static>(
+    /// Handle `SelectionPanelEvent::Activate` through the existing event stream.
+    pub fn on_activate<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, usize, usize, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::selection_panel::SelectionPanelEvent::ActivateRow {
+            if let gpui_luma::controls::selection_panel::SelectionPanelEvent::Activate {
                 source_index,
                 visible_index,
                 item_id,
@@ -75,14 +77,14 @@ where
         })
     }
 
-    /// Handle `SelectionPanelEvent::ActiveIndexChanged` through the existing event stream.
-    pub fn on_active_index_changed<M: 'static>(
+    /// Handle `SelectionPanelEvent::ActiveItemChanged` through the existing event stream.
+    pub fn on_active_item_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &Option<usize>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::selection_panel::SelectionPanelEvent::ActiveIndexChanged { visible_index } =
+            if let gpui_luma::controls::selection_panel::SelectionPanelEvent::ActiveItemChanged { visible_index } =
                 event
             {
                 callback(owner, visible_index, cx);
@@ -103,26 +105,13 @@ where
         })
     }
 
-    /// Handle `SelectionPanelEvent::OpenChanged` through the existing event stream.
-    pub fn on_open_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::selection_panel::SelectionPanelEvent::OpenChanged { open } = event {
-                callback(owner, *open, cx);
-            }
-        })
-    }
-
     pub fn new_typed(id: impl Into<SharedString>) -> Self {
         Self {
             callbacks: Default::default(),
 
             look: None,
             builder: SelectionPanelBuilder::new(id),
-            custom_look_provider: false,
+            custom_menu: false,
             size: ShadcnSize::Md,
         }
     }
@@ -130,6 +119,12 @@ where
     /// Bind a look. Draft / fork paths must call this; ambient Global is not enough.
     pub fn look(mut self, look: &ShadcnLook) -> Self {
         self.look = Some(look.clone());
+        self
+    }
+
+    /// Give the listbox a literal or localized accessible name independent of its selection.
+    pub fn aria_label(mut self, label: impl Into<gpui_luma::prelude::UiText>) -> Self {
+        self.builder = self.builder.aria_label(label);
         self
     }
 
@@ -273,9 +268,10 @@ where
         self
     }
 
-    pub fn look_provider(mut self, provider: SelectionPanelLookProvider) -> Self {
-        self.custom_look_provider = true;
-        self.builder = self.builder.look_provider(provider);
+    /// Where the panel's style comes from, in place of the look's `selection_panel` (#433).
+    pub fn menu(mut self, menu: gpui_luma::controls::popup_menu::MenuSource) -> Self {
+        self.custom_menu = true;
+        self.builder = self.builder.menu(menu);
         self
     }
 
@@ -290,14 +286,12 @@ where
     }
 
     fn into_sdk_builder(self, look: ShadcnLook) -> SelectionPanelBuilder<T> {
+        let look = look.with_size(self.size);
         let theme = look.clone();
-        let mut builder = self
-            .builder
-            .stylesheet(&look.stylesheet().common)
-            .size(self.size.control_size())
-            .scrollbar_template(theme.scrollbar_template());
-        if !self.custom_look_provider {
-            builder = builder.look_provider(theme.selection_panel_look_provider());
+        let mut builder =
+            self.builder.stylesheet(look.mode_tokens().common()).scrollbar_template(theme.scrollbar_template());
+        if !self.custom_menu {
+            builder = builder.menu(theme.selection_panel_menu());
         }
         builder
     }
@@ -345,6 +339,7 @@ fn forwards_independent_wheel_policies_after_look_synthesis() {
     use gpui_luma::interaction::{WheelScrollPolicy, ScrollBoundaryPolicy, WheelFocusScope};
     let mut app = gpui::TestAppContext::single();
     let control = SelectionPanel::new("policy")
+        .aria_label("Quality")
         .wheel_scroll_policy(WheelScrollPolicy::PassThrough)
         .scroll_boundary_policy(ScrollBoundaryPolicy::Chain)
         .wheel_focus_scope(WheelFocusScope::Owner)

@@ -9,6 +9,7 @@ use gpui_luma::controls::combobox::{
 };
 use crate::look::{ShadcnLook, resolve_look_from};
 use crate::size::ShadcnSize;
+use gpui_luma::prelude::UiText;
 
 /// Builder in the guise of a combobox: Shadcn templates plus SDK options, until `.spawn(cx)`.
 pub struct ComboBox {
@@ -37,14 +38,14 @@ impl ComboBox {
         self
     }
 
-    /// Handle `ComboBoxEvent::Change` through the existing event stream.
-    pub fn on_value_changed<M: 'static>(
+    /// Handle `ComboBoxEvent::QueryChanged` through the existing event stream.
+    pub fn on_query_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::combobox::ComboBoxEvent::Change { query } = event {
+            if let gpui_luma::controls::combobox::ComboBoxEvent::QueryChanged { query } = event {
                 callback(owner, query, cx);
             }
         })
@@ -85,6 +86,32 @@ impl ComboBox {
         self.on_event(cx, move |owner, event, cx| {
             if let gpui_luma::controls::combobox::ComboBoxEvent::Clear = event {
                 callback(owner, cx);
+            }
+        })
+    }
+
+    /// Handle the highlight moving in the open list.
+    pub fn on_active_item_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, Option<&gpui::SharedString>, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let gpui_luma::controls::combobox::ComboBoxEvent::ActiveItemChanged { item_id } = event {
+                callback(owner, item_id.as_ref(), cx);
+            }
+        })
+    }
+
+    /// Handle the pointer moving onto or off the control.
+    pub fn on_hover_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let gpui_luma::controls::combobox::ComboBoxEvent::HoverChanged { hovered } = event {
+                callback(owner, *hovered, cx);
             }
         })
     }
@@ -148,7 +175,25 @@ impl ComboBox {
         self
     }
 
-    pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    /// Name the editable field independently of its value and placeholder.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.builder = self.builder.aria_label(label);
+        self
+    }
+
+    /// Name the clear button when it is visible.
+    pub fn clear_aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.builder = self.builder.clear_aria_label(label);
+        self
+    }
+
+    /// Localized status for a query with no matching options.
+    pub fn no_matches_text(mut self, message: impl Into<UiText>) -> Self {
+        self.builder = self.builder.no_matches_text(message);
+        self
+    }
+
+    pub fn placeholder(mut self, placeholder: impl Into<UiText>) -> Self {
         self.builder = self.builder.placeholder(placeholder);
         self
     }
@@ -258,19 +303,17 @@ impl ComboBox {
     }
 
     fn into_sdk_builder(self, look: ShadcnLook) -> ComboBoxBuilder {
+        let look = look.with_size(self.size);
         let self_builder = self
             .builder
-            .stylesheet(&look.mode_tokens().stylesheet().common)
+            .stylesheet(look.mode_tokens().common())
             .motion_defaults(look.motion_defaults().combobox);
         let theme = look.clone();
         self_builder
-            .size(self.size.control_size())
             .textfield_template(theme.primary_textfield_template())
             .autocomplete_theme(theme.autocomplete_theme())
             .scrollbar_template(theme.scrollbar_template())
-            .popup_look_provider(Arc::new(move |size| {
-                theme.selector_items_panel_look(ShadcnSize::from_control_size(size))
-            }))
+            .popup_menu(Arc::new(move || theme.selector_items_panel_style(theme.size())))
     }
 }
 

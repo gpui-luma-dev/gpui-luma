@@ -7,6 +7,8 @@ use gpui::{
 };
 use crate::theme::InteractionState;
 use crate::infra::attachments::AttachmentTarget;
+use crate::infra::label::ReadingDirection;
+use super::model::ResolvedHelp;
 use super::{TooltipSettings, Tooltip, TooltipTheme, TooltipRenderModel, TooltipPlacement, TooltipDismissal, TooltipEvent};
 
 #[derive(Clone)]
@@ -30,6 +32,7 @@ impl Attachment {
                     cx.notify();
                 }),
                 config,
+                help: ResolvedHelp::default(),
                 theme,
                 window: None,
                 _presence_release: None,
@@ -64,15 +67,9 @@ impl Attachment {
         }
     }
 
+    #[cfg(all(test, feature = "test-support"))]
     pub(crate) fn description(&self, cx: &App) -> Option<gpui::SharedString> {
-        let config = &self.controller.read(cx).config;
-        if !config.enabled || config.text.is_empty() {
-            return None;
-        }
-        Some(match config.shortcut.as_ref().filter(|hint| !hint.is_empty()) {
-            Some(hint) => format!("{} ({})", config.text, hint).into(),
-            None => config.text.clone(),
-        })
+        self.controller.read(cx).config.resolve(cx).description()
     }
 
     pub(crate) fn dismiss(&self, cx: &mut App) {
@@ -97,7 +94,15 @@ impl Attachment {
         root: Stateful<Div>,
         interaction: InteractionState,
         owner: WeakEntity<T>,
+        description: Option<gpui::SharedString>,
+        cx: &App,
     ) -> Stateful<Div> {
+        let help = self.controller.read(cx).config.resolve(cx);
+        let description = match (description.filter(|text| !text.trim().is_empty()), help.description()) {
+            (Some(text), Some(hint)) if text != hint => Some(format!("{text}\n{hint}").into()),
+            (text, hint) => text.or(hint),
+        };
+        let root = root.when_some(description, |root, text| root.aria_description(text));
         let controller = self.controller.clone();
         let painted_controller = controller.clone();
         root.relative().child(
@@ -117,10 +122,14 @@ impl Attachment {
                             }));
                         }
                         let moved = tip.owner_bounds != bounds && tip.owner_bounds.size != Size::default();
+                        // A translated label can resize or recenter its owner under the same pointer.
+                        let reflow =
+                            tip.help != help && (interaction.focused || bounds.contains(&window.mouse_position()));
+                        tip.help = help;
                         tip.owner_bounds = bounds;
                         tip.target =
                             owner.upgrade().map(|entity| entity.read(cx).attachment_anchor(bounds)).unwrap_or(bounds);
-                        if moved && (tip.state.visible || tip.state.waiting.is_some()) {
+                        if moved && !reflow && (tip.state.visible || tip.state.waiting.is_some()) {
                             tip.dismiss(window);
                         }
                         let focused = interaction.focused && (window.last_input_was_keyboard() || tip.state.focused);
@@ -261,6 +270,7 @@ impl Activation {
 
 struct Controller {
     config: Tooltip,
+    help: ResolvedHelp,
     theme: Arc<dyn TooltipTheme>,
     window: Option<AnyWindowHandle>,
     _presence_release: Option<Subscription>,
@@ -315,7 +325,7 @@ impl Controller {
         if self.presented {
             self.presented = false;
             if let Some(callback) = &self.config.on_event {
-                callback(TooltipEvent::Hidden);
+                callback(TooltipEvent::OpenChanged { open: false });
             }
         }
     }
@@ -348,11 +358,9 @@ impl Controller {
             && window.is_visible();
         let previous = self.state.visible;
         let can_open = self.state.can_open(self.config.once);
-        let transition = self.state.sync(
-            hovered,
-            focused,
-            enabled && self.config.enabled && can_open && !self.config.text.is_empty(),
-        );
+        let transition =
+            self.state
+                .sync(hovered, focused, enabled && self.config.enabled && can_open && !self.help.text.is_empty());
         match transition {
             Transition::None => {}
             Transition::Cancel | Transition::Open => self.pending = None,
@@ -382,25 +390,13 @@ impl Controller {
         }
     }
 
-    fn render_model(&self) -> TooltipRenderModel {
-        let look = self.config.theme.as_ref().unwrap_or(&self.theme).resolve();
-        TooltipRenderModel {
-            placement: look.placement,
-            shortcut_gap: look.shortcut_gap,
-            shortcut_font_size: look.shortcut_font_size,
-            shortcut_opacity: look.shortcut_opacity,
-            text: self.config.text.clone(),
-            shortcut: self.config.shortcut.clone(),
-            background: look.background,
-            foreground: look.foreground,
-            padding: look.padding,
-            padding_y: look.padding_y,
-            radius: look.radius,
-            max_width: look.max_width,
-            text_size: look.text_size,
-            line_height: look.line_height,
-            shadow: look.shadow,
-        }
+    fn render_model(&self, cx: &App) -> TooltipRenderModel {
+        let theme = self.config.theme.as_ref().unwrap_or(&self.theme);
+        TooltipRenderModel::from_resolved(
+            &super::resolve_tooltip(&theme.style().reading_direction(ReadingDirection::of(cx))),
+            self.help.text.clone(),
+            self.help.shortcut.clone(),
+        )
     }
 }
 
@@ -444,7 +440,7 @@ fn placement(
 
 impl Render for Controller {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut model = self.render_model();
+        let mut model = self.render_model(cx);
         model.max_width = model
             .max_width
             .min((f32::from(window.viewport_size().width) - 2.0 * model.placement.margin).max(1.0));
@@ -455,7 +451,12 @@ impl Render for Controller {
         canvas(
             move |_, window, cx| {
                 let mut bubble = template(&model);
-                let size = bubble.layout_as_root(AvailableSpace::min_size(), window, cx);
+                // Let long translations use the bubble's full width before wrapping.
+                let size = bubble.layout_as_root(
+                    Size { width: AvailableSpace::MaxContent, height: AvailableSpace::MaxContent },
+                    window,
+                    cx,
+                );
                 let position = placement(target, size, window.viewport_size(), preferred, model.placement);
                 if let Some(entity) = weak.upgrade() {
                     entity.update(cx, |tip, cx| {
@@ -470,7 +471,7 @@ impl Render for Controller {
                                 }));
                             }
                             if let Some(callback) = &tip.config.on_event {
-                                callback(TooltipEvent::Shown);
+                                callback(TooltipEvent::OpenChanged { open: true });
                             }
                         }
                     });

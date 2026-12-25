@@ -1,10 +1,11 @@
 //! Radix Studio app shell — shared state, page routing, and window chrome.
 
+use gpui_luma::color::GamutMapping;
 use gpui_luma::controls::radio_group::RadioGroupEventExt;
 use gpui_luma::controls::popup_menu::PopupMenuEventExt;
 use gpui_luma::controls::button::ButtonEventExt;
 use gpui_luma::prelude::TooltipEntityExt;
-use gpui_luma::color::{ColorValue, GamutMapping, gpui_bridge};
+use gpui_luma::color::{ColorValue, gpui_bridge};
 
 use std::sync::Arc;
 
@@ -309,7 +310,7 @@ impl RadixStudioApp {
                     move || swatch_look.resolve_step(family, step).hsla(),
                     cx,
                 )
-                .on_click(cx, move |this, cx| {
+                .on_activate(cx, move |this, cx| {
                     this.open_swatch_info(family, step, cx);
                 });
                 palette_swatches.push(swatch);
@@ -317,7 +318,7 @@ impl RadixStudioApp {
         }
 
         mode_selector.clone().on_event(cx, |this, event: &RadioGroupEvent, cx| {
-            if let RadioGroupEvent::Change { value: Some(value) } = event {
+            if let RadioGroupEvent::SelectionChanged { item_id: Some(value), .. } = event {
                 this.set_mode(
                     if value.as_ref() == "light" {
                         ThemeMode::Light
@@ -667,18 +668,23 @@ impl Render for RadixStudioApp {
         let border = self.border();
         let fg = self.fg();
 
-        let title_bar = TitleBar::new().background_color(surface).border_color(border).text_color(fg).child(
-            div()
-                .id("radix-studio-titlebar")
-                .h_full()
-                .w_full()
-                .flex()
-                .flex_row()
-                .items_center()
-                .px_3()
-                .text_color(fg)
-                .child("Radix Studio"),
-        );
+        let title_bar = TitleBar::new()
+            .window_control_labels("Minimize", "Maximize", "Restore", "Close")
+            .background_color(surface)
+            .border_color(border)
+            .text_color(fg)
+            .child(
+                div()
+                    .id("radix-studio-titlebar")
+                    .h_full()
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .px_3()
+                    .text_color(fg)
+                    .child("Radix Studio"),
+            );
 
         dock_panel! {
             top: title_bar,
@@ -737,7 +743,8 @@ mod palette_edit_tests {
         assert_eq!(edits.colors(&theme).background, ColorValue::srgb(0.0, 0.0, 0.0, 1.0));
         let draft = theme.fork();
         edits.apply(&theme, &draft);
-        assert_eq!(draft.resolve_step(ScaleFamily::Gray, 1).hsla().l, 0.0);
+        // xgpui-color's f64 round trip leaves black within a few millionths of zero.
+        assert!(draft.resolve_step(ScaleFamily::Gray, 1).hsla().l < 1e-5);
         theme.set_mode(ThemeMode::Light);
         assert!(editor_preview(edits.colors(&theme).background).l > 0.9);
     }

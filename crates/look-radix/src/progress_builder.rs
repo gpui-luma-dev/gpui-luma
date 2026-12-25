@@ -2,6 +2,7 @@
 use gpui::{Context, Div, SharedString, Stateful};
 use gpui_luma::controls::progress::{ProgressBuilder, ProgressDirection, ProgressRenderModel};
 use gpui_luma::infra::value::ControlRange;
+use gpui_luma::prelude::UiText;
 use crate::look::resolve_look;
 use crate::{Look, Paint, ProgressSize, ProgressVariant, Radius, Tone, progress_template};
 
@@ -71,6 +72,18 @@ impl Progress {
         self.paint.high_contrast = high_contrast;
         self
     }
+    /// A literal or localized name for assistive technology.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.builder = self.builder.aria_label(label);
+        self
+    }
+
+    /// Describe a determinate value in application units.
+    pub fn value_text<T: Into<UiText>>(mut self, text: impl Fn(f32) -> T + 'static) -> Self {
+        self.builder = self.builder.value_text(text);
+        self
+    }
+
     pub fn range(mut self, range: impl Into<ControlRange>) -> Self {
         self.builder = self.builder.range(range);
         self
@@ -103,12 +116,13 @@ impl Progress {
         self
     }
     pub fn spawn<M: 'static>(self, cx: &mut Context<M>) -> gpui_luma::controls::progress::Progress {
-        let look = resolve_look(self.look.as_ref(), cx.try_global::<Look>());
-        let mut builder = self
-            .builder
-            .motion_defaults(look.motion_defaults().progress)
-            .size(self.size.control_size())
-            .template(progress_template(&look, self.variant, self.paint, self.radius));
+        let look = resolve_look(self.look.as_ref(), cx.try_global::<Look>()).with_size(self.size.control_size());
+        let mut builder = self.builder.motion_defaults(look.motion_defaults().progress).template(progress_template(
+            &look,
+            self.variant,
+            self.paint,
+            self.radius,
+        ));
         for modifier in self.modifiers {
             builder = builder.with_template_modifier(modifier);
         }

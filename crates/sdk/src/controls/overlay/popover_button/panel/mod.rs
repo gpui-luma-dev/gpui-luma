@@ -1,33 +1,20 @@
 #![allow(dead_code)]
 
 mod control;
+mod look;
 mod model;
 
 pub(super) use control::{PopoverPanel, PopoverPanelEvent};
-pub(super) use model::{PopoverPanelDismissPolicy, PopoverPanelPlacement};
+pub(super) use model::PopoverPanelPlacement;
 
+pub use look::{
+    popover_panel_chrome_height, popover_panel_shown, resolve_popover_panel, show_popover_panel, wrap_popover_panel,
+};
 pub use model::PopoverMotion;
 
-crate::theme::stylesheet::geometry::geometry_family!(
-    PopoverStylesheet,
-    PopoverGeometryStylesheet,
+crate::theme::stylesheet::geometry::lss_geometry!(
+    /// Where a popover opens, from `popover.lss`.
     PopoverGeometry,
-    ResolvedPopoverGeometry,
     "popover",
-    [offset_y, window_margin]
+    [button_offset_y, panel_offset_y, window_margin]
 );
-
-impl PopoverStylesheet {
-    /// Native SDK geometry, equivalent to the retained stylesheet.
-    pub fn native_default() -> Self {
-        Self {
-            geometry: PopoverGeometryStylesheet { window_margin: Some(8.0), ..Default::default() },
-            sizes: [("button", 0.0), ("panel", 4.0)]
-                .into_iter()
-                .map(|(key, offset)| {
-                    (key.into(), PopoverGeometryStylesheet { offset_y: Some(offset), ..Default::default() })
-                })
-                .collect(),
-        }
-    }
-}

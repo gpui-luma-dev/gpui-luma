@@ -1,4 +1,9 @@
+use crate::style::PartRead;
+use crate::infra::template::RootModifiers;
+use crate::infra::template::{ModifiedTemplate, RenderModel};
 use std::sync::{Arc, OnceLock};
+use std::rc::Rc;
+use gpui::accesskit::{Action, ActionData, Orientation};
 
 use gpui::{
     AnyElement, App, ClickEvent, Div, DragMoveEvent, Hsla, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Stateful,
@@ -16,7 +21,13 @@ pub type SplitViewClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) 
 pub type SplitViewDragMoveHandler =
     Box<dyn Fn(&DragMoveEvent<SplitViewSeparatorDrag>, &mut Window, &mut App) + 'static>;
 
+pub type SplitViewResizeHandler = Rc<dyn Fn(&Pixels, &mut Window, &mut App)>;
+
 pub struct SplitViewTemplateHandlers {
+    /// Report the space for both panes, excluding the separator, after layout.
+    pub available_width: SplitViewResizeHandler,
+    /// A discrete keyboard or accessibility resize to the requested sidebar width.
+    pub separator_resize: SplitViewResizeHandler,
     pub separator_hover: SplitViewHoverHandler,
     pub separator_mouse_down: SplitViewMouseDownHandler,
     pub separator_click: SplitViewClickHandler,
@@ -40,13 +51,17 @@ pub trait SplitViewTemplate: Send + Sync {
     ) -> Stateful<Div>;
 }
 
+impl RenderModel for dyn SplitViewTemplate {
+    type Model<'a> = SplitViewRenderModel<'a>;
+}
+
 pub struct ThemedSplitViewTemplate {
-    modifiers: Vec<SplitViewTemplateModifier>,
+    modifiers: RootModifiers<dyn SplitViewTemplate>,
 }
 
 impl ThemedSplitViewTemplate {
     pub fn new() -> Self {
-        Self { modifiers: Vec::new() }
+        Self { modifiers: RootModifiers::default() }
     }
 
     pub fn with_modifier<F>(mut self, modifier: F) -> Self
@@ -55,13 +70,6 @@ impl ThemedSplitViewTemplate {
     {
         self.modifiers.push(Box::new(modifier));
         self
-    }
-
-    fn apply_modifiers(&self, mut root: Stateful<Div>, model: &SplitViewRenderModel<'_>) -> Stateful<Div> {
-        for modifier in &self.modifiers {
-            root = (modifier)(root, model);
-        }
-        root
     }
 }
 
@@ -77,29 +85,6 @@ pub fn default_split_view_template() -> Arc<dyn SplitViewTemplate> {
     TEMPLATE.get_or_init(|| Arc::new(ThemedSplitViewTemplate::new())).clone()
 }
 
-struct ModifiedSplitViewTemplate {
-    base: Arc<dyn SplitViewTemplate>,
-    modifiers: Vec<SplitViewTemplateModifier>,
-}
-
-impl ModifiedSplitViewTemplate {
-    fn new(base: Arc<dyn SplitViewTemplate>) -> Self {
-        Self { base, modifiers: Vec::new() }
-    }
-
-    fn with_modifier(mut self, modifier: SplitViewTemplateModifier) -> Self {
-        self.modifiers.push(modifier);
-        self
-    }
-
-    fn apply_modifiers(&self, mut root: Stateful<Div>, model: &SplitViewRenderModel<'_>) -> Stateful<Div> {
-        for modifier in &self.modifiers {
-            root = (modifier)(root, model);
-        }
-        root
-    }
-}
-
 pub(super) fn modified_split_view_template<F>(
     template: Arc<dyn SplitViewTemplate>,
     modifier: F,
@@ -107,10 +92,10 @@ pub(super) fn modified_split_view_template<F>(
 where
     F: Fn(Stateful<Div>, &SplitViewRenderModel<'_>) -> Stateful<Div> + Send + Sync + 'static,
 {
-    Arc::new(ModifiedSplitViewTemplate::new(template).with_modifier(Box::new(modifier)))
+    Arc::new(ModifiedTemplate::new(template, Box::new(modifier)))
 }
 
-impl SplitViewTemplate for ModifiedSplitViewTemplate {
+impl SplitViewTemplate for ModifiedTemplate<dyn SplitViewTemplate> {
     fn render(
         &self,
         model: &SplitViewRenderModel<'_>,
@@ -121,7 +106,7 @@ impl SplitViewTemplate for ModifiedSplitViewTemplate {
         cx: &mut App,
     ) -> Stateful<Div> {
         let root = self.base.render(model, sidebar, content, handlers, window, cx);
-        self.apply_modifiers(root, model)
+        self.apply(root, model)
     }
 }
 
@@ -132,10 +117,12 @@ impl SplitViewTemplate for ThemedSplitViewTemplate {
         sidebar: AnyElement,
         content: AnyElement,
         handlers: SplitViewTemplateHandlers,
-        _window: &mut Window,
+        window: &mut Window,
         _cx: &mut App,
     ) -> Stateful<Div> {
         let SplitViewTemplateHandlers {
+            available_width,
+            separator_resize,
             separator_hover,
             separator_mouse_down,
             separator_click,
@@ -143,73 +130,96 @@ impl SplitViewTemplate for ThemedSplitViewTemplate {
             mouse_up_out,
             drag_move,
         } = handlers;
-        let look = model.theme.resolve(model.separator_hovered, model.enabled);
-        let separator_color = model.separator_color_override.unwrap_or(look.separator);
-        let separator_hover_color = model.separator_hover_color_override.unwrap_or(look.separator_hover);
-        let cue_color = match model.separator_visibility {
-            SplitViewSeparatorVisibility::Always if model.separator_hovered => Some(separator_hover_color),
-            SplitViewSeparatorVisibility::Always => Some(separator_color),
-            SplitViewSeparatorVisibility::Hover if model.separator_hovered => Some(separator_hover_color),
-            SplitViewSeparatorVisibility::Hover => None,
+        let resolved = super::resolve_split_view(&model.theme.style(), model.enabled);
+        let look = resolved.root();
+        let geometry = crate::theme::stylesheet::SplitViewGeometry::from_resolved(&resolved);
+        let separator_color = model.separator_color_override.unwrap_or(look.color("separator"));
+        let separator_hover_color = model.separator_hover_color_override.unwrap_or(look.color("separator_hover"));
+        let active = model.separator_hovered
+            || (model.enabled && model.separator_focus.is_some_and(|focus| focus.is_focused(window)));
+        let cue_color = if active {
+            Some(separator_hover_color)
+        } else {
+            (model.separator_visibility == SplitViewSeparatorVisibility::Always).then_some(separator_color)
         };
-        let cue_width = separator_cue_width(model.separator_hovered, &look.geometry);
+        let cue_width = separator_cue_width(active, &geometry);
         let resize_enabled = model.enabled && model.resizable && !model.collapsed;
+        let right = model.sidebar_on_right;
+        let cue_left = if !model.collapsed {
+            centered_separator_cue_left(cue_width, geometry.hitbox_width)
+        } else if right {
+            geometry.hitbox_width - geometry.expand_cue_left - cue_width
+        } else {
+            geometry.expand_cue_left
+        };
 
-        let mut row = div()
-            .size_full()
-            .flex()
-            .child(div().h_full().w(model.effective_sidebar_width).flex_none().overflow_hidden().child(sidebar));
-
-        let expand_separator = if model.collapsed {
-            Some(
-                div()
-                    .id("expand-separator")
-                    .absolute()
-                    .left(collapsed_expand_separator_left(model.effective_sidebar_width))
-                    .top(px(look.geometry.expand_inset_y))
-                    .bottom(px(look.geometry.expand_inset_y))
-                    .w(px(look.geometry.hitbox_width))
+        let mut separator = div()
+            .id("separator")
+            .debug_selector(|| "split-view-separator".into())
+            .w(px(geometry.hitbox_width))
+            .flex_none()
+            .when(model.enabled, |handle| {
+                handle
                     .on_hover(separator_hover)
                     .on_click(separator_click)
-                    .cursor_e_resize()
-                    .child(render_separator_cue(look.geometry.expand_cue_left, cue_width, cue_color, &look.geometry)),
-            )
+                    .on_mouse_down(MouseButton::Left, separator_mouse_down)
+            })
+            .child(render_separator_cue(cue_left, cue_width, cue_color, &geometry));
+        separator = accessible_separator(separator, model, separator_resize);
+        if model.collapsed {
+            let inset = model.effective_sidebar_width.max(px(0.));
+            separator = separator
+                .absolute()
+                .map(|el| if right { el.right(inset) } else { el.left(inset) })
+                .top(px(geometry.expand_inset_y))
+                .bottom(px(geometry.expand_inset_y))
+                .when(model.enabled, |el| {
+                    if right {
+                        el.cursor_w_resize()
+                    } else {
+                        el.cursor_e_resize()
+                    }
+                });
         } else {
-            let mut separator = div()
-                .id("separator")
+            separator = separator
                 .relative()
                 .h_full()
-                .w(px(look.geometry.hitbox_width))
-                .flex_none()
-                .on_hover(separator_hover)
-                .on_click(separator_click)
-                .on_mouse_down(MouseButton::Left, separator_mouse_down)
-                .when(resize_enabled, |this| this.cursor_col_resize())
-                .when(!resize_enabled, |this| this.cursor_pointer())
-                .child(render_separator_cue(
-                    centered_separator_cue_left(cue_width, look.geometry.hitbox_width),
-                    cue_width,
-                    cue_color,
-                    &look.geometry,
-                ));
+                .when(model.enabled && !resize_enabled, |this| this.cursor_pointer())
+                .when(resize_enabled, |this| {
+                    this.cursor_col_resize().on_drag(
+                        SplitViewSeparatorDrag::new(model.id.clone()),
+                        |drag: &SplitViewSeparatorDrag, _, _, cx: &mut App| {
+                            cx.stop_propagation();
+                            cx.new(|_| drag.clone())
+                        },
+                    )
+                });
+        }
 
-            if resize_enabled {
-                separator = separator.on_drag(
-                    SplitViewSeparatorDrag::new(model.id.clone()),
-                    |drag: &SplitViewSeparatorDrag, _, _, cx: &mut App| {
-                        cx.stop_propagation();
-                        cx.new(|_| drag.clone())
-                    },
-                );
-            }
-
+        let mut row = div().size_full().flex().when(right, |row| row.flex_row_reverse()).child(
+            div()
+                .h_full()
+                .w(model.effective_sidebar_width)
+                .min_w_0()
+                .flex_shrink(1.)
+                .overflow_hidden()
+                .when(model.effective_sidebar_width > px(0.), |pane| pane.child(sidebar)),
+        );
+        let expand_separator = if model.collapsed {
+            Some(separator)
+        } else {
             row = row.child(separator);
             None
         };
-
-        row = row.child(div().h_full().flex_1().overflow_hidden().child(content));
+        row = row.child(div().h_full().min_w_0().flex_1().overflow_hidden().child(content));
 
         let mut root = div()
+            .on_children_prepainted(move |bounds, window, cx| {
+                if let Some(row) = bounds.first() {
+                    let width = (row.size.width - px(geometry.hitbox_width)).max(px(0.));
+                    available_width(&width, window, cx);
+                }
+            })
             .id(model.id.clone())
             .relative()
             .size_full()
@@ -223,7 +233,7 @@ impl SplitViewTemplate for ThemedSplitViewTemplate {
             root = root.child(expand_separator);
         }
 
-        self.apply_modifiers(root, model)
+        self.modifiers.apply(root, model)
     }
 }
 
@@ -239,8 +249,69 @@ fn centered_separator_cue_left(width: f32, hitbox_width: f32) -> f32 {
     (hitbox_width - width) * CENTERED_CUE_OFFSET_FACTOR
 }
 
-pub(crate) fn collapsed_expand_separator_left(effective_sidebar_width: Pixels) -> Pixels {
-    effective_sidebar_width.max(px(0.0))
+const RESIZE_STEP: f32 = 10.;
+
+pub(super) fn accessible_separator(
+    mut node: Stateful<Div>,
+    model: &SplitViewRenderModel<'_>,
+    resize: SplitViewResizeHandler,
+) -> Stateful<Div> {
+    let width = model.sidebar_width.min(model.sidebar_max_width);
+    let min = model.sidebar_min_width;
+    let max = model.sidebar_max_width;
+    node = node
+        .role(gpui::Role::Splitter)
+        .aria_orientation(Orientation::Vertical)
+        .aria_expanded(!model.collapsed)
+        .when_some(model.separator_aria_label.clone(), |node, label| node.aria_label(label));
+    if model.resizable {
+        let current = if model.collapsed {
+            model.sidebar_collapsed_width.min(max)
+        } else {
+            width
+        };
+        node = node
+            .aria_min_numeric_value(min.min(current).as_f32().into())
+            .aria_max_numeric_value(max.as_f32().into())
+            .aria_numeric_value(current.as_f32().into())
+            .aria_numeric_value_step(RESIZE_STEP.into());
+    }
+    if !model.enabled {
+        return node.a11y_synthetic_children(|tree| tree.parent_node().set_disabled());
+    }
+    node = node.when_some(model.separator_focus, |node, focus| node.track_focus(focus));
+    if !model.resizable || model.collapsed {
+        return node;
+    }
+    let step = px(RESIZE_STEP);
+    let physical_step = if model.sidebar_on_right { -step } else { step };
+    for action in [Action::Increment, Action::Decrement, Action::SetValue] {
+        let resize = resize.clone();
+        node = node.on_a11y_action(action, move |data, window, cx| {
+            let next = match (action, data) {
+                (Action::Increment, _) => width + step,
+                (Action::Decrement, _) => width - step,
+                (Action::SetValue, Some(ActionData::NumericValue(value))) if value.is_finite() => px(*value as f32),
+                _ => return,
+            };
+            resize(&next, window, cx);
+        });
+    }
+    node.on_key_down(move |event, window, cx| {
+        if event.keystroke.modifiers.modified() {
+            return;
+        }
+        let next = match event.keystroke.key.as_str() {
+            "left" => width - physical_step,
+            "right" => width + physical_step,
+            "home" => min,
+            "end" => max,
+            _ => return,
+        };
+        resize(&next, window, cx);
+        window.prevent_default();
+        cx.stop_propagation();
+    })
 }
 
 fn render_separator_cue(
@@ -262,17 +333,4 @@ fn render_separator_cue(
     }
 
     cue
-}
-
-#[cfg(test)]
-mod tests {
-    use gpui::px;
-
-    use super::collapsed_expand_separator_left;
-
-    #[test]
-    fn collapsed_expand_separator_starts_at_effective_sidebar_edge() {
-        assert_eq!(collapsed_expand_separator_left(px(0.0)), px(0.0));
-        assert_eq!(collapsed_expand_separator_left(px(56.0)), px(56.0));
-    }
 }

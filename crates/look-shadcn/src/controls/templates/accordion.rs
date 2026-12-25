@@ -1,13 +1,15 @@
 use std::sync::Arc;
 
-use gpui_luma::controls::accordion::{AccordionTemplate, AccordionTheme, ThemedAccordionTemplate};
-use gpui_luma::theme::{ControlSize, InteractionState};
+use gpui_luma::controls::accordion::{AccordionTemplate, AccordionTheme, StyledAccordion, ThemedAccordionTemplate};
+use gpui_luma::theme::{InteractionState};
 
-use crate::controls::accordion::{accordion_content_palette, accordion_trigger_palette};
 use crate::look::ShadcnLook;
 
+/// The Shadcn accordion: trigger, content and layout from `.lss` (`style/accordion.lss`); the drag preview,
+/// handle icon and tooltip from the look.
 struct ShadcnAccordionTheme {
     theme: ShadcnLook,
+    styled: StyledAccordion,
 }
 
 impl AccordionTheme for ShadcnAccordionTheme {
@@ -23,47 +25,24 @@ impl AccordionTheme for ShadcnAccordionTheme {
         crate::tooltip_theme(&self.theme)
     }
 
-    fn resolve_drag(&self, size: ControlSize) -> gpui_luma::infra::drag_drop::DragDropLook {
-        let tokens = self.theme.mode_tokens();
-        let palette = &tokens.palette;
-        gpui_luma::infra::drag_drop::DragDropLook {
-            geometry: self.theme.stylesheet().common.shared_geometry(),
-            background: self.theme.token_color("popover").unwrap_or(palette.panel_background),
-            foreground: self.theme.token_color("popover-foreground").unwrap_or(palette.body_text),
-            valid_marker: self.theme.token_color("ring").unwrap_or(palette.focus_ring),
-            invalid_marker: self.theme.token_color("destructive").unwrap_or(palette.destructive_background),
-            radius: tokens.metrics.radius(size),
-            typography: tokens.typography.text.label,
-            font_family: tokens.typography.font.sans.family.clone().into(),
-        }
+    fn drag_style(&self) -> Arc<gpui_luma::style::lss::Resolved> {
+        super::drag::drag_style(&self.theme)
     }
 
-    fn resolve_trigger(
-        &self,
-        state: InteractionState,
-        size: ControlSize,
-    ) -> gpui_luma::controls::accordion::AccordionPalette {
-        let tokens = self.theme.mode_tokens();
-        accordion_trigger_palette(tokens.as_ref(), self.theme.mode(), state, size)
+    fn resolve_trigger(&self, state: InteractionState) -> gpui_luma::controls::accordion::AccordionPalette {
+        self.styled.trigger(state)
     }
 
-    fn resolve_content(&self, expanded: bool) -> gpui_luma::controls::accordion::AccordionContentPalette {
-        let tokens = self.theme.mode_tokens();
-        accordion_content_palette(tokens.as_ref(), self.theme.mode(), expanded)
+    fn resolve_content(&self, _expanded: bool) -> gpui_luma::controls::accordion::AccordionContentPalette {
+        self.styled.content()
     }
 
-    fn resolve_scale(&self, size: ControlSize, scale_factor: f32) -> gpui_luma::controls::accordion::AccordionScale {
-        crate::tables::metrics::resolve_accordion_metrics(
-            &self.theme.mode_tokens(),
-            self.theme.mode(),
-            size,
-            scale_factor,
-        )
-        .scale()
+    fn resolve_scale(&self, scale_factor: f32) -> gpui_luma::controls::accordion::AccordionScale {
+        self.styled.scale(scale_factor)
     }
 
     fn metrics(&self) -> gpui_luma::theme::MetricTokens {
-        self.theme.mode_tokens().metrics
+        self.theme.mode_tokens().metrics_for(self.theme.size())
     }
 }
 
@@ -72,12 +51,24 @@ pub fn accordion_template(theme: ShadcnLook) -> Arc<dyn AccordionTemplate> {
 }
 
 pub fn accordion_theme(theme: ShadcnLook) -> Arc<dyn AccordionTheme> {
-    Arc::new(ShadcnAccordionTheme { theme: theme.clone() })
+    let size = theme.size();
+    let style = theme.clone();
+    let binding = gpui_luma::style::StyleBinding::new(
+        "accordion",
+        gpui_luma::style::ThemeSource::Live(Arc::new(move || style.style_theme())),
+    );
+    let binding = if size != crate::ShadcnSize::Md {
+        binding.attr("size", size.key())
+    } else {
+        binding
+    };
+    Arc::new(ShadcnAccordionTheme { theme, styled: StyledAccordion::new(binding) })
 }
 
 #[cfg(test)]
 mod drag_tests {
     use super::*;
+    use gpui_luma::style::PartRead;
     #[test]
     fn drag_palette_follows_live_look_in_both_modes() {
         use gpui_luma::theme::ThemeMode;
@@ -85,12 +76,11 @@ mod drag_tests {
         let theme = accordion_theme(look.clone());
         for mode in [ThemeMode::Light, ThemeMode::Dark] {
             look.set_mode(mode);
-            let drag = theme.resolve_drag(ControlSize::Md);
-            let expected = super::super::tabs::tabs_theme(look.clone()).resolve_drag(ControlSize::Md);
-            assert_eq!(drag.background, expected.background);
-            assert_eq!(drag.foreground, expected.foreground);
-            assert_eq!(drag.valid_marker, expected.valid_marker);
-            assert_eq!(drag.invalid_marker, expected.invalid_marker);
+            let drag = theme.drag_style();
+            let expected = super::super::tabs::tabs_theme(look.clone()).drag_style();
+            for name in ["background", "foreground", "valid_marker", "invalid_marker"] {
+                assert_eq!(drag.root().color(name), expected.root().color(name), "{name}");
+            }
         }
     }
 }

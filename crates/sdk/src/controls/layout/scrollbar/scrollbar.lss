@@ -1,0 +1,29 @@
+// SDK scrollbar. Layer: sdk. Read by `StyledScrollbarTheme` (styled.rs): the track (`root`), the thumb color
+// and the bar's geometry. The track is clear; visual variants (`soft`) belong to the looks (#287). Also
+// drawn by scroll containers and popup scroll surfaces.
+
+/// A scroll track and thumb.
+scrollbar {
+  /// The bar's hit thickness, the painted track and thumb thicknesses, and the shortest thumb.
+  thickness: length = exact(12)
+  track_thickness: length = exact(4)
+  thumb_thickness: length = exact(8)
+  min_thumb_length: length = exact(28)
+  /// A standalone bar's length, horizontal and vertical.
+  length_h: length = exact(260)
+  length_v: length = exact(180)
+  /// The thumb.
+  thumb: color = palette.border.default
+
+  /// The track. It has no outline by default (`border_width` 0); a design that wants a visible track sets one.
+  part root {
+    background   = transparent
+    border       = palette.border.default
+    border_width = exact(0)
+    radius       = exact(999)
+    :hover    { thumb = palette.state.hover.background }
+    :pressed  { thumb = palette.state.pressed.background }
+    :disabled { background = palette.state.disabled.background  thumb = palette.state.disabled.foreground }
+  }
+
+}

@@ -1,5 +1,6 @@
 use std::{sync::Arc, time::Duration};
-use gpui::{SharedString, AnyElement};
+use gpui::{App, SharedString, AnyElement};
+use crate::infra::label::UiText;
 use super::{TooltipRenderModel, TooltipTemplate, TooltipTheme, bubble};
 
 /// Application-wide tooltip preference. Absent settings enable help by default.
@@ -27,16 +28,16 @@ pub enum TooltipDismissal {
 
 /// Observable presentation lifecycle, independent of the owner's input events.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TooltipEvent {
-    Shown,
-    Hidden,
+    OpenChanged { open: bool },
 }
 
 /// Configuration is independent of the target control and its button/slider template.
 #[derive(Clone)]
 pub struct Tooltip {
-    pub(super) text: SharedString,
-    pub(super) shortcut: Option<SharedString>,
+    text: UiText,
+    shortcut: Option<UiText>,
     pub(super) delay: Duration,
     pub(super) hide_delay: Duration,
     pub(super) duration: Option<Duration>,
@@ -50,9 +51,40 @@ pub struct Tooltip {
     pub(super) template: TooltipTemplate,
 }
 
+/// One translation per owner render, shared by the bubble and its accessible description.
+#[derive(Default, PartialEq)]
+pub(super) struct ResolvedHelp {
+    pub text: SharedString,
+    pub shortcut: Option<SharedString>,
+}
+
+impl ResolvedHelp {
+    pub fn description(&self) -> Option<SharedString> {
+        if self.text.is_empty() {
+            return None;
+        }
+        Some(match &self.shortcut {
+            Some(hint) => format!("{} ({hint})", self.text).into(),
+            None => self.text.clone(),
+        })
+    }
+}
+
 impl Tooltip {
-    /// Create ordinary help using the owner's theme and default timing.
-    pub fn new(text: impl Into<SharedString>) -> Self {
+    pub(super) fn resolve(&self, cx: &App) -> ResolvedHelp {
+        if !self.enabled {
+            return ResolvedHelp::default();
+        }
+        let text = self.text.resolve(cx);
+        if text.trim().is_empty() {
+            return ResolvedHelp::default();
+        }
+        let shortcut = self.shortcut.as_ref().map(|hint| hint.resolve(cx)).filter(|hint| !hint.trim().is_empty());
+        ResolvedHelp { text, shortcut }
+    }
+
+    /// Attach literal or localized help, resolved whenever the owner renders.
+    pub fn new(text: impl Into<UiText>) -> Self {
         Self {
             text: text.into(),
             shortcut: None,
@@ -70,8 +102,8 @@ impl Tooltip {
         }
     }
 
-    /// Optional shortcut or hint rendered alongside the help text.
-    pub fn shortcut(mut self, shortcut: impl Into<SharedString>) -> Self {
+    /// Optional literal or localized shortcut. A blank hint leaves no gap.
+    pub fn shortcut(mut self, shortcut: impl Into<UiText>) -> Self {
         self.shortcut = Some(shortcut.into());
         self
     }
@@ -119,22 +151,9 @@ impl Tooltip {
         self
     }
 
-    /// Append a callback when help becomes visible.
-    pub fn on_shown(self, callback: impl Fn() + Send + Sync + 'static) -> Self {
-        self.on_event(move |event| {
-            if event == TooltipEvent::Shown {
-                callback();
-            }
-        })
-    }
-
-    /// Append a callback when visible help is hidden.
-    pub fn on_hidden(self, callback: impl Fn() + Send + Sync + 'static) -> Self {
-        self.on_event(move |event| {
-            if event == TooltipEvent::Hidden {
-                callback();
-            }
-        })
+    /// Append a callback when help becomes visible (`open`) or is hidden.
+    pub fn on_open_changed(self, callback: impl Fn(bool) + Send + Sync + 'static) -> Self {
+        self.on_event(move |TooltipEvent::OpenChanged { open }| callback(open))
     }
 
     /// Override the look bound to the owner. Ordinary help uses the owner's look.
@@ -178,14 +197,12 @@ mod callback_tests {
         let log = Arc::new(Mutex::new(Vec::new()));
         let all = log.clone();
         let shown = log.clone();
-        let hidden = log.clone();
         let tooltip = Tooltip::new("Help")
             .on_event(move |_| all.lock().unwrap().push("all"))
-            .on_shown(move || shown.lock().unwrap().push("shown"))
-            .on_hidden(move || hidden.lock().unwrap().push("hidden"));
+            .on_open_changed(move |open| shown.lock().unwrap().push(if open { "shown" } else { "hidden" }));
         let handler = tooltip.on_event.as_ref().unwrap();
-        handler(TooltipEvent::Shown);
-        handler(TooltipEvent::Hidden);
+        handler(TooltipEvent::OpenChanged { open: true });
+        handler(TooltipEvent::OpenChanged { open: false });
         assert_eq!(*log.lock().unwrap(), ["all", "shown", "all", "hidden"]);
     }
 }

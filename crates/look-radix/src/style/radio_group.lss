@@ -1,0 +1,6 @@
+// Radix radio group. Layer: look. Side-by-side rows sit closer; disabled rows draw the radio's gray colors
+// and do not fade.
+
+radio_group {
+  horizontal_gap = exact(8)
+}

@@ -1,11 +1,9 @@
 mod callback;
 pub use callback::{SwitchCallbacks, SwitchEventExt};
 
-mod template;
-pub(crate) mod theme;
-
-pub use template::{ThemedSwitchTemplate, default_template as default_switch_template};
-pub use theme::{DefaultSwitchTheme, SwitchLook, SwitchPalette, SwitchScale, SwitchTheme, default_switch_theme};
+mod styled;
+/// The switch renders from `.lss` (issue #285): the SDK's files, plus a look's.
+pub use styled::{StyledSwitchTemplate, default_template as default_switch_template};
 
 use std::sync::Arc;
 
@@ -15,16 +13,13 @@ use gpui::{
 };
 
 use crate::motion::{Transition, VisualTransition};
-use crate::controls::button_family::ButtonSize;
+use crate::controls::button_family::ButtonFamilyRole;
 use crate::controls::button::{Button, ButtonBuilder, ButtonContentContext, ButtonEvent, ButtonTemplate};
 use crate::infra::presenter::{ControlPresenter, HasPresenter};
+use crate::infra::label::{Label, UiText};
+use super::ChoiceContent;
 
 pub type Switch = Entity<SwitchControl>;
-
-// State progress drives thumb position and bounded colors.
-crate::motion_profile!(SwitchMotion => switch {
-    state: Transition,
-});
 
 /// Typed payload for [`Button<SwitchData>`] / [`ButtonTemplate<SwitchData>`].
 ///
@@ -48,57 +43,83 @@ impl Default for SwitchData {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum SwitchEvent {
-    Change { on: bool },
-    FocusChanged { focused: bool },
-    EnabledChanged { enabled: bool },
-    HoverChanged { hovered: bool },
+    ValueChanged {
+        on: bool,
+    },
+    FocusChanged {
+        focused: bool,
+    },
+    HoverChanged {
+        hovered: bool,
+    },
+    /// The control went down (`pressed`) or up; `key` as in `ButtonEvent::PressedChanged`.
+    PressedChanged {
+        pressed: bool,
+        key: Option<SharedString>,
+    },
 }
 
 pub struct SwitchControl {
     on: bool,
     motion_enabled: bool,
     transition: VisualTransition,
-    motion: SwitchMotion,
+    /// Set on this instance; replaces the template's `transition`.
+    transition_override: Option<Transition>,
+    /// The button's template, kept here so transitions resolve without reading the button.
+    template: Arc<dyn ButtonTemplate<SwitchData>>,
     button: Entity<Button<SwitchData>>,
+    // Restore the configured role if a bare control later receives a presenter.
+    content_role: ButtonFamilyRole,
     _subscriptions: Vec<Subscription>,
 }
 
 impl EventEmitter<SwitchEvent> for SwitchControl {}
 
 impl SwitchControl {
-    /// Motion roles captured when this control was created.
-    pub fn motion_profile(&self) -> &SwitchMotion {
-        &self.motion
+    /// The transition the next change animates with (thumb position and colors): this instance's
+    /// override, else the template's `transition` (`.lss`), else the SDK switch's.
+    pub fn current_transition(&self) -> Transition {
+        super::styled::choice_transition(
+            self.template.as_ref(),
+            default_switch_template().as_ref(),
+            self.transition_override.as_ref(),
+            self.on,
+        )
     }
 
     fn from_builder(builder: SwitchBuilder, cx: &mut Context<Self>) -> Self {
         let on = builder.button.model.data.checked;
         let motion_enabled = builder.motion_enabled;
-        let motion = builder.motion_profile();
+        let transition_override = builder.transition;
+        let template = builder.button.model.template.clone();
         let progress = if on { 1.0 } else { 0.0 };
-        let transition = VisualTransition::with_transition(
-            progress,
-            if motion_enabled {
-                motion.state.clone()
-            } else {
-                Transition::instant()
-            },
+        let initial = super::styled::choice_transition(
+            template.as_ref(),
+            default_switch_template().as_ref(),
+            transition_override.as_ref(),
+            on,
         );
+        let transition = VisualTransition::with_transition(progress, initial.enabled(motion_enabled));
 
         let mut button_builder = builder.button;
         button_builder.model.data = SwitchData { checked: on, progress };
-        let button = button_builder.spawn(cx);
-        button.update(cx, |button, _| {
-            let host = crate::infra::attachments::AttachmentTarget::attachments_mut(button);
-            host.set_accessible_role(gpui::Role::Switch);
-            host.set_checked(on);
-        });
+        let content_role = button_builder.model.role;
+        let button = builder.content.spawn(button_builder, gpui::Role::Switch, on, cx);
         let subscription = cx.subscribe(&button, Self::handle_button_event);
 
-        Self { on, motion_enabled, transition, motion, button, _subscriptions: vec![subscription] }
+        Self {
+            on,
+            motion_enabled,
+            transition,
+            transition_override,
+            template,
+            button,
+            content_role,
+            _subscriptions: vec![subscription],
+        }
     }
 
     fn push_button_data(&mut self, cx: &mut Context<Self>) {
@@ -117,6 +138,7 @@ impl SwitchControl {
             return;
         }
         self.on = on;
+        self.transition.set_transition(self.current_transition().enabled(self.motion_enabled));
         self.transition.set_target(if on { 1.0 } else { 0.0 });
         self.push_button_data(cx);
         cx.notify();
@@ -135,11 +157,7 @@ impl SwitchControl {
             return;
         }
         self.motion_enabled = motion_enabled;
-        self.transition.set_transition(if motion_enabled {
-            self.motion.state.clone()
-        } else {
-            Transition::instant()
-        });
+        self.transition.set_transition(self.current_transition().enabled(motion_enabled));
         self.transition.set_target(if self.on { 1.0 } else { 0.0 });
         self.push_button_data(cx);
         cx.notify();
@@ -155,11 +173,16 @@ impl SwitchControl {
         content: ControlPresenter<ButtonContentContext<SwitchData>>,
         cx: &mut Context<Self>,
     ) {
-        self.button.update(cx, |button, cx| button.set_presenter(content, cx));
+        self.button.update(cx, |button, cx| {
+            button.model.role = self.content_role;
+            button.set_presenter(content, cx);
+        });
         cx.notify();
     }
 
     pub fn set_template(&mut self, template: Arc<dyn ButtonTemplate<SwitchData>>, cx: &mut Context<Self>) {
+        self.template = template.clone();
+        self.transition.set_transition(self.current_transition().enabled(self.motion_enabled));
         self.button.update(cx, |button, cx| button.set_template(template, cx));
         cx.notify();
     }
@@ -198,17 +221,19 @@ impl SwitchControl {
 
     fn handle_button_event(&mut self, _: Entity<Button<SwitchData>>, event: &ButtonEvent, cx: &mut Context<Self>) {
         match event {
-            ButtonEvent::Click => {
+            ButtonEvent::Activate => {
                 let on = !self.on;
                 self.on = on;
                 self.transition.set_target(if on { 1.0 } else { 0.0 });
                 self.push_button_data(cx);
-                cx.emit(SwitchEvent::Change { on });
+                cx.emit(SwitchEvent::ValueChanged { on });
                 cx.notify();
             }
             ButtonEvent::FocusChanged { focused } => cx.emit(SwitchEvent::FocusChanged { focused: *focused }),
-            ButtonEvent::EnabledChanged { enabled } => cx.emit(SwitchEvent::EnabledChanged { enabled: *enabled }),
             ButtonEvent::HoverChanged { hovered } => cx.emit(SwitchEvent::HoverChanged { hovered: *hovered }),
+            ButtonEvent::PressedChanged { pressed, key } => {
+                cx.emit(SwitchEvent::PressedChanged { pressed: *pressed, key: key.clone() })
+            }
         }
     }
 }
@@ -256,12 +281,23 @@ pub enum SwitchOrientation {
 pub struct SwitchBuilder {
     callbacks: SwitchCallbacks,
     button: ButtonBuilder<SwitchData>,
+    content: ChoiceContent<SwitchData>,
     motion_enabled: bool,
-    motion: crate::motion::MotionConfig<SwitchMotion>,
+    transition: Option<Transition>,
 }
 
 impl SwitchBuilder {
-    crate::motion_methods!(SwitchMotion, motion);
+    /// A literal, localized message or title with supporting text. The last label or content wins.
+    pub fn label(mut self, label: impl Into<Label>) -> Self {
+        self.content = ChoiceContent::Label(Box::new(label.into()));
+        self
+    }
+
+    /// Animate changes with `transition` instead of the template's `transition` (`.lss`).
+    pub fn transition(mut self, transition: Transition) -> Self {
+        self.transition = Some(transition);
+        self
+    }
 
     /// Append an owner-bound callback; registrations are additive and owners are weak.
     pub fn on_event<M: 'static>(
@@ -303,13 +339,13 @@ impl SwitchBuilder {
         self
     }
 
-    /// Append an owner-bound callback; registrations are additive and owners are weak.
-    pub fn on_enabled_changed<M: 'static>(
+    /// Handle presses: down or up, and the key (`None` for the mouse).
+    pub fn on_pressed_changed<M: 'static>(
         mut self,
         cx: &Context<M>,
-        callback: impl Fn(&mut M, bool, &mut Context<M>) + 'static,
+        callback: impl Fn(&mut M, bool, &Option<gpui::SharedString>, &mut Context<M>) + 'static,
     ) -> Self {
-        self.callbacks = self.callbacks.on_enabled_changed(cx, callback);
+        self.callbacks = self.callbacks.on_pressed_changed(cx, callback);
         self
     }
 
@@ -327,6 +363,11 @@ impl SwitchBuilder {
 
     pub fn with_data(self, checked: bool) -> Self {
         Self { button: self.button.with_data(SwitchData::new(checked)), ..self }
+    }
+
+    /// Name an indicator-only or custom choice, or override its visible title.
+    pub fn aria_label(self, name: impl Into<UiText>) -> Self {
+        Self { button: self.button.aria_label(name), ..self }
     }
 
     pub fn enabled(self, enabled: bool) -> Self {
@@ -409,10 +450,6 @@ impl SwitchBuilder {
         self
     }
 
-    pub fn size(self, size: ButtonSize) -> Self {
-        Self { button: self.button.size(size), ..self }
-    }
-
     pub fn template(self, template: Arc<dyn ButtonTemplate<SwitchData>>) -> Self {
         Self { button: self.button.template(template), ..self }
     }
@@ -427,7 +464,11 @@ impl SwitchBuilder {
 
 impl HasPresenter<ButtonContentContext<SwitchData>> for SwitchBuilder {
     fn set_presenter(&mut self, content: ControlPresenter<ButtonContentContext<SwitchData>>) {
-        self.button.set_presenter(content);
+        self.content = ChoiceContent::Custom(content);
+    }
+
+    fn label(self, text: impl Into<SharedString>) -> Self {
+        Self::label(self, text)
     }
 }
 
@@ -465,12 +506,14 @@ impl Button<SwitchData> {
     }
 }
 
+/// With no label or custom content the control draws only its track.
 pub fn new(id: impl Into<SharedString>) -> SwitchBuilder {
     SwitchBuilder {
         callbacks: SwitchCallbacks::default(),
+        content: ChoiceContent::Empty,
         button: ButtonBuilder::new(id).typed(SwitchData::default()).template(default_switch_template()),
         motion_enabled: true,
-        motion: Default::default(),
+        transition: None,
     }
 }
 

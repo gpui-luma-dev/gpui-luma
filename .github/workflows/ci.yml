@@ -116,9 +116,14 @@ jobs:
           --package gpui-luma
           --package gpui-luma-color
           --package gpui-luma-plot
+          --package gpui-luma-l10n
           --package gpui-luma-look-radix
           --package gpui-luma-look-shadcn
           --package luma-app-common
+
+      - name: Test app-luma
+        if: needs.scope.result != 'success' || needs.scope.outputs.native == 'true'
+        run: cargo test --locked -p app-luma --all-targets --features test-support
 
       # Only run doc-tests on library packages that actually contain documentation
       - name: Documentation tests
@@ -130,6 +135,7 @@ jobs:
           --package gpui-luma-look-radix
           --package gpui-luma-look-shadcn
           --package gpui-luma-plot
+          --package gpui-luma-l10n
 
       - name: Compile control documentation examples
         timeout-minutes: 10

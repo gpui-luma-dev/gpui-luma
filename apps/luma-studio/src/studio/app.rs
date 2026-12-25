@@ -1,3 +1,4 @@
+use gpui_luma::style::PartRead;
 use gpui::Subscription;
 use gpui_luma::controls::resizable_panels::ResizablePanelsEventExt;
 use gpui_luma::controls::switch::SwitchEventExt;
@@ -13,7 +14,7 @@ use gpui_luma::controls::resizable_panels::{PanelHideMode, ResizablePanelsEvent}
 use gpui_luma::controls::switch::{Switch, SwitchData};
 use gpui_luma::shell::TitleBar;
 use gpui_luma::color::ColorValue;
-use gpui_luma::theme::{ControlSize, InteractionState, LumaThemeSyncExt, ThemeMode};
+use gpui_luma::theme::{InteractionState, LumaThemeSyncExt, ThemeMode};
 use gpui_luma_look_shadcn::{LumaTypographyExt, ShadcnLook, ShadcnTextRole, sync_color_control_theme};
 use gpui_luma_look_shadcn as shadcn;
 use lucide_svg_static::Icon as LucideIcon;
@@ -21,8 +22,7 @@ use lucide_svg_static::Icon as LucideIcon;
 use crate::theme::{LumaStudioLaunchOptions, LumaStudioThemeChoice};
 
 use super::content_tabs::{BoardSnapshot, ContentPaneHost};
-use super::controls::LumaStudioAppHandle;
-use super::controls::workbench_layout::{CONTENT_PANEL_INDEX, LEFT_SIDEBAR_PANEL_INDEX, WorkbenchLayout, WorkbenchSidebar};
+use super::controls::workbench_layout::{LEFT_SIDEBAR_PANEL_INDEX, WorkbenchLayout, WorkbenchSidebar};
 use super::demo_controls::DemoControls;
 use super::hs_mixer::{
     ThemePaletteHsOverride, clamp_palette_temperature_amount, clamp_palette_vividness_amount,
@@ -44,7 +44,6 @@ pub struct LumaStudioApp {
     active_theme_id: String,
     theme_sidebar: Entity<ThemeSidebar>,
     content_pane: Entity<ContentPaneHost>,
-    inspector_open: bool,
     workbench: WorkbenchLayout,
     sidebar_toggle: IconButton,
     reset_theme_button: IconButton,
@@ -67,7 +66,6 @@ impl LumaStudioApp {
         let demos = DemoControls::spawn(cx, look.clone(), shadcn::ShadcnSize::Md);
 
         let overrides = StudioOverrides::default();
-        cx.set_global(LumaStudioAppHandle { entity: app.clone() });
         let theme_sidebar =
             cx.new(|cx| ThemeSidebar::new(app.clone(), look.clone(), active_theme_id.clone(), &overrides, cx));
 
@@ -125,10 +123,10 @@ impl LumaStudioApp {
         workbench.panels().clone().on_event(cx, |this, event: &ResizablePanelsEvent, cx| {
             this.handle_workbench_event(event, cx);
         });
-        sidebar_toggle.clone().on_click(cx, |this, cx| {
+        sidebar_toggle.clone().on_activate(cx, |this, cx| {
             this.toggle_sidebar(cx);
         });
-        reset_theme_button.clone().on_click(cx, |this, cx| {
+        reset_theme_button.clone().on_activate(cx, |this, cx| {
             this.reload_active_theme(cx);
         });
         mode_toggle.clone().on_value_changed(cx, |this, on, cx| {
@@ -142,7 +140,6 @@ impl LumaStudioApp {
             active_theme_id,
             theme_sidebar,
             content_pane,
-            inspector_open: true,
             workbench,
             sidebar_toggle,
             reset_theme_button,
@@ -151,18 +148,6 @@ impl LumaStudioApp {
             syncing_sidebar_tokens: false,
             _subscriptions: subscriptions,
         }
-    }
-
-    pub(crate) fn set_inspector_open(&mut self, open: bool, cx: &mut Context<Self>) {
-        if self.inspector_open == open {
-            return;
-        }
-        self.inspector_open = open;
-        cx.notify();
-    }
-
-    pub(crate) fn inspector_open(&self) -> bool {
-        self.inspector_open
     }
 
     fn sync_sidebar(&mut self, sync_tokens: bool, cx: &mut Context<Self>) {
@@ -264,7 +249,8 @@ impl LumaStudioApp {
     }
 
     fn sync_split_themes(&self, cx: &mut Context<Self>) {
-        let theme = self.look.resizable_panels_theme();
+        // Match the workbench's compact handle size.
+        let theme = self.look.with_size(gpui_luma_look_shadcn::ShadcnSize::Sm).resizable_panels_theme();
         self.workbench.sync_theme(&theme, cx);
     }
 
@@ -513,15 +499,6 @@ impl LumaStudioApp {
         cx.notify();
     }
 
-    fn refresh_controls_layout(&self, cx: &mut Context<Self>) {
-        let content_width = self.workbench.panels().read(cx).panel_sizes_px().get(CONTENT_PANEL_INDEX).copied().map(px);
-        if let Some(content_width) = content_width {
-            self.content_pane.update(cx, |pane, cx| pane.sync_controls_host_content_width(content_width, cx));
-        } else {
-            self.content_pane.update(cx, |pane, cx| pane.request_controls_layout_refresh(cx));
-        }
-    }
-
     fn handle_workbench_event(&mut self, event: &ResizablePanelsEvent, cx: &mut Context<Self>) {
         let mut dirty = false;
 
@@ -533,10 +510,8 @@ impl LumaStudioApp {
             dirty = true;
         }
 
-        // Refresh only on settled events. SizesChanged also fires during live drag;
-        // re-entering set_host_content_width there breaks the splitter grab.
-        if matches!(event, ResizablePanelsEvent::PanelHiddenChanged { .. } | ResizablePanelsEvent::ResizeEnd { .. }) {
-            self.refresh_controls_layout(cx);
+        // Re-render only on settled events; SizesChanged also fires during live drag.
+        if matches!(event, ResizablePanelsEvent::PanelHiddenChanged { .. } | ResizablePanelsEvent::ResizeEnded { .. }) {
             dirty = true;
         }
 
@@ -637,8 +612,15 @@ fn titlebar_icon_presenter(icon: ControlIcon, color: gpui::Hsla) -> ControlPrese
 }
 
 fn app_bar_icon_color(look: &ShadcnLook) -> gpui::Hsla {
-    look.resolve_content_only_button(ButtonFamilyRole::Icon, ControlSize::Sm, InteractionState::default())
-        .foreground
+    look.button_face_style(
+        gpui_luma_look_shadcn::ShadcnButtonStyle::ContentOnly,
+        ButtonFamilyRole::Icon,
+        gpui_luma_look_shadcn::ShadcnSize::Sm,
+        None,
+        InteractionState::default(),
+    )
+    .root()
+    .color("foreground")
 }
 
 use super::export::token_css_name;
@@ -651,6 +633,7 @@ impl Render for LumaStudioApp {
         let main_shell = self.workbench.render_body();
 
         let title_bar = TitleBar::new()
+            .window_control_labels("Minimize", "Maximize", "Restore", "Close")
             .background_color(chrome.panel_background)
             .border_color(chrome.border)
             .text_color(chrome.title_text)

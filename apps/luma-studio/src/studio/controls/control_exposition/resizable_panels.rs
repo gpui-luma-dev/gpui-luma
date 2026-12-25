@@ -9,7 +9,7 @@ use gpui::{AnyElement, Context, Entity, Render, Subscription, Window, div, prelu
 use gpui_luma::controls::button::ButtonEventExt;
 use gpui_luma::controls::button::{Button, HasPresenter};
 use gpui_luma::controls::resizable_panels::{
-    ResizablePanelSpec, ResizablePanels, ResizablePanelsEvent, ResizablePanelsOrientation, ResizeHandleSize,
+    ResizablePanelSpec, ResizablePanels, ResizablePanelsEvent, ResizablePanelsOrientation,
 };
 use gpui_luma::resizable_panels;
 use gpui_luma_look_shadcn::prelude::*;
@@ -18,11 +18,7 @@ use gpui_luma_look_shadcn::{LumaTypographyExt, ShadcnLook, ShadcnTextSize};
 
 use crate::studio::controls::catalog::{ControlDocEntry, catalog_entry};
 use super::event_stream::ControlEventStream;
-use super::exposition_inspector::{spawn_viewport_inspector, sync_viewport_inspector, ViewportInspectorPane};
-use super::inspector_split::InspectorSplitShell;
 use super::model::{ControlExpositionLayout};
-use super::inspector::{ResizablePanelsInspectorAdapter, RESIZABLE_PANELS_INSPECTOR_SPEC, resizable_panels_motion_report};
-use super::shell_theme_inspectors::ResizablePanelsThemeInspector;
 use super::template::render_control_exposition_card;
 
 const DEMO_WIDTH: f32 = 480.0;
@@ -33,8 +29,6 @@ pub struct ResizablePanelsControlExposition {
     look: Arc<ShadcnLook>,
     entry: ControlDocEntry,
     left_pane: Entity<ResizablePanelsExpositionLeftPane>,
-    theme_inspector: Entity<ResizablePanelsThemeInspector>,
-    inspector_split: Entity<InspectorSplitShell>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -66,7 +60,9 @@ impl ResizablePanelsExpositionLeftPane {
         cx: &mut Context<Self>,
     ) {
         let sizes = match event {
-            ResizablePanelsEvent::SizesChanged { sizes_px } | ResizablePanelsEvent::ResizeEnd { sizes_px } => sizes_px,
+            ResizablePanelsEvent::SizesChanged { sizes_px } | ResizablePanelsEvent::ResizeEnded { sizes_px } => {
+                sizes_px
+            }
             _ => return,
         };
         assign(self, format_sizes(sizes));
@@ -182,12 +178,13 @@ impl ResizablePanelsControlExposition {
         let entry = *catalog_entry("resizable-panels").expect("resizable-panels catalog entry");
         let demo_theme = look.clone();
 
+        // A Look's Shadcn size selects its resize handle size.
         let horizontal = look
+            .with_size(gpui_luma_look_shadcn::ShadcnSize::Md)
             .resizable_panels("controls-doc-resizable-horizontal")
             .orientation(ResizablePanelsOrientation::Horizontal)
             .size(px(DEMO_WIDTH), px(DEMO_HEIGHT))
             .show_handle(true)
-            .resize_handle(ResizeHandleSize::Md)
             .handle_grip(true)
             .panels([
                 ResizablePanelSpec::new_render({
@@ -207,7 +204,7 @@ impl ResizablePanelsControlExposition {
 
         let vertical = resizable_panels! {
             cx,
-            theme = look.resizable_panels_theme(),
+            theme = look.with_size(gpui_luma_look_shadcn::ShadcnSize::Sm).resizable_panels_theme(),
             id: "controls-doc-resizable-vertical",
             layout: Vertical,
             size: (px(DEMO_WIDTH), px(DEMO_HEIGHT)),
@@ -234,11 +231,10 @@ impl ResizablePanelsControlExposition {
 
         let controlled = resizable_panels! {
             cx,
-            theme = look.resizable_panels_theme(),
+            theme = look.with_size(gpui_luma_look_shadcn::ShadcnSize::Lg).resizable_panels_theme(),
             id: "controls-doc-resizable-controlled",
             layout: Horizontal,
             show_handle: true,
-            resize_handle: Lg,
             handle_grip: true,
             size: (px(DEMO_WIDTH), px(DEMO_HEIGHT)),
             panels: [
@@ -292,11 +288,10 @@ impl ResizablePanelsControlExposition {
 
         let animated_panels = resizable_panels! {
             cx,
-            theme = look.resizable_panels_theme(),
+            theme = look.with_size(gpui_luma_look_shadcn::ShadcnSize::Sm).resizable_panels_theme(),
             id: "controls-doc-resizable-animated",
             layout: Horizontal,
             show_handle: true,
-            resize_handle: Sm,
             handle_grip: true,
             size: (px(DEMO_WIDTH), px(DEMO_HEIGHT)),
             panels: [
@@ -313,11 +308,11 @@ impl ResizablePanelsControlExposition {
         };
 
         let instant_panels = look
+            .with_size(gpui_luma_look_shadcn::ShadcnSize::Sm)
             .resizable_panels("controls-doc-resizable-instant")
             .orientation(ResizablePanelsOrientation::Horizontal)
             .motion_enabled(false)
             .show_handle(true)
-            .resize_handle(ResizeHandleSize::Sm)
             .handle_grip(true)
             .size(px(DEMO_WIDTH), px(DEMO_HEIGHT))
             .panels([
@@ -376,29 +371,6 @@ impl ResizablePanelsControlExposition {
             instant_sizes: format_sizes(&[DEMO_WIDTH * 0.3, DEMO_WIDTH * 0.7]),
             event_stream: event_stream.clone(),
         });
-        let ViewportInspectorPane { theme_inspector, inspector_split } = spawn_viewport_inspector(
-            cx,
-            look.clone(),
-            "controls-doc-resizable-panels-pane",
-            {
-                let left_pane = left_pane.clone();
-                move || left_pane.clone().into_any_element()
-            },
-            &RESIZABLE_PANELS_INSPECTOR_SPEC,
-            ResizablePanelsInspectorAdapter::shared(),
-        );
-        theme_inspector.update(cx, |inspector, cx| {
-            inspector.set_motion_report(
-                resizable_panels_motion_report([
-                    ("Horizontal", horizontal.clone()),
-                    ("Vertical", vertical.clone()),
-                    ("Controlled min/max", controlled.clone()),
-                    ("Animated transition", animated_panels.clone()),
-                    ("Instant", instant_panels.clone()),
-                ]),
-                cx,
-            );
-        });
 
         let subscriptions = Vec::new();
         horizontal.clone().on_event(cx, {
@@ -436,7 +408,7 @@ impl ResizablePanelsControlExposition {
                 };
                 left_pane.update(cx, |pane, cx| {
                     if let ResizablePanelsEvent::SizesChanged { sizes_px }
-                    | ResizablePanelsEvent::ResizeEnd { sizes_px } = event
+                    | ResizablePanelsEvent::ResizeEnded { sizes_px } = event
                         && sizes_px.len() >= 2
                     {
                         pane.controlled_panel_sizes.set([sizes_px[0], sizes_px[1]]);
@@ -446,7 +418,7 @@ impl ResizablePanelsControlExposition {
                 append_resizable_event(&event_stream, event, cx);
             }
         });
-        reset_controlled_button.clone().on_click(cx, {
+        reset_controlled_button.clone().on_activate(cx, {
             let left_pane = left_pane.downgrade();
             move |_, cx| {
                 let Some(left_pane) = left_pane.upgrade() else {
@@ -461,7 +433,7 @@ impl ResizablePanelsControlExposition {
                 });
             }
         });
-        toggle_animated_button.clone().on_click(cx, {
+        toggle_animated_button.clone().on_activate(cx, {
             let left_pane = left_pane.downgrade();
             move |_, cx| {
                 let Some(left_pane) = left_pane.upgrade() else {
@@ -492,7 +464,7 @@ impl ResizablePanelsControlExposition {
                 append_resizable_event(&event_stream, event, cx);
             }
         });
-        toggle_instant_button.clone().on_click(cx, {
+        toggle_instant_button.clone().on_activate(cx, {
             let left_pane = left_pane.downgrade();
             move |_, cx| {
                 let Some(left_pane) = left_pane.upgrade() else {
@@ -524,7 +496,7 @@ impl ResizablePanelsControlExposition {
             }
         });
 
-        Self { look, entry, left_pane, theme_inspector, inspector_split, _subscriptions: subscriptions }
+        Self { look, entry, left_pane, _subscriptions: subscriptions }
     }
 
     pub fn entry(&self) -> ControlDocEntry {
@@ -535,18 +507,9 @@ impl ResizablePanelsControlExposition {
         true
     }
 
-    pub fn request_layout_refresh(&mut self, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.request_layout_refresh(cx));
-    }
-
-    pub fn set_viewport_size(&mut self, size: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) {
-        self.inspector_split.update(cx, |split, cx| split.set_viewport_size(size, cx));
-    }
-
     pub fn sync_look(&mut self, look: Arc<ShadcnLook>, cx: &mut Context<Self>) {
         self.look = look.clone();
         self.left_pane.update(cx, |pane, cx| pane.sync_look(look.clone(), cx));
-        sync_viewport_inspector(look, &self.theme_inspector, &self.inspector_split, cx);
         cx.notify();
     }
 }
@@ -559,7 +522,7 @@ impl Render for ResizablePanelsControlExposition {
                 .size_full()
                 .min_h(px(0.0))
                 .min_w(px(0.0))
-                .child(self.inspector_split.clone())
+                .child(self.left_pane.clone())
         })
     }
 }
@@ -609,12 +572,12 @@ fn append_resizable_event(
 
 fn format_resizable_panels_event(event: &ResizablePanelsEvent) -> Option<String> {
     match event {
-        ResizablePanelsEvent::ResizeStart => Some("ResizablePanelsEvent::ResizeStart".to_string()),
+        ResizablePanelsEvent::ResizeStarted => Some("ResizablePanelsEvent::ResizeStarted".to_string()),
         ResizablePanelsEvent::SizesChanged { sizes_px } => {
             Some(format!("ResizablePanelsEvent::SizesChanged {{ sizes_px: {:?} }}", format_sizes(sizes_px)))
         }
-        ResizablePanelsEvent::ResizeEnd { sizes_px } => {
-            Some(format!("ResizablePanelsEvent::ResizeEnd {{ sizes_px: {:?} }}", format_sizes(sizes_px)))
+        ResizablePanelsEvent::ResizeEnded { sizes_px } => {
+            Some(format!("ResizablePanelsEvent::ResizeEnded {{ sizes_px: {:?} }}", format_sizes(sizes_px)))
         }
         ResizablePanelsEvent::PanelHiddenChanged { panel_index, hidden } => Some(format!(
             "ResizablePanelsEvent::PanelHiddenChanged {{ panel_index: {panel_index}, hidden: {hidden} }}"

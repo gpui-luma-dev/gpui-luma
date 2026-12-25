@@ -27,6 +27,14 @@ pub enum ColorInterpolation {
 }
 
 pub trait ColorSliderDelegate: Send + Sync + 'static {
+    fn thumb_painter(
+        &self,
+        _context: &super::track_context::ColorSliderTrackContext,
+        _position: f32,
+    ) -> Option<super::color_thumb::ColorThumbPainter> {
+        None
+    }
+
     fn paint_domain_track(
         &self,
         context: &super::track_context::ColorSliderTrackContext,
@@ -34,6 +42,7 @@ pub trait ColorSliderDelegate: Send + Sync + 'static {
         window: &mut gpui::Window,
     );
 
+    /// Sample the normalized value from minimum to maximum. Only track painting mirrors with direction.
     fn get_color_for_context(
         &self,
         context: &super::track_context::ColorSliderTrackContext,
@@ -60,7 +69,8 @@ pub enum ThumbSize {
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct ThumbConfig {
     pub position: ThumbPosition,
-    pub size: ThumbSize,
+    /// The thumb's size in place of the `.lss` `thumb_size`; `None` follows the track size.
+    pub size: Option<ThumbSize>,
     pub shape: ThumbShape,
 }
 

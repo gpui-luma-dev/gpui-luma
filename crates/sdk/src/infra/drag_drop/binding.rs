@@ -95,12 +95,22 @@ pub struct DropZone {
 
 impl DropZone {
     pub fn apply(self, surface: Stateful<Div>) -> Stateful<Div> {
+        self.apply_directional(surface, false)
+    }
+
+    pub(crate) fn apply_directional(self, surface: Stateful<Div>, rtl: bool) -> Stateful<Div> {
         let (extent, extension, marker) = self.dimensions();
         let surface = surface.absolute();
         match (self.axis, self.edge) {
             (Axis::Vertical, DropEdge::Before) => surface.left_0().right_0().top_0().h(extent).border_t(marker),
             (Axis::Vertical, DropEdge::After) => {
                 surface.left_0().right_0().bottom(-extension).h(extent).border_b(marker)
+            }
+            (Axis::Horizontal, DropEdge::Before) if rtl => {
+                surface.top_0().bottom_0().right_0().w(extent).border_r(marker)
+            }
+            (Axis::Horizontal, DropEdge::After) if rtl => {
+                surface.top_0().bottom_0().left(-extension).w(extent).border_l(marker)
             }
             (Axis::Horizontal, DropEdge::Before) => surface.top_0().bottom_0().left_0().w(extent).border_l(marker),
             (Axis::Horizontal, DropEdge::After) => {

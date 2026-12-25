@@ -4,7 +4,7 @@
 //! (re-exported as [`super::ButtonEvent`] from the button control). It does not
 //! render UI — presentations live in [`super::template`].
 
-use gpui::{ClickEvent, Context, EventEmitter, MouseDownEvent, MouseUpEvent, Window};
+use gpui::{SharedString, ClickEvent, Context, EventEmitter, MouseDownEvent, MouseUpEvent, Window};
 
 use crate::controls::button_family::ButtonInteractionState;
 use crate::infra::interaction::ControlInteraction;
@@ -17,15 +17,24 @@ use crate::key_handling::ActivateControl;
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum CommandEvent {
-    Click,
-    FocusChanged { focused: bool },
-    EnabledChanged { enabled: bool },
-    HoverChanged { hovered: bool },
+    Activate,
+    FocusChanged {
+        focused: bool,
+    },
+    HoverChanged {
+        hovered: bool,
+    },
+    /// The button went down (`pressed`) or up, by the primary mouse button (`key` is `None`) or by the key that
+    /// activates it. A release names what the press did. A [`Button`](super::Button) reports this.
+    PressedChanged {
+        pressed: bool,
+        key: Option<SharedString>,
+    },
 }
 
 impl CommandEvent {
-    pub fn is_click(&self) -> bool {
-        matches!(self, Self::Click)
+    pub fn is_activate(&self) -> bool {
+        matches!(self, Self::Activate)
     }
 }
 
@@ -36,13 +45,16 @@ impl CommandEvent {
 /// presentations) can reuse this behavior and provide their own templates.
 pub struct CommandCore {
     interaction: ControlInteraction,
-    emitted_focused: bool,
+    focus_report: crate::infra::focus_report::FocusReport,
 }
 
 impl CommandCore {
     /// Create a new command behavior core with explicit tab-stop participation.
     pub fn new_with_tab_stop<T>(enabled: bool, tab_stop: bool, cx: &mut Context<T>) -> Self {
-        Self { interaction: ControlInteraction::new_with_tab_stop(enabled, tab_stop, cx), emitted_focused: false }
+        Self {
+            interaction: ControlInteraction::new_with_tab_stop(enabled, tab_stop, cx),
+            focus_report: Default::default(),
+        }
     }
 
     /// Propagate enabled changes into interaction state.
@@ -55,17 +67,13 @@ impl CommandCore {
         self.interaction.set_enabled(enabled);
 
         let mut changed = old_enabled != enabled;
-        if changed {
-            cx.emit(CommandEvent::EnabledChanged { enabled });
-        }
 
         if old_hovered != self.interaction.hovered() {
             changed = true;
             cx.emit(CommandEvent::HoverChanged { hovered: self.interaction.hovered() });
         }
 
-        if !enabled && self.emitted_focused {
-            self.emitted_focused = false;
+        if !enabled && self.focus_report.change(false, false) {
             changed = true;
             cx.emit(CommandEvent::FocusChanged { focused: false });
         }
@@ -76,6 +84,11 @@ impl CommandCore {
     /// Compute render-time interaction state for templates/presenters.
     pub fn render_state(&self, enabled: bool, window: &Window) -> ButtonInteractionState {
         self.interaction.render_state(enabled, window)
+    }
+
+    /// The state attachments such as tooltips read: the real focus, not the focus ring.
+    pub fn attachment_state(&self, enabled: bool, window: &Window) -> ButtonInteractionState {
+        self.interaction.attachment_state(enabled, window)
     }
 
     /// Access the focus handle used by this command behavior core.
@@ -92,7 +105,7 @@ impl CommandCore {
             return false;
         }
 
-        cx.emit(CommandEvent::Click);
+        cx.emit(CommandEvent::Activate);
         true
     }
 
@@ -141,11 +154,10 @@ impl CommandCore {
         T: EventEmitter<CommandEvent>,
     {
         let focused = enabled && focused;
-        if self.emitted_focused == focused {
+        if !self.focus_report.change(focused, enabled) {
             return false;
         }
 
-        self.emitted_focused = focused;
         cx.emit(CommandEvent::FocusChanged { focused });
         true
     }
@@ -164,6 +176,16 @@ impl CommandCore {
 
         cx.stop_propagation();
         self.interaction.handle_mouse_down(enabled, window, cx)
+    }
+
+    /// Whether the mouse holds it down.
+    pub(crate) fn is_pressed(&self) -> bool {
+        self.interaction.is_pressed()
+    }
+
+    /// End a mouse press. Returns `true` when there was one.
+    pub(crate) fn release(&mut self) -> bool {
+        self.interaction.handle_mouse_up()
     }
 
     /// Update pressed state on mouse up. Returns `true` when caller should notify.

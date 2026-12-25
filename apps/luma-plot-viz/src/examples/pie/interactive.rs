@@ -1,7 +1,6 @@
 use gpui_luma::controls::button;
 use gpui_luma::controls::selector;
 use gpui_luma::controls::selector_list;
-use gpui_luma::prelude::HasPresenter;
 use gpui_luma::motion::{Transition, Easing};
 use gpui_luma::controls::selector::SelectorEventExt;
 use std::time::Duration;
@@ -38,7 +37,7 @@ fn chart(data: Dataset, look: &AppTheme) -> PieChartBuilder {
         .slice_tooltip(move |slice| {
             gpui_luma::controls::tooltip::Tooltip::new(format!("{} · {}", slice.label, slice.series))
                 .shortcut(format!("{} visitors · {:.1}%", slice.sample.y, slice.fraction * 100.0))
-                .theme(std::sync::Arc::new(tooltip_look.clone()))
+                .theme(tooltip_look.tooltip_theme())
                 .delay(Duration::from_millis(250))
         })
         .tooltip_motion(Duration::from_millis(250))
@@ -57,10 +56,10 @@ impl Stacked {
         let look = look.clone();
         Ok(cx.new(move |cx: &mut Context<Self>| {
             let replay = button::Button::new("stacked-pie-replay")
-                .template(std::sync::Arc::new(button::DefaultButtonTemplate::new(std::sync::Arc::new(look.clone()))))
+                .template(look.button_template())
                 .label("Replay")
                 .spawn(cx)
-                .on_click(cx, |this, cx| {
+                .on_activate(cx, |this, cx| {
                     this.motion.snap_to(0.0);
                     this.motion.set_target(1.0);
                     cx.notify();
@@ -157,12 +156,12 @@ impl Interactive {
                 )
                 .selected_id("0")
                 .template(std::sync::Arc::new(selector::ThemedSelectorTemplate::new(
-                    std::sync::Arc::new(look.clone()),
+                    look.selector_theme(),
                     selector_list::default_selector_items_template(),
                 )))
                 .spawn(cx);
             selector.clone().on_event(cx, |this, event: &SelectorEvent, cx| {
-                if let SelectorEvent::Change { item_id, .. } = event
+                if let SelectorEvent::SelectionChanged { item_id, .. } = event
                     && let Ok(index) = item_id.parse::<usize>()
                     && index < MONTHS.len()
                 {

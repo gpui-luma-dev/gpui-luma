@@ -1,7 +1,5 @@
 use gpui_luma::controls::button;
 use gpui_luma::controls::radio_group;
-use gpui_luma::controls::radio_button;
-use gpui_luma::prelude::HasPresenter;
 use gpui_luma::motion::{Transition, Easing};
 use gpui_luma::controls::radio_group::RadioGroupEventExt;
 use std::time::Duration;
@@ -64,15 +62,10 @@ impl InterpolationExample {
                     Interpolation::Linear => "linear",
                     Interpolation::Monotone => "monotone",
                 })
-                .template(radio_group::radio_group_buttons_template(
-                    std::sync::Arc::new(radio_button::ThemedRadioButtonTemplate::new(std::sync::Arc::new(
-                        look.clone(),
-                    ))),
-                    radio_group::RadioGroupLayout::Horizontal,
-                ))
+                .template(radio_group::radio_group_buttons_template(look.radio_template()))
                 .spawn(cx);
             selector.clone().on_event(cx, |this, event: &RadioGroupEvent, cx| {
-                if let RadioGroupEvent::Change { value: Some(value) } = event {
+                if let RadioGroupEvent::SelectionChanged { item_id: Some(value), .. } = event {
                     this.interpolation = if value.as_ref() == "monotone" {
                         Interpolation::Monotone
                     } else {
@@ -82,10 +75,10 @@ impl InterpolationExample {
                 }
             });
             let replay = button::Button::new("interpolation-replay")
-                .template(std::sync::Arc::new(button::DefaultButtonTemplate::new(std::sync::Arc::new(look.clone()))))
+                .template(look.button_template())
                 .label("Replay")
                 .spawn(cx)
-                .on_click(cx, |this, cx| {
+                .on_activate(cx, |this, cx| {
                     this.motion.snap_to(0.0);
                     this.motion.set_target(1.0);
                     cx.notify();

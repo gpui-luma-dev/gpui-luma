@@ -1,0 +1,34 @@
+[package]
+name = "app-luma"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[features]
+# Headless shell tests; does not launch the app.
+test-support = ["gpui/test-support", "gpui-luma/test-support"]
+
+[build-dependencies]
+gpui-luma-l10n = { path = "../../crates/l10n", default-features = false, features = ["build-support"] }
+
+[dependencies]
+anyhow = "1"
+image = "0.25"
+gpui = { workspace = true }
+gpui_platform = { workspace = true, features = ["font-kit"] }
+log = "0.4"
+smallvec = "1"
+tracing = "0.1"
+lucide-svg-static = { package = "lucide-static-svg", version = "1.45.0" }
+gpui-luma = { workspace = true }
+gpui-luma-color = { workspace = true }
+gpui-luma-l10n = { path = "../../crates/l10n", features = ["sdk", "format-numbers"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAppearance", "NSResponder", "NSView", "NSWindow"] }
+raw-window-handle = { version = "0.6", features = ["std"] }
+
+[lints]
+workspace = true

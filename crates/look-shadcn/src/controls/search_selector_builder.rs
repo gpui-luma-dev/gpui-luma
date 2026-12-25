@@ -8,6 +8,7 @@ use gpui_luma::controls::search_selector::{
     SearchSelectorTemplate, SelectionItem,
 };
 use gpui_luma::controls::selector::SelectorTriggerStyle;
+use gpui_luma::prelude::UiText;
 use crate::look::{ShadcnLook, resolve_look_from};
 use crate::size::ShadcnSize;
 
@@ -39,14 +40,14 @@ impl SearchSelector {
         self
     }
 
-    /// Handle `SearchSelectorEvent::Change` through the existing event stream.
-    pub fn on_value_changed<M: 'static>(
+    /// Handle `SearchSelectorEvent::QueryChanged` through the existing event stream.
+    pub fn on_query_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::search_selector::SearchSelectorEvent::Change { query } = event {
+            if let gpui_luma::controls::search_selector::SearchSelectorEvent::QueryChanged { query } = event {
                 callback(owner, query, cx);
             }
         })
@@ -87,6 +88,32 @@ impl SearchSelector {
         self.on_event(cx, move |owner, event, cx| {
             if let gpui_luma::controls::search_selector::SearchSelectorEvent::Clear = event {
                 callback(owner, cx);
+            }
+        })
+    }
+
+    /// Handle the highlight moving in the open list.
+    pub fn on_active_item_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, Option<&gpui::SharedString>, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let gpui_luma::controls::search_selector::SearchSelectorEvent::ActiveItemChanged { item_id } = event {
+                callback(owner, item_id.as_ref(), cx);
+            }
+        })
+    }
+
+    /// Handle the pointer moving onto or off the control.
+    pub fn on_hover_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let gpui_luma::controls::search_selector::SearchSelectorEvent::HoverChanged { hovered } = event {
+                callback(owner, *hovered, cx);
             }
         })
     }
@@ -150,12 +177,30 @@ impl SearchSelector {
         self
     }
 
-    pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    /// Name the selector independently of its selected value.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.builder = self.builder.aria_label(label);
+        self
+    }
+
+    /// Name the editable filter in the popup.
+    pub fn search_aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.builder = self.builder.search_aria_label(label);
+        self
+    }
+
+    /// Message to show when the filter has no results.
+    pub fn no_matches_text(mut self, text: impl Into<UiText>) -> Self {
+        self.builder = self.builder.no_matches_text(text);
+        self
+    }
+
+    pub fn placeholder(mut self, placeholder: impl Into<UiText>) -> Self {
         self.builder = self.builder.placeholder(placeholder);
         self
     }
 
-    pub fn search_placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    pub fn search_placeholder(mut self, placeholder: impl Into<UiText>) -> Self {
         self.builder = self.builder.search_placeholder(placeholder);
         self
     }
@@ -275,20 +320,18 @@ impl SearchSelector {
     }
 
     fn into_sdk_builder(self, look: ShadcnLook) -> SearchSelectorBuilder {
+        let look = look.with_size(self.size);
         let self_builder = self
             .builder
-            .stylesheet(&look.mode_tokens().stylesheet().common)
+            .stylesheet(look.mode_tokens().common())
             .motion_defaults(look.motion_defaults().search_selector);
         let theme = look.clone();
         self_builder
-            .size(self.size.control_size())
             .textfield_template(theme.input_textfield_template())
             .autocomplete_theme(theme.autocomplete_theme())
             .selector_theme(theme.selector_theme())
             .scrollbar_template(theme.scrollbar_template())
-            .popup_look_provider(Arc::new(move |size| {
-                theme.selector_items_panel_look(ShadcnSize::from_control_size(size))
-            }))
+            .popup_menu(Arc::new(move || theme.selector_items_panel_style(theme.size())))
     }
 }
 

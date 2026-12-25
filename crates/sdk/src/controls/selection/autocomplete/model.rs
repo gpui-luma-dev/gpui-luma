@@ -7,32 +7,34 @@ use std::sync::Arc;
 use gpui::{AppContext, Entity, SharedString};
 
 use super::behavior::SelectionItem;
+use super::super::item::SelectionItems;
+use crate::controls::selector::SelectorItem;
+use crate::infra::label::UiText;
 use super::control::AutocompleteControl;
 use super::theme::{AutocompleteTheme, default_autocomplete_theme};
 use super::template::{
     AutocompleteItemsTemplate, AutocompleteTemplate, default_autocomplete_items_template,
     default_autocomplete_template, modified_autocomplete_items_template, modified_autocomplete_template,
 };
-use crate::controls::selector_list::{SelectorItemsPanelLook, default_selector_items_panel_look};
 use crate::controls::scrollbar::{ScrollbarTemplate, default_scrollbar_template};
 use crate::controls::textfield::{TextFieldTemplate, default_textfield_template};
-use crate::theme::{ControlSize, ThemeTokens};
-
-pub type AutocompletePopupLookProvider = Arc<dyn Fn(ControlSize) -> SelectorItemsPanelLook + Send + Sync + 'static>;
 
 #[derive(Clone)]
 pub struct AutocompleteModel {
     pub(crate) row_limits: (usize, usize),
     pub(crate) icons: crate::theme::stylesheet::IconsStylesheet,
     pub(crate) motion: crate::motion::MotionConfig<AutocompleteMotion>,
-    pub(crate) stylesheet: crate::theme::stylesheet::AutocompleteStylesheet,
+    pub(crate) geometry: crate::theme::stylesheet::AutocompleteGeometry,
     pub(crate) id: SharedString,
-    pub(crate) items: Vec<SelectionItem>,
-    pub(crate) placeholder: SharedString,
+    pub(crate) items: SelectionItems,
+    pub(crate) clear_aria_label: Option<UiText>,
+    pub(crate) placeholder: UiText,
+    pub(crate) no_matches_text: UiText,
     pub(crate) enabled: bool,
+    /// Build the diagnostic status line (search status, selection, last event and key); off by default.
+    pub(crate) debug_status: bool,
     pub(crate) scroll_interaction: crate::interaction::ScrollInteraction,
     pub(crate) invalid: bool,
-    pub(crate) size: ControlSize,
     pub(crate) full_width: bool,
     pub(crate) clean_on_escape: bool,
     pub(crate) scrolling: bool,
@@ -41,12 +43,13 @@ pub struct AutocompleteModel {
     pub(crate) template: Arc<dyn AutocompleteTemplate>,
     pub(crate) items_template: Arc<dyn AutocompleteItemsTemplate>,
     pub(crate) autocomplete_theme: Arc<dyn AutocompleteTheme>,
-    pub(crate) popup_look_provider: AutocompletePopupLookProvider,
+    pub(crate) popup_menu: crate::controls::popup_menu::MenuSource,
 }
 
 pub struct AutocompleteBuilder {
     callbacks: crate::infra::callbacks::EventCallbacks<crate::controls::autocomplete::AutocompleteEvent>,
 
+    pub(crate) aria_label: Option<UiText>,
     pub(crate) model: AutocompleteModel,
 }
 
@@ -65,14 +68,14 @@ impl AutocompleteBuilder {
         self
     }
 
-    /// Handle `AutocompleteEvent::Change` through the existing event stream.
-    pub fn on_value_changed<M: 'static>(
+    /// Handle `AutocompleteEvent::QueryChanged` through the existing event stream.
+    pub fn on_query_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::autocomplete::AutocompleteEvent::Change { query } = event {
+            if let crate::controls::autocomplete::AutocompleteEvent::QueryChanged { query } = event {
                 callback(owner, query, cx);
             }
         })
@@ -117,6 +120,32 @@ impl AutocompleteBuilder {
         })
     }
 
+    /// Handle the highlight moving in the open list.
+    pub fn on_active_item_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, Option<&gpui::SharedString>, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let crate::controls::autocomplete::AutocompleteEvent::ActiveItemChanged { item_id } = event {
+                callback(owner, item_id.as_ref(), cx);
+            }
+        })
+    }
+
+    /// Handle the pointer moving onto or off the control.
+    pub fn on_hover_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let crate::controls::autocomplete::AutocompleteEvent::HoverChanged { hovered } = event {
+                callback(owner, *hovered, cx);
+            }
+        })
+    }
+
     /// Handle `AutocompleteEvent::FocusChanged` through the existing event stream.
     pub fn on_focus_changed<M: 'static>(
         self,
@@ -156,24 +185,34 @@ impl AutocompleteBuilder {
         })
     }
 
+    /// Suggest localized titles with optional descriptions in the popup.
+    pub fn from_selector_items(id: impl Into<SharedString>, items: impl IntoIterator<Item = SelectorItem>) -> Self {
+        let mut builder = Self::new(id, []);
+        builder.model.items = SelectionItems::from_selector_items(items);
+        builder
+    }
+
     pub fn new(id: impl Into<SharedString>, items: impl IntoIterator<Item = SelectionItem>) -> Self {
         Self {
             callbacks: Default::default(),
 
+            aria_label: None,
             model: AutocompleteModel {
                 motion: Default::default(),
                 row_limits: crate::theme::stylesheet::CommonStylesheet::sdk_default()
                     .row_limits
                     .resolve("autocomplete"),
                 icons: crate::theme::stylesheet::CommonStylesheet::sdk_default().icons.clone(),
-                stylesheet: crate::theme::stylesheet::CommonStylesheet::sdk_default().autocomplete.clone(),
+                geometry: crate::theme::stylesheet::AutocompleteGeometry::sdk(),
                 id: id.into(),
-                items: items.into_iter().collect(),
-                placeholder: SharedString::from("Type to filter…"),
+                items: SelectionItems::plain(items),
+                clear_aria_label: None,
+                placeholder: "".into(),
+                no_matches_text: "".into(),
                 enabled: true,
+                debug_status: false,
                 scroll_interaction: crate::interaction::ScrollInteraction::VIEWPORT,
                 invalid: false,
-                size: ControlSize::Md,
                 full_width: true,
                 clean_on_escape: true,
                 scrolling: true,
@@ -182,7 +221,7 @@ impl AutocompleteBuilder {
                 template: default_autocomplete_template(),
                 items_template: default_autocomplete_items_template(),
                 autocomplete_theme: default_autocomplete_theme(),
-                popup_look_provider: Arc::new(|size| default_selector_items_panel_look(&ThemeTokens::default(), size)),
+                popup_menu: Arc::new(|| crate::style::StyleBinding::sdk("floating_menu")),
             },
         }
     }
@@ -192,17 +231,35 @@ impl AutocompleteBuilder {
     pub fn stylesheet(mut self, stylesheet: &crate::theme::stylesheet::CommonStylesheet) -> Self {
         self.model.row_limits = stylesheet.row_limits.resolve("autocomplete");
         self.model.icons = stylesheet.with_sdk_defaults().icons;
-        self.model.stylesheet = stylesheet.with_sdk_defaults().autocomplete;
         self
     }
 
     pub fn items(mut self, items: impl IntoIterator<Item = SelectionItem>) -> Self {
-        self.model.items = items.into_iter().collect();
+        self.model.items = SelectionItems::plain(items);
         self
     }
 
-    pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    /// Name the editable field independently of its value and placeholder.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.aria_label = Some(label.into());
+        self
+    }
+
+    /// Name the clear button when it is visible.
+    pub fn clear_aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.model.clear_aria_label = Some(label.into());
+        self
+    }
+
+    /// Hint for the empty input. Defaults to empty.
+    pub fn placeholder(mut self, placeholder: impl Into<UiText>) -> Self {
         self.model.placeholder = placeholder.into();
+        self
+    }
+
+    /// Show this message for an unmatched query. Omit it to hide the popup when there are no matches.
+    pub fn no_matches_text(mut self, text: impl Into<UiText>) -> Self {
+        self.model.no_matches_text = text.into();
         self
     }
 
@@ -229,13 +286,15 @@ impl AutocompleteBuilder {
         self
     }
 
-    pub fn invalid(mut self, invalid: bool) -> Self {
-        self.model.invalid = invalid;
+    /// Show a diagnostic status line (search status, selection, match count, last event and key)
+    /// in the render model's `status_label` / `status_detail`. Off by default: both are empty.
+    pub fn debug_status(mut self, debug_status: bool) -> Self {
+        self.model.debug_status = debug_status;
         self
     }
 
-    pub fn size(mut self, size: ControlSize) -> Self {
-        self.model.size = size;
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.model.invalid = invalid;
         self
     }
 
@@ -302,8 +361,9 @@ impl AutocompleteBuilder {
         self
     }
 
-    pub fn popup_look_provider(mut self, provider: AutocompletePopupLookProvider) -> Self {
-        self.model.popup_look_provider = provider;
+    /// Where the popup panel's style comes from: a `floating_menu` binding, read each time it is drawn (#433).
+    pub fn popup_menu(mut self, menu: crate::controls::popup_menu::MenuSource) -> Self {
+        self.model.popup_menu = menu;
         self
     }
 
@@ -362,26 +422,18 @@ mod tests {
 mod stylesheet_tests {
     use super::*;
 
+    /// The layout is `autocomplete.lss`'s (#287); `stylesheet` keeps a custom theme provider.
     #[test]
-    fn affordance_snapshot_keeps_size_overrides_and_preserves_custom_theme_provider() {
-        let mut sheet = crate::theme::stylesheet::CommonStylesheet::parse(
-            "[common.autocomplete.geometry]\nclear_width=27\n[common.autocomplete.sizes.sm]\nclear_width=0",
-        )
-        .unwrap();
+    fn layout_reads_autocomplete_lss_and_stylesheet_keeps_custom_theme_provider() {
+        let sheet = crate::theme::stylesheet::CommonStylesheet::sdk_default().clone();
         let original = AutocompleteBuilder::new("snapshot", []);
         let theme = original.model.autocomplete_theme.clone();
-        let builder = original.stylesheet(&sheet).size(ControlSize::Sm);
-        sheet.autocomplete.geometry.clear_width = Some(41.0);
+        let builder = original.stylesheet(&sheet);
         assert!(Arc::ptr_eq(&theme, &builder.model.autocomplete_theme));
+        let sdk = |name| crate::style::sdk_number("autocomplete", name);
         assert_eq!(
-            builder
-                .model
-                .stylesheet
-                .resolve_geometry(builder.model.size.stylesheet_key(), Default::default())
-                .clear_width,
-            0.0
+            (builder.model.geometry.clear_width, builder.model.geometry.clear_icon_size),
+            (sdk("clear_width"), sdk("clear_icon_size"))
         );
-        assert_eq!(builder.model.stylesheet.resolve_geometry("md", Default::default()).clear_width, 27.0);
-        assert_eq!(builder.model.stylesheet.resolve_geometry("md", Default::default()).clear_icon_size, 12.0);
     }
 }

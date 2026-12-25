@@ -13,7 +13,6 @@ use gpui_luma_color::color_slider::{
     primary_slider_value, refresh_color_slider, update_domain_delegate,
 };
 use gpui_luma::controls::slider::{SliderControl, SliderEvent};
-use gpui_luma::theme::ControlSize;
 use gpui_luma::{wrappanel};
 use gpui_luma_look_shadcn::{LumaTypographyExt, ShadcnLook, ShadcnTextRole, ShadcnTextSize};
 
@@ -192,7 +191,9 @@ impl<S: ColorSpecification> ColorSpaceMixerState<S> {
             };
             let domain_renderer = builder.domain_renderer();
             let slider = builder
-                .size(ControlSize::Sm)
+                .aria_label(channel_label(spec.name(), channel_meta.name))
+                .track_thickness(14.0)
+                .thumb_small()
                 .thumb_medium()
                 .edge_to_edge()
                 .range(channel_meta.min..channel_meta.max)
@@ -270,6 +271,24 @@ impl<S: ColorSpecification> ColorSpaceMixerState<S> {
     }
 }
 
+fn channel_label(space: &str, name: &'static str) -> &'static str {
+    match name {
+        "hue" => "Hue",
+        "saturation" => "Saturation",
+        "lightness" if space == "Lab" => "Lightness (L*)",
+        "lightness" => "Lightness",
+        "value" => "Value",
+        "red" => "Red",
+        "green" => "Green",
+        "blue" => "Blue",
+        "chroma" => "Chroma",
+        "alpha" => "Alpha",
+        "a" => "Green-Red (a*)",
+        "b" => "Blue-Yellow (b*)",
+        other => other,
+    }
+}
+
 fn mixer_delegate<S: ColorSpecification>(spec: S, channel_name: &'static str) -> Arc<dyn ColorSliderDelegate> {
     if channel_name == "alpha" {
         Arc::new(AlphaDelegate { spec })
@@ -310,8 +329,8 @@ impl<S: ColorSpecification> Render for ColorSpaceMixerState<S> {
             .when(self.show_gamut_warning && self.spec.is_out_of_gamut(), |div| {
                 div.child(detail_row(look, "Gamut", "Out of gamut".to_string()))
             })
-            .children(
-                self.sliders.iter().map(|row| slider_labeled_row_wide(look, row.channel.label, row.slider.clone())),
-            )
+            .children(self.sliders.iter().map(|row| {
+                slider_labeled_row_wide(look, channel_label(self.spec.name(), row.channel.name), row.slider.clone())
+            }))
     }
 }

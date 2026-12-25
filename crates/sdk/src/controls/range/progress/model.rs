@@ -11,8 +11,8 @@ use super::direction::{ProgressDirection, ProgressOrientation};
 use super::template::{default_circular_progress_template, default_linear_progress_template, template_with_modifier};
 use super::{ProgressTemplate, default_progress_template};
 use super::control::ProgressControl;
+use crate::infra::label::UiText;
 use crate::infra::value::{ControlRange, value_from_input};
-use crate::theme::ControlSize;
 
 #[derive(Clone)]
 pub struct ProgressModel {
@@ -20,9 +20,9 @@ pub struct ProgressModel {
     pub(crate) id: SharedString,
     pub(crate) range: ControlRange,
     pub(crate) value: f32,
-    pub(crate) size: ControlSize,
     pub(crate) enabled: bool,
     pub(crate) direction: ProgressDirection,
+    pub(crate) automatic_direction: bool,
     pub(crate) show_thumb: bool,
     pub(crate) indeterminate: bool,
     pub(crate) template: Arc<dyn ProgressTemplate>,
@@ -33,15 +33,22 @@ pub struct ProgressRenderModel<'a> {
     pub range: ControlRange,
     pub value: f32,
     pub percentage: f32,
-    pub size: ControlSize,
     pub enabled: bool,
+    /// Physical fill and shimmer direction after resolving any horizontal placement.
     pub direction: ProgressDirection,
     pub show_thumb: bool,
     pub indeterminate: bool,
     pub phase: f32,
 }
 
+#[derive(Default)]
+pub(super) struct ProgressAccessibility {
+    pub label: Option<UiText>,
+    pub value_text: Option<Box<dyn Fn(f32) -> UiText>>,
+}
+
 pub struct ProgressBuilder {
+    pub(super) accessibility: ProgressAccessibility,
     pub(crate) model: ProgressModel,
     pub(crate) motion_enabled: bool,
 }
@@ -51,20 +58,33 @@ impl ProgressBuilder {
 
     pub fn new(id: impl Into<SharedString>) -> Self {
         Self {
+            accessibility: Default::default(),
             model: ProgressModel {
                 motion: Default::default(),
                 id: id.into(),
                 range: ControlRange::default(),
                 value: 0.0,
-                size: ControlSize::Md,
                 enabled: true,
                 direction: ProgressDirection::default(),
+                automatic_direction: true,
                 show_thumb: false,
                 indeterminate: false,
                 template: default_progress_template(),
             },
             motion_enabled: true,
         }
+    }
+
+    /// Give this progress indicator a literal or localized accessible name.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.accessibility.label = Some(label.into());
+        self
+    }
+
+    /// Describe the current value in application units. Skipped while progress is indeterminate.
+    pub fn value_text<T: Into<UiText>>(mut self, text: impl Fn(f32) -> T + 'static) -> Self {
+        self.accessibility.value_text = Some(Box::new(move |value| text(value).into()));
+        self
     }
 
     pub fn range(mut self, range: impl Into<ControlRange>) -> Self {
@@ -78,21 +98,19 @@ impl ProgressBuilder {
         self
     }
 
-    pub fn size(mut self, size: ControlSize) -> Self {
-        self.model.size = size;
-        self
-    }
-
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.model.enabled = enabled;
         self
     }
 
+    /// Force a physical direction, independent of the locale and LSS minimum position.
     pub fn direction(mut self, direction: ProgressDirection) -> Self {
+        self.model.automatic_direction = false;
         self.model.direction = direction;
         self
     }
 
+    /// Choose the bar axis. Horizontal placement follows the template unless a direction was forced.
     pub fn orientation(mut self, orientation: ProgressOrientation) -> Self {
         let reversed = self.model.direction.is_reversed();
         self.model.direction = match orientation {

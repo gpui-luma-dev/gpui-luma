@@ -18,10 +18,12 @@ use crate::motion::overlay_presence::OverlayPresence;
 pub struct ContextMenuModel {
     pub(crate) motion: crate::motion::MotionConfig<ContextMenuMotion>,
     pub(crate) id: SharedString,
-    pub(crate) label: SharedString,
+    pub(crate) label: crate::infra::label::UiText,
+    pub(crate) aria_label: Option<crate::infra::label::UiText>,
     pub(crate) target_content: Option<ContextMenuTargetContent>,
     pub(crate) items: Vec<MenuItem>,
     pub(crate) enabled: bool,
+    pub(crate) dismiss: crate::infra::popup_dismiss::PopupDismiss,
     pub(crate) template: Arc<dyn ContextMenuTemplate>,
 }
 
@@ -129,19 +131,6 @@ impl ContextMenuBuilder {
         })
     }
 
-    /// Handle `ContextMenuEvent::EnabledChanged` through the existing event stream.
-    pub fn on_enabled_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::context_menu::ContextMenuEvent::EnabledChanged { enabled } = event {
-                callback(owner, *enabled, cx);
-            }
-        })
-    }
-
     pub fn new(id: impl Into<SharedString>) -> Self {
         let id = id.into();
 
@@ -150,18 +139,27 @@ impl ContextMenuBuilder {
 
             model: ContextMenuModel {
                 motion: Default::default(),
-                label: id.clone(),
+                label: "".into(),
+                aria_label: None,
                 id,
                 target_content: None,
                 items: Vec::new(),
                 enabled: true,
+                dismiss: crate::infra::popup_dismiss::PopupDismiss::LIGHT,
                 template: default_context_menu_template(),
             },
         }
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    /// Set the default target title to literal or localized text. An omitted title stays empty.
+    pub fn label(mut self, label: impl Into<crate::infra::label::UiText>) -> Self {
         self.model.label = label.into();
+        self
+    }
+
+    /// Name a custom target or override the accessible name from the visible title.
+    pub fn aria_label(mut self, label: impl Into<crate::infra::label::UiText>) -> Self {
+        self.model.aria_label = Some(label.into());
         self
     }
 
@@ -181,6 +179,12 @@ impl ContextMenuBuilder {
 
     pub fn items(mut self, items: impl IntoIterator<Item = MenuItem>) -> Self {
         self.model.items = items.into_iter().collect();
+        self
+    }
+
+    /// What closes the menu: an outside click, focus loss or Escape by default.
+    pub fn dismiss(mut self, dismiss: crate::infra::popup_dismiss::PopupDismiss) -> Self {
+        self.model.dismiss = dismiss;
         self
     }
 

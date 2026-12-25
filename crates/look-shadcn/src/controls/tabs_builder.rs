@@ -21,6 +21,7 @@ pub struct Tabs {
     width_mode: TabsWidthMode,
     items: Vec<TabsItem>,
     active_id: Option<SharedString>,
+    aria_label: Option<gpui_luma::prelude::UiText>,
     reordering: bool,
     enabled: bool,
     motion_enabled: bool,
@@ -53,7 +54,7 @@ impl Tabs {
         callback: impl Fn(&mut M, gpui::EntityId, &Vec<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let gpui_luma::infra::drag_drop::DragDropEvent::DragStarted { source, keys } = event {
+            if let gpui_luma::infra::drag_drop::DragDropEvent::DragStarted { source, item_keys: keys } = event {
                 callback(owner, *source, keys, cx);
             }
         })
@@ -66,7 +67,8 @@ impl Tabs {
         callback: impl Fn(&mut M, gpui::EntityId, gpui::EntityId, &Vec<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let gpui_luma::infra::drag_drop::DragDropEvent::ItemsRemoved { source, target, keys } = event {
+            if let gpui_luma::infra::drag_drop::DragDropEvent::ItemsRemoved { source, target, item_keys: keys } = event
+            {
                 callback(owner, *source, *target, keys, cx);
             }
         })
@@ -86,7 +88,9 @@ impl Tabs {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let gpui_luma::infra::drag_drop::DragDropEvent::ItemsAdded { source, target, keys, before } = event {
+            if let gpui_luma::infra::drag_drop::DragDropEvent::ItemsAdded { source, target, item_keys: keys, before } =
+                event
+            {
                 callback(owner, *source, *target, keys, before, cx);
             }
         })
@@ -105,7 +109,9 @@ impl Tabs {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let gpui_luma::infra::drag_drop::DragDropEvent::ItemsReordered { target, keys, before } = event {
+            if let gpui_luma::infra::drag_drop::DragDropEvent::ItemsReordered { target, item_keys: keys, before } =
+                event
+            {
                 callback(owner, *target, keys, before, cx);
             }
         })
@@ -126,7 +132,13 @@ impl Tabs {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let gpui_luma::infra::drag_drop::DragDropEvent::Dropped { source, target, keys, before, changed } = event
+            if let gpui_luma::infra::drag_drop::DragDropEvent::Dropped {
+                source,
+                target,
+                item_keys: keys,
+                before,
+                changed,
+            } = event
             {
                 callback(owner, *source, *target, keys, before, *changed, cx);
             }
@@ -148,8 +160,13 @@ impl Tabs {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let gpui_luma::infra::drag_drop::DragDropEvent::DropRejected { source, target, keys, before, error } =
-                event
+            if let gpui_luma::infra::drag_drop::DragDropEvent::DropRejected {
+                source,
+                target,
+                item_keys: keys,
+                before,
+                error,
+            } = event
             {
                 callback(owner, *source, *target, keys, before, error, cx);
             }
@@ -169,7 +186,7 @@ impl Tabs {
         ) + 'static,
     ) -> Self {
         self.on_drag_drop(cx, move |owner, event, cx| {
-            if let gpui_luma::infra::drag_drop::DragDropEvent::DragEnded { source, keys, reason } = event {
+            if let gpui_luma::infra::drag_drop::DragDropEvent::DragEnded { source, item_keys: keys, reason } = event {
                 callback(owner, *source, keys, *reason, cx);
             }
         })
@@ -184,14 +201,14 @@ impl Tabs {
         self
     }
 
-    /// Handle `TabsEvent::Change` through the existing event stream.
-    pub fn on_value_changed<M: 'static>(
+    /// Handle `TabsEvent::SelectionChanged` through the existing event stream.
+    pub fn on_selection_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tabs::TabsEvent::Change { tab_id, label } = event {
+            if let gpui_luma::controls::tabs::TabsEvent::SelectionChanged { item_id: tab_id, label } = event {
                 callback(owner, tab_id, label, cx);
             }
         })
@@ -204,7 +221,7 @@ impl Tabs {
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tabs::TabsEvent::Activate { tab_id, label } = event {
+            if let gpui_luma::controls::tabs::TabsEvent::Activate { item_id: tab_id, label } = event {
                 callback(owner, tab_id, label, cx);
             }
         })
@@ -217,7 +234,7 @@ impl Tabs {
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tabs::TabsEvent::Reactivate { tab_id, label } = event {
+            if let gpui_luma::controls::tabs::TabsEvent::Reactivate { item_id: tab_id, label } = event {
                 callback(owner, tab_id, label, cx);
             }
         })
@@ -236,7 +253,7 @@ impl Tabs {
         ) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tabs::TabsEvent::DropdownRequested { tab_id, label, bounds } = event {
+            if let gpui_luma::controls::tabs::TabsEvent::DropdownRequested { item_id: tab_id, label, bounds } = event {
                 callback(owner, tab_id, label, bounds, cx);
             }
         })
@@ -249,8 +266,34 @@ impl Tabs {
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::Bounds<gpui::Pixels>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tabs::TabsEvent::ItemBoundsChanged { tab_id, bounds } = event {
+            if let gpui_luma::controls::tabs::TabsEvent::ItemBoundsChanged { item_id: tab_id, bounds } = event {
                 callback(owner, tab_id, bounds, cx);
+            }
+        })
+    }
+
+    /// Handle a right-click on an item: which one, and where in the window.
+    pub fn on_item_context_requested<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, &gpui::SharedString, gpui::Point<gpui::Pixels>, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let gpui_luma::controls::tabs::TabsEvent::ItemContextRequested { item_id, position, .. } = event {
+                callback(owner, item_id, *position, cx);
+            }
+        })
+    }
+
+    /// Handle the pointer moving onto or off an item.
+    pub fn on_item_hover_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, &gpui::SharedString, bool, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let gpui_luma::controls::tabs::TabsEvent::ItemHoverChanged { item_id, hovered } = event {
+                callback(owner, item_id, *hovered, cx);
             }
         })
     }
@@ -268,15 +311,28 @@ impl Tabs {
         })
     }
 
-    /// Handle `TabsEvent::ItemFocused` through the existing event stream.
-    pub fn on_item_focused<M: 'static>(
+    /// Handle `TabsEvent::ActiveItemChanged` through the existing event stream.
+    pub fn on_active_item_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::tabs::TabsEvent::ItemFocused { tab_id, label } = event {
+            if let gpui_luma::controls::tabs::TabsEvent::ActiveItemChanged { item_id: tab_id, label } = event {
                 callback(owner, tab_id, label, cx);
+            }
+        })
+    }
+
+    /// Handle item presses: which item, down or up, and the key (`None` for the mouse).
+    pub fn on_item_pressed_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, &gpui::SharedString, bool, &Option<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let gpui_luma::controls::tabs::TabsEvent::ItemPressedChanged { item_id, pressed, key } = event {
+                callback(owner, item_id, *pressed, key, cx);
             }
         })
     }
@@ -291,6 +347,7 @@ impl Tabs {
             width_mode: TabsWidthMode::default(),
             items: Vec::new(),
             active_id: None,
+            aria_label: None,
             reordering: false,
             enabled: true,
             motion_enabled: true,
@@ -333,14 +390,19 @@ impl Tabs {
     pub fn tab<V: Render + 'static>(
         self,
         id: impl Into<SharedString>,
-        label: impl Into<SharedString>,
+        label: impl Into<gpui_luma::prelude::Label>,
         view: Entity<V>,
     ) -> Self {
         self.tab_with(id, label, move |_, _| view.clone())
     }
 
     /// Add a presenter invoked only for the selected panel.
-    pub fn tab_with<F, E>(self, id: impl Into<SharedString>, label: impl Into<SharedString>, presenter: F) -> Self
+    pub fn tab_with<F, E>(
+        self,
+        id: impl Into<SharedString>,
+        label: impl Into<gpui_luma::prelude::Label>,
+        presenter: F,
+    ) -> Self
     where
         F: Fn(&mut Window, &mut App) -> E + 'static,
         E: IntoElement + 'static,
@@ -352,6 +414,12 @@ impl Tabs {
     pub fn tab_content(mut self, item: TabsItem, content: TabsContent) -> Self {
         self.contents.insert(item.id().clone(), content);
         self.items.push(item);
+        self
+    }
+
+    /// Name the tab list for assistive technology.
+    pub fn aria_label(mut self, name: impl Into<gpui_luma::prelude::UiText>) -> Self {
+        self.aria_label = Some(name.into());
         self
     }
 
@@ -411,10 +479,10 @@ impl Tabs {
     }
 
     fn into_sdk_builder(self, look: ShadcnLook) -> TabsBuilder {
+        let look = look.with_size(self.size);
         let template = self.template.unwrap_or_else(|| look.tabs_template());
         let mut builder = gpui_luma::controls::tabs::Tabs::new(self.id)
             .template(template)
-            .size(self.size.control_size())
             .width_mode(self.width_mode)
             .enabled(self.enabled)
             .reordering(self.reordering)
@@ -427,6 +495,9 @@ impl Tabs {
             } else {
                 builder = builder.item(item);
             }
+        }
+        if let Some(name) = self.aria_label {
+            builder = builder.aria_label(name);
         }
         if let Some(active_id) = self.active_id {
             builder = builder.active(active_id);

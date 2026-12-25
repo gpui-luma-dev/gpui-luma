@@ -5,8 +5,8 @@ use gpui::{AppContext, Entity, SharedString};
 use super::template::template_with_modifier;
 use super::{Scrollbar, ScrollbarTemplate, default_scrollbar_template};
 use crate::theme::InteractionState;
+use crate::infra::label::UiText;
 use crate::infra::value::{ControlRange, normalized_step, value_from_input};
-use crate::theme::ControlSize;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum ScrollbarOrientation {
@@ -24,6 +24,9 @@ pub enum ScrollbarStyle {
 
 #[derive(Clone)]
 pub struct ScrollbarModel {
+    pub(crate) aria_label: Option<UiText>,
+    // Viewport offsets can be fractional. Step only controls keyboard and accessibility increments.
+    pub(crate) viewport: bool,
     pub(crate) id: SharedString,
     pub(crate) orientation: ScrollbarOrientation,
     pub(crate) range: ControlRange,
@@ -32,10 +35,20 @@ pub struct ScrollbarModel {
     pub(crate) value: f32,
     pub(crate) thumb_fraction: f32,
     pub(crate) length: Option<f32>,
-    pub(crate) size: ControlSize,
     pub(crate) style: ScrollbarStyle,
     pub(crate) enabled: bool,
     pub(crate) template: Arc<dyn ScrollbarTemplate>,
+}
+
+impl ScrollbarModel {
+    pub(super) fn constrained_value(&self, value: f32) -> f32 {
+        let value = self.range.clamp(value);
+        if self.viewport || value == self.range.end {
+            value
+        } else {
+            self.range.snap(value, self.step)
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -67,8 +80,9 @@ impl ScrollbarViewport {
         ControlRange::new(self.content.start, (self.content.end - visible_span).max(self.content.start))
     }
 
-    pub fn value(self, step: f32) -> f32 {
-        self.scroll_range().snap(self.visible_start, step)
+    /// Exact offset of the visible window. The step argument is retained for source compatibility.
+    pub fn value(self, _step: f32) -> f32 {
+        self.scroll_range().clamp(self.visible_start)
     }
 
     pub fn thumb_fraction(self) -> f32 {
@@ -93,10 +107,10 @@ pub struct ScrollbarRenderModel<'a> {
     pub step: f32,
     pub page_step: f32,
     pub value: f32,
+    /// Physical thumb position from the left or top. The value stays in logical scroll order.
     pub percentage: f32,
     pub thumb_fraction: f32,
     pub length: Option<f32>,
-    pub size: ControlSize,
     pub style: ScrollbarStyle,
     pub enabled: bool,
     pub state: InteractionState,
@@ -120,40 +134,53 @@ impl ScrollbarBuilder {
         self
     }
 
-    /// Handle `ScrollbarEvent::Change` through the existing event stream.
+    /// Handle `ScrollbarEvent::ValueChanged` through the existing event stream.
     pub fn on_value_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, f32, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::scrollbar::ScrollbarEvent::Change { value } = event {
+            if let crate::controls::scrollbar::ScrollbarEvent::ValueChanged { value } = event {
                 callback(owner, *value, cx);
             }
         })
     }
 
-    /// Handle `ScrollbarEvent::DragStart` through the existing event stream.
-    pub fn on_drag_start<M: 'static>(
+    /// Handle `ScrollbarEvent::DragStarted` through the existing event stream.
+    pub fn on_drag_started<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::scrollbar::ScrollbarEvent::DragStart = event {
+            if let crate::controls::scrollbar::ScrollbarEvent::DragStarted = event {
                 callback(owner, cx);
             }
         })
     }
 
-    /// Handle `ScrollbarEvent::DragEnd` through the existing event stream.
-    pub fn on_drag_end<M: 'static>(
+    /// Handle `ScrollbarEvent::DragEnded` through the existing event stream.
+    pub fn on_drag_ended<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let crate::controls::scrollbar::ScrollbarEvent::DragEnded = event {
+                callback(owner, cx);
+            }
+        })
+    }
+
+    /// Handle a drag release, key step or wheel step settling on a value.
+    pub fn on_commit<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, f32, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::scrollbar::ScrollbarEvent::DragEnd { value } = event {
+            if let crate::controls::scrollbar::ScrollbarEvent::Commit { value } = event {
                 callback(owner, *value, cx);
             }
         })
@@ -185,42 +212,32 @@ impl ScrollbarBuilder {
         })
     }
 
-    /// Handle `ScrollbarEvent::EnabledChanged` through the existing event stream.
-    pub fn on_enabled_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::scrollbar::ScrollbarEvent::EnabledChanged { enabled } = event {
-                callback(owner, *enabled, cx);
-            }
-        })
-    }
-
     pub fn new(id: impl Into<SharedString>) -> Self {
         Self {
             callbacks: Default::default(),
 
             model: ScrollbarModel {
+                aria_label: None,
+                viewport: false,
                 id: id.into(),
                 orientation: ScrollbarOrientation::Vertical,
                 range: ControlRange::default(),
                 step: 1.0,
                 page_step: 10.0,
                 value: 0.0,
-                thumb_fraction: crate::theme::stylesheet::CommonStylesheet::sdk_default()
-                    .scrollbar
-                    .geometry
-                    .thumb_fraction
-                    .unwrap_or_default(),
+                thumb_fraction: DEFAULT_THUMB_FRACTION,
                 length: None,
-                size: ControlSize::Md,
                 style: ScrollbarStyle::Ghost,
                 enabled: true,
                 template: default_scrollbar_template(),
             },
         }
+    }
+
+    /// Accessible name of the scrolling region, resolved in the current language.
+    pub fn aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(name.into());
+        self
     }
 
     pub fn orientation(mut self, orientation: ScrollbarOrientation) -> Self {
@@ -239,14 +256,15 @@ impl ScrollbarBuilder {
     }
 
     pub fn range(mut self, range: impl Into<ControlRange>) -> Self {
+        self.model.viewport = false;
         self.model.range = range.into();
-        self.model.value = self.model.range.snap(self.model.value, self.model.step);
+        self.model.value = self.model.constrained_value(self.model.value);
         self
     }
 
     pub fn step(mut self, step: impl Into<f64>) -> Self {
         self.model.step = normalized_step(value_from_input(step));
-        self.model.value = self.model.range.snap(self.model.value, self.model.step);
+        self.model.value = self.model.constrained_value(self.model.value);
         self
     }
 
@@ -256,7 +274,7 @@ impl ScrollbarBuilder {
     }
 
     pub fn value(mut self, value: impl Into<f64>) -> Self {
-        self.model.value = self.model.range.snap(value_from_input(value), self.model.step);
+        self.model.value = self.model.constrained_value(value_from_input(value));
         self
     }
 
@@ -271,6 +289,7 @@ impl ScrollbarBuilder {
         self
     }
 
+    /// Use exact viewport offsets. Arrow keys still use the configured step.
     pub fn viewport(
         mut self,
         content_start: impl Into<f64>,
@@ -284,15 +303,11 @@ impl ScrollbarBuilder {
             value_from_input(visible_start),
             value_from_input(visible_end),
         );
+        self.model.viewport = true;
         self.model.range = viewport.scroll_range();
         self.model.value = viewport.value(self.model.step);
         self.model.thumb_fraction = viewport.thumb_fraction();
         self.model.enabled = self.model.enabled && viewport.scrollable();
-        self
-    }
-
-    pub fn size(mut self, size: ControlSize) -> Self {
-        self.model.size = size;
         self
     }
 
@@ -340,15 +355,14 @@ impl ScrollbarBuilder {
     }
 }
 
+/// The thumb's share of the track before a scroll container sets it from its content.
+pub(crate) const DEFAULT_THUMB_FRACTION: f32 = 0.25;
+
 pub(crate) fn normalized_thumb_fraction(value: f32) -> f32 {
     if value.is_finite() {
         value.clamp(0.05, 1.0)
     } else {
-        crate::theme::stylesheet::CommonStylesheet::sdk_default()
-            .scrollbar
-            .geometry
-            .thumb_fraction
-            .unwrap_or_default()
+        DEFAULT_THUMB_FRACTION
     }
 }
 
@@ -391,6 +405,18 @@ mod tests {
         assert_eq!(viewport.value(1.0), 250.0);
         assert_eq!(viewport.thumb_fraction(), 0.2);
         assert!(viewport.scrollable());
+    }
+
+    #[test]
+    fn exact_viewport_offsets_and_endpoints_are_independent_of_the_keyboard_step() {
+        for value in [0., 7.5, 96., 101.] {
+            let bar = ScrollbarBuilder::new("viewport").viewport(0., 301., value, value + 200.).step(24.);
+            assert_eq!(bar.model.value, value as f32);
+            assert_eq!(bar.model.step, 24.);
+        }
+        let bar = ScrollbarBuilder::new("range").range(0..=101).step(24.);
+        assert_eq!(bar.model.constrained_value(25.), 24.);
+        assert_eq!(bar.model.constrained_value(101.), 101.);
     }
 
     #[test]

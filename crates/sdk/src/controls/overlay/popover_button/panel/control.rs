@@ -1,11 +1,14 @@
+use crate::infra::focus_report::ReportsFocus as _;
 use gpui::{
-    anchored, deferred, point, Anchor, App, Bounds, Context, EventEmitter, FocusHandle, FocusOutEvent, Focusable,
-    IntoElement, MouseButton, MouseDownEvent, Pixels, Point, Render, SharedString, Size, Subscription, Window, div,
-    prelude::*, px,
+    anchored, deferred, App, Bounds, Context, EventEmitter, FocusHandle, FocusOutEvent, Focusable, IntoElement,
+    MouseButton, MouseDownEvent, Pixels, Render, SharedString, Size, Subscription, Window, div, prelude::*, px,
 };
 
-use super::model::{PopoverPanelBuilder, PopoverPanelDismissPolicy, PopoverPanelPlacement, PopoverPanelRenderModel};
+use super::model::{PopoverPanelBuilder, PopoverPanelPlacement, PopoverPanelRenderModel};
+use crate::infra::popup_dismiss::DismissReason;
 use crate::infra::ElementExt;
+use crate::infra::label::ReadingDirection;
+use crate::infra::popup_placement::{PopupAlign, PopupPlacementRequest, PopupSide, PopupSpace, ResolvedPopupPlacement};
 use crate::motion::overlay_presence::OverlayPresence;
 use crate::focus::EscapeFocus;
 
@@ -21,7 +24,9 @@ pub struct PopoverPanel {
     model: super::model::PopoverPanelModel,
     focus_handle: FocusHandle,
     content_bounds: Option<Bounds<Pixels>>,
-    emitted_focused: bool,
+    /// The panel's unscrolled size: its content's natural size plus the panel chrome.
+    natural_size: Option<Size<Pixels>>,
+    focus_report: crate::infra::focus_report::FocusReport,
     focus_out_subscription: Option<Subscription>,
     pending_focus: bool,
     restore_focus: Option<FocusHandle>,
@@ -47,7 +52,8 @@ impl PopoverPanel {
             model: builder.model,
             focus_handle: cx.focus_handle().tab_stop(true),
             content_bounds: None,
-            emitted_focused: false,
+            natural_size: None,
+            focus_report: Default::default(),
             focus_out_subscription: None,
             restore_focus: None,
             pending_focus_restore: false,
@@ -69,10 +75,10 @@ impl PopoverPanel {
     }
 
     pub fn open_from(&mut self, opener: Option<FocusHandle>, cx: &mut Context<Self>) {
-        if let Some(opener) = opener {
-            self.restore_focus = Some(opener);
+        if !self.model.open || opener.is_some() {
+            self.restore_focus = opener;
         }
-        self.set_open(true, cx);
+        self.change_open(true, cx);
     }
 
     pub fn open_guarded(&mut self, cx: &mut Context<Self>) {
@@ -80,19 +86,16 @@ impl PopoverPanel {
     }
 
     pub fn open_guarded_from(&mut self, opener: Option<FocusHandle>, cx: &mut Context<Self>) {
-        if let Some(opener) = opener {
-            self.restore_focus = Some(opener);
-        }
         self.dismiss_guard = true;
-        self.set_open(true, cx);
+        self.open_from(opener, cx);
     }
 
     pub fn close(&mut self, cx: &mut Context<Self>) {
-        self.set_open(false, cx);
+        self.change_open(false, cx);
     }
 
     pub fn dismiss(&mut self, cx: &mut Context<Self>) {
-        if self.close_internal(cx) {
+        if self.close_internal(true, cx) {
             cx.emit(PopoverPanelEvent::Dismiss);
             cx.notify();
         }
@@ -110,11 +113,21 @@ impl PopoverPanel {
         }
     }
 
+    /// Open or close. Silent; [`Self::open_from`], [`Self::close`] and the toggles report.
     pub fn set_open(&mut self, open: bool, cx: &mut Context<Self>) {
         if open {
-            self.open_internal(cx);
+            self.open_internal(false, cx);
         } else {
-            self.close_internal(cx);
+            self.close_internal(false, cx);
+        }
+        cx.notify();
+    }
+
+    fn change_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        if open {
+            self.open_internal(true, cx);
+        } else {
+            self.close_internal(true, cx);
         }
         cx.notify();
     }
@@ -158,6 +171,20 @@ impl PopoverPanel {
         cx.notify();
     }
 
+    /// Rebind the panel drawn around the content: a `popover` style (a look's `popover.lss`, #433).
+    pub fn set_style(&mut self, style: crate::style::StyleBinding, cx: &mut Context<Self>) {
+        self.model.style = style;
+        cx.notify();
+    }
+
+    pub fn set_window_margin(&mut self, window_margin: Pixels, cx: &mut Context<Self>) {
+        if self.model.window_margin == window_margin {
+            return;
+        }
+        self.model.window_margin = window_margin;
+        cx.notify();
+    }
+
     pub fn set_initial_content_size(&mut self, size: Size<Pixels>, cx: &mut Context<Self>) {
         if self.model.initial_content_size == Some(size) {
             return;
@@ -172,14 +199,13 @@ impl PopoverPanel {
             open: self.model.open,
             anchor_bounds: self.model.anchor_bounds,
             placement: self.model.placement,
-            dismiss_policy: self.model.dismiss_policy,
-            dismissible: self.model.dismissible,
+            dismiss: self.model.dismiss,
             focused: self.focus_handle.is_focused(window),
             content_bounds: self.content_bounds,
         }
     }
 
-    fn open_internal(&mut self, cx: &mut Context<Self>) -> bool {
+    fn open_internal(&mut self, emit: bool, cx: &mut Context<Self>) -> bool {
         let was_open = self.model.open;
         self.model.open = true;
         self.pending_focus_restore = false;
@@ -187,47 +213,31 @@ impl PopoverPanel {
         if self.model.focus_on_open {
             self.pending_focus = true;
         }
-        if !was_open {
+        if emit && !was_open {
             cx.emit(PopoverPanelEvent::OpenChanged { open: true });
         }
         !was_open
     }
 
-    fn close_internal(&mut self, cx: &mut Context<Self>) -> bool {
+    fn close_internal(&mut self, emit: bool, cx: &mut Context<Self>) -> bool {
         let was_open = self.model.open;
         self.model.open = false;
         self.pending_focus = false;
         self.pending_focus_restore = self.restore_focus.is_some();
         self.dismiss_guard = false;
         self.presence.set_open(false);
-        if was_open {
+        if emit && was_open {
             cx.emit(PopoverPanelEvent::OpenChanged { open: false });
         }
         was_open
     }
 
     fn can_dismiss_on_click_away(&self) -> bool {
-        self.model.dismissible
-            && matches!(
-                self.model.dismiss_policy,
-                PopoverPanelDismissPolicy::CloseOnClickAway | PopoverPanelDismissPolicy::CloseOnClickAwayOrFocusLoss
-            )
+        self.model.dismiss.allows(DismissReason::ClickOutside)
     }
 
     fn can_dismiss_on_focus_loss(&self) -> bool {
-        self.model.dismissible
-            && matches!(
-                self.model.dismiss_policy,
-                PopoverPanelDismissPolicy::CloseOnFocusLoss | PopoverPanelDismissPolicy::CloseOnClickAwayOrFocusLoss
-            )
-    }
-
-    fn emit_focus_changed(&mut self, focused: bool, cx: &mut Context<Self>) {
-        if self.emitted_focused == focused {
-            return;
-        }
-        self.emitted_focused = focused;
-        cx.emit(PopoverPanelEvent::FocusChanged { focused });
+        self.model.dismiss.allows(DismissReason::FocusLoss)
     }
 
     fn handle_focus_out(&mut self, _: FocusOutEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -245,7 +255,9 @@ impl PopoverPanel {
     }
 
     fn handle_shell_mouse_down(&mut self, _event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        self.focus_handle.focus(window, cx);
+        if !self.focus_handle.contains_focused(window, cx) {
+            self.focus_handle.focus(window, cx);
+        }
         self.emit_focus_changed(true, cx);
         cx.stop_propagation();
     }
@@ -281,34 +293,61 @@ impl PopoverPanel {
         cx.notify();
     }
 
-    fn handle_escape_focus(&mut self, _: &EscapeFocus, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.model.open && self.model.dismissible {
+    /// Record the content's unscrolled size, measured inside the scroll area,
+    /// so placement and flipping use the full height even while it scrolls.
+    fn handle_natural_content_bounds(&mut self, bounds: Bounds<Pixels>, cx: &mut Context<Self>) {
+        let chrome = px(super::popover_panel_chrome_height(&super::resolve_popover_panel(&self.model.style)));
+        let size = Size { width: bounds.size.width + chrome, height: bounds.size.height + chrome };
+        if bounds.size.width <= px(0.0) || self.natural_size == Some(size) {
+            return;
+        }
+        self.natural_size = Some(size);
+        cx.notify();
+    }
+
+    pub(crate) fn handle_escape_focus(&mut self, _: &EscapeFocus, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.model.open && self.model.dismiss.allows(DismissReason::Escape) {
             self.dismiss(cx);
         } else {
             cx.propagate();
         }
     }
 
+    pub(crate) fn render_shell(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        div()
+            .id(self.model.id.clone())
+            .track_focus(&self.focus_handle)
+            .key_context("LumaFocus")
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::handle_shell_mouse_down))
+            .on_mouse_move(cx.listener(Self::handle_mouse_move))
+            .on_mouse_down_out(cx.listener(Self::handle_mouse_down_out))
+            .on_action(cx.listener(Self::handle_escape_focus))
+            .role(self.model.role)
+            .when_some(self.model.aria_label.as_ref(), |el, name| el.aria_label(name.resolve(cx)))
+            .when(!self.model.open, |el| el.a11y_synthetic_children(|tree| tree.parent_node().set_hidden()))
+    }
+
     fn sync_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Only guard the opening event, even when the panel leaves focus on its trigger.
+        self.dismiss_guard = false;
         if self.pending_focus && self.model.open && self.model.anchor_bounds.is_some() {
             self.pending_focus = false;
-            let focus = self.focus_handle.clone();
             cx.on_next_frame(window, move |this, window, cx| {
-                if this.model.open {
-                    focus.focus(window, cx);
+                if this.model.open && !this.focus_handle.contains_focused(window, cx) {
+                    this.focus_handle.focus(window, cx);
                     this.emit_focus_changed(true, cx);
                 }
             });
-            self.dismiss_guard = false;
         }
 
-        // Restore opener focus only after the close presence has finished painting.
+        // Check ownership before the panel leaves the focus tree. An outside click
+        // may already have transferred focus to another control.
         if self.pending_focus_restore && !self.presence.should_paint() {
             self.pending_focus_restore = false;
-            if let Some(focus) = self.restore_focus.clone() {
-                cx.on_next_frame(window, move |_this, window, cx| {
-                    focus.focus(window, cx);
-                });
+            if let Some(opener) = self.restore_focus.take()
+                && (window.focused(cx).is_none() || self.focus_handle.contains_focused(window, cx))
+            {
+                opener.focus(window, cx);
             }
         }
     }
@@ -322,6 +361,7 @@ impl Focusable for PopoverPanel {
 
 impl Render for PopoverPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let panel_style = super::resolve_popover_panel(&self.model.style);
         if self.focus_out_subscription.is_none() {
             let focus_handle = self.focus_handle.clone();
             self.focus_out_subscription = Some(cx.on_focus_out(&focus_handle, window, Self::handle_focus_out));
@@ -346,21 +386,23 @@ impl Render for PopoverPanel {
         };
 
         let panel = cx.entity();
+        let natural = panel.clone();
         let content = (self.model.content)(&model, window, cx);
-        let content_size = self.content_bounds.map(|bounds| bounds.size).or(self.model.initial_content_size);
+        let content_size = self.natural_size.or(self.model.initial_content_size);
         let placement = resolve_popover_panel_placement(
             anchor_bounds,
             content_size,
             self.model.placement,
             self.model.offset_y,
-            window.viewport_size(),
+            PopupSpace { viewport: window.viewport_size(), direction: ReadingDirection::of(cx) },
             self.model.window_margin,
         );
         let scale_size = content_size.unwrap_or(Size { width: px(0.0), height: px(0.0) });
         let offset = self.presence.adjust_offset(placement.offset, scale_size);
         let opacity = self.presence.opacity();
 
-        let content = div()
+        let content = self
+            .render_shell(cx)
             // The overlay owns pointer hit-testing while open. Without this,
             // deferred anchored content can still leave underlying controls
             // hovered as the pointer moves across the popup.
@@ -369,7 +411,23 @@ impl Render for PopoverPanel {
                 panel.update(cx, |panel, cx| panel.handle_content_bounds(bounds, cx));
             })
             .opacity(opacity)
-            .child(content)
+            .child(super::wrap_popover_panel(
+                &panel_style,
+                // Taller than the space on its side, the content scrolls inside the panel (#433).
+                div()
+                    .id("popover-panel-scroll")
+                    .max_h(
+                        (placement.max_size.height - px(super::popover_panel_chrome_height(&panel_style))).max(px(0.0)),
+                    )
+                    .overflow_y_scroll()
+                    .child(
+                        div()
+                            .on_prepaint(move |bounds, _, cx| {
+                                natural.update(cx, |panel, cx| panel.handle_natural_content_bounds(bounds, cx));
+                            })
+                            .child(content),
+                    ),
+            ))
             .into_any_element();
 
         let overlay = anchored()
@@ -379,25 +437,8 @@ impl Render for PopoverPanel {
             .offset(offset)
             .child(content);
 
-        div()
-            .id(self.model.id.clone())
-            .track_focus(&self.focus_handle)
-            .key_context("LumaFocus")
-            .occlude()
-            .on_mouse_down(MouseButton::Left, cx.listener(Self::handle_shell_mouse_down))
-            .on_mouse_move(cx.listener(Self::handle_mouse_move))
-            .on_mouse_down_out(cx.listener(Self::handle_mouse_down_out))
-            .on_action(cx.listener(Self::handle_escape_focus))
-            .child(deferred(overlay).with_priority(1))
-            .into_any_element()
+        div().child(deferred(overlay).with_priority(1)).into_any_element()
     }
-}
-
-#[derive(Clone, Copy, Debug)]
-struct ResolvedPopoverPanelPlacement {
-    anchor: Anchor,
-    position: Point<Pixels>,
-    offset: Point<Pixels>,
 }
 
 fn resolve_popover_panel_placement(
@@ -405,76 +446,104 @@ fn resolve_popover_panel_placement(
     content_size: Option<Size<Pixels>>,
     placement: PopoverPanelPlacement,
     offset_y: Pixels,
-    viewport_size: Size<Pixels>,
+    viewport_size: impl Into<PopupSpace>,
     window_margin: Pixels,
-) -> ResolvedPopoverPanelPlacement {
-    let content_height = content_size.map_or(px(0.0), |size| size.height);
-    let resolved = match placement {
-        PopoverPanelPlacement::SmartStart => {
-            let viewport_bottom = viewport_size.height - window_margin;
-            if anchor_bounds.bottom() + offset_y + content_height <= viewport_bottom {
-                PopoverPanelPlacement::BelowStart
-            } else {
-                PopoverPanelPlacement::AboveStart
-            }
-        }
-        placement => placement,
+) -> ResolvedPopupPlacement {
+    let (side, align, flip) = match placement {
+        PopoverPanelPlacement::BelowStart => (PopupSide::Below, PopupAlign::Start, false),
+        PopoverPanelPlacement::BelowCenter => (PopupSide::Below, PopupAlign::Center, false),
+        PopoverPanelPlacement::AboveStart => (PopupSide::Above, PopupAlign::Start, false),
+        PopoverPanelPlacement::SmartStart => (PopupSide::Below, PopupAlign::Start, true),
     };
-
-    match resolved {
-        PopoverPanelPlacement::BelowStart | PopoverPanelPlacement::SmartStart => ResolvedPopoverPanelPlacement {
-            anchor: Anchor::TopLeft,
-            position: point(anchor_bounds.left(), anchor_bounds.bottom()),
-            offset: point(px(0.0), offset_y),
-        },
-        PopoverPanelPlacement::BelowCenter => ResolvedPopoverPanelPlacement {
-            anchor: Anchor::TopLeft,
-            position: point(anchor_bounds.center().x, anchor_bounds.bottom()),
-            offset: point(content_size.map_or(px(0.0), |size| -(size.width * 0.5)), offset_y),
-        },
-        PopoverPanelPlacement::AboveStart => ResolvedPopoverPanelPlacement {
-            anchor: Anchor::BottomLeft,
-            position: point(anchor_bounds.left(), anchor_bounds.top()),
-            offset: point(px(0.0), -offset_y),
-        },
-    }
+    PopupPlacementRequest::new(anchor_bounds, side, viewport_size)
+        .align(align)
+        .flip(flip)
+        .gap(offset_y)
+        .content_size(content_size)
+        .window_margin(window_margin)
+        .resolve()
 }
 
 #[cfg(test)]
 mod tests {
-    use gpui::{point, px, size, Bounds};
+    use gpui::{Anchor, point, px, size, Bounds};
 
     use super::*;
 
     #[test]
-    fn below_center_uses_content_width_for_horizontal_offset() {
-        let placement = resolve_popover_panel_placement(
-            Bounds::new(point(px(20.0), px(10.0)), size(px(40.0), px(20.0))),
-            Some(size(px(100.0), px(50.0))),
-            PopoverPanelPlacement::BelowCenter,
-            px(4.0),
-            size(px(500.0), px(500.0)),
-            px(8.0),
-        );
+    fn start_mirrors_including_after_a_flip_and_center_stays_centered() {
+        use super::PopoverPanelPlacement::*;
+        use crate::infra::popup_placement::LayoutDirection::{LeftToRight, RightToLeft};
+        for (placement, direction, corner, x, y, dx, dy) in [
+            (BelowStart, LeftToRight, Anchor::TopLeft, 200., 470., 0., 4.),
+            (BelowStart, RightToLeft, Anchor::TopRight, 240., 470., 0., 4.),
+            (AboveStart, LeftToRight, Anchor::BottomLeft, 200., 450., 0., -4.),
+            (AboveStart, RightToLeft, Anchor::BottomRight, 240., 450., 0., -4.),
+            (SmartStart, LeftToRight, Anchor::BottomLeft, 200., 450., 0., -4.),
+            (SmartStart, RightToLeft, Anchor::BottomRight, 240., 450., 0., -4.),
+            (BelowCenter, LeftToRight, Anchor::TopLeft, 220., 470., -50., 4.),
+            (BelowCenter, RightToLeft, Anchor::TopLeft, 220., 470., -50., 4.),
+        ] {
+            let resolved = resolve_popover_panel_placement(
+                Bounds::new(point(px(200.), px(450.)), size(px(40.), px(20.))),
+                Some(size(px(100.), px(80.))),
+                placement,
+                px(4.),
+                PopupSpace { viewport: size(px(500.), px(500.)), direction },
+                px(8.),
+            );
+            assert_eq!(
+                (resolved.anchor, resolved.position, resolved.offset),
+                (corner, point(px(x), px(y)), point(px(dx), px(dy))),
+                "{placement:?} {direction:?}"
+            );
+        }
+    }
+}
 
-        assert_eq!(placement.anchor, Anchor::TopLeft);
-        assert_eq!(placement.position, point(px(40.0), px(30.0)));
-        assert_eq!(placement.offset, point(px(-50.0), px(4.0)));
+#[cfg(all(test, feature = "test-support"))]
+mod height_tests {
+    use gpui::{Bounds, Entity, IntoElement, Render, TestAppContext, div, point, px, size};
+
+    use super::*;
+
+    struct Host(Entity<PopoverPanel>);
+
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(self.0.clone())
+        }
     }
 
-    #[test]
-    fn smart_start_flips_above_when_below_does_not_fit() {
-        let placement = resolve_popover_panel_placement(
-            Bounds::new(point(px(20.0), px(450.0)), size(px(40.0), px(20.0))),
-            Some(size(px(100.0), px(80.0))),
-            PopoverPanelPlacement::SmartStart,
-            px(4.0),
-            size(px(500.0), px(500.0)),
-            px(8.0),
-        );
+    /// Content far taller than the window scrolls inside a panel kept within the window margin.
+    #[gpui::test]
+    fn tall_content_is_limited_to_the_window(cx: &mut TestAppContext) {
+        let (_, cx) = cx.add_window_view(|_, cx| {
+            let panel = PopoverPanelBuilder::new("tall")
+                .content(|_, _, _| div().w(px(120.0)).h(px(5000.0)).into_any_element())
+                .anchor_bounds(Bounds::new(point(px(10.0), px(10.0)), size(px(40.0), px(20.0))))
+                .style(super::super::show_popover_panel(crate::style::StyleBinding::sdk("popover"), true))
+                .motion_enabled(false)
+                .open(true)
+                .spawn(cx);
+            Host(panel)
+        });
+        cx.run_until_parked();
+        let viewport = cx.update(|window, _| window.viewport_size());
+        let panel = cx.debug_bounds("popover-panel").expect("panel drawn");
+        assert!(panel.size.height < px(5000.0), "panel is limited: {panel:?}");
+        assert!(panel.bottom() <= viewport.height, "panel stays in the window: {panel:?} in {viewport:?}");
+    }
+}
 
-        assert_eq!(placement.anchor, Anchor::BottomLeft);
-        assert_eq!(placement.position, point(px(20.0), px(450.0)));
-        assert_eq!(placement.offset, point(px(0.0), px(-4.0)));
+impl crate::infra::focus_report::ReportsFocus for PopoverPanel {
+    type FocusEvent = PopoverPanelEvent;
+
+    fn focus_report(&mut self) -> &mut crate::infra::focus_report::FocusReport {
+        &mut self.focus_report
+    }
+
+    fn focus_event(focused: bool) -> PopoverPanelEvent {
+        PopoverPanelEvent::FocusChanged { focused }
     }
 }

@@ -1,3 +1,5 @@
+use gpui_luma_look_shadcn::ShadcnButtonStyle;
+use gpui_luma::style::PartRead;
 use gpui_luma::controls::resizable_panels::ResizablePanelsEventExt;
 use gpui_luma::controls::control_group::ControlGroupEventExt;
 use std::sync::Arc;
@@ -12,7 +14,8 @@ use gpui_luma::controls::overlay_window::OverlayWindowEvent;
 use gpui_luma::controls::resizable_panels::ResizablePanelsEvent;
 use gpui_luma::focus::LumaFocusScopeExt;
 use gpui_luma::shell::{TITLE_BAR_HEIGHT, TitleBar};
-use gpui_luma::theme::{ControlSize, InteractionState, ThemeMode};
+use gpui_luma_look_shadcn::ShadcnSize;
+use gpui_luma::theme::{InteractionState, ThemeMode};
 use gpui_luma_look_shadcn::{LumaTypographyExt, ShadcnLook, ShadcnTextRole};
 use gpui_luma_look_shadcn as shadcn;
 use luma_shell_common::{
@@ -116,7 +119,7 @@ impl VscodeShellApp {
             );
             this.refresh_customize_layout_dialog(cx);
         }));
-        customize_layout_toggle.clone().on_click(cx, |this, cx| {
+        customize_layout_toggle.clone().on_activate(cx, |this, cx| {
             let action = ShellUiAction::ToggleCustomizeLayout;
             this.dispatch_shell_ui_action(action);
             if this.shell_ui_state.customize_layout_open {
@@ -125,13 +128,13 @@ impl VscodeShellApp {
                 this.dismiss_customize_layout(cx);
             }
         });
-        primary_side_bar_toggle.clone().on_click(cx, |this, cx| {
+        primary_side_bar_toggle.clone().on_activate(cx, |this, cx| {
             this.toggle_primary_side_bar(cx);
         });
-        secondary_side_bar_toggle.clone().on_click(cx, |this, cx| {
+        secondary_side_bar_toggle.clone().on_activate(cx, |this, cx| {
             this.toggle_secondary_side_bar(cx);
         });
-        theme_toggle_button.clone().on_click(cx, |this, cx| {
+        theme_toggle_button.clone().on_activate(cx, |this, cx| {
             handle_theme_toggle(this, cx);
             this.sync_titlebar_icon_button_presenters(cx);
             this.sync_workbench_theme(cx);
@@ -185,7 +188,8 @@ impl VscodeShellApp {
     }
 
     fn sync_workbench_theme(&self, cx: &mut Context<Self>) {
-        let theme = self.look.resizable_panels_theme();
+        // Match the workbench's compact handle size.
+        let theme = self.look.with_size(gpui_luma_look_shadcn::ShadcnSize::Sm).resizable_panels_theme();
         self.workspace_layout.update(cx, |layout, cx| {
             layout.sync_chrome(cx);
             layout.sync_theme(&theme, cx);
@@ -296,8 +300,15 @@ impl VscodeShellApp {
 }
 
 fn app_bar_icon_color(look: &ShadcnLook) -> gpui::Hsla {
-    look.resolve_content_only_button(ButtonFamilyRole::Icon, ControlSize::Sm, InteractionState::default())
-        .foreground
+    look.button_face_style(
+        ShadcnButtonStyle::ContentOnly,
+        ButtonFamilyRole::Icon,
+        ShadcnSize::Sm,
+        None,
+        InteractionState::default(),
+    )
+    .root()
+    .color("foreground")
 }
 
 impl HasShellTheme for VscodeShellApp {
@@ -325,6 +336,7 @@ impl Render for VscodeShellApp {
         });
 
         let title_bar = TitleBar::new()
+            .window_control_labels("Minimize", "Maximize", "Restore", "Close")
             .background_color(chrome.panel_background)
             .border_color(chrome.border)
             .text_color(chrome.title_text)
@@ -397,24 +409,28 @@ fn wire_customize_layout_subscriptions(
 ) {
     subscriptions.push(cx.subscribe(dialog, |app, _, event: &OverlayWindowEvent, cx| {
         match event {
-            OverlayWindowEvent::Opened => app.dispatch_shell_ui_action(ShellUiAction::CustomizeLayoutOpened),
-            OverlayWindowEvent::Dismissed => app.dispatch_shell_ui_action(ShellUiAction::CustomizeLayoutDismissed),
+            OverlayWindowEvent::OpenChanged { open: true } => {
+                app.dispatch_shell_ui_action(ShellUiAction::CustomizeLayoutOpened)
+            }
+            OverlayWindowEvent::OpenChanged { open: false } => {
+                app.dispatch_shell_ui_action(ShellUiAction::CustomizeLayoutDismissed)
+            }
             _ => {}
         }
         cx.notify();
     }));
 
-    dialog.read(cx).close_button().on_click(cx, |app, cx| {
+    dialog.read(cx).close_button().on_activate(cx, |app, cx| {
         app.dismiss_customize_layout(cx);
     });
 
-    dialog.read(cx).reset_button().on_click(cx, |app, cx| {
+    dialog.read(cx).reset_button().on_activate(cx, |app, cx| {
         app.reset_layout_config(cx);
     });
 
     let visibility_group = dialog.read(cx).visibility_group();
     visibility_group.clone().on_event(cx, |app, event: &ControlGroupEvent, cx| {
-        let ControlGroupEvent::Change { changed_id, selected, .. } = event else {
+        let ControlGroupEvent::SelectionChanged { item_id: changed_id, selected, .. } = event else {
             return;
         };
         let region = match changed_id.as_ref() {
@@ -431,7 +447,7 @@ fn wire_customize_layout_subscriptions(
 
     let position_group = dialog.read(cx).primary_side_bar_position_group();
     position_group.clone().on_event(cx, |app, event: &ControlGroupEvent, cx| {
-        let ControlGroupEvent::Change { changed_id, .. } = event else {
+        let ControlGroupEvent::SelectionChanged { item_id: changed_id, .. } = event else {
             return;
         };
         let position = match changed_id.as_ref() {
@@ -443,7 +459,7 @@ fn wire_customize_layout_subscriptions(
 
     let alignment_group = dialog.read(cx).panel_alignment_group();
     alignment_group.clone().on_event(cx, |app, event: &ControlGroupEvent, cx| {
-        let ControlGroupEvent::Change { changed_id, .. } = event else {
+        let ControlGroupEvent::SelectionChanged { item_id: changed_id, .. } = event else {
             return;
         };
         let alignment = match changed_id.as_ref() {

@@ -1,29 +1,10 @@
 use std::sync::Arc;
 
-use gpui_luma::controls::resizable_panels::ResizablePanelsTheme;
-use gpui_luma::theme::InteractionState;
+use gpui_luma::controls::resizable_panels::{ResizablePanelsTheme, StyledResizablePanelsTheme};
 
-use crate::controls::resizable_panels::resizable_panels_look;
 use crate::look::ShadcnLook;
 
+/// The Shadcn resizable panels from `.lss` (`style/resizable_panels.lss`), handle sizes included.
 pub fn resizable_panels_theme(theme: ShadcnLook) -> Arc<dyn ResizablePanelsTheme> {
-    Arc::new(ShadcnResizablePanelsTheme { theme: theme.clone() })
-}
-
-struct ShadcnResizablePanelsTheme {
-    theme: ShadcnLook,
-}
-
-impl ResizablePanelsTheme for ShadcnResizablePanelsTheme {
-    fn resize_handle_metrics(
-        &self,
-        size: gpui_luma::controls::resizable_panels::ResizeHandleSize,
-    ) -> gpui_luma::controls::resizable_panels::ResizeHandleMetrics {
-        size.metrics_with_stylesheet(&self.theme.mode_tokens().stylesheet().common)
-    }
-
-    fn resolve(&self, state: InteractionState) -> gpui_luma::controls::resizable_panels::ResizablePanelsLook {
-        let tokens = self.theme.mode_tokens();
-        resizable_panels_look(tokens.as_ref(), self.theme.mode(), state)
-    }
+    Arc::new(StyledResizablePanelsTheme::new(theme.style_binding("resizable_panels")))
 }

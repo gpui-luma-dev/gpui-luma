@@ -88,7 +88,7 @@ impl PaymentsPanel {
 
         for (id, checkbox) in row_checkboxes.iter().enumerate() {
             checkbox.clone().on_event(cx, move |panel, event, cx| {
-                if matches!(event, CheckboxEvent::Change { .. }) {
+                if matches!(event, CheckboxEvent::ValueChanged { .. }) {
                     panel.toggle_row_selection(id, cx);
                 }
             });
@@ -98,7 +98,7 @@ impl PaymentsPanel {
             .look(look.as_ref())
             .outline()
             .label("Previous")
-            .on_click(cx, |panel, cx| {
+            .on_activate(cx, |panel, cx| {
                 panel.table.update(cx, |list, cx| list.prev_page(cx));
             })
             .size(size)
@@ -107,7 +107,7 @@ impl PaymentsPanel {
             .look(look.as_ref())
             .outline()
             .label("Next")
-            .on_click(cx, |panel, cx| {
+            .on_activate(cx, |panel, cx| {
                 panel.table.update(cx, |list, cx| list.next_page(cx));
             })
             .size(size)
@@ -319,10 +319,12 @@ mod tests {
         let mut app = TestAppContext::single();
         let (panel, cx) = app
             .add_window_view(|_, cx| PaymentsPanel::new(cx, Arc::new(ShadcnLook::built_in()), shadcn::ShadcnSize::Sm));
-        cx.update(|window, app| {
-            window.activate_window();
-            // Rows cross each other while a drop animates, so a press could land on the wrong one.
-            app.set_reduce_motion(true);
+        cx.update(|window, _| window.activate_window());
+        // Rows slide into place after a drop on the real clock; settle them at once so the clicks below land
+        // on each row's final position, however fast the test runs.
+        cx.update(|_, app| {
+            let table = panel.read(app).table.clone();
+            table.update(app, |table, cx| table.set_motion_enabled(false, cx));
         });
         cx.run_until_parked();
         for selector in ["payments-checkbox-1", "payments-checkbox-2"] {

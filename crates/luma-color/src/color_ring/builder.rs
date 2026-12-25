@@ -2,9 +2,10 @@ use std::sync::{Arc, RwLock};
 
 use gpui::{AppContext, Entity, Hsla, SharedString};
 
-use crate::style::Size;
 use gpui_luma::controls::slider::{SliderBuilder, SliderControl, SliderValueMapping, new as new_slider};
+use gpui_luma::infra::label::UiText;
 use gpui_luma::infra::value::{ControlRange, value_from_input};
+use gpui_luma::style::StyleBinding;
 
 use super::delegates::{HueRingDelegate, LightnessRingDelegate, SaturationRingDelegate};
 use super::domain_renderer::ColorRingDomainRenderer;
@@ -24,9 +25,12 @@ pub struct ColorRingBuilder {
 
 impl ColorRingBuilder {
     pub fn new(id: impl Into<SharedString>, value: f32, delegate: Arc<dyn ColorRingTrackDelegate>) -> Self {
-        let template_config = Arc::new(RwLock::new(ColorRingTemplateConfig::default()));
         let track_context = ColorRingTrackContext::default();
         let domain_renderer = Arc::new(ColorRingDomainRenderer::new(delegate, track_context.clone()));
+        let template_config = Arc::new(RwLock::new(ColorRingTemplateConfig {
+            renderer: Some(domain_renderer.clone()),
+            ..ColorRingTemplateConfig::default()
+        }));
         let (min_angle, max_angle) = track_context.angle_range();
 
         Self {
@@ -36,7 +40,7 @@ impl ColorRingBuilder {
                 .keyboard_position_step(1.0 / 360.0)
                 .domain()
                 .domain_track(domain_renderer.clone())
-                .radial_hit_target(Arc::new(ColorRingHitTarget::new(track_context.clone())))
+                .radial_hit_target(Arc::new(ColorRingHitTarget::new(domain_renderer.clone())))
                 .template(color_ring_template(Arc::clone(&template_config))),
             template_config,
             domain_renderer,
@@ -146,6 +150,19 @@ impl ColorRingBuilder {
         self
     }
 
+    /// Name the channel for assistive technology in the current language.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.slider = self.slider.aria_label(label);
+        self
+    }
+
+    /// Describe the logical channel value in the application's language and units.
+    pub fn value_text<T: Into<UiText>>(mut self, text: impl Fn(f32) -> T + 'static) -> Self {
+        self.slider = self.slider.value_text(text);
+        self
+    }
+
+    /// Reverse the angular direction independently of the reading direction.
     pub fn reversed(mut self, reversed: bool) -> Self {
         self.track_context.reversed = reversed;
         self.slider = self.slider.reversed(reversed);
@@ -157,18 +174,14 @@ impl ColorRingBuilder {
         self
     }
 
-    pub fn size(mut self, size: impl Into<Size>) -> Self {
-        self.track_context.size = size.into();
+    /// The dial's diameter in pixels, in place of the `.lss` `dial_size`.
+    pub fn dial_size(mut self, size: f32) -> Self {
+        self.track_context.dial_size = Some(size.max(1.0));
         self
     }
 
     pub fn ring_thickness(mut self, thickness: f32) -> Self {
         self.track_context.ring_thickness = Some(thickness.max(1.0));
-        self
-    }
-
-    pub fn ring_thickness_size(mut self, size: impl Into<Size>) -> Self {
-        self.track_context.ring_thickness_size = Some(size.into());
         self
     }
 
@@ -199,12 +212,19 @@ impl ColorRingBuilder {
     }
 
     pub fn ring_border_color(mut self, color: Hsla) -> Self {
-        self.track_context.ring_border_color = color;
+        self.track_context.ring_border_color = Some(color);
         self
     }
 
     pub fn border_color(self, color: Hsla) -> Self {
         self.ring_border_color(color)
+    }
+
+    /// Where the ring's chrome `.lss` (`color_ring`) comes from; by default the active look's theme, or the SDK
+    /// alone.
+    pub fn style(self, binding: StyleBinding) -> Self {
+        self.template_config.write().expect("color ring template config").style = Some(binding);
+        self
     }
 
     pub fn domain_renderer(&self) -> Arc<ColorRingDomainRenderer> {
@@ -215,12 +235,11 @@ impl ColorRingBuilder {
         self.track_context.clone()
     }
 
-    pub fn spawn(mut self, cx: &mut impl AppContext) -> Entity<SliderControl> {
+    pub fn spawn(self, cx: &mut impl AppContext) -> Entity<SliderControl> {
         {
             let mut config = self.template_config.write().expect("color ring template config");
             config.context = self.track_context.clone();
         }
-        self.slider.set_radial_hit_target(Arc::new(ColorRingHitTarget::new(self.track_context.clone())));
         self.domain_renderer.set_context(self.track_context);
         self.slider.value(self.initial_value).spawn(cx)
     }
@@ -245,6 +264,11 @@ impl SliderValueMapping for MirroredSaturationValueMap {
         super::common::position_from_mirrored_saturation(pct)
     }
 
+    fn value_to_position_near(&self, value: f32, range: ControlRange, current_position: f32) -> f32 {
+        let first = range.percentage(value) * 0.5;
+        if current_position > 0.5 { 1.0 - first } else { first }
+    }
+
     fn position_to_value(&self, position: f32, range: ControlRange) -> f32 {
         range.value_at(super::common::mirrored_saturation(position))
     }
@@ -261,6 +285,11 @@ impl SliderValueMapping for MirroredLightnessValueMap {
     fn value_to_position(&self, value: f32, range: ControlRange) -> f32 {
         let pct = range.percentage(value);
         super::common::position_from_mirrored_lightness(pct)
+    }
+
+    fn value_to_position_near(&self, value: f32, range: ControlRange, current_position: f32) -> f32 {
+        let first = (1.0 - range.percentage(value)) * 0.5;
+        if current_position > 0.5 { 1.0 - first } else { first }
     }
 
     fn position_to_value(&self, position: f32, range: ControlRange) -> f32 {

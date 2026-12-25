@@ -17,7 +17,7 @@ enum IconGroupKind {
 /// Builder in the guise of an icon group: Shadcn template plus SDK options, until `.spawn(cx)`.
 pub struct IconGroup<T = IconGroupItem>
 where
-    T: ControlGroupItemLike + Clone + Send + Sync + 'static,
+    T: ControlGroupItemLike + Clone + 'static,
 {
     callbacks: gpui_luma::infra::callbacks::EventCallbacks<gpui_luma::controls::control_group::ControlGroupEvent>,
 
@@ -29,7 +29,7 @@ where
 
 impl<T> IconGroup<T>
 where
-    T: ControlGroupItemLike + Clone + Send + Sync + 'static,
+    T: ControlGroupItemLike + Clone + 'static,
 {
     gpui_luma::forward_motion!(gpui_luma::controls::control_group::ControlGroupMotion, builder builder);
 
@@ -51,21 +51,21 @@ where
         callback: impl Fn(&mut M, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::control_group::ControlGroupEvent::Activate { activated_id } = event {
+            if let gpui_luma::controls::control_group::ControlGroupEvent::Activate { item_id: activated_id } = event {
                 callback(owner, activated_id, cx);
             }
         })
     }
 
-    /// Handle `ControlGroupEvent::Change` through the existing event stream.
-    pub fn on_value_changed<M: 'static>(
+    /// Handle `ControlGroupEvent::SelectionChanged` through the existing event stream.
+    pub fn on_selection_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, bool, &Vec<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::control_group::ControlGroupEvent::Change {
-                changed_id,
+            if let gpui_luma::controls::control_group::ControlGroupEvent::SelectionChanged {
+                item_id: changed_id,
                 selected,
                 selected_ids,
             } = event
@@ -89,6 +89,35 @@ where
         })
     }
 
+    /// Handle a right-click on an item: which one, and where in the window.
+    pub fn on_item_context_requested<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, &gpui::SharedString, gpui::Point<gpui::Pixels>, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let gpui_luma::controls::control_group::ControlGroupEvent::ItemContextRequested { item_id, position } =
+                event
+            {
+                callback(owner, item_id, *position, cx);
+            }
+        })
+    }
+
+    /// Handle the pointer moving onto or off an item.
+    pub fn on_item_hover_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, &gpui::SharedString, bool, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let gpui_luma::controls::control_group::ControlGroupEvent::ItemHoverChanged { item_id, hovered } = event
+            {
+                callback(owner, item_id, *hovered, cx);
+            }
+        })
+    }
+
     /// Handle `ControlGroupEvent::FocusChanged` through the existing event stream.
     pub fn on_focus_changed<M: 'static>(
         self,
@@ -102,15 +131,30 @@ where
         })
     }
 
-    /// Handle `ControlGroupEvent::ItemFocused` through the existing event stream.
-    pub fn on_item_focused<M: 'static>(
+    /// Handle `ControlGroupEvent::ActiveItemChanged` through the existing event stream.
+    pub fn on_active_item_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::control_group::ControlGroupEvent::ItemFocused { item_id } = event {
+            if let gpui_luma::controls::control_group::ControlGroupEvent::ActiveItemChanged { item_id } = event {
                 callback(owner, item_id, cx);
+            }
+        })
+    }
+
+    /// Handle item presses: which item, down or up, and the key (`None` for the mouse).
+    pub fn on_item_pressed_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, &gpui::SharedString, bool, &Option<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let gpui_luma::controls::control_group::ControlGroupEvent::ItemPressedChanged { item_id, pressed, key } =
+                event
+            {
+                callback(owner, item_id, *pressed, key, cx);
             }
         })
     }
@@ -150,6 +194,12 @@ where
     /// Bind a look. Draft / fork paths must call this; ambient Global is not enough.
     pub fn look(mut self, look: &ShadcnLook) -> Self {
         self.look = Some(look.clone());
+        self
+    }
+
+    /// Name the group for assistive technology in the active locale.
+    pub fn aria_label(mut self, name: impl Into<gpui_luma::prelude::UiText>) -> Self {
+        self.builder = self.builder.aria_label(name);
         self
     }
 
@@ -259,7 +309,7 @@ where
     fn into_sdk_builder(self, look: ShadcnLook) -> ControlGroupBuilder<T> {
         let self_builder = self
             .builder
-            .stylesheet(&look.mode_tokens().stylesheet().common)
+            .stylesheet(look.mode_tokens().common())
             .motion_defaults(look.motion_defaults().control_group);
         if self.custom_template {
             return self_builder;
@@ -292,7 +342,8 @@ mod tests {
         let look = ShadcnLook::built_in();
         let _builder = IconGroup::toolbar("ok")
             .look(&look)
-            .items([IconGroupItem::new("a").label("A")])
+            .aria_label("Alignment")
+            .items([IconGroupItem::new("a").aria_label("Align left")])
             .selected("a")
             .into_sdk_builder(look.clone());
         let _multiple = IconGroup::toolbar_multiple("ok")

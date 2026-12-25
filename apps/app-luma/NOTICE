@@ -1,0 +1,3 @@
+app-luma's screens are copied from xgpui-lab, which incorporates application source from
+gpui-luma-color-viz, commit 623c723097c5fd88219d9d3ebb73fa22d6d64287.
+The original source is licensed under Apache-2.0; see LICENSE-APACHE.

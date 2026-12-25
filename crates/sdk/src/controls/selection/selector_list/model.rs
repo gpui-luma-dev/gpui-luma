@@ -1,12 +1,19 @@
-use gpui::SharedString;
+use gpui::{App, SharedString};
+use crate::infra::label::{Label, ResolvedLabel};
 
 use crate::infra::icon::IconSource;
 
 pub trait SelectorItemLike {
     fn id(&self) -> &SharedString;
 
+    /// Plain display text. Custom items without a label default to empty text.
     fn label(&self) -> &SharedString {
-        self.id()
+        &super::super::EMPTY_LABEL
+    }
+
+    /// Resolve display content for the current locale. Plain custom items use their existing label.
+    fn resolve_label(&self, cx: &App) -> ResolvedLabel {
+        Label::new(self.label().clone()).resolve(cx)
     }
 
     fn is_enabled(&self) -> bool {
@@ -20,21 +27,21 @@ pub trait SelectorItemLike {
 
 #[derive(Clone, Debug)]
 pub struct SelectorItem {
-    pub(crate) id: SharedString,
-    pub(crate) label: SharedString,
+    id: SharedString,
+    label: Label,
     pub(crate) icon: Option<IconSource>,
     pub(crate) enabled: bool,
     pub(crate) selected: bool,
 }
 
 impl SelectorItem {
+    /// Create an unlabeled item. Use `label` to supply display text independently of its stable ID.
     pub fn new(id: impl Into<SharedString>) -> Self {
-        let id = id.into();
-
-        Self { label: id.clone(), id, icon: None, enabled: true, selected: false }
+        Self { id: id.into(), label: Label::new(""), icon: None, enabled: true, selected: false }
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    /// The selected value shows the title. Default popup rows also show the optional description.
+    pub fn label(mut self, label: impl Into<Label>) -> Self {
         self.label = label.into();
         self
     }
@@ -58,8 +65,15 @@ impl SelectorItem {
         &self.id
     }
 
+    /// Literal title, or empty for localized messages. Use [`SelectorItemLike::resolve_label`] for display.
     pub fn label_text(&self) -> &SharedString {
-        &self.label
+        self.label.literal_title().unwrap_or(&super::super::EMPTY_LABEL)
+    }
+
+    /// Literal supporting text, including resolved Autocomplete suggestions.
+    /// Use `SelectorItemLike::resolve_label` for localized source items.
+    pub fn description_text(&self) -> Option<&SharedString> {
+        self.label.literal_description()
     }
 
     pub fn icon_ref(&self) -> Option<&IconSource> {
@@ -81,7 +95,11 @@ impl SelectorItemLike for SelectorItem {
     }
 
     fn label(&self) -> &SharedString {
-        &self.label
+        self.label_text()
+    }
+
+    fn resolve_label(&self, cx: &App) -> ResolvedLabel {
+        self.label.resolve(cx)
     }
 
     fn is_enabled(&self) -> bool {

@@ -1,3 +1,5 @@
+use crate::infra::drag_drop::Move;
+use crate::infra::label::IntegerFormatter;
 use gpui::{App, Context, Div, Render, SharedString, Stateful, WeakEntity, Window, div, px, relative};
 use crate::infra::drag_drop::{DragDropElementExt, DragDropEvent, bind_drag_source};
 use super::super::drag::TreeDrag;
@@ -7,14 +9,13 @@ use super::*;
 struct DragPreview<T: Clone + Send + Sync + 'static> {
     label: SharedString,
     template: std::sync::Arc<dyn super::super::TreeViewTemplate<T>>,
-    size: crate::theme::ControlSize,
 }
 impl<T: Clone + Send + Sync + 'static> Render for DragPreview<T> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .id("tree-drag-preview")
             .debug_selector(|| "tree-drag-preview".to_owned())
-            .child(self.template.render_drag_preview(self.label.clone(), self.size, window, cx))
+            .child(self.template.render_drag_preview(self.label.clone(), window, cx))
     }
 }
 
@@ -24,7 +25,8 @@ impl<T: Clone + Send + Sync + 'static> TreeViewControl<T> {
             self.drop_layout.cancel();
             self.drag_revision = Some(self.revision);
         }
-        self.pressed_node_id = None;
+        let changes = self.rows_pointer.release();
+        self.emit_row_changes(changes, cx);
         if let Some(event) = super::super::drag::project_event(event, None) {
             cx.emit(TreeViewEvent::DragDrop(event));
         }
@@ -64,8 +66,8 @@ impl<T: Clone + Send + Sync + 'static> TreeViewControl<T> {
         let admit_location = location.clone();
         let style_target = target.clone();
         let style_location = location.clone();
-        let color = self.model.template.drop_color(self.model.size);
-        let scale = self.model.template.resolve_scale(self.model.size, 1.0);
+        let color = self.model.template.drop_color();
+        let scale = self.model.template.resolve_scale(1.0);
         surface
             .can_drop(move |value, window, cx| {
                 if admit_location.anchor_id.is_none()
@@ -98,17 +100,7 @@ impl<T: Clone + Send + Sync + 'static> TreeViewControl<T> {
             })
             .on_drop(move |drag: &TreeDrag<T>, window, cx| {
                 cx.stop_propagation();
-                if let Some(proposal) = Self::proposal(&target, drag, location.clone(), cx) {
-                    match proposal.validate(cx) {
-                        Ok(()) => {
-                            (config.on_drop)(proposal.clone(), window, cx);
-                            if proposal.is_active() {
-                                proposal.rejected("owner did not accept the drop", cx);
-                            }
-                        }
-                        Err(error) => proposal.rejected(error, cx),
-                    }
-                }
+                Self::deliver_drop(&target, drag, location.clone(), &config, window, cx);
             })
     }
 
@@ -142,6 +134,95 @@ impl<T: Clone + Send + Sync + 'static> TreeViewControl<T> {
             .collect()
     }
 
+    fn can_move_roots(&self, roots: &[SharedString], direction: Move) -> bool {
+        let nodes = &self.model.index.nodes;
+        let Some(first) = roots.first().and_then(|id| nodes.get(id)) else {
+            return false;
+        };
+        if first.parent.as_ref().is_some_and(|id| !nodes[id].enabled)
+            || roots.iter().any(|id| nodes[id].parent != first.parent)
+        {
+            return false;
+        }
+        match direction {
+            Move::Earlier => first.previous_enabled,
+            Move::Later => roots.last().is_some_and(|id| nodes[id].next_enabled),
+        }
+    }
+
+    // Release the tree borrow before running the host's validation and commit callbacks.
+    pub(super) fn move_sibling(
+        target: &WeakEntity<Self>,
+        key: &SharedString,
+        direction: Move,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if cx.has_active_drag() {
+            return;
+        }
+        let Ok(Some((drag, location, config))) = target.update(cx, |tree, cx| {
+            let config = tree.model.drag_drop.clone()?;
+            if tree.has_projection()
+                || !tree.model.enabled
+                || !tree.visible_ids().contains(key)
+                || !tree.model.index.nodes.get(key)?.enabled
+            {
+                return None;
+            }
+            let roots = tree.drag_roots(key);
+            let parent_id = tree.model.index.nodes.get(roots.first()?)?.parent.clone();
+            if !tree.can_move_roots(&roots, direction) {
+                return None;
+            }
+            let edge = match direction {
+                Move::Earlier => roots.first()?,
+                Move::Later => roots.last()?,
+            };
+            let index = tree.model.index.nodes[edge].sibling_index;
+            let (to, position) = match direction {
+                Move::Earlier => (index.checked_sub(1)?, TreeDropPosition::Before),
+                Move::Later => (index + 1, TreeDropPosition::After),
+            };
+            let anchor_id = tree
+                .model
+                .index
+                .nodes
+                .iter()
+                .find(|(_, info)| info.parent == parent_id && info.sibling_index == to)?
+                .0
+                .clone();
+            let location = TreeDropLocation { parent_id, anchor_id: Some(anchor_id), position };
+            let drag = TreeDrag::new(config.scope, target.clone(), roots)?;
+            tree.native_drag_event(drag.start()?, cx);
+            Some((drag, location, config))
+        }) else {
+            return;
+        };
+        Self::deliver_drop(target, &drag, location, &config, window, cx);
+    }
+
+    fn deliver_drop(
+        target: &WeakEntity<Self>,
+        drag: &TreeDrag<T>,
+        location: TreeDropLocation,
+        config: &super::super::TreeViewDragDrop<T>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if let Some(proposal) = Self::proposal(target, drag, location, cx) {
+            match proposal.validate(cx) {
+                Ok(()) => {
+                    (config.on_drop)(proposal.clone(), window, cx);
+                    if proposal.is_active() {
+                        proposal.rejected("owner did not accept the drop", cx);
+                    }
+                }
+                Err(error) => proposal.rejected(error, cx),
+            }
+        }
+    }
+
     pub(super) fn bind_row_drag(
         &self,
         mut row: Stateful<Div>,
@@ -160,20 +241,48 @@ impl<T: Clone + Send + Sync + 'static> TreeViewControl<T> {
             return row;
         }
         let roots = self.drag_roots(&id);
-        let label = if roots.len() > 1 {
-            format!("{} items", roots.len()).into()
-        } else if let Some(root) = roots.first().filter(|root| *root != &id) {
-            self.flat_index_for_id(root).map_or(label.clone(), |i| self.flat_cache[i].label.clone())
-        } else {
-            label
-        };
+        if !self.has_projection()
+            && roots.contains(&id)
+            && let Some(info) = self.model.index.nodes.get(&id)
+        {
+            let owner = cx.weak_entity();
+            let key = id.clone();
+            row = Move::available_actions(
+                row,
+                info.sibling_index,
+                info.sibling_count,
+                |direction| self.can_move_roots(&roots, direction),
+                move |direction, window, cx| {
+                    Self::move_sibling(&owner, &key, direction, window, cx);
+                },
+            );
+        }
         if let Some(drag) = TreeDrag::new(config.scope, cx.entity().downgrade(), roots) {
             let template = self.model.template.clone();
-            let size = self.model.size;
+            let group_label = config.group_label.clone();
+            let pressed = id.clone();
             row = bind_drag_source(
                 row,
                 drag,
-                move |_, _, _, cx| cx.new(|_| DragPreview { label: label.clone(), template: template.clone(), size }),
+                move |drag, _, _, cx| {
+                    let label = match drag.keys() {
+                        [root] if *root == pressed => label.clone(),
+                        // A selected ancestor can subsume the pressed descendant.
+                        [root] => drag
+                            .source()
+                            .upgrade()
+                            .and_then(|source| {
+                                let tree = source.read(cx);
+                                tree.flat_index_for_id(root).map(|i| tree.display_label(&tree.flat_cache[i], cx).title)
+                            })
+                            .unwrap_or_else(|| label.clone()),
+                        keys => group_label.as_ref().map_or_else(
+                            || IntegerFormatter::format(keys.len(), cx),
+                            |label| label(keys.len()).resolve(cx),
+                        ),
+                    };
+                    cx.new(|_| DragPreview { label, template: template.clone() })
+                },
                 cx,
                 Self::native_drag_event,
             );
@@ -182,6 +291,8 @@ impl<T: Clone + Send + Sync + 'static> TreeViewControl<T> {
             return row;
         }
         let parent_id = self.model.index.nodes.get(&id).and_then(|n| n.parent.clone());
+        let indent = px(node.depth as f32 * self.model.template.resolve_scale(1.0).indentation_width);
+        let rtl = is_rtl(cx);
         for position in [TreeDropPosition::Before, TreeDropPosition::Into, TreeDropPosition::After] {
             if position == TreeDropPosition::Into && !node.has_children {
                 continue;
@@ -199,8 +310,8 @@ impl<T: Clone + Send + Sync + 'static> TreeViewControl<T> {
             let zone = div()
                 .id(("drop-zone", position as usize))
                 .absolute()
-                .left(px(node.depth as f32 * self.model.template.resolve_scale(self.model.size, 1.0).indentation_width))
-                .right_0()
+                .when(rtl, |zone| zone.right(indent).left_0())
+                .when(!rtl, |zone| zone.left(indent).right_0())
                 .border_color(gpui::transparent_black());
             #[cfg(any(test, feature = "test-support"))]
             let zone = {
@@ -212,17 +323,17 @@ impl<T: Clone + Send + Sync + 'static> TreeViewControl<T> {
                 TreeDropPosition::Before => zone.top_0().bottom(relative(1.0 - boundary)).border_t(px(self
                     .model
                     .template
-                    .resolve_scale(self.model.size, 1.0)
+                    .resolve_scale(1.0)
                     .drag_insert_width)),
                 TreeDropPosition::After => zone.top(relative(1.0 - boundary)).bottom_0().border_b(px(self
                     .model
                     .template
-                    .resolve_scale(self.model.size, 1.0)
+                    .resolve_scale(1.0)
                     .drag_insert_width)),
                 TreeDropPosition::Into => zone.top(relative(boundary)).bottom(relative(boundary)).border(px(self
                     .model
                     .template
-                    .resolve_scale(self.model.size, 1.0)
+                    .resolve_scale(1.0)
                     .drag_marker_width)),
             };
             row = row.child(self.bind_drop_zone(zone, location, cx));
@@ -261,13 +372,20 @@ impl<T: Clone + Send + Sync + 'static> TreeViewControl<T> {
         None
     }
 
-    fn pointer_location(&self, pointer: gpui::Point<gpui::Pixels>) -> Option<TreeDropLocation> {
+    fn pointer_location(&self, pointer: gpui::Point<gpui::Pixels>, cx: &App) -> Option<TreeDropLocation> {
         if !self.list_state.viewport_bounds().contains(&pointer) {
             return None;
         }
         if let Some((i, bounds)) = self.row_at(pointer) {
             let row = &self.flat_cache[i];
-            if !row.enabled {
+            // Edge scrolling accepts the same region as the visible drop marker.
+            let inset = px(row.depth as f32 * self.model.template.resolve_scale(1.0).indentation_width);
+            let from_start = if is_rtl(cx) {
+                bounds.right() - pointer.x
+            } else {
+                pointer.x - bounds.left()
+            };
+            if !row.enabled || from_start < inset {
                 return None;
             }
             let fraction = (pointer.y - bounds.top()).as_f32() / bounds.size.height.as_f32().max(1.0);
@@ -306,7 +424,7 @@ impl<T: Clone + Send + Sync + 'static> TreeViewControl<T> {
                 && cx.has_active_drag()
                 && owner
                     .upgrade()
-                    .and_then(|entity| entity.read(cx).pointer_location(window.mouse_position()))
+                    .and_then(|entity| entity.read(cx).pointer_location(window.mouse_position(), cx))
                     .and_then(|location| Self::proposal(&owner, &drag, location, cx))
                     .is_some_and(|proposal| proposal.validate(cx).is_ok());
             let _ = owner.update(cx, |tree, cx| {

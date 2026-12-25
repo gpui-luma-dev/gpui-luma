@@ -1,0 +1,29 @@
+// SDK autocomplete. Layer: sdk. The status line and clear button beside the field; the field is the text
+// field and the popup the floating menu. Read by `styled_autocomplete_look` (styled.rs).
+
+/// A text field that suggests matches.
+autocomplete {
+  /// The clear button can follow reading direction or stay on a fixed side.
+  clear_button_position: inline_position = { ltr: right, rtl: left }
+  /// The status mark, de-emphasised text, and the clear button at rest and hovered.
+  status: color = palette.state.selected.background
+  muted_text: color = palette.surface.floating.foreground
+  clear_icon: color = palette.surface.floating.foreground
+  clear_icon_hover: color = palette.form.input.foreground
+  /// Layout (`AutocompleteGeometry`): the field-to-status gap, status spacing, the clear button's inset,
+  /// width and icon size, the trigger width and the popup's extra width.
+  gap = exact(10)
+  status_gap: length = exact(10)
+  clear_inset: length = exact(10)
+  clear_width: length = exact(18)
+  clear_icon_size: length = exact(12)
+  trigger_width: length = exact(240)
+  popup_extra_width: length = exact(24)
+
+  /// The status line's text.
+  part root {
+    font_size   = 12.5
+    line_height = 18
+    font_weight = typography.text.body.weight
+  }
+}

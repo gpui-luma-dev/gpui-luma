@@ -28,40 +28,53 @@ impl Scrollbar {
         self
     }
 
-    /// Handle `ScrollbarEvent::Change` through the existing event stream.
+    /// Handle `ScrollbarEvent::ValueChanged` through the existing event stream.
     pub fn on_value_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, f32, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::scrollbar::ScrollbarEvent::Change { value } = event {
+            if let gpui_luma::controls::scrollbar::ScrollbarEvent::ValueChanged { value } = event {
                 callback(owner, *value, cx);
             }
         })
     }
 
-    /// Handle `ScrollbarEvent::DragStart` through the existing event stream.
-    pub fn on_drag_start<M: 'static>(
+    /// Handle `ScrollbarEvent::DragStarted` through the existing event stream.
+    pub fn on_drag_started<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::scrollbar::ScrollbarEvent::DragStart = event {
+            if let gpui_luma::controls::scrollbar::ScrollbarEvent::DragStarted = event {
                 callback(owner, cx);
             }
         })
     }
 
-    /// Handle `ScrollbarEvent::DragEnd` through the existing event stream.
-    pub fn on_drag_end<M: 'static>(
+    /// Handle `ScrollbarEvent::DragEnded` through the existing event stream.
+    pub fn on_drag_ended<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let gpui_luma::controls::scrollbar::ScrollbarEvent::DragEnded = event {
+                callback(owner, cx);
+            }
+        })
+    }
+
+    /// Handle a drag release, key step or wheel step settling on a value.
+    pub fn on_commit<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, f32, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::scrollbar::ScrollbarEvent::DragEnd { value } = event {
+            if let gpui_luma::controls::scrollbar::ScrollbarEvent::Commit { value } = event {
                 callback(owner, *value, cx);
             }
         })
@@ -93,19 +106,6 @@ impl Scrollbar {
         })
     }
 
-    /// Handle `ScrollbarEvent::EnabledChanged` through the existing event stream.
-    pub fn on_enabled_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::scrollbar::ScrollbarEvent::EnabledChanged { enabled } = event {
-                callback(owner, *enabled, cx);
-            }
-        })
-    }
-
     pub fn new(id: impl Into<SharedString>) -> Self {
         Self {
             callbacks: Default::default(),
@@ -120,6 +120,12 @@ impl Scrollbar {
     /// Bind a look. Draft / fork paths must call this; ambient Global is not enough.
     pub fn look(mut self, look: &ShadcnLook) -> Self {
         self.look = Some(look.clone());
+        self
+    }
+
+    /// Name the scrolling region for assistive technology.
+    pub fn aria_label(mut self, name: impl Into<gpui_luma::infra::label::UiText>) -> Self {
+        self.builder = self.builder.aria_label(name);
         self
     }
 
@@ -210,7 +216,8 @@ impl Scrollbar {
     }
 
     fn into_sdk_builder(self, look: ShadcnLook) -> ScrollbarBuilder {
-        let builder = self.builder.size(self.size.control_size());
+        let look = look.with_size(self.size);
+        let builder = self.builder;
         if self.custom_template {
             builder
         } else {

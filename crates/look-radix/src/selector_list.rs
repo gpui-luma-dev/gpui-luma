@@ -1,48 +1,50 @@
 //! Shared selector row and panel styling for SDK selection controls.
 
-use gpui_luma::controls::selector_list::SelectorItemsPanelLook;
+use gpui_luma::style::StyleBinding;
 
-use crate::{Look, PopupMenuVariant, Tone, floating_menu_look_for};
+use crate::{Look, PopupMenuVariant, Tone, floating_menu_binding_for};
 
-/// Resolve Radix row and panel styling for the SDK selector-items template.
-///
-/// Reuses menu colors and geometry, then applies `selector_list` stylesheet
-/// overrides using the existing Radix size key (`"2"`). Pair with the SDK's
-/// `default_selector_items_template`; state, input, and callbacks stay in the SDK.
-/// Resolve again during render after changing the supplied Look, and notify the
-/// owner. Explicit and forked Looks are used directly, without ambient lookup.
+/// The Radix selector popup panel's style at the look's default size (#433): the `floating_menu` binding the
+/// SDK's panel templates resolve and draw from, placed by the look's `popover.lss`. Follows the look's later edits.
 ///
 /// ```
-/// use gpui_luma_look_radix::{Look, PopupMenuVariant, Tone, selector_items_panel_look};
+/// use gpui_luma_look_radix::{Look, PopupMenuVariant, Tone, selector_items_panel_style};
 /// let look = Look::built_in();
-/// let panel = selector_items_panel_look(&look, PopupMenuVariant::Soft, Tone::Accent);
-/// assert!(panel.item_height > 0.0);
+/// let panel = selector_items_panel_style(&look, PopupMenuVariant::Soft, Tone::Accent);
+/// # let _ = panel;
 /// ```
-pub fn selector_items_panel_look(look: &Look, variant: PopupMenuVariant, tone: Tone) -> SelectorItemsPanelLook {
-    selector_items_panel_look_for(look, variant, tone, gpui_luma::theme::ControlSize::Md)
+pub fn selector_items_panel_style(look: &Look, variant: PopupMenuVariant, tone: Tone) -> StyleBinding {
+    selector_items_panel_style_for(look, variant, tone, crate::RadixSize::Two)
 }
 
-/// Size-aware selector row/panel chrome using Radix stylesheet keys `1`–`3`.
-/// Resolve again after Look changes, as with [`selector_items_panel_look`].
-pub fn selector_items_panel_look_for(
+/// [`selector_items_panel_style`] at Radix size `1`–`3`.
+pub fn selector_items_panel_style_for(
     look: &Look,
     variant: PopupMenuVariant,
     tone: Tone,
-    size: gpui_luma::theme::ControlSize,
-) -> SelectorItemsPanelLook {
-    SelectorItemsPanelLook::from_menu(
-        floating_menu_look_for(look, variant, tone, size),
-        &look.metrics(),
-        &look.common_stylesheet(),
-        crate::look::sdk_size_key(size),
-    )
+    size: crate::RadixSize,
+) -> StyleBinding {
+    floating_menu_binding_for(look, variant, tone, size)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Accent, Gray, floating_menu_look};
+    use gpui_luma::style::PartRead;
+    use gpui_luma::style::ThemeSource;
+    use gpui_luma::theme::stylesheet::PopoverGeometry;
+    use crate::{Accent, Gray};
+    use gpui_luma::controls::floating_menu::MenuStyle;
     use gpui_luma::theme::ThemeMode;
+
+    /// Radix selector popups are placed by the look's `popover.lss`, not the SDK's alone (#397).
+    #[test]
+    fn popups_are_placed_by_the_looks_popover_lss() {
+        let look = Look::built_in();
+        let want = PopoverGeometry::from_binding(&StyleBinding::new("popover", ThemeSource::Fixed(look.style_theme())));
+        let panel = MenuStyle::resolve(&selector_items_panel_style(&look, PopupMenuVariant::Solid, Tone::Accent));
+        assert_eq!(panel.window_margin(), want.window_margin);
+    }
 
     #[test]
     fn shared_chrome_tracks_mode_palette_variant_and_tone() {
@@ -53,13 +55,14 @@ mod tests {
                 look.set_palettes(accent, Gray::Slate);
                 for variant in [PopupMenuVariant::Solid, PopupMenuVariant::Soft] {
                     for tone in [Tone::Accent, Tone::Gray] {
-                        let panel = selector_items_panel_look(&look, variant, tone);
-                        let menu = floating_menu_look(&look, variant, tone);
-                        assert_eq!(panel.background, menu.background);
-                        assert_eq!(panel.item_hover_background, menu.item_hover_background);
-                        assert_eq!(panel.item_hover_foreground, menu.item_hover_foreground);
-                        assert_eq!(panel.item_disabled_foreground, menu.item_disabled_foreground);
-                        assert_eq!(panel.disabled_opacity, menu.disabled_opacity);
+                        let panel = MenuStyle::resolve(&selector_items_panel_style(&look, variant, tone));
+                        let menu =
+                            MenuStyle::resolve(&floating_menu_binding_for(&look, variant, tone, crate::RadixSize::Two));
+                        assert_eq!(panel.panel().color("background"), menu.panel().color("background"));
+                        assert_eq!(panel.row_colors().hover_background, menu.row_colors().hover_background);
+                        assert_eq!(panel.row_colors().hover_foreground, menu.row_colors().hover_foreground);
+                        assert_eq!(panel.row_colors().disabled_foreground, menu.row_colors().disabled_foreground);
+                        assert_eq!(panel.disabled_opacity(), menu.disabled_opacity());
                     }
                 }
             }
@@ -70,18 +73,31 @@ mod tests {
     fn explicit_fork_and_selector_overrides_remain_local() {
         let original = Look::built_in();
         let fork = original.fork();
-        let before = selector_items_panel_look(&original, PopupMenuVariant::Solid, Tone::Accent);
+        let panel_of =
+            |look: &Look| MenuStyle::resolve(&selector_items_panel_style(look, PopupMenuVariant::Solid, Tone::Accent));
+        let before = panel_of(&original);
         fork.set_palettes(Accent::Red, Gray::Slate);
-        let mut stylesheet = fork.common_stylesheet();
-        stylesheet.selector_list.geometry.item_height = Some(53.0);
-        stylesheet.selector_list.geometry.disabled_opacity = Some(0.3);
-        fork.set_common_stylesheet(stylesheet);
-        let panel = selector_items_panel_look(&fork, PopupMenuVariant::Solid, Tone::Accent);
-        assert_eq!(panel.item_height, 53.0);
-        assert_eq!(panel.disabled_opacity, 0.3);
-        assert_ne!(panel.item_hover_background, before.item_hover_background);
-        let unchanged = selector_items_panel_look(&original, PopupMenuVariant::Solid, Tone::Accent);
-        assert_eq!(unchanged.item_height, before.item_height);
-        assert_eq!(unchanged.item_hover_background, before.item_hover_background);
+        let panel = panel_of(&fork);
+        assert_ne!(panel.row_colors().hover_background, before.row_colors().hover_background);
+        let unchanged = panel_of(&original);
+        assert_eq!(unchanged.item().number("height"), before.item().number("height"));
+        assert_eq!(unchanged.row_colors().hover_background, before.row_colors().hover_background);
+    }
+}
+
+/// The panel style draws the border width the old look took from the size's metrics, at every size (#433).
+#[cfg(test)]
+mod parity_tests {
+    use super::*;
+    use gpui_luma::style::PartRead;
+
+    #[test]
+    fn the_style_keeps_each_sizes_border_width() {
+        let look = Look::built_in();
+        for size in [crate::RadixSize::One, crate::RadixSize::Two, crate::RadixSize::Three] {
+            let style = selector_items_panel_style_for(&look, PopupMenuVariant::Solid, Tone::Accent, size);
+            let border_width = style.resolve(&[], 1.0).root().number("border_width");
+            assert_eq!(border_width, look.metrics_for(size).border_width, "{size:?}");
+        }
     }
 }

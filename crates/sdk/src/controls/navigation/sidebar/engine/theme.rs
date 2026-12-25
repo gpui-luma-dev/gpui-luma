@@ -1,31 +1,19 @@
 use std::sync::{Arc, OnceLock};
 
 use gpui::Hsla;
+use crate::style::lss::PartId;
 
-use crate::theme::{ControlSize, InteractionLayer, InteractionState, LumaTextStyle, MetricTokens, ThemeTokens};
-
-#[derive(Clone, Copy, Debug)]
-pub struct SidebarSectionLook {
-    pub label_color: Hsla,
-    pub typography: LumaTextStyle,
-    pub height: f32,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct SidebarItemLook {
-    pub background: Option<Hsla>,
-    pub focus_border: Option<Hsla>,
-    pub foreground: Hsla,
-    pub icon_color: Hsla,
-    pub typography: LumaTextStyle,
-    pub radius: f32,
-    pub height: f32,
-    pub padding_x: f32,
-    pub gap: f32,
-    pub icon_size: f32,
-}
+use super::styled::resolve_sidebar_row;
+use crate::style::{PartRead, StyleBinding};
+use crate::theme::{InteractionState, LumaTextStyle, MetricTokens, ThemeTokens};
 
 pub trait SidebarTheme: Send + Sync {
+    /// The sidebar's style (#433): the binding the template resolves for its rows and section labels (see
+    /// [`resolve_sidebar_row`]) and draws from.
+    fn style(&self) -> StyleBinding {
+        StyleBinding::sdk("sidebar")
+    }
+
     /// Shared title/subtitle typography and section OpenType treatment.
     fn typography(&self) -> crate::theme::LumaTypography {
         crate::theme::LumaTypography::default()
@@ -34,145 +22,46 @@ pub trait SidebarTheme: Send + Sync {
         crate::theme::stylesheet::CommonStylesheet::sdk_default().font_features.resolve("sidebar_section")
     }
 
-    /// Shared shell and row decoration used by the stock template.
+    /// Shared shell and row decoration used by the stock template: the SDK's `sidebar.lss` unless a theme
+    /// reads its own.
     fn geometry(&self) -> crate::theme::stylesheet::SidebarGeometry {
-        crate::theme::stylesheet::CommonStylesheet::sdk_default()
-            .sidebar
-            .resolve_geometry("", Default::default())
+        crate::theme::stylesheet::SidebarGeometry::sdk()
     }
-    /// Appearance of native drag previews and insertion feedback.
-    fn resolve_drag(&self, size: ControlSize) -> crate::infra::drag_drop::DragDropLook {
-        let mut drag = crate::infra::drag_drop::DragDropLook::from_tokens(&ThemeTokens::default(), size);
-        let item = self.resolve_item(true, InteractionState { focused: true, ..Default::default() }, size);
-        drag.background = item.background.unwrap_or(drag.background);
-        drag.foreground = item.foreground;
-        drag.valid_marker = item.focus_border.unwrap_or(item.foreground);
-        drag.invalid_marker =
-            self.resolve_item(false, InteractionState { invalid: true, ..Default::default() }, size).foreground;
-        drag.radius = item.radius;
-        drag.typography = item.typography;
-        drag
+    /// Appearance of native drag previews and insertion feedback (#433): the SDK's `drag_preview` with the
+    /// sidebar's colors, corner and text set over it.
+    fn drag_style(&self) -> std::sync::Arc<crate::style::lss::Resolved> {
+        let base = crate::infra::drag_drop::resolve_drag_preview(&crate::infra::drag_drop::sdk_drag_preview());
+        let base = base.root();
+        let row = resolve_sidebar_row(&self.style(), true, InteractionState { focused: true, ..Default::default() });
+        let item = row.part(PartId::new("item"));
+        let foreground = item.color("foreground");
+        let invalid =
+            resolve_sidebar_row(&self.style(), false, InteractionState { invalid: true, ..Default::default() });
+        crate::infra::drag_drop::drag_preview_over(
+            item.painted("background").unwrap_or(base.color("background")),
+            foreground,
+            item.painted("focus_border").unwrap_or(foreground),
+            invalid.part(PartId::new("item")).color("foreground"),
+            item.number("radius"),
+            item.typography(12.5, 18.0),
+            None,
+        )
     }
-    fn foreground(&self) -> Hsla;
-    fn resolve_section(&self) -> SidebarSectionLook;
-    fn resolve_branch(&self, state: InteractionState, size: ControlSize) -> SidebarItemLook;
-    fn resolve_item(&self, selected: bool, state: InteractionState, size: ControlSize) -> SidebarItemLook;
+
+    /// The rows' text color at rest.
+    fn foreground(&self) -> Hsla {
+        resolve_sidebar_row(&self.style(), false, InteractionState::default())
+            .part(PartId::new("item"))
+            .color("foreground")
+    }
 
     fn metrics(&self) -> MetricTokens {
         MetricTokens::default()
     }
 }
 
-#[derive(Clone, Debug, Default)]
-pub struct DefaultSidebarTheme {
-    tokens: ThemeTokens,
-}
-
 pub fn default_sidebar_theme() -> Arc<dyn SidebarTheme> {
     static THEME: OnceLock<Arc<dyn SidebarTheme>> = OnceLock::new();
 
-    THEME.get_or_init(|| Arc::new(DefaultSidebarTheme::default())).clone()
-}
-
-impl DefaultSidebarTheme {
-    pub fn new(tokens: ThemeTokens) -> Self {
-        Self { tokens }
-    }
-
-    fn base_item(&self, state: InteractionState, size: ControlSize) -> SidebarItemLook {
-        let palette = self.tokens.stylesheet.recipes.palette("sidebar", &self.tokens.palette);
-        let metrics = &self.tokens.metrics;
-        let typography = &self.tokens.typography;
-        let size_metrics = metrics.for_size(size);
-        let foreground = if state.disabled {
-            palette.state.disabled.foreground
-        } else {
-            palette.navigation.foreground
-        };
-
-        SidebarItemLook {
-            background: None,
-            focus_border: (state.focused && !state.disabled).then_some(palette.focus.ring),
-            foreground,
-            icon_color: foreground,
-            typography: typography.text.label,
-            radius: metrics.radius(size),
-            height: self.geometry().engine_item_height,
-            padding_x: self.geometry().engine_item_padding_x,
-            gap: size_metrics.gap,
-            icon_size: self.geometry().item_icon_size,
-        }
-    }
-}
-
-impl SidebarTheme for DefaultSidebarTheme {
-    fn typography(&self) -> crate::theme::LumaTypography {
-        self.tokens.typography.clone()
-    }
-    fn section_font_features(&self) -> gpui::FontFeatures {
-        self.tokens.stylesheet.font_features.resolve("sidebar_section")
-    }
-
-    fn geometry(&self) -> crate::theme::stylesheet::SidebarGeometry {
-        self.tokens.stylesheet.sidebar.resolve_geometry("", Default::default())
-    }
-    fn resolve_drag(&self, size: ControlSize) -> crate::infra::drag_drop::DragDropLook {
-        crate::infra::drag_drop::DragDropLook::from_tokens(&self.tokens, size)
-    }
-    fn foreground(&self) -> Hsla {
-        self.tokens.stylesheet.recipes.palette("sidebar", &self.tokens.palette).navigation.foreground
-    }
-
-    fn resolve_section(&self) -> SidebarSectionLook {
-        SidebarSectionLook {
-            label_color: self
-                .tokens
-                .stylesheet
-                .recipes
-                .palette("sidebar", &self.tokens.palette)
-                .navigation
-                .muted_foreground,
-            typography: self.tokens.typography.text.caption,
-            height: self.geometry().engine_section_height,
-        }
-    }
-
-    fn resolve_branch(&self, state: InteractionState, size: ControlSize) -> SidebarItemLook {
-        let mut look = self.base_item(state, size);
-        let palette = self.tokens.stylesheet.recipes.palette("sidebar", &self.tokens.palette);
-
-        look.background = match state.layer() {
-            InteractionLayer::Disabled | InteractionLayer::Default => None,
-            InteractionLayer::Hovered => Some(palette.navigation.hover_background),
-            InteractionLayer::Pressed => Some(palette.state.pressed.background),
-        };
-
-        look
-    }
-
-    fn resolve_item(&self, selected: bool, state: InteractionState, size: ControlSize) -> SidebarItemLook {
-        let mut look = self.base_item(state, size);
-        let palette = self.tokens.stylesheet.recipes.palette("sidebar", &self.tokens.palette);
-
-        look.background = match (selected, state.layer()) {
-            (_, InteractionLayer::Disabled) => None,
-            (true, InteractionLayer::Pressed) => Some(palette.state.pressed.background),
-            (true, InteractionLayer::Hovered) => Some(palette.navigation.hover_background),
-            (true, InteractionLayer::Default) => Some(palette.navigation.selected_background),
-            (false, InteractionLayer::Pressed) => Some(palette.state.pressed.background),
-            (false, InteractionLayer::Hovered) => Some(palette.navigation.hover_background),
-            (false, InteractionLayer::Default) => None,
-        };
-
-        if selected && !state.disabled {
-            look.foreground = palette.navigation.selected_foreground;
-            look.icon_color = palette.navigation.selected_foreground;
-        }
-
-        look
-    }
-
-    fn metrics(&self) -> MetricTokens {
-        self.tokens.metrics
-    }
+    THEME.get_or_init(|| Arc::new(super::styled::StyledSidebarTheme::sdk())).clone()
 }

@@ -14,9 +14,9 @@ pub use crate::controls::selector_list::{
     default_selector_items_template, make_selector_item_template, normalize_selector_items,
 };
 use crate::controls::selector_list::items_template_with_modifier;
-use crate::theme::ControlSize;
 use crate::motion::overlay_presence::OverlayPresence;
 use crate::infra::icon::IconSource;
+use crate::infra::label::UiText;
 
 /// Trigger chrome aligned with command button variants (read-only select).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -51,14 +51,16 @@ where
 {
     pub(crate) motion: crate::motion::MotionConfig<SelectorMotion>,
     pub(crate) id: SharedString,
-    pub(crate) label: SharedString,
+    pub(crate) placeholder: UiText,
+    pub(crate) aria_label: Option<UiText>,
     pub(crate) items: Vec<T>,
     pub(crate) enabled: bool,
     pub(crate) scroll_interaction: crate::interaction::ScrollInteraction,
     pub(crate) invalid: bool,
     pub(crate) tab_stop: bool,
-    pub(crate) size: ControlSize,
     pub(crate) placement: SelectorPlacement,
+    pub(crate) dismiss: crate::infra::popup_dismiss::PopupDismiss,
+    pub(crate) open_on: crate::infra::trigger::TriggerOpenOn,
     pub(crate) opening_mode: SelectorOpeningMode,
     pub(crate) trigger_style: SelectorTriggerStyle,
     pub(crate) icons_explicit: bool,
@@ -96,6 +98,7 @@ where
     T: SelectorItemLike + 'static,
 {
     pub id: &'a SharedString,
+    /// Selected item text, or the placeholder when no item is selected.
     pub label: &'a SharedString,
     pub selected_index: Option<usize>,
     pub items: &'a [T],
@@ -112,7 +115,6 @@ where
     pub initialize_popup_scroll: bool,
     pub active_path: Option<SelectorPath>,
     pub enabled: bool,
-    pub size: ControlSize,
     pub trigger_style: SelectorTriggerStyle,
     pub icons: &'a SelectorIcons,
     pub without_elevation: bool,
@@ -151,15 +153,28 @@ where
         self
     }
 
-    /// Handle `SelectorEvent::Change` through the existing event stream.
-    pub fn on_value_changed<M: 'static>(
+    /// Handle `SelectorEvent::SelectionChanged` through the existing event stream.
+    pub fn on_selection_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::selector::SelectorEvent::Change { item_id, label } = event {
+            if let crate::controls::selector::SelectorEvent::SelectionChanged { item_id, label } = event {
                 callback(owner, item_id, label, cx);
+            }
+        })
+    }
+
+    /// Handle the pointer moving onto or off the control.
+    pub fn on_hover_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let crate::controls::selector::SelectorEvent::HoverChanged { hovered } = event {
+                callback(owner, *hovered, cx);
             }
         })
     }
@@ -211,15 +226,17 @@ where
 
             model: SelectorModel {
                 motion: Default::default(),
-                label: id.clone(),
+                placeholder: "".into(),
+                aria_label: None,
                 id,
                 items: Vec::new(),
                 enabled: true,
                 scroll_interaction: crate::interaction::ScrollInteraction::VIEWPORT,
                 invalid: false,
                 tab_stop: true,
-                size: ControlSize::Md,
                 placement: SelectorPlacement::Smart,
+                dismiss: crate::infra::popup_dismiss::PopupDismiss::LIGHT,
+                open_on: crate::infra::trigger::TriggerOpenOn::Click,
                 opening_mode: SelectorOpeningMode::default(),
                 trigger_style: SelectorTriggerStyle::default(),
                 icons_explicit: false,
@@ -233,8 +250,20 @@ where
         }
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
-        self.model.label = label.into();
+    /// Compatibility alias for [`Self::placeholder`].
+    pub fn label(self, label: impl Into<SharedString>) -> Self {
+        self.placeholder(label)
+    }
+
+    /// Text to show only while no item is selected. Defaults to empty.
+    pub fn placeholder(mut self, placeholder: impl Into<UiText>) -> Self {
+        self.model.placeholder = placeholder.into();
+        self
+    }
+
+    /// Name the selector independently of its placeholder and the selected title.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(label.into());
         self
     }
 
@@ -315,14 +344,21 @@ where
         self
     }
 
-    pub fn size(mut self, size: ControlSize) -> Self {
-        self.model.size = size;
-        self
-    }
-
     /// Choose dropdown placement or selected-item-centered opening.
     pub fn opening_mode(mut self, mode: SelectorOpeningMode) -> Self {
         self.model.opening_mode = mode;
+        self
+    }
+
+    /// What closes the popup: an outside click, focus loss or Escape by default.
+    pub fn dismiss(mut self, dismiss: crate::infra::popup_dismiss::PopupDismiss) -> Self {
+        self.model.dismiss = dismiss;
+        self
+    }
+
+    /// What on the trigger opens the menu: a click by default.
+    pub fn open_on(mut self, open_on: crate::infra::trigger::TriggerOpenOn) -> Self {
+        self.model.open_on = open_on;
         self
     }
 
@@ -331,6 +367,8 @@ where
         self
     }
 
+    /// Render popup rows. The themed trigger reuses this template for the selected
+    /// value unless [`with_selected_item_template`](super::ThemedSelectorTemplate::with_selected_item_template) is set.
     pub fn with_item_template<F, E>(mut self, template: F) -> Self
     where
         F: for<'a> Fn(&SelectorItemRenderModel<'a, T>, &mut App) -> E + Send + Sync + 'static,

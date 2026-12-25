@@ -1,4 +1,4 @@
-//! Persistent state and bindings for look-owned ListBox composition.
+//! Persistent state and bindings for shared ListBox composition.
 
 crate::motion_profile!(ListBoxMotion => listbox {
     scroll: crate::motion::Transition,
@@ -6,6 +6,7 @@ crate::motion_profile!(ListBoxMotion => listbox {
 });
 
 use std::hash::Hash;
+use crate::infra::label::Label;
 use gpui::{App, AppContext, Context, ElementId, SharedString, Window};
 
 use super::{
@@ -27,7 +28,7 @@ pub struct ListBoxControl<M: 'static, T, K: 'static> {
     scroll: ListBoxScrollHandle<K>,
     on_input: ListBoxInputHandler<M, K>,
     item_id: fn(&K) -> ElementId,
-    item_label: fn(&T) -> SharedString,
+    item_label: Box<dyn Fn(&T) -> Label>,
     virtualization: ListBoxVirtualization,
     pub(super) event_source: gpui::Entity<super::drag::ListBoxEventSource<K>>,
     drag_drop: Option<super::ListBoxDragDrop<M, K>>,
@@ -38,7 +39,7 @@ pub struct ListBoxControl<M: 'static, T, K: 'static> {
 /// only to register its persistent focus subscriptions during rendering.
 pub struct ListBoxRenderParts<'a, M: 'static, T, K: 'static> {
     pub motion_config: &'a mut crate::motion::MotionConfig<ListBoxMotion>,
-    /// Optional persistent SDK drag/drop binding; Looks attach native geometry.
+    /// Optional persistent SDK drag/drop binding consumed by the shared builder.
     pub drag_drop: Option<super::ListBoxDragDropBinding<M, K>>,
     /// Persistent SDK geometry for post-drop transitions.
     pub drop_layout: crate::motion::DropLayoutMotion<K>,
@@ -52,8 +53,8 @@ pub struct ListBoxRenderParts<'a, M: 'static, T, K: 'static> {
     pub on_input: ListBoxInputHandler<M, K>,
     /// Stable, unique element ID within this list for each key.
     pub item_id: fn(&K) -> ElementId,
-    /// Accessible name of each item, independent of its visual template.
-    pub item_label: fn(&T) -> SharedString,
+    /// Display and accessibility content, evaluated only for mounted rows.
+    pub item_label: &'a dyn Fn(&T) -> Label,
     /// Eager or opt-in virtualized rendering.
     pub virtualization: ListBoxVirtualization,
 }
@@ -85,6 +86,18 @@ impl<M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxControl<M, T
         item_label: fn(&T) -> SharedString,
         cx: &mut App,
     ) -> Self {
+        Self::new_with_labels(state, on_input, item_id, move |item| Label::new(item_label(item)), cx)
+    }
+
+    /// Create a list whose mounted rows share one resolved label between the
+    /// item template, accessible name and description, and drag preview title.
+    pub fn new_with_labels(
+        state: ListBoxState<T, K>,
+        on_input: ListBoxInputHandler<M, K>,
+        item_id: fn(&K) -> ElementId,
+        item_label: impl Fn(&T) -> Label + 'static,
+        cx: &mut App,
+    ) -> Self {
         let motion = crate::motion::DropLayoutMotion::default();
         Self {
             state,
@@ -94,7 +107,7 @@ impl<M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxControl<M, T
             drag_drop: None,
             on_input,
             item_id,
-            item_label,
+            item_label: Box::new(item_label),
             virtualization: ListBoxVirtualization::default(),
             binding: ListBoxBinding::new(cx),
             scroll: ListBoxScrollHandle::default(),
@@ -212,7 +225,7 @@ impl<M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxControl<M, T
     /// Apply semantic input, queue rendering/reveal effects and named callbacks.
     /// Events are also returned for optional manual handling.
     pub fn apply(&mut self, input: ListBoxInput<K>, cx: &mut Context<M>) -> ListBoxUpdate<K> {
-        if !matches!(input, ListBoxInput::Focus(_)) {
+        if !matches!(input, ListBoxInput::Focus(_) | ListBoxInput::RequestContext { .. } | ListBoxInput::Hover { .. }) {
             self.drop_layout.cancel();
         }
         let update = self.state.apply(input);
@@ -260,10 +273,11 @@ impl<M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxControl<M, T
     /// Borrow existing state/handles for composition without recreating them.
     pub fn render_parts(&mut self) -> ListBoxRenderParts<'_, M, T, K> {
         self.scroll.set_wheel_focus_owner(self.binding.focus_handle().clone());
-        let drag_drop = self
-            .drag_drop
-            .clone()
-            .map(|config| super::ListBoxDragDropBinding { source: self.event_source.downgrade(), config });
+        let drag_drop = self.drag_drop.clone().map(|config| super::ListBoxDragDropBinding {
+            source: self.event_source.downgrade(),
+            config,
+            preview_style: None,
+        });
         ListBoxRenderParts {
             motion_config: &mut self.motion_config,
             drop_layout: self.drop_layout.clone(),
@@ -273,7 +287,7 @@ impl<M: 'static, T: 'static, K: Clone + Eq + Hash + 'static> ListBoxControl<M, T
             scroll: &self.scroll,
             on_input: self.on_input,
             item_id: self.item_id,
-            item_label: self.item_label,
+            item_label: &*self.item_label,
             virtualization: self.virtualization,
         }
     }

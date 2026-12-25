@@ -5,12 +5,18 @@ use gpui::{
     MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, Point, Render, RenderOnce, StatefulInteractiveElement as _,
     StyleRefinement, Styled, TitlebarOptions, Window, WindowControlArea, div, point, prelude::*, px,
 };
+use crate::infra::label::UiText;
 use crate::infra::icon::{IconSource, render_icon_source};
-use crate::theme::stylesheet::{CommonStylesheet, IconRole};
+use crate::theme::stylesheet::{CommonStylesheet, IconRole, ShellGeometry};
 
+// These constants mirror `title_bar.lss` (`ShellGeometry::sdk()`) for apps that need them at compile
+// time; a test keeps them equal.
+/// The SDK title bar's height (`title_bar.lss` `height`).
 pub const TITLE_BAR_HEIGHT: Pixels = px(34.0);
+/// The SDK title bar's leading padding beside the traffic lights (`title_bar.lss` `macos_left_padding`).
 #[cfg(target_os = "macos")]
 pub const TITLE_BAR_LEFT_PADDING: Pixels = px(80.0);
+/// The SDK title bar's leading padding (`title_bar.lss` `left_padding`).
 #[cfg(not(target_os = "macos"))]
 pub const TITLE_BAR_LEFT_PADDING: Pixels = px(12.0);
 const TITLE_BAR_DRAG_THRESHOLD_PX: f64 = 4.0;
@@ -39,6 +45,21 @@ pub fn is_left_mouse_down() -> bool {
     }
 }
 
+/// Assert that each button face named in `faces` is vertically centered in the rendered [`TitleBar`].
+///
+/// Pass the face selectors (`"{button id}-face"`). A button's root can be centered while its face
+/// overflows it, so checking the root would miss a glyph that sits low.
+#[cfg(any(test, feature = "test-support"))]
+#[track_caller]
+pub fn assert_faces_centered_in_title_bar(cx: &mut gpui::VisualTestContext, faces: &[&'static str]) {
+    let row = cx.debug_bounds("title-bar-row").expect("the window renders a TitleBar").center().y;
+    for face in faces {
+        assert!(face.ends_with("-face"), "{face} is not a button face selector");
+        let center = cx.debug_bounds(face).unwrap_or_else(|| panic!("{face} is not rendered")).center().y;
+        assert!((center - row).abs() <= px(0.5), "{face} is centered at {center}, the title bar row at {row}");
+    }
+}
+
 type CloseWindowHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 /// TitleBar used to customize the look of the title bar.
@@ -46,6 +67,7 @@ type CloseWindowHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 /// You can put arbitrary elements inside the title bar.
 #[derive(IntoElement)]
 pub struct TitleBar {
+    control_labels: Option<[UiText; 4]>,
     style: StyleRefinement,
     height: Option<Pixels>,
     children: Vec<AnyElement>,
@@ -60,6 +82,7 @@ impl TitleBar {
     /// Create a new TitleBar.
     pub fn new() -> Self {
         Self {
+            control_labels: None,
             style: StyleRefinement::default(),
             height: None,
             children: Vec::new(),
@@ -69,6 +92,19 @@ impl TitleBar {
             text_color: None,
             stylesheet: CommonStylesheet::sdk_default().clone(),
         }
+    }
+
+    /// Supply localized accessible names for the Linux window buttons.
+    /// Omitted or blank names leave the corresponding buttons unlabeled.
+    pub fn window_control_labels(
+        mut self,
+        minimize: impl Into<UiText>,
+        maximize: impl Into<UiText>,
+        restore: impl Into<UiText>,
+        close: impl Into<UiText>,
+    ) -> Self {
+        self.control_labels = Some([minimize.into(), maximize.into(), restore.into(), close.into()]);
+        self
     }
 
     /// Capture shared shell chrome; explicit color and height setters remain final.
@@ -83,7 +119,7 @@ impl TitleBar {
             title: None,
             appears_transparent: true,
             traffic_light_position: Some({
-                let inset = CommonStylesheet::sdk_default().shell.geometry.traffic_light_inset.unwrap_or_default();
+                let inset = ShellGeometry::sdk().traffic_light_inset;
                 point(px(inset), px(inset))
             }),
         }
@@ -156,13 +192,29 @@ impl ControlIcon {
         Self::Close { on_close_window }
     }
 
-    fn id(&self) -> &'static str {
+    fn element_id(&self) -> &'static str {
         match self {
             Self::Minimize => "minimize",
             Self::Restore => "restore",
             Self::Maximize => "maximize",
             Self::Close { .. } => "close",
         }
+    }
+
+    fn linux_button(
+        &self,
+        button: gpui::Stateful<gpui::Div>,
+        labels: Option<&[UiText; 4]>,
+        cx: &App,
+    ) -> gpui::Stateful<gpui::Div> {
+        let index = match self {
+            Self::Minimize => 0,
+            Self::Maximize => 1,
+            Self::Restore => 2,
+            Self::Close { .. } => 3,
+        };
+        let name = labels.map(|labels| labels[index].resolve(cx)).filter(|name| !name.trim().is_empty());
+        button.role(gpui::Role::Button).when_some(name, |button, name| button.aria_label(name))
     }
 
     fn icon(&self, stylesheet: &CommonStylesheet) -> IconSource {
@@ -187,12 +239,18 @@ impl ControlIcon {
     }
 }
 
-fn render_control_icon(icon: ControlIcon, text_color: Hsla, stylesheet: &CommonStylesheet) -> AnyElement {
+fn render_control_icon(
+    icon: ControlIcon,
+    text_color: Hsla,
+    stylesheet: &CommonStylesheet,
+    labels: Option<&[UiText; 4]>,
+    cx: &App,
+) -> AnyElement {
     let is_linux = cfg!(target_os = "linux");
     let is_windows = cfg!(target_os = "windows");
 
     let tokens = stylesheet
-        .theme_tokens(crate::theme::ThemeMode::Light, crate::color::GamutMapping::CssLocalMinde)
+        .theme_tokens(crate::theme::ThemeMode::Light, xgpui_color::GamutMapping::CssLocalMinde)
         .unwrap_or_default();
     let resolved_palette = stylesheet.recipes.palette("shell", &tokens.palette);
     let palette = &resolved_palette.shell;
@@ -218,9 +276,9 @@ fn render_control_icon(icon: ControlIcon, text_color: Hsla, stylesheet: &CommonS
     };
 
     div()
-        .id(icon.id())
+        .id(icon.element_id())
         .flex()
-        .w(px(stylesheet.shell.geometry.height.unwrap_or_default()))
+        .w(px(ShellGeometry::sdk().height))
         .h_full()
         .flex_shrink_0()
         .justify_center()
@@ -230,30 +288,27 @@ fn render_control_icon(icon: ControlIcon, text_color: Hsla, stylesheet: &CommonS
         .active(|style| style.bg(active_bg).text_color(hover_fg))
         .when(is_windows, |this| this.window_control_area(icon.window_control_area()))
         .when(is_linux, |this| {
-            this.on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                window.prevent_default();
-                cx.stop_propagation();
-            })
-            .on_click(move |_, window, cx| {
-                cx.stop_propagation();
-                match &icon_for_click {
-                    ControlIcon::Minimize => window.minimize_window(),
-                    ControlIcon::Restore | ControlIcon::Maximize => window.zoom_window(),
-                    ControlIcon::Close { .. } => {
-                        if let Some(f) = on_close_window.as_ref() {
-                            f(&ClickEvent::default(), window, cx);
-                        } else {
-                            window.remove_window();
+            icon.linux_button(this, labels, cx)
+                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                })
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    match &icon_for_click {
+                        ControlIcon::Minimize => window.minimize_window(),
+                        ControlIcon::Restore | ControlIcon::Maximize => window.zoom_window(),
+                        ControlIcon::Close { .. } => {
+                            if let Some(f) = on_close_window.as_ref() {
+                                f(&ClickEvent::default(), window, cx);
+                            } else {
+                                window.remove_window();
+                            }
                         }
                     }
-                }
-            })
+                })
         })
-        .child(render_icon_source(
-            &icon.icon(stylesheet),
-            text_color,
-            stylesheet.shell.geometry.icon_size.unwrap_or_default(),
-        ))
+        .child(render_icon_source(&icon.icon(stylesheet), text_color, ShellGeometry::sdk().icon_size))
         .into_any_element()
 }
 
@@ -261,6 +316,8 @@ fn render_window_controls(
     window: &mut Window,
     on_close_window: Option<CloseWindowHandler>,
     text_color: Hsla,
+    labels: Option<&[UiText; 4]>,
+    cx: &App,
     stylesheet: &CommonStylesheet,
 ) -> AnyElement {
     if cfg!(target_os = "macos") {
@@ -274,17 +331,19 @@ fn render_window_controls(
         .items_center()
         .flex_shrink_0()
         .h_full()
-        .child(render_control_icon(ControlIcon::minimize(), text_color, stylesheet))
-        .child(render_control_icon(
-            if window.is_maximized() {
-                ControlIcon::restore()
-            } else {
-                ControlIcon::maximize()
-            },
-            text_color,
-            stylesheet,
-        ))
-        .child(render_control_icon(ControlIcon::close(on_close_window), text_color, stylesheet))
+        .children(
+            [
+                ControlIcon::minimize(),
+                if window.is_maximized() {
+                    ControlIcon::restore()
+                } else {
+                    ControlIcon::maximize()
+                },
+                ControlIcon::close(on_close_window),
+            ]
+            .into_iter()
+            .map(|icon| render_control_icon(icon, text_color, stylesheet, labels, cx)),
+        )
         .into_any_element()
 }
 
@@ -318,13 +377,14 @@ impl RenderOnce for TitleBar {
         let is_macos = cfg!(target_os = "macos");
         let tokens = self
             .stylesheet
-            .theme_tokens(crate::theme::ThemeMode::Light, crate::color::GamutMapping::CssLocalMinde)
+            .theme_tokens(crate::theme::ThemeMode::Light, xgpui_color::GamutMapping::CssLocalMinde)
             .unwrap_or_default();
         let resolved_palette = self.stylesheet.recipes.palette("shell", &tokens.palette);
         let palette = &resolved_palette.shell;
         let border_color = self.border_color.unwrap_or(palette.border);
         let background_color = self.background_color.unwrap_or(palette.background);
         let text_color = self.text_color.unwrap_or(palette.foreground);
+        let geometry = ShellGeometry::sdk();
 
         let state = window.use_state(cx, |_, _| TitleBarState { drag_start_position: None });
 
@@ -335,14 +395,13 @@ impl RenderOnce for TitleBar {
                 .flex_row()
                 .items_center()
                 .justify_between()
-                .h(self.height.unwrap_or_else(|| px(self.stylesheet.shell.geometry.height.unwrap_or_default())))
+                .h(self.height.unwrap_or_else(|| px(geometry.height)))
                 .pl(px(if is_macos {
-                    self.stylesheet.shell.geometry.macos_left_padding
+                    geometry.macos_left_padding
                 } else {
-                    self.stylesheet.shell.geometry.left_padding
-                }
-                .unwrap_or_default()))
-                .border_b(px(self.stylesheet.shell.geometry.border_width.unwrap_or_default()))
+                    geometry.left_padding
+                }))
+                .border_b(px(geometry.border_width))
                 .border_color(border_color)
                 .bg(background_color)
                 .text_color(text_color)
@@ -405,10 +464,9 @@ impl RenderOnce for TitleBar {
                 .child(
                     div()
                         .id("bar")
+                        .debug_selector(|| "title-bar-row".into())
                         .window_control_area(WindowControlArea::Drag)
-                        .when(window.is_fullscreen(), |this| {
-                            this.pl(px(self.stylesheet.shell.geometry.fullscreen_left_padding.unwrap_or_default()))
-                        })
+                        .when(window.is_fullscreen(), |this| this.pl(px(geometry.fullscreen_left_padding)))
                         .h_full()
                         .flex()
                         .flex_row()
@@ -431,7 +489,64 @@ impl RenderOnce for TitleBar {
                         })
                         .children(self.children),
                 )
-                .child(render_window_controls(window, self.on_close_window, text_color, &self.stylesheet)),
+                .child(render_window_controls(
+                    window,
+                    self.on_close_window,
+                    text_color,
+                    self.control_labels.as_ref(),
+                    cx,
+                    &self.stylesheet,
+                )),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(feature = "test-support")]
+    #[test]
+    fn linux_controls_use_the_active_window_action_and_translated_name() {
+        use gpui::{Element, Role, accesskit::Node};
+        gpui::TestAppContext::single().update(|cx| {
+            let bar = TitleBar::new().window_control_labels(
+                "تصغير",
+                "تكبير",
+                UiText::localized(|_| "استعادة".into()),
+                "إغلاق",
+            );
+            let blank = TitleBar::new().window_control_labels("", " ", "", "");
+            for (icon, expected) in [
+                (ControlIcon::minimize(), "تصغير"),
+                (ControlIcon::maximize(), "تكبير"),
+                (ControlIcon::restore(), "استعادة"),
+                (ControlIcon::close(None), "إغلاق"),
+            ] {
+                let button = icon.linux_button(div().id("test"), bar.control_labels.as_ref(), cx);
+                assert_eq!(button.a11y_role(), Some(Role::Button));
+                let mut node = Node::new(Role::Button);
+                button.write_a11y_info(&mut node);
+                assert_eq!(node.label(), Some(expected));
+                for labels in [None, blank.control_labels.as_ref()] {
+                    let button = icon.linux_button(div().id("test"), labels, cx);
+                    let mut node = Node::new(Role::Button);
+                    button.write_a11y_info(&mut node);
+                    assert_eq!(node.label(), None, "element IDs must never be spoken as labels");
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn title_bar_constants_match_the_lss_geometry() {
+        let geometry = ShellGeometry::sdk();
+        assert_eq!(TITLE_BAR_HEIGHT, px(geometry.height));
+        let padding = if cfg!(target_os = "macos") {
+            geometry.macos_left_padding
+        } else {
+            geometry.left_padding
+        };
+        assert_eq!(TITLE_BAR_LEFT_PADDING, px(padding));
     }
 }

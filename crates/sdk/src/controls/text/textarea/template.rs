@@ -1,17 +1,58 @@
+use crate::controls::text::paragraph_layout::{TextDirection};
+use crate::infra::template::RootModifiers;
+use crate::infra::template::{ModifiedTemplate, RenderModel};
 use std::sync::{Arc, OnceLock};
 
 use gpui::{
-    App, AppContext as _, Div, DragMoveEvent, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Stateful, Window, div, px,
-    prelude::*,
+    AnyElement, App, AppContext as _, Div, DragMoveEvent, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Stateful,
+    Window, div, px, prelude::*,
 };
 
-use super::{TextAreaDrag, TextAreaRenderModel, TextAreaState};
+use super::{TextAreaDrag, TextAreaRenderModel};
 use crate::controls::textarea::{TextAreaTheme, default_textarea_theme};
-use crate::theme::StandardBoxScale;
+use super::values::AreaValues;
 
-const TEXTAREA_TRAILING_HITBOX_WIDTH: f32 = 4.0;
-const TEXTAREA_CARET_EDGE_OFFSET: f32 = 0.0;
-const TEXTAREA_MIN_WIDTH: f32 = 0.0;
+// Preview fixtures have no entity to own input or cache the layout.
+fn static_editor(model: &TextAreaRenderModel<'_>, look: &AreaValues) -> AnyElement {
+    use crate::controls::text::{
+        paragraph::{Geometry, at},
+        stacked::StackedLayout,
+    };
+    let value = model.value.clone();
+    let position = |index| at(value.char_indices().nth(index).map_or(value.len(), |(byte, _)| byte));
+    let caret = position(model.state.cursor);
+    let anchor = model.state.selection_anchor.map_or(caret, position);
+    let visible = model.enabled && model.caret_visible;
+    let mut scroll = px(model.vertical_scroll);
+    let mut font = gpui::font(look.font_family.clone());
+    font.weight = look.typography.weight;
+    let size = px(look.typography.size);
+    let paint = look.paint;
+    gpui::canvas(
+        move |viewport, window, cx| {
+            let font_id = window.text_system().resolve_font(&font);
+            let layout = StackedLayout::shape(
+                &value,
+                font_id,
+                size,
+                viewport.size.width,
+                TextDirection::Auto,
+                window,
+                cx,
+                &mut Default::default(),
+            )
+            .ok()?;
+            Some(Geometry::prepare(layout, viewport, &mut scroll, None, true).0)
+        },
+        move |_, geometry, window, _| {
+            if let Some(geometry) = geometry {
+                paint.draw(&geometry, anchor, caret, None, visible, window);
+            }
+        },
+    )
+    .size_full()
+    .into_any_element()
+}
 
 pub type TextAreaHoverHandler = Box<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
 pub type TextAreaMouseDownHandler = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>;
@@ -21,7 +62,17 @@ pub type TextAreaKeyDownHandler = Box<dyn Fn(&gpui::KeyDownEvent, &mut Window, &
 pub type TextAreaClickHandler = Box<dyn Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static>;
 pub type TextAreaDragMoveHandler = Box<dyn Fn(&DragMoveEvent<TextAreaDrag>, &mut Window, &mut App) + 'static>;
 
+/// Live elements for a custom area template. Put the editor inside the clipped text viewport.
+pub struct TextAreaContent {
+    pub style: Arc<crate::style::lss::Resolved>,
+    pub editor: AnyElement,
+    pub scrollbar: Option<AnyElement>,
+    pub resize_handle: Stateful<Div>,
+}
+
 pub struct TextAreaTemplateHandlers {
+    /// Static previews have no input or scrolling to host.
+    pub content: Option<TextAreaContent>,
     pub hover: TextAreaHoverHandler,
     pub mouse_down: TextAreaMouseDownHandler,
     pub mouse_move: TextAreaMouseMoveHandler,
@@ -31,9 +82,6 @@ pub struct TextAreaTemplateHandlers {
     pub key_down: TextAreaKeyDownHandler,
     pub drag_move: TextAreaDragMoveHandler,
 }
-
-pub type TextAreaTemplateModifier =
-    Box<dyn Fn(Stateful<Div>, &TextAreaRenderModel<'_>) -> Stateful<Div> + Send + Sync + 'static>;
 
 pub trait TextAreaTemplate: Send + Sync {
     fn theme(&self) -> Option<Arc<dyn TextAreaTheme>> {
@@ -49,14 +97,18 @@ pub trait TextAreaTemplate: Send + Sync {
     ) -> Stateful<Div>;
 }
 
+impl RenderModel for dyn TextAreaTemplate {
+    type Model<'a> = TextAreaRenderModel<'a>;
+}
+
 pub struct ThemedTextAreaTemplate {
     theme: Arc<dyn TextAreaTheme>,
-    modifiers: Vec<TextAreaTemplateModifier>,
+    modifiers: RootModifiers<dyn TextAreaTemplate>,
 }
 
 impl ThemedTextAreaTemplate {
     pub fn new(theme: Arc<dyn TextAreaTheme>) -> Self {
-        Self { theme, modifiers: Vec::new() }
+        Self { theme, modifiers: RootModifiers::default() }
     }
 
     pub fn with_modifier<F>(mut self, modifier: F) -> Self
@@ -65,36 +117,6 @@ impl ThemedTextAreaTemplate {
     {
         self.modifiers.push(Box::new(modifier));
         self
-    }
-
-    fn apply_modifiers(&self, mut root: Stateful<Div>, model: &TextAreaRenderModel<'_>) -> Stateful<Div> {
-        for modifier in &self.modifiers {
-            root = modifier(root, model);
-        }
-        root
-    }
-}
-
-struct ModifiedTextAreaTemplate {
-    base: Arc<dyn TextAreaTemplate>,
-    modifiers: Vec<TextAreaTemplateModifier>,
-}
-
-impl ModifiedTextAreaTemplate {
-    fn new(base: Arc<dyn TextAreaTemplate>) -> Self {
-        Self { base, modifiers: Vec::new() }
-    }
-
-    fn with_modifier(mut self, modifier: TextAreaTemplateModifier) -> Self {
-        self.modifiers.push(modifier);
-        self
-    }
-
-    fn apply_modifiers(&self, mut root: Stateful<Div>, model: &TextAreaRenderModel<'_>) -> Stateful<Div> {
-        for modifier in &self.modifiers {
-            root = modifier(root, model);
-        }
-        root
     }
 }
 
@@ -108,10 +130,10 @@ pub(super) fn template_with_modifier<F>(template: Arc<dyn TextAreaTemplate>, mod
 where
     F: Fn(Stateful<Div>, &TextAreaRenderModel<'_>) -> Stateful<Div> + Send + Sync + 'static,
 {
-    Arc::new(ModifiedTextAreaTemplate::new(template).with_modifier(Box::new(modifier)))
+    Arc::new(ModifiedTemplate::new(template, Box::new(modifier)))
 }
 
-impl TextAreaTemplate for ModifiedTextAreaTemplate {
+impl TextAreaTemplate for ModifiedTemplate<dyn TextAreaTemplate> {
     fn theme(&self) -> Option<Arc<dyn TextAreaTheme>> {
         self.base.theme()
     }
@@ -124,7 +146,7 @@ impl TextAreaTemplate for ModifiedTextAreaTemplate {
         cx: &mut App,
     ) -> Stateful<Div> {
         let root = self.base.render(model, handlers, window, cx);
-        self.apply_modifiers(root, model)
+        self.apply(root, model)
     }
 }
 
@@ -137,118 +159,36 @@ impl TextAreaTemplate for ThemedTextAreaTemplate {
         &self,
         model: &TextAreaRenderModel<'_>,
         handlers: TextAreaTemplateHandlers,
-        window: &mut Window,
-        _cx: &mut App,
+        _window: &mut Window,
+        cx: &mut App,
     ) -> Stateful<Div> {
-        let scale_factor = window.scale_factor();
-        let size = model.size;
-        let scale = StandardBoxScale::compute(size, &self.theme.metrics(), scale_factor);
-        let base_state = TextAreaState { focused: false, focus_visible: false, ..model.state };
-        let mut look = self.theme.resolve_look(base_state, model.enabled, size, &scale);
-        if model.enabled && !model.state.invalid {
-            let focus_state = TextAreaState { focused: true, focus_visible: true, ..model.state };
-            let focus_look = self.theme.resolve_look(focus_state, model.enabled, size, &scale);
-            look.focus_border = Some(focus_look.border);
-        }
-        let show_placeholder = model.value.is_empty() && !model.state.focused;
-        let selection = model.state.selection_range();
-        let cursor = model.state.cursor.min(model.value.chars().count());
-        let caret_height = look.typography.size + look.caret_height_extra;
-        let row_height = look.typography.line_height;
-        let viewport_height = row_height * model.rows.max(1) as f32;
-
-        let text_viewport = if show_placeholder {
-            div()
-                .min_w(px(TEXTAREA_MIN_WIDTH))
-                .w_full()
-                .h(px(viewport_height))
-                .overflow_hidden()
-                .text_color(look.placeholder)
-                .child(model.placeholder.clone())
-        } else {
-            let mut lines = div().relative().top(px(-model.vertical_scroll)).flex().flex_col();
-
-            for line in &model.line_metrics {
-                let line_chars = line.text.chars().collect::<Vec<_>>();
-                let mut row = div().relative().h(px(line.height)).flex().items_center().text_color(look.foreground);
-
-                for local_ix in 0..=line_chars.len() {
-                    let global_ix = line.start + local_ix;
-                    if let Some(ch) = line_chars.get(local_ix) {
-                        let selected =
-                            selection.map(|(start, end)| global_ix >= start && global_ix < end).unwrap_or(false);
-                        let width = line
-                            .character_offsets
-                            .get(local_ix + 1)
-                            .zip(line.character_offsets.get(local_ix))
-                            .map(|(next, current)| (next - current).max(0.0))
-                            .unwrap_or(0.0);
-
-                        row = row.child(
-                            div()
-                                .relative()
-                                .flex_none()
-                                .w(px(width))
-                                .h(px(caret_height))
-                                .flex()
-                                .items_center()
-                                .when(selected, |cell| {
-                                    cell.bg(look.selection_background).text_color(look.selection_foreground)
-                                })
-                                .child(ch.to_string())
-                                .when(
-                                    model.enabled && model.caret_visible && cursor == global_ix && selection.is_none(),
-                                    |cell| {
-                                        cell.child(
-                                            div()
-                                                .absolute()
-                                                .left(px(TEXTAREA_CARET_EDGE_OFFSET))
-                                                .top(px(TEXTAREA_CARET_EDGE_OFFSET))
-                                                .w(px(look.caret_width))
-                                                .h(px(caret_height))
-                                                .bg(look.caret),
-                                        )
-                                    },
-                                ),
-                        );
-                    } else {
-                        row = row.child(
-                            div()
-                                .relative()
-                                .flex_none()
-                                .w(px(TEXTAREA_TRAILING_HITBOX_WIDTH))
-                                .h(px(caret_height))
-                                .when(
-                                    model.enabled && model.caret_visible && cursor == global_ix && selection.is_none(),
-                                    |cell| {
-                                        cell.child(
-                                            div()
-                                                .absolute()
-                                                .left(px(TEXTAREA_CARET_EDGE_OFFSET))
-                                                .top(px(TEXTAREA_CARET_EDGE_OFFSET))
-                                                .w(px(look.caret_width))
-                                                .h(px(caret_height))
-                                                .bg(look.caret),
-                                        )
-                                    },
-                                ),
-                        );
-                    }
-                }
-
-                lines = lines.child(row);
-            }
-
-            div().min_w(px(TEXTAREA_MIN_WIDTH)).w_full().h(px(viewport_height)).overflow_hidden().child(lines)
+        let style = handlers
+            .content
+            .as_ref()
+            .map_or_else(|| self.theme.resolve_style(model.state, model.enabled), |content| content.style.clone());
+        let mut look = AreaValues::read(&style);
+        let (editor, bar, grip) = match handlers.content {
+            Some(content) => (content.editor, content.scrollbar, model.enabled.then_some(content.resize_handle)),
+            None => (static_editor(model, &look), None, None),
         };
+        let viewport_height = look.typography.line_height * model.rows.max(1) as f32;
+        let text_viewport = super::super::field::area_viewport(
+            px(viewport_height),
+            editor,
+            model.placeholder,
+            model.value.is_empty() && !model.state.focused,
+            look.placeholder,
+            cx,
+        );
+        let placement = super::super::field::AreaPlacement::read(&style);
 
         let mut control = div()
             .id("control")
             .relative()
-            .h(px(look.padding_y * 2.0 + viewport_height))
+            .w_full()
+            .h(px((look.padding_y + look.border_width) * 2.0 + viewport_height))
             .flex()
             .items_start()
-            .px(px(look.padding_x))
             .py(px(look.padding_y))
             .bg(look.background)
             .border(px(look.border_width))
@@ -258,10 +198,11 @@ impl TextAreaTemplate for ThemedTextAreaTemplate {
             .line_height(px(look.typography.line_height))
             .font_family(look.font_family.clone())
             .font_weight(look.typography.weight)
-            .when(model.full_width, |root| root.w_full())
             .when(model.enabled, |root| root.cursor_text())
-            .when(!model.enabled, |root| root.cursor_not_allowed().opacity(look.disabled_opacity))
+            .when(!model.enabled, |root| root.cursor_not_allowed())
+            .map(|root| crate::style::fade(root, look.opacity))
             .child(text_viewport);
+        control = placement.decorate(control, look.padding_x, bar, grip);
 
         if model.enabled
             && let Some(shadows) = look.shadow.take().filter(|shadows| !shadows.is_empty())
@@ -270,11 +211,8 @@ impl TextAreaTemplate for ThemedTextAreaTemplate {
         }
 
         let focused = model.state.focused && model.state.focus_visible && model.enabled;
-        let focus_extent = if look.focus_border.is_some() {
-            self.theme.metrics().focus.gap + look.border_width.max(0.0)
-        } else {
-            0.0
-        };
+        let focus = crate::infra::focus_adorner::FocusAdorner::new(self.theme.metrics().focus);
+        let focus_extent = focus.extent();
         let adorned = div().id("adorned").relative().child(control);
         let mut root = div().id(model.id.clone()).relative();
         if focus_extent > 0.0 {
@@ -287,21 +225,10 @@ impl TextAreaTemplate for ThemedTextAreaTemplate {
             root = root.w_full();
         }
 
-        if focused {
-            root = root.child(
-                div()
-                    .absolute()
-                    .top(px(0.0))
-                    .right(px(0.0))
-                    .bottom(px(0.0))
-                    .left(px(0.0))
-                    .border(px(look.border_width))
-                    .border_color(look.focus_border.unwrap_or(look.border))
-                    .rounded(px(look.radius + self.theme.metrics().focus.gap + look.border_width)),
-            );
-        }
+        root = root.child(focus.overlay(look.focus_border, focused, look.radius, false));
 
-        self.apply_modifiers(root, model)
+        self.modifiers
+            .apply(root, model)
             .on_hover(handlers.hover)
             .on_mouse_down(gpui::MouseButton::Left, handlers.mouse_down)
             .on_mouse_move(handlers.mouse_move)

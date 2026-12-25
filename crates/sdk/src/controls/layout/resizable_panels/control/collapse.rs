@@ -4,7 +4,7 @@ use super::super::math::{apply_pair_collapse_px, solve_layout_px_with_min_overri
 use super::super::model::{PanelLayoutState, ResizeCollapseDirection, ResizeCollapseMode, ResizablePanelsOrientation};
 use super::{ResizablePanels, ResizablePanelsEvent};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub(super) struct CollapseRestoreState {
     pub(super) handle_index: usize,
     pub(super) target_index: usize,
@@ -85,16 +85,29 @@ impl ResizablePanels {
         }
     }
 
-    pub(super) fn collapse_target_index(
-        &self,
-        handle_index: usize,
-        direction: ResizeCollapseDirection,
-    ) -> Option<usize> {
-        match (self.model.orientation, direction) {
-            (ResizablePanelsOrientation::Horizontal, ResizeCollapseDirection::Left)
-            | (ResizablePanelsOrientation::Vertical, ResizeCollapseDirection::Top) => Some(handle_index),
-            (ResizablePanelsOrientation::Horizontal, ResizeCollapseDirection::Right)
-            | (ResizablePanelsOrientation::Vertical, ResizeCollapseDirection::Bottom) => Some(handle_index + 1),
+    // A second activation must restore the original pane even if the language
+    // changed while a physical Left/Right collapse was in effect.
+    pub(super) fn collapsed_target(&self, index: usize) -> Option<usize> {
+        self.collapse_restore.get(index)?.as_ref().map(|restore| restore.target_index).or_else(|| {
+            self.panel_hide_restore[index..=index + 1]
+                .iter()
+                .flatten()
+                .find(|(mode, restore)| *mode == super::PanelHideMode::ToMinSize && restore.handle_index == index)
+                .map(|(_, restore)| restore.target_index)
+        })
+    }
+
+    pub(super) fn collapse_target(&self, index: usize, reversed: bool) -> Option<usize> {
+        use ResizablePanelsOrientation::{Horizontal, Vertical};
+        use ResizeCollapseDirection::{Bottom, End, Left, Right, Start, Top};
+        if let Some(target) = self.collapsed_target(index) {
+            return Some(target);
+        }
+        match (self.model.orientation, self.model.double_click_collapse?.direction) {
+            (Horizontal, Start) | (Vertical, Top) => Some(index),
+            (Horizontal, End) | (Vertical, Bottom) => Some(index + 1),
+            (Horizontal, Left) => Some(index + usize::from(reversed)),
+            (Horizontal, Right) => Some(index + usize::from(!reversed)),
             _ => None,
         }
     }
@@ -151,9 +164,9 @@ impl ResizablePanels {
         self.refresh_panel_sizes_px();
         if emit_resize_events {
             let sizes_px = self.panel_sizes_px.clone();
-            cx.emit(ResizablePanelsEvent::ResizeStart);
+            cx.emit(ResizablePanelsEvent::ResizeStarted);
             cx.emit(ResizablePanelsEvent::SizesChanged { sizes_px: sizes_px.clone() });
-            cx.emit(ResizablePanelsEvent::ResizeEnd { sizes_px });
+            cx.emit(ResizablePanelsEvent::ResizeEnded { sizes_px });
         }
         cx.notify();
         true
@@ -174,31 +187,16 @@ impl ResizablePanels {
     }
 
     pub(super) fn apply_double_click_collapse(&mut self, index: usize, cx: &mut Context<Self>) -> bool {
+        let Some(target_index) = self.collapse_target(index, self.model.reversed(cx)) else {
+            return false;
+        };
+        if self.collapsed_target(index).is_some() {
+            self.show_panel(target_index, cx);
+            return true;
+        }
         let Some(behavior) = self.model.double_click_collapse else {
             return false;
         };
-        let Some(target_index) = self.collapse_target_index(index, behavior.direction) else {
-            return false;
-        };
-        if target_index >= self.layout_states.len() || index + 1 >= self.layout_states.len() {
-            return false;
-        }
-
-        if let Some(restore) = self
-            .collapse_restore
-            .get(index)
-            .and_then(Option::as_ref)
-            .filter(|restore| restore.handle_index == index && restore.target_index == target_index)
-            .cloned()
-        {
-            if self.model.motion_enabled
-                && (self.transitions[target_index].is_animating() || self.transitions[target_index].progress() < 1.0)
-            {
-                self.show_panel(target_index, cx);
-                return true;
-            }
-            return self.apply_restore_state(restore, true, cx);
-        }
 
         self.clear_pair_restore_state(index, cx);
         let restore = self.current_restore_state(index, target_index);
@@ -229,10 +227,10 @@ impl ResizablePanels {
         }
         self.refresh_panel_sizes_px();
         let sizes_px = self.panel_sizes_px.clone();
-        cx.emit(ResizablePanelsEvent::ResizeStart);
+        cx.emit(ResizablePanelsEvent::ResizeStarted);
         if !motion_enabled {
             cx.emit(ResizablePanelsEvent::SizesChanged { sizes_px: sizes_px.clone() });
-            cx.emit(ResizablePanelsEvent::ResizeEnd { sizes_px });
+            cx.emit(ResizablePanelsEvent::ResizeEnded { sizes_px });
         }
         cx.notify();
         true

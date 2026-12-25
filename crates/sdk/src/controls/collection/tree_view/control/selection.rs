@@ -39,7 +39,6 @@ impl<T: Clone + Send + Sync + 'static> TreeViewControl<T> {
             TreeViewSelectionMode::Multiple | TreeViewSelectionMode::Extended => {}
         }
         self.emit_selection_delta(&before, cx);
-        cx.emit(TreeViewEvent::SelectionPolicyChanged { policy });
         cx.notify();
     }
 
@@ -160,7 +159,7 @@ impl<T: Clone + Send + Sync + 'static> TreeViewControl<T> {
         if self.model.enabled
             && let Some(node) = self.flat_cache.get(index).filter(|node| node.enabled)
         {
-            cx.emit(TreeViewEvent::NodeActivated { node_id: node.id.clone(), data: node.data.clone() });
+            cx.emit(TreeViewEvent::Activate { item_id: node.id.clone(), data: node.data.clone() });
         }
     }
 
@@ -184,10 +183,17 @@ impl<T: Clone + Send + Sync + 'static> TreeViewControl<T> {
 
     pub(super) fn handle_selection_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.cancel_position();
-        if self.model.selection_policy.mode != TreeViewSelectionMode::Extended
-            || !self.model.enabled
-            || !self.focus_handle.is_focused(window)
+        if !self.model.enabled || !self.focus_handle.is_focused(window) {
+            return;
+        }
+        if crate::key_handling::context_key(event)
+            && let Some(id) = &self.active_node_id
         {
+            self.request_node_context(id, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if self.model.selection_policy.mode != TreeViewSelectionMode::Extended {
             return;
         }
         let modifiers = event.keystroke.modifiers;

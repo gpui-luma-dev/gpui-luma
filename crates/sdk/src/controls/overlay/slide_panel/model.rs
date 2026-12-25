@@ -1,4 +1,7 @@
-use gpui::{Context, FocusHandle, KeyDownEvent, Point, Pixels, Window, px};
+use crate::infra::label::{ReadingDirection, UiText};
+use crate::infra::popup_placement::LayoutDirection;
+use std::rc::Rc;
+use gpui::{App, Context, Size, FocusHandle, KeyDownEvent, Point, Pixels, Window, px};
 
 crate::motion_profile!(SlidePanelMotion => slide_panel {
     presence: crate::motion::PresenceMotion,
@@ -6,6 +9,10 @@ crate::motion_profile!(SlidePanelMotion => slide_panel {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SlidePanelEdge {
+    /// Left in LTR, right in RTL.
+    Start,
+    /// Right in LTR, left in RTL.
+    End,
     Left,
     Right,
     Top,
@@ -13,26 +20,21 @@ pub enum SlidePanelEdge {
 }
 
 impl SlidePanelEdge {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Left => "Left",
-            Self::Right => "Right",
-            Self::Top => "Top",
-            Self::Bottom => "Bottom",
+    /// Resolve a logical edge for the active language. Physical edges stay fixed.
+    pub fn resolve(self, cx: &App) -> Self {
+        match (self, ReadingDirection::of(cx)) {
+            (Self::Start, LayoutDirection::LeftToRight) | (Self::End, LayoutDirection::RightToLeft) => Self::Left,
+            (Self::Start, LayoutDirection::RightToLeft) | (Self::End, LayoutDirection::LeftToRight) => Self::Right,
+            _ => self,
         }
     }
 
-    pub fn description(self) -> &'static str {
-        match self {
-            Self::Left => "Navigation drawer pinned to the leading edge.",
-            Self::Right => "Detail panel suited for inspectors and settings.",
-            Self::Top => "Command sheet for short-lived announcements or filters.",
-            Self::Bottom => "Mobile-style tray for actions and summaries.",
-        }
+    pub(super) fn grows_with_pointer(self) -> bool {
+        matches!(self, Self::Left | Self::Top)
     }
 
     pub fn is_horizontal_main_axis(self) -> bool {
-        matches!(self, Self::Left | Self::Right)
+        matches!(self, Self::Start | Self::End | Self::Left | Self::Right)
     }
 }
 
@@ -56,15 +58,16 @@ impl SlidePanelTopAnchor {
 
 #[derive(Clone, Copy, Debug)]
 struct SlidePanelResizeSession {
+    edge: SlidePanelEdge,
     start_pointer: f32,
     start_size: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct SlidePanelSizeConfig {
-    size: f32,
-    min: f32,
-    max: f32,
+    pub(super) size: f32,
+    pub(super) min: f32,
+    pub(super) max: f32,
 }
 
 impl SlidePanelSizeConfig {
@@ -73,7 +76,19 @@ impl SlidePanelSizeConfig {
     }
 }
 
+type ResizeCallback = Rc<dyn Fn(f32, &mut App)>;
+
+pub(super) struct ResizeHandle {
+    pub name: UiText,
+    pub focus: FocusHandle,
+    focused: bool,
+    pub set_size: ResizeCallback,
+}
+
 pub struct SlidePanelState {
+    pub(super) aria_label: Option<UiText>,
+    pub(super) aria_description: Option<UiText>,
+    pub(super) resize: Option<ResizeHandle>,
     active_edge: Option<SlidePanelEdge>,
     open_progress: f32,
     transition: crate::motion::VisualTransition,
@@ -87,7 +102,7 @@ pub struct SlidePanelState {
     size_config: SlidePanelSizeConfig,
     resize_drag: Option<SlidePanelResizeSession>,
     resize_handle_hovered: bool,
-    geometry: crate::theme::stylesheet::SlidePanelGeometryStylesheet,
+    geometry: super::SlidePanelGeometry,
     handle_metrics: crate::controls::resizable_panels::ResizeHandleMetrics,
 }
 
@@ -118,6 +133,9 @@ impl SlidePanelState {
 
     pub fn new(top_anchor: SlidePanelTopAnchor, size_config: SlidePanelSizeConfig) -> Self {
         Self {
+            aria_label: None,
+            aria_description: None,
+            resize: None,
             active_edge: None,
             open_progress: 0.0,
             transition: crate::motion::VisualTransition::with_transition(0.0, crate::motion::Transition::instant()),
@@ -131,26 +149,73 @@ impl SlidePanelState {
             size_config,
             resize_drag: None,
             resize_handle_hovered: false,
-            geometry: crate::theme::stylesheet::CommonStylesheet::sdk_default()
-                .slide_panel
-                .authored_geometry("overlay"),
-            handle_metrics: crate::controls::resizable_panels::ResizeHandleSize::Sm.metrics(),
+            geometry: super::SlidePanelGeometry::sdk(),
+            handle_metrics: crate::controls::resizable_panels::ResizeHandleMetrics::default(),
         }
     }
 
-    /// Capture visual defaults independently of motion. Explicit size config still wins.
-    pub fn stylesheet(mut self, stylesheet: &crate::theme::stylesheet::CommonStylesheet) -> Self {
-        let baseline =
-            crate::theme::stylesheet::CommonStylesheet::sdk_default().slide_panel.authored_geometry("overlay");
-        self.geometry = stylesheet.slide_panel.authored_geometry("overlay").with_fallback(&baseline);
-        self.handle_metrics =
-            crate::controls::resizable_panels::ResizeHandleSize::Sm.metrics_with_stylesheet(stylesheet);
+    /// Name the panel for assistive technology in the current language.
+    pub fn aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.aria_label = Some(name.into());
         self
     }
 
-    /// Captured visual sizing; changes to the original stylesheet do not affect this state.
-    pub fn geometry(&self) -> &crate::theme::stylesheet::SlidePanelGeometryStylesheet {
-        &self.geometry
+    /// Optional localized panel description.
+    pub fn aria_description(mut self, description: impl Into<UiText>) -> Self {
+        self.aria_description = Some(description.into());
+        self
+    }
+
+    /// Make the splitter focusable and resizable with arrows, Home, End and assistive technology.
+    /// The accessor returns the state owned by the view, without keeping that view alive.
+    pub fn resize_handle<T: 'static>(
+        mut self,
+        name: impl Into<UiText>,
+        cx: &mut Context<T>,
+        state: fn(&mut T) -> &mut Self,
+    ) -> Self {
+        let owner = cx.weak_entity();
+        self.resize = Some(ResizeHandle {
+            name: name.into(),
+            focus: cx.focus_handle().tab_stop(true),
+            focused: false,
+            set_size: Rc::new(move |size, cx| {
+                let _ = owner.update(cx, |this, cx| {
+                    let panel = state(this);
+                    if panel.active_edge.is_some() && !panel.closing && panel.set_size(size) {
+                        cx.notify();
+                    }
+                });
+            }),
+        });
+        self
+    }
+
+    /// Include the splitter in the owner's focus cycle.
+    pub fn resize_focus_handle(&self) -> Option<&FocusHandle> {
+        self.resize.as_ref().map(|resize| &resize.focus)
+    }
+
+    /// Rebind geometry without resetting the open state or an explicit size.
+    pub fn set_geometry(&mut self, geometry: super::SlidePanelGeometry) {
+        self.geometry = geometry;
+    }
+
+    /// The drawer's size (a look's `slide_panel.lss`); the SDK's by default. Explicit size config still wins.
+    pub fn with_geometry(mut self, geometry: super::SlidePanelGeometry) -> Self {
+        self.geometry = geometry;
+        self
+    }
+
+    /// The resize edge's handle size (a look's resizable panels handle); the SDK's by default.
+    pub fn handle_metrics(mut self, metrics: crate::controls::resizable_panels::ResizeHandleMetrics) -> Self {
+        self.handle_metrics = metrics;
+        self
+    }
+
+    /// The drawer's size.
+    pub fn geometry(&self) -> super::SlidePanelGeometry {
+        self.geometry
     }
 
     pub fn resize_handle_metrics(&self) -> crate::controls::resizable_panels::ResizeHandleMetrics {
@@ -181,33 +246,62 @@ impl SlidePanelState {
         true
     }
 
+    pub(super) fn handle_active(&self) -> bool {
+        self.resize_handle_hovered || self.is_resizing() || self.resize.as_ref().is_some_and(|r| r.focused)
+    }
+
     pub fn is_resizing(&self) -> bool {
         self.resize_drag.is_some()
     }
 
-    pub fn begin_resize(&mut self, pointer: Point<Pixels>, edge: SlidePanelEdge) -> bool {
+    /// Use the rendered extent, including stylesheet defaults and the available viewport.
+    pub(super) fn dimensions(&self, edge: SlidePanelEdge, viewport: Size<Pixels>) -> SlidePanelSizeConfig {
+        let (available, default) = if edge.is_horizontal_main_axis() {
+            (viewport.width.as_f32(), self.geometry.side_width)
+        } else {
+            let available = (viewport.height - self.top_anchor.inset()).as_f32().max(1.);
+            (available, self.geometry.edge_height.min(available * self.geometry.edge_max_viewport_ratio))
+        };
+        let max = self.size_config.max.min(available).max(0.);
+        // Zero requests the default extent, so keep an interactive splitter above zero.
+        let min = self.size_config.min.max(1.).min(max);
+        SlidePanelSizeConfig::new(self.main_axis_size(default).clamp(min, max), min, max)
+    }
+
+    /// Start a drag at the same physical edge and size used for layout.
+    pub fn begin_resize(&mut self, pointer: Point<Pixels>, viewport: Size<Pixels>, cx: &App) -> bool {
+        let Some(edge) = self.active_edge.filter(|_| !self.closing).map(|edge| edge.resolve(cx)) else {
+            return false;
+        };
         self.resize_drag = Some(SlidePanelResizeSession {
+            edge,
             start_pointer: main_axis_pointer(pointer, edge),
-            start_size: self.size_config.size,
+            start_size: self.dimensions(edge, viewport).size,
         });
         true
     }
 
-    pub fn update_resize(&mut self, pointer: Point<Pixels>, edge: SlidePanelEdge) -> bool {
-        let Some(drag) = self.resize_drag else {
-            return false;
+    /// Move the divider with the pointer. A language change that swaps sides ends this drag.
+    pub fn update_resize(&mut self, pointer: Point<Pixels>, viewport: Size<Pixels>, cx: &App) -> bool {
+        let Some(drag) = self.resize_drag else { return false };
+        if self.active_edge.map(|edge| edge.resolve(cx)) != Some(drag.edge) {
+            return self.finish_resize();
+        }
+        let delta = main_axis_pointer(pointer, drag.edge) - drag.start_pointer;
+        let size = if drag.edge.grows_with_pointer() {
+            drag.start_size + delta
+        } else {
+            drag.start_size - delta
         };
+        let range = self.dimensions(drag.edge, viewport);
+        self.set_size(size.clamp(range.min, range.max))
+    }
 
-        let pointer_main = main_axis_pointer(pointer, edge);
-        let delta = match edge {
-            SlidePanelEdge::Right | SlidePanelEdge::Bottom => drag.start_pointer - pointer_main,
-            SlidePanelEdge::Left | SlidePanelEdge::Top => pointer_main - drag.start_pointer,
-        };
-        let next = (drag.start_size + delta).clamp(self.size_config.min, self.size_config.max);
-        if (next - self.size_config.size).abs() <= f32::EPSILON {
+    fn set_size(&mut self, size: f32) -> bool {
+        if (size - self.size_config.size).abs() <= f32::EPSILON {
             return false;
         }
-        self.size_config.size = next;
+        self.size_config.size = size;
         true
     }
 
@@ -236,6 +330,8 @@ impl SlidePanelState {
     }
 
     pub fn open(&mut self, edge: SlidePanelEdge, opener: FocusHandle) {
+        self.finish_resize();
+        self.resize_handle_hovered = false;
         self.restore_focus = Some(opener);
         self.active_edge = Some(edge);
         self.pending_panel_focus = true;
@@ -248,6 +344,8 @@ impl SlidePanelState {
             return false;
         }
 
+        self.finish_resize();
+        self.resize_handle_hovered = false;
         self.pending_panel_focus = false;
         self.pending_focus_restore = self.restore_focus.is_some();
         self.start_animation(0.0);
@@ -290,6 +388,9 @@ impl SlidePanelState {
         focus_handles.push(primary_focus);
         focus_handles.extend(extra_focuses.iter().cloned());
 
+        if let Some(handle) = self.resize_focus_handle() {
+            focus_handles.push(handle.clone());
+        }
         let backwards = event.keystroke.modifiers.shift;
         let focused_index = focus_handles.iter().position(|handle| handle.is_focused(window));
         let next_index = match (focused_index, backwards) {
@@ -301,6 +402,7 @@ impl SlidePanelState {
         };
 
         focus_handles[next_index].focus(window, cx);
+        cx.notify();
         window.prevent_default();
         cx.stop_propagation();
         true
@@ -324,19 +426,18 @@ impl SlidePanelState {
     where
         T: 'static,
     {
-        if self.pending_panel_focus && !self.transition.is_animating() && !self.closing {
+        if let Some(resize) = &mut self.resize {
+            resize.focused = resize.focus.is_focused(window);
+        }
+        if self.pending_panel_focus && !self.closing {
             self.pending_panel_focus = false;
-            cx.on_next_frame(window, move |_this, window, cx| {
-                primary_focus.focus(window, cx);
-            });
+            primary_focus.focus(window, cx);
         }
 
         if self.pending_focus_restore && self.active_edge.is_none() && self.open_progress <= 0.001 {
             self.pending_focus_restore = false;
-            if let Some(focus) = self.restore_focus.clone() {
-                cx.on_next_frame(window, move |_this, window, cx| {
-                    focus.focus(window, cx);
-                });
+            if let Some(focus) = self.restore_focus.take() {
+                focus.focus(window, cx);
             }
         }
     }
@@ -361,15 +462,59 @@ impl SlidePanelState {
 
 fn main_axis_pointer(pointer: Point<Pixels>, edge: SlidePanelEdge) -> f32 {
     match edge {
-        SlidePanelEdge::Left | SlidePanelEdge::Right => pointer.x.as_f32(),
+        SlidePanelEdge::Start | SlidePanelEdge::End | SlidePanelEdge::Left | SlidePanelEdge::Right => {
+            pointer.x.as_f32()
+        }
         SlidePanelEdge::Top | SlidePanelEdge::Bottom => pointer.y.as_f32(),
     }
 }
 
 #[cfg(all(test, feature = "test-support"))]
-mod motion_tests {
+mod tests {
     use super::*;
     use std::time::Duration;
+    #[test]
+    fn drag_starts_at_rendered_size_and_ends_if_the_edge_moves() {
+        use crate::infra::popup_placement::set_layout_direction;
+        use gpui::{TestAppContext, point, size};
+        use SlidePanelEdge::*;
+        use LayoutDirection::*;
+        let app = TestAppContext::single();
+        app.update(|cx| {
+            let viewport = size(px(480.), px(300.));
+            let pointer = |p| point(px(p), px(p));
+            for (edge, ltr, rtl) in [
+                (Start, Left, Right),
+                (End, Right, Left),
+                (Left, Left, Left),
+                (Right, Right, Right),
+                (Top, Top, Top),
+                (Bottom, Bottom, Bottom),
+            ] {
+                set_layout_direction(LeftToRight, cx);
+                let mut panel =
+                    SlidePanelState::new(SlidePanelTopAnchor::WindowEdge, SlidePanelSizeConfig::new(0., 80., 600.))
+                        .motion_enabled(false);
+                panel.open(edge, cx.focus_handle());
+                assert_eq!(edge.resolve(cx), ltr);
+                let initial = panel.dimensions(edge, viewport).size;
+                assert!(panel.begin_resize(pointer(100.), viewport, cx));
+                panel.update_resize(pointer(if matches!(ltr, Left | Top) { 120. } else { 80. }), viewport, cx);
+                assert_eq!(panel.main_axis_size(0.), initial + 20.);
+                set_layout_direction(RightToLeft, cx);
+                assert_eq!(edge.resolve(cx), rtl);
+                panel.update_resize(pointer(105.), viewport, cx);
+                assert_eq!(panel.is_resizing(), ltr == rtl);
+                if ltr != rtl {
+                    assert_eq!(panel.main_axis_size(0.), initial + 20.);
+                }
+                assert_eq!(panel.dimensions(edge, size(px(50.), px(50.))).size, 50.);
+                panel.request_close();
+                assert!(!panel.is_resizing());
+            }
+        });
+    }
+
     #[test]
     fn default_duration_and_custom_exit_preserve_presence_lifecycle() {
         let mut state =

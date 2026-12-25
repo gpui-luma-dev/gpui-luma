@@ -5,9 +5,11 @@ crate::motion_profile!(SearchSelectorMotion => search_selector {
 
 use std::sync::Arc;
 
-use gpui::{App, AppContext, Entity, IntoElement, ParentElement, SharedString, Styled};
+use gpui::{App, AppContext, Entity, IntoElement, SharedString};
 
 use super::behavior::SelectionItem;
+use super::super::item::SelectionItems;
+use crate::infra::label::UiText;
 use super::control::SearchSelectorControl;
 use crate::controls::autocomplete::{AutocompleteTheme, default_autocomplete_theme};
 use super::item_template::{
@@ -22,26 +24,25 @@ use super::template::{
     default_search_selector_template, template_with_modifier,
 };
 use crate::controls::scrollbar::{ScrollbarTemplate, default_scrollbar_template};
-use crate::controls::selector::{SelectorTheme, SelectorTriggerStyle, default_selector_theme};
-use crate::controls::selector_list::{SelectorItemsPanelLook, default_selector_items_panel_look};
+use crate::controls::selector::{SelectorItem, SelectorTheme, SelectorTriggerStyle, default_selector_theme};
 use crate::controls::textfield::{TextFieldTemplate, default_textfield_template};
-use crate::theme::{ControlSize, ThemeTokens};
-
-pub type SearchSelectorPopupLookProvider = Arc<dyn Fn(ControlSize) -> SelectorItemsPanelLook + Send + Sync + 'static>;
 
 #[derive(Clone)]
 pub struct SearchSelectorModel {
     pub(crate) icons: crate::theme::stylesheet::IconsStylesheet,
     pub(crate) motion: crate::motion::MotionConfig<SearchSelectorMotion>,
-    pub(crate) stylesheet: crate::theme::stylesheet::SearchSelectorStylesheet,
+    pub(crate) geometry: crate::theme::stylesheet::SearchSelectorGeometry,
     pub(crate) id: SharedString,
-    pub(crate) items: Vec<SelectionItem>,
-    pub(crate) placeholder: SharedString,
-    pub(crate) search_placeholder: SharedString,
+    pub(crate) items: SelectionItems,
+    pub(crate) aria_label: Option<UiText>,
+    pub(crate) placeholder: UiText,
+    pub(crate) search_placeholder: UiText,
+    pub(crate) no_matches_text: UiText,
     pub(crate) enabled: bool,
+    /// Build the diagnostic status line (search status, selection, last event and key); off by default.
+    pub(crate) debug_status: bool,
     pub(crate) scroll_interaction: crate::interaction::ScrollInteraction,
     pub(crate) invalid: bool,
-    pub(crate) size: ControlSize,
     pub(crate) full_width: bool,
     pub(crate) clean_on_escape: bool,
     pub(crate) scrolling: bool,
@@ -60,7 +61,7 @@ pub struct SearchSelectorModel {
     pub(crate) panel_template: Arc<dyn SearchSelectorPanelTemplate>,
     pub(crate) item_template: Option<SearchSelectorItemTemplate<SelectionItem>>,
     pub(crate) autocomplete_theme: Arc<dyn AutocompleteTheme>,
-    pub(crate) popup_look_provider: SearchSelectorPopupLookProvider,
+    pub(crate) popup_menu: crate::controls::popup_menu::MenuSource,
 }
 
 pub struct SearchSelectorBuilder {
@@ -68,6 +69,7 @@ pub struct SearchSelectorBuilder {
 
     pub(crate) model: SearchSelectorModel,
     pub(crate) initial_selected_id: Option<SharedString>,
+    pub(crate) search_aria_label: Option<UiText>,
 }
 
 impl SearchSelectorBuilder {
@@ -85,14 +87,14 @@ impl SearchSelectorBuilder {
         self
     }
 
-    /// Handle `SearchSelectorEvent::Change` through the existing event stream.
-    pub fn on_value_changed<M: 'static>(
+    /// Handle `SearchSelectorEvent::QueryChanged` through the existing event stream.
+    pub fn on_query_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::search_selector::SearchSelectorEvent::Change { query } = event {
+            if let crate::controls::search_selector::SearchSelectorEvent::QueryChanged { query } = event {
                 callback(owner, query, cx);
             }
         })
@@ -137,6 +139,32 @@ impl SearchSelectorBuilder {
         })
     }
 
+    /// Handle the highlight moving in the open list.
+    pub fn on_active_item_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, Option<&gpui::SharedString>, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let crate::controls::search_selector::SearchSelectorEvent::ActiveItemChanged { item_id } = event {
+                callback(owner, item_id.as_ref(), cx);
+            }
+        })
+    }
+
+    /// Handle the pointer moving onto or off the control.
+    pub fn on_hover_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let crate::controls::search_selector::SearchSelectorEvent::HoverChanged { hovered } = event {
+                callback(owner, *hovered, cx);
+            }
+        })
+    }
+
     /// Handle `SearchSelectorEvent::FocusChanged` through the existing event stream.
     pub fn on_focus_changed<M: 'static>(
         self,
@@ -176,23 +204,35 @@ impl SearchSelectorBuilder {
         })
     }
 
+    /// Use the same localized items as Selector. Only the current title participates in search.
+    pub fn from_selector_items(id: impl Into<SharedString>, items: impl IntoIterator<Item = SelectorItem>) -> Self {
+        let mut builder = Self::new(id, []);
+        builder.model.items = SelectionItems::from_selector_items(items);
+        builder.initial_selected_id =
+            builder.model.items.initial_selection().map(|i| builder.model.items[i].id.clone());
+        builder
+    }
+
     pub fn new(id: impl Into<SharedString>, items: impl IntoIterator<Item = SelectionItem>) -> Self {
         Self {
             callbacks: Default::default(),
 
             initial_selected_id: None,
+            search_aria_label: None,
             model: SearchSelectorModel {
                 motion: Default::default(),
                 icons: crate::theme::stylesheet::CommonStylesheet::sdk_default().icons.clone(),
-                stylesheet: crate::theme::stylesheet::CommonStylesheet::sdk_default().search_selector.clone(),
+                geometry: crate::theme::stylesheet::SearchSelectorGeometry::sdk(),
                 id: id.into(),
-                items: items.into_iter().collect(),
-                placeholder: SharedString::from("Select…"),
-                search_placeholder: SharedString::from("Selection search"),
+                items: SelectionItems::plain(items),
+                aria_label: None,
+                placeholder: "".into(),
+                search_placeholder: "".into(),
+                no_matches_text: "".into(),
                 enabled: true,
+                debug_status: false,
                 scroll_interaction: crate::interaction::ScrollInteraction::VIEWPORT,
                 invalid: false,
-                size: ControlSize::Md,
                 full_width: true,
                 clean_on_escape: true,
                 scrolling: true,
@@ -217,7 +257,7 @@ impl SearchSelectorBuilder {
                 panel_template: default_search_selector_panel_template(),
                 item_template: None,
                 autocomplete_theme: default_autocomplete_theme(),
-                popup_look_provider: Arc::new(|size| default_selector_items_panel_look(&ThemeTokens::default(), size)),
+                popup_menu: Arc::new(|| crate::style::StyleBinding::sdk("floating_menu")),
             },
         }
     }
@@ -233,22 +273,41 @@ impl SearchSelectorBuilder {
             self.model.max_visible_rows = maximum;
         }
         self.model.icons = stylesheet.with_sdk_defaults().icons;
-        self.model.stylesheet = stylesheet.with_sdk_defaults().search_selector;
         self
     }
 
     pub fn items(mut self, items: impl IntoIterator<Item = SelectionItem>) -> Self {
-        self.model.items = items.into_iter().collect();
+        self.model.items = SelectionItems::plain(items);
         self
     }
 
-    pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    /// Name the trigger independently of its placeholder and committed selection.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(label.into());
+        self
+    }
+
+    /// Name the popup's editable filter independently of the trigger.
+    pub fn search_aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.search_aria_label = Some(label.into());
+        self
+    }
+
+    /// Hint for the unselected trigger. Defaults to empty.
+    pub fn placeholder(mut self, placeholder: impl Into<UiText>) -> Self {
         self.model.placeholder = placeholder.into();
         self
     }
 
-    pub fn search_placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    /// Hint for the popup search field, independent of the trigger. Defaults to empty.
+    pub fn search_placeholder(mut self, placeholder: impl Into<UiText>) -> Self {
         self.model.search_placeholder = placeholder.into();
+        self
+    }
+
+    /// Text for the empty results row. Defaults to empty and never becomes a selectable item.
+    pub fn no_matches_text(mut self, text: impl Into<UiText>) -> Self {
+        self.model.no_matches_text = text.into();
         self
     }
 
@@ -275,13 +334,15 @@ impl SearchSelectorBuilder {
         self
     }
 
-    pub fn invalid(mut self, invalid: bool) -> Self {
-        self.model.invalid = invalid;
+    /// Show a diagnostic status line (search status, selection, match count, last event and key)
+    /// in the render model's `status_label` / `status_detail`. Off by default: both are empty.
+    pub fn debug_status(mut self, debug_status: bool) -> Self {
+        self.model.debug_status = debug_status;
         self
     }
 
-    pub fn size(mut self, size: ControlSize) -> Self {
-        self.model.size = size;
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.model.invalid = invalid;
         self
     }
 
@@ -385,8 +446,9 @@ impl SearchSelectorBuilder {
         self
     }
 
-    pub fn popup_look_provider(mut self, provider: SearchSelectorPopupLookProvider) -> Self {
-        self.model.popup_look_provider = provider;
+    /// Where the popup panel's style comes from: a `floating_menu` binding, read each time it is drawn (#433).
+    pub fn popup_menu(mut self, menu: crate::controls::popup_menu::MenuSource) -> Self {
+        self.model.popup_menu = menu;
         self
     }
 
@@ -410,11 +472,7 @@ impl SearchSelectorBuilder {
             + Sync
             + 'static,
     {
-        let base = self.model.item_template.take().unwrap_or_else(|| {
-            make_search_selector_item_template(|item: &SearchSelectorItemRenderModel<'_, SelectionItem>, _cx| {
-                gpui::div().flex_1().child(item.item.label.clone())
-            })
-        });
+        let base = self.model.item_template.take().unwrap_or_else(super::item_template::default_item_template);
         self.model.item_template = Some(item_template_with_modifier(base, modifier));
         self
     }
@@ -514,20 +572,15 @@ mod tests {
 mod stylesheet_tests {
     use super::*;
 
+    /// The search field geometry is `search_selector.lss`'s (#287).
     #[test]
-    fn search_affordance_snapshot_inherits_and_preserves_zero() {
-        let sheet = crate::theme::stylesheet::CommonStylesheet::parse("[common.search_selector.geometry]\nsearch_padding=0\nsearch_separator_height=0\nsearch_icon_size=21\nsearch_chrome_height=0").unwrap();
-        let builder = SearchSelectorBuilder::new("geometry", []).stylesheet(&sheet);
-        let geometry = builder.model.stylesheet.resolve_geometry("md", Default::default());
+    fn search_affordance_reads_search_selector_lss() {
+        let builder = SearchSelectorBuilder::new("geometry", []);
+        let sdk = |name| crate::style::sdk_number("search_selector", name);
+        let geometry = builder.model.geometry;
         assert_eq!(
-            (
-                geometry.search_padding,
-                geometry.search_separator_height,
-                geometry.search_icon_size,
-                geometry.search_chrome_height
-            ),
-            (0.0, 0.0, 21.0, 0.0)
+            (geometry.search_padding, geometry.search_icon_size, geometry.search_chrome_height),
+            (sdk("search_padding"), sdk("search_icon_size"), sdk("search_chrome_height"))
         );
-        assert_eq!(geometry.search_icon_width, 18.0);
     }
 }

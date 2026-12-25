@@ -11,13 +11,14 @@ use crate::size::ShadcnSize;
 
 /// Builder in the guise of a checkbox: Shadcn axes plus SDK options, until `.spawn(cx)`.
 pub struct Checkbox {
-    motion: gpui_luma::motion::MotionOverrides<gpui_luma::controls::checkbox::CheckboxMotion>,
+    transition: Option<gpui_luma::motion::Transition>,
     callbacks: CheckboxCallbacks,
     id: SharedString,
     look: Option<ShadcnLook>,
     style: ShadcnButtonStyle,
     size: ShadcnSize,
     checked: bool,
+    aria_label: Option<gpui_luma::prelude::UiText>,
     enabled: bool,
     tab_stop: bool,
     compact: bool,
@@ -69,13 +70,13 @@ impl Checkbox {
         self
     }
 
-    /// Append an owner-bound callback; registrations are additive and owners are weak.
-    pub fn on_enabled_changed<M: 'static>(
+    /// Handle presses: down or up, and the key (`None` for the mouse).
+    pub fn on_pressed_changed<M: 'static>(
         mut self,
         cx: &Context<M>,
-        callback: impl Fn(&mut M, bool, &mut Context<M>) + 'static,
+        callback: impl Fn(&mut M, bool, &Option<gpui::SharedString>, &mut Context<M>) + 'static,
     ) -> Self {
-        self.callbacks = self.callbacks.on_enabled_changed(cx, callback);
+        self.callbacks = self.callbacks.on_pressed_changed(cx, callback);
         self
     }
 
@@ -84,10 +85,11 @@ impl Checkbox {
             callbacks: CheckboxCallbacks::default(),
             id: id.into(),
             look: None,
-            motion: Default::default(),
+            transition: None,
             style: ShadcnButtonStyle::Primary,
             size: ShadcnSize::Md,
             checked: false,
+            aria_label: None,
             enabled: true,
             tab_stop: true,
             compact: false,
@@ -99,7 +101,11 @@ impl Checkbox {
         }
     }
 
-    gpui_luma::forward_motion!(gpui_luma::controls::checkbox::CheckboxMotion, edits motion);
+    /// Animate check changes with `transition` instead of the look's `.lss` `transition`.
+    pub fn transition(mut self, transition: gpui_luma::motion::Transition) -> Self {
+        self.transition = Some(transition);
+        self
+    }
 
     /// Bind a look. Draft / fork paths must call this; ambient Global is not enough.
     pub fn look(mut self, look: &ShadcnLook) -> Self {
@@ -146,6 +152,12 @@ impl Checkbox {
     /// Same field as [`Self::with_data`].
     pub fn checked(self, checked: bool) -> Self {
         self.with_data(checked)
+    }
+
+    /// Name the choice independently of its visible content.
+    pub fn aria_label(mut self, name: impl Into<gpui_luma::prelude::UiText>) -> Self {
+        self.aria_label = Some(name.into());
+        self
     }
 
     pub fn enabled(mut self, enabled: bool) -> Self {
@@ -195,17 +207,21 @@ impl Checkbox {
     }
 
     fn into_sdk_builder(self, look: ShadcnLook) -> CheckboxBuilder {
+        let look = look.with_size(self.size);
         let template = look.checkbox_template(self.style);
         let mut builder = gpui_luma::controls::checkbox::new(self.id)
-            .motion_defaults(look.motion_defaults().checkbox)
-            .with_motion_overrides(self.motion)
             .template(template)
-            .size(self.size.control_size())
             .with_data(self.checked)
             .enabled(self.enabled)
             .tab_stop(self.tab_stop)
             .motion_enabled(self.motion_enabled)
             .with_callbacks(self.callbacks);
+        if let Some(name) = self.aria_label {
+            builder = builder.aria_label(name);
+        }
+        if let Some(transition) = self.transition {
+            builder = builder.transition(transition);
+        }
         if self.indicator_only {
             builder = builder.indicator_only();
         }
@@ -276,7 +292,6 @@ mod callback_tests {
                     .on_value_changed(cx, |owner, value, _| owner.log.push(value))
                     .on_focus_changed(cx, |owner, value, _| owner.log.push(value))
                     .on_hover_changed(cx, |owner, value, _| owner.log.push(value))
-                    .on_enabled_changed(cx, |owner, value, _| owner.log.push(value))
                     .with_data(true)
                     .spawn(cx);
                 Owner { control, log: vec![] }
@@ -286,12 +301,11 @@ mod callback_tests {
         app.read(|cx| assert!(*control.read(cx).data()));
         app.update(|cx| {
             control.update(cx, |_, cx| {
-                cx.emit(CheckboxEvent::Change { checked: true });
+                cx.emit(CheckboxEvent::ValueChanged { checked: true });
                 cx.emit(CheckboxEvent::FocusChanged { focused: true });
                 cx.emit(CheckboxEvent::HoverChanged { hovered: true });
-                cx.emit(CheckboxEvent::EnabledChanged { enabled: true });
             })
         });
-        app.read(|cx| assert_eq!(owner.read(cx).log, [false, true, false, true, false, true, false, true]));
+        app.read(|cx| assert_eq!(owner.read(cx).log, [false, true, false, true, false, true]));
     }
 }

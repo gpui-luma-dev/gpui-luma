@@ -1,11 +1,12 @@
 //! Shared types for apps and looks. Family modules remain the source of templates and themes.
 
+pub use crate::infra::label::{Label, UiText};
 pub use crate::infra::icon::{DisclosureIcons, IconSource, SelectionStatusIcons};
 pub use crate::infra::presenter::{ControlPresenter, HasPresenter};
 pub use crate::interaction::{
     PointerFocusPolicy, ScrollBoundaryPolicy, ScrollInteraction, WheelFocusScope, WheelScrollPolicy,
 };
-pub use crate::theme::{ControlSize, InteractionState};
+pub use crate::theme::InteractionState;
 
 pub use crate::controls::accordion::{Accordion, AccordionBuilder, AccordionEvent};
 pub use crate::controls::autocomplete::{Autocomplete, AutocompleteBuilder, AutocompleteEvent};

@@ -1,4 +1,5 @@
 //! Same-strip keyed transactions. Content and focus stay owned by Tabs.
+use crate::infra::drag_drop::Move;
 use std::rc::Rc;
 use gpui::{Context, Div, EntityId, SharedString, Stateful, Window, div, prelude::*, px};
 use crate::infra::drag_drop::{
@@ -113,6 +114,37 @@ impl Tabs {
         self.group.update(cx, |_, cx| cx.notify());
         cx.notify();
     }
+    pub(super) fn move_item(
+        &mut self,
+        id: &SharedString,
+        direction: Move,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.reordering || !self.enabled || self.active_drag.is_some() {
+            return;
+        }
+        let Some(index) =
+            self.items.iter().position(|item| item.id() == id && item.enabled && !item.is_dropdown_trigger())
+        else {
+            return;
+        };
+        let Some(gap) = direction.gap(index, index, self.items.len()) else {
+            return;
+        };
+        let before = self.items.get(gap).map(|item| item.id().clone());
+        let scope = cx.entity_id();
+        let Some(drag) = TabDrag::new(scope, scope, vec![id.clone()]) else {
+            return;
+        };
+        let Some(event) = drag.start() else { return };
+        self.active_drag = Some(drag.clone());
+        self.drag_event(event, cx);
+        if let Some(proposal) = drag.propose(scope, scope, before) {
+            self.drop_tab(proposal, window, cx);
+        }
+    }
+
     fn drop_tab(&mut self, proposal: TabsDropProposal, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(handler) = self.drop_handler.clone() {
             handler(self, &proposal, window, cx);
@@ -125,11 +157,20 @@ impl Tabs {
     }
     /// Bind overflow scrolling for native/custom strip templates.
     pub fn bind_drag_strip(&self, surface: Stateful<Div>, cx: &Context<Self>) -> Stateful<Div> {
+        let surface = surface.overflow_x_scroll().track_scroll(&self.drag_scroll);
         if !self.reordering || !self.enabled {
             return surface;
         }
+        let surface = surface.on_key_down(cx.listener(|tabs, event: &gpui::KeyDownEvent, window, cx| {
+            if let Some(direction) = Move::key(event, gpui::Axis::Horizontal, cx)
+                && let Some(id) = tabs.group.read(cx).active_id().cloned()
+            {
+                tabs.move_item(&id, direction, window, cx);
+                cx.stop_propagation();
+            }
+        }));
         crate::infra::drag_drop::bind_edge_scroll::<EntityId, SharedString>(
-            surface.overflow_x_scroll().track_scroll(&self.drag_scroll),
+            surface,
             self.drag_scroll.clone(),
             gpui::Axis::Horizontal,
             cx.entity_id(),
@@ -143,7 +184,7 @@ impl Tabs {
         mut surface: Stateful<Div>,
         id: &SharedString,
         label: SharedString,
-        look: crate::infra::drag_drop::DragDropLook,
+        style: std::sync::Arc<crate::style::lss::Resolved>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         if !self.reordering || !self.enabled {
@@ -164,7 +205,12 @@ impl Tabs {
             && !item.is_dropdown_trigger()
             && let Some(drag) = TabDrag::new(scope, scope, vec![id.clone()])
         {
-            let preview_look = look.clone();
+            let key = id.clone();
+            let owner = cx.weak_entity();
+            surface = Move::actions(surface, index, self.items.len(), move |direction, window, cx| {
+                let _ = owner.update(cx, |tabs, cx| tabs.move_item(&key, direction, window, cx));
+            });
+            let preview_style = style.clone();
             let owner = cx.weak_entity();
             surface = bind_drag_source(
                 surface.cursor_grab(),
@@ -177,7 +223,7 @@ impl Tabs {
                     cx.new(|_| crate::infra::drag_drop::DragPreview {
                         label: label.clone(),
                         offset,
-                        look: preview_look.clone(),
+                        style: preview_style.clone(),
                         selector: "tabs-drag-preview",
                     })
                 },
@@ -195,7 +241,7 @@ impl Tabs {
         mut strip: Stateful<Div>,
         gap: f32,
         inset: f32,
-        look: crate::infra::drag_drop::DragDropLook,
+        style: std::sync::Arc<crate::style::lss::Resolved>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let scope = cx.entity_id();
@@ -214,6 +260,12 @@ impl Tabs {
         else {
             return strip;
         };
+        // Geometry runs left to right. Convert the gap back to data order for the keyed transaction.
+        let reversed = matches!(bounds.as_slice(), [first, second, ..] if first.left() > second.left());
+        let mut bounds = bounds;
+        if reversed {
+            bounds.reverse();
+        }
         let mut left = inset;
         let positions: Vec<_> = bounds
             .iter()
@@ -234,7 +286,8 @@ impl Tabs {
                 (Some((_, r)), None) => r,
                 _ => continue,
             };
-            let before = self.items.get(index).map(|item| item.id().clone());
+            let logical_gap = if reversed { positions.len() - index } else { index };
+            let before = self.items.get(logical_gap).map(|item| item.id().clone());
             let name: SharedString = before
                 .as_ref()
                 .map_or_else(|| "tab-gap-append".into(), |key| format!("tab-gap-before-{key}").into());
@@ -242,14 +295,14 @@ impl Tabs {
             let valid = drag.propose(scope, scope, before.clone()).is_some_and(|proposal| {
                 self.drop_order(&proposal, scope).is_ok_and(|order| order.iter().enumerate().any(|(i, j)| i != *j))
             });
-            let color = if valid { look.valid_marker } else { look.invalid_marker };
+            let color = crate::infra::drag_drop::drag_marker_color(&style, valid);
             let marker = div()
                 .id("marker")
                 .absolute()
                 .top_0()
                 .bottom_0()
-                .left(px(marker - start - look.geometry.drag_marker_width / 2.0))
-                .w(px(look.geometry.drag_marker_width))
+                .left(px(marker - start - crate::theme::stylesheet::SharedGeometry::sdk().drag_marker_width / 2.0))
+                .w(px(crate::theme::stylesheet::SharedGeometry::sdk().drag_marker_width))
                 .bg(color)
                 .opacity(0.)
                 // GPUI only resolves group drag styles for elements with a hitbox.
@@ -278,7 +331,7 @@ impl Tabs {
             let owner = cx.weak_entity();
             let anchor = before.clone();
             let target =
-                crate::infra::drag_drop::bind_feedback(target, look.clone(), scope, move |drag: &TabDrag, app| {
+                crate::infra::drag_drop::bind_feedback(target, style.clone(), scope, move |drag: &TabDrag, app| {
                     owner.upgrade().is_some_and(|owner| {
                         drag.propose(scope, scope, anchor.clone()).is_some_and(|p| {
                             owner

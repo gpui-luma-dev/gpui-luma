@@ -1,8 +1,9 @@
 //! Static, bounded SDK panel surfaces; no live example controls or window overlays.
+use gpui_luma_look_radix::RadixSize;
 use std::sync::Arc;
 use gpui::{AnyElement, App, Context, Entity, FocusHandle, SharedString, Window, div, prelude::*, px};
 use gpui_luma::controls::{resizable_panels::*, slide_panel::*, tabs::Tabs};
-use gpui_luma::theme::{ControlSize, InteractionState};
+use gpui_luma::theme::InteractionState;
 use gpui_luma_look_radix::{self as radix, Accent, Gray, Look, ScaleFamily, SemanticRole};
 use super::{matrix_grid::*, preview_handlers, states};
 
@@ -63,11 +64,12 @@ impl Previews {
                     for variant in 0..kind.rows().len() {
                         grid = grid.child(
                             self.sample(
+                                cx,
                                 &fork,
                                 Cell {
                                     kind,
                                     variant,
-                                    size: ControlSize::Md,
+                                    size: RadixSize::Two,
                                     state: InteractionState { hovered: true, ..Default::default() },
                                     id: format!("color-{row}-{variant}"),
                                 },
@@ -102,14 +104,15 @@ impl Previews {
                         };
                         grid = grid.child(
                             self.sample(
+                                cx,
                                 look,
                                 Cell {
                                     kind,
                                     variant: row,
                                     size: if sizing {
-                                        [ControlSize::Sm, ControlSize::Md, ControlSize::Lg][col]
+                                        [RadixSize::One, RadixSize::Two, RadixSize::Three][col]
                                     } else {
-                                        ControlSize::Md
+                                        RadixSize::Two
                                     },
                                     state,
                                     id: format!("{}-{row}-{col}", if sizing { "size" } else { "state" }),
@@ -124,7 +127,7 @@ impl Previews {
         }
         preview_tabbed(tabs, border, grid.into_any_element())
     }
-    fn sample(&self, look: &Look, cell: Cell) -> AnyElement {
+    fn sample(&self, cx: &App, look: &Look, cell: Cell) -> AnyElement {
         let selector = format!("guide-{}-{}", cell.kind.key(), cell.id);
         let id = SharedString::from(selector.clone());
         let fg = look.resolve_role(SemanticRole::Foreground).hsla();
@@ -135,9 +138,9 @@ impl Previews {
             let edge = [SlidePanelEdge::Left, SlidePanelEdge::Right, SlidePanelEdge::Top, SlidePanelEdge::Bottom]
                 [cell.variant];
             let extent = match cell.size {
-                ControlSize::Sm => 0.4,
-                ControlSize::Md => 0.5,
-                ControlSize::Lg => 0.65,
+                RadixSize::One => 0.4,
+                RadixSize::Two => 0.5,
+                RadixSize::Three => 0.65,
             };
             let size = if edge.is_horizontal_main_axis() {
                 160.0 * extent
@@ -153,7 +156,7 @@ impl Previews {
             state.open(edge, self.focus.clone());
             state.set_resize_handle_hovered(cell.state.hovered);
             if cell.state.pressed {
-                state.begin_resize(gpui::point(px(0.0), px(0.0)), edge);
+                state.begin_resize(gpui::point(px(0.0), px(0.0)), gpui::size(px(160.), px(96.)), cx);
             }
             let content_selector = format!("{id}-content");
             radix::render_slide_panel_surface(
@@ -172,6 +175,7 @@ impl Previews {
                     .into_any_element(),
                 preview_handlers::slide_panel_handlers(),
                 preview_handlers::slide_panel_resize_handlers(),
+                cx,
             )
         };
         div()
@@ -189,18 +193,16 @@ impl Previews {
 struct Cell {
     kind: Kind,
     variant: usize,
-    size: ControlSize,
+    size: RadixSize,
     state: InteractionState,
     id: String,
 }
 fn panels(look: &Look, id: &SharedString, cell: &Cell) -> AnyElement {
-    let theme = radix::resizable_panels_theme(look);
-    let resolved = theme.resolve(cell.state);
-    let size = match cell.size {
-        ControlSize::Sm => ResizeHandleSize::Sm,
-        ControlSize::Md => ResizeHandleSize::Md,
-        ControlSize::Lg => ResizeHandleSize::Lg,
-    };
+    // The cell's Radix size selects the resize handle size.
+    let theme = radix::resizable_panels_theme(&look.with_size(cell.size));
+    use gpui_luma::style::PartRead;
+    let style = gpui_luma::controls::resizable_panels::resolve_resizable_panels(&theme.style(), cell.state);
+    let resolved = style.root();
     let orientation = if cell.variant == 0 {
         ResizablePanelsOrientation::Horizontal
     } else {
@@ -213,9 +215,11 @@ fn panels(look: &Look, id: &SharedString, cell: &Cell) -> AnyElement {
         })
     });
     let extent = if cell.variant == 0 { 160.0 } else { 96.0 };
-    let seam = (extent - 2.0 * resolved.border_width) / 2.0;
+    let seam = (extent - 2.0 * resolved.number("border_width")) / 2.0;
     let sizes = [seam, seam];
     let model = ResizablePanelsRenderModel {
+        reversed: false,
+        handles: Vec::new(),
         id,
         orientation,
         frame_width: Some(px(160.0)),
@@ -226,8 +230,7 @@ fn panels(look: &Look, id: &SharedString, cell: &Cell) -> AnyElement {
         double_click_collapse: None,
         hovered_handle: cell.state.hovered.then_some(0),
         dragging_handle: cell.state.pressed.then_some(0),
-        resize_handle: size,
-        handle_metrics: theme.resize_handle_metrics(size),
+        handle_metrics: theme.resize_handle_metrics(),
         handle_grip: true,
         panel_sizes_px: &sizes,
         panel_hidden: vec![false; 2],
@@ -235,10 +238,10 @@ fn panels(look: &Look, id: &SharedString, cell: &Cell) -> AnyElement {
         measured_size: None,
     };
     let handle_selector = format!("{id}-handle");
-    let handle = render_resizable_panels_handle(0, &model, &resolved, seam, cell.state.focused)
+    let handle = render_resizable_panels_handle(0, &model, resolved, seam, cell.state.focused)
         .debug_selector(move || handle_selector.clone())
         .into_any_element();
-    render_resizable_panels_surface(&model, &resolved, [handle]).into_any_element()
+    render_resizable_panels_surface(&model, resolved, [handle]).into_any_element()
 }
 
 #[cfg(all(test, feature = "test-support"))]

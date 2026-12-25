@@ -1,11 +1,12 @@
-//! Provenance types for inspect-path color resolution. Paint-path code uses [`ResolvedColor::hsla`] only.
+//! Color resolution with source provenance. Paint-path code uses [`ResolvedColor::hsla`] only.
 
+use xgpui_color::GamutMapping;
 use gpui::{Hsla, hsla};
 
 use gpui_luma::theme::{InteractionLayer, ThemeMode};
 
 use crate::catalog::CssTokenMap;
-use gpui_luma::color::{ColorValue, GamutMapping, gpui_bridge};
+use gpui_luma::color::{ColorValue, gpui_bridge};
 use crate::state_color::{algorithmic_state_source, catalog_state_color, catalog_state_source};
 
 #[derive(Clone, Debug)]
@@ -34,34 +35,6 @@ impl ResolvedSourceColor {
 }
 
 #[derive(Clone, Debug)]
-pub struct ResolvedMetric {
-    pub value_px: f32,
-    pub source: MetricSource,
-}
-
-#[derive(Clone, Debug)]
-pub enum MetricSource {
-    CssVar { token: String },
-    Derived { note: String },
-    Scaffold { path: String },
-    Constant { label: String },
-}
-
-#[derive(Clone, Debug)]
-pub enum TypographySource {
-    Constant { label: String },
-    Derived { note: String },
-    CssVar { token: String },
-    Scaffold { path: String },
-}
-
-#[derive(Clone, Debug)]
-pub struct ResolvedTypography {
-    pub value: String,
-    pub source: TypographySource,
-}
-
-#[derive(Clone, Debug)]
 pub enum ColorSource {
     Transparent,
     CssVar { token: String },
@@ -71,31 +44,15 @@ pub enum ColorSource {
     Derived { note: String },
 }
 
-#[derive(Clone, Debug)]
-pub struct TableRuleMetadata {
-    pub inputs: Vec<String>,
-    pub outputs: Vec<String>,
-}
-
 pub struct LookResolver<'a> {
     catalog: &'a CssTokenMap,
     theme_mode: ThemeMode,
     _label: &'a str,
-    stylesheet: &'a crate::stylesheet::StylesheetConfig,
 }
 
 impl<'a> LookResolver<'a> {
     pub fn new(catalog: &'a CssTokenMap, theme_mode: ThemeMode, label: &'a str) -> Self {
-        Self { catalog, theme_mode, _label: label, stylesheet: crate::stylesheet::embedded_stylesheet() }
-    }
-
-    pub(crate) fn with_stylesheet(mut self, stylesheet: &'a crate::stylesheet::StylesheetConfig) -> Self {
-        self.stylesheet = stylesheet;
-        self
-    }
-
-    pub(crate) fn stylesheet(&self) -> &crate::stylesheet::StylesheetConfig {
-        self.stylesheet
+        Self { catalog, theme_mode, _label: label }
     }
 
     /// Render projection; use `resolve_source_decl` for persistent values and derivations.
@@ -227,10 +184,15 @@ impl<'a> LookResolver<'a> {
 
     /// Scrollbar thumb pressed state: darken the border token.
     pub fn resolve_darken_border_decl(&self, amount: f32) -> anyhow::Result<ResolvedColor> {
-        let base = self.resolve_source_decl("border")?;
+        self.resolve_darken_decl("border", amount)
+    }
+
+    /// The token `name` darkened by `amount` of UI lightness.
+    pub fn resolve_darken_decl(&self, name: &str, amount: f32) -> anyhow::Result<ResolvedColor> {
+        let base = self.resolve_source_decl(name)?;
         ResolvedSourceColor {
             value: base.value.adjust_ui_lightness(-amount)?,
-            source: ColorSource::Derived { note: format!("darken(border, {}%)", (amount * 100.0).round() as i32) },
+            source: ColorSource::Derived { note: format!("darken({name}, {}%)", (amount * 100.0).round() as i32) },
         }
         .srgb_preview()
     }
@@ -264,15 +226,7 @@ impl ResolvedColor {
         Self { value: hsla(0.0, 0.0, 0.0, 0.0), source: ColorSource::Transparent }
     }
 
-    pub fn fallback_foreground() -> Self {
-        Self { value: hsla(0.0, 0.0, 0.0, 1.0), source: ColorSource::CssVar { token: "foreground".to_string() } }
-    }
-
     pub fn hsla(&self) -> Hsla {
-        self.value
-    }
-
-    pub fn into_hsla(self) -> Hsla {
         self.value
     }
 }

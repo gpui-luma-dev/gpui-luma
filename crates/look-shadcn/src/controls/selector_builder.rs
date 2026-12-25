@@ -24,7 +24,8 @@ where
 
     id: SharedString,
     look: Option<ShadcnLook>,
-    label: Option<SharedString>,
+    label: Option<gpui_luma::prelude::UiText>,
+    aria_label: Option<gpui_luma::prelude::UiText>,
     items: Vec<T>,
     selected_id: Option<SharedString>,
     size: ShadcnSize,
@@ -62,15 +63,28 @@ where
         self
     }
 
-    /// Handle `SelectorEvent::Change` through the existing event stream.
-    pub fn on_value_changed<M: 'static>(
+    /// Handle `SelectorEvent::SelectionChanged` through the existing event stream.
+    pub fn on_selection_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::selector::SelectorEvent::Change { item_id, label } = event {
+            if let gpui_luma::controls::selector::SelectorEvent::SelectionChanged { item_id, label } = event {
                 callback(owner, item_id, label, cx);
+            }
+        })
+    }
+
+    /// Handle the pointer moving onto or off the control.
+    pub fn on_hover_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let gpui_luma::controls::selector::SelectorEvent::HoverChanged { hovered } = event {
+                callback(owner, *hovered, cx);
             }
         })
     }
@@ -123,6 +137,7 @@ where
             motion: Default::default(),
             motion_enabled: true,
             label: None,
+            aria_label: None,
             items: Vec::new(),
             selected_id: None,
             size: ShadcnSize::Md,
@@ -152,7 +167,19 @@ where
         self
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    /// Name the selector independently of its selected value.
+    pub fn aria_label(mut self, label: impl Into<gpui_luma::prelude::UiText>) -> Self {
+        self.aria_label = Some(label.into());
+        self
+    }
+
+    /// Compatibility alias for [`Self::placeholder`].
+    pub fn label(self, label: impl Into<gpui_luma::prelude::UiText>) -> Self {
+        self.placeholder(label)
+    }
+
+    /// Show a localized hint while the selector has no selection.
+    pub fn placeholder(mut self, label: impl Into<gpui_luma::prelude::UiText>) -> Self {
         self.label = Some(label.into());
         self
     }
@@ -278,14 +305,14 @@ where
     }
 
     fn into_sdk_builder(self, look: ShadcnLook) -> SelectorBuilder<T> {
+        let look = look.with_size(self.size);
         let mut builder = gpui_luma::controls::selector::Selector::new_typed(self.id)
-            .stylesheet(&look.stylesheet().common)
+            .stylesheet(look.mode_tokens().common())
             .motion_defaults(look.motion_defaults().selector)
             .with_motion_overrides(self.motion)
             .motion_enabled(self.motion_enabled)
             .template(look.selector_template())
             .items(self.items)
-            .size(self.size.control_size())
             .enabled(self.enabled)
             .wheel_scroll_policy(self.scroll_interaction.wheel)
             .scroll_boundary_policy(self.scroll_interaction.boundary)
@@ -295,8 +322,11 @@ where
             .placement(self.placement)
             .opening_mode(self.opening_mode)
             .trigger_style(self.trigger_style);
+        if let Some(label) = self.aria_label {
+            builder = builder.aria_label(label);
+        }
         if let Some(label) = self.label {
-            builder = builder.label(label);
+            builder = builder.placeholder(label);
         }
         if let Some(selected_id) = self.selected_id {
             builder = builder.selected_id(selected_id);
@@ -326,7 +356,7 @@ mod tests {
         let selector = Selector::new("theme").ghost().size(ShadcnSize::Sm).label("Theme");
         assert_eq!(selector.trigger_style, SelectorTriggerStyle::Ghost);
         assert_eq!(selector.size, ShadcnSize::Sm);
-        assert_eq!(selector.label.as_deref(), Some("Theme"));
+        gpui::TestAppContext::single().update(|cx| assert_eq!(selector.label.unwrap().resolve(cx).as_ref(), "Theme"));
     }
 
     #[test]

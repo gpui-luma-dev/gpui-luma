@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
 use gpui::{AnyElement, App, FontWeight, IntoElement, SharedString, Window, div, prelude::*, px};
-use gpui_luma::controls::button_family::{ButtonFamilyRole, ButtonSize};
-use gpui_luma::controls::button::{ButtonRenderModel, ButtonTemplate};
+use gpui_luma::controls::button_family::ButtonFamilyRole;
+use gpui_luma_look_shadcn::ShadcnSize;
+use gpui_luma::controls::button::ButtonRenderModel;
 use gpui_luma::theme::InteractionState;
 use gpui_luma_look_shadcn::{ButtonRadiusPreset, ShadcnButtonStyle, ShadcnLook};
 use lucide_svg_static::Icon as LucideIcon;
@@ -19,8 +20,8 @@ pub(crate) const BUTTON_TABLE_SIZE_HEADER_HEIGHT: f32 = 40.0;
 
 pub(crate) const SIZE_PREVIEW_STYLE: ShadcnButtonStyle = ShadcnButtonStyle::Primary;
 
-pub(crate) const BUTTON_SIZES: [(ButtonSize, &str); 3] =
-    [(ButtonSize::Sm, "Small"), (ButtonSize::Md, "Medium"), (ButtonSize::Lg, "Large")];
+pub(crate) const BUTTON_SIZES: [(ShadcnSize, &str); 3] =
+    [(ShadcnSize::Sm, "Small"), (ShadcnSize::Md, "Medium"), (ShadcnSize::Lg, "Large")];
 
 pub(crate) struct ButtonStyleVariantDef {
     pub label: &'static str,
@@ -99,7 +100,6 @@ pub(crate) const ICON_BUTTON_VARIANTS: [IconButtonVariantDef; 5] = [
 
 pub(crate) fn render_button_size_radius_matrix(
     look: &ShadcnLook,
-    template: &Arc<dyn ButtonTemplate<()>>,
     style: ShadcnButtonStyle,
     icon_only: bool,
     window: &mut Window,
@@ -126,9 +126,7 @@ pub(crate) fn render_button_size_radius_matrix(
             description: SharedString::from(""),
             cells: ButtonRadiusPreset::ALL
                 .iter()
-                .map(|radius| {
-                    render_button_size_radius_cell(template, look, style, *size, *radius, icon_only, window, cx)
-                })
+                .map(|radius| render_button_size_radius_cell(look, style, *size, *radius, icon_only, window, cx))
                 .collect(),
         }
     }))
@@ -151,10 +149,9 @@ pub(crate) fn render_button_radius_header_cell(label: &'static str, muted_text: 
 }
 
 fn render_button_size_radius_cell(
-    template: &Arc<dyn ButtonTemplate<()>>,
     look: &ShadcnLook,
     style: ShadcnButtonStyle,
-    size: ButtonSize,
+    size: ShadcnSize,
     radius: ButtonRadiusPreset,
     icon_only: bool,
     window: &mut Window,
@@ -170,8 +167,8 @@ fn render_button_size_radius_cell(
     let content: gpui_luma::controls::button::ControlPresenter<gpui_luma::controls::button::ButtonContentContext<()>> =
         if icon_only {
             Arc::new(move |model, _| {
-                let icon_size = model.look.icon_size;
-                render_lucide_icon(LucideIcon::Heart, model.look.foreground, icon_size)
+                let icon_size = model.icon_size();
+                render_lucide_icon(LucideIcon::Heart, model.foreground(), icon_size)
             })
         } else {
             let label = SharedString::from("Button");
@@ -186,15 +183,15 @@ fn render_button_size_radius_cell(
         } else {
             ButtonFamilyRole::Text
         },
-        size,
         state: InteractionState::default(),
         round: false,
         radius_override: std::cell::Cell::new(None),
         elevation: style != ShadcnButtonStyle::ContentOnly,
         compact: false,
-        look: Some(button_look_for_semantic(Arc::new(look.clone()), style, size, radius)),
         ..Default::default()
     };
+    // The `.lss` template draws the style, size and radius preset itself.
+    let template = look.with_size(size).button_family_template::<()>(style, Some(radius));
 
     div()
         .w_full()
@@ -204,41 +201,6 @@ fn render_button_size_radius_cell(
         .justify_center()
         .child(template.render(&model, window, cx))
         .into_any_element()
-}
-
-pub(crate) fn button_look_for_semantic(
-    theme: Arc<ShadcnLook>,
-    style: ShadcnButtonStyle,
-    size: ButtonSize,
-    radius: ButtonRadiusPreset,
-) -> gpui_luma::controls::button::ButtonLookSource<()> {
-    Arc::new(move |model| {
-        let tokens = theme.mode_tokens();
-        gpui_luma_look_shadcn::paint::button_look_semantic(
-            tokens.as_ref(),
-            theme.mode(),
-            style,
-            model.role,
-            size,
-            Some(radius),
-            model.state,
-        )
-    })
-}
-
-pub(crate) fn button_look_for_style(
-    theme: Arc<ShadcnLook>,
-    style: ShadcnButtonStyle,
-) -> gpui_luma::controls::button::ButtonLookSource<()> {
-    Arc::new(move |model| match style {
-        ShadcnButtonStyle::Primary => theme.as_ref().resolve_primary_button(model.role, model.size, model.state),
-        ShadcnButtonStyle::Secondary => theme.as_ref().resolve_secondary_button(model.role, model.size, model.state),
-        ShadcnButtonStyle::Outline => theme.as_ref().resolve_outline_button(model.role, model.size, model.state),
-        ShadcnButtonStyle::Ghost => theme.as_ref().resolve_ghost_button(model.role, model.size, model.state),
-        ShadcnButtonStyle::ContentOnly => {
-            theme.as_ref().resolve_content_only_button(model.role, model.size, model.state)
-        }
-    })
 }
 
 pub(crate) fn radius_label_id(radius: ButtonRadiusPreset) -> &'static str {
@@ -261,11 +223,11 @@ pub(crate) fn shadcn_style_id(style: ShadcnButtonStyle) -> &'static str {
     }
 }
 
-pub(crate) fn button_size_id(size: ButtonSize) -> &'static str {
+pub(crate) fn button_size_id(size: ShadcnSize) -> &'static str {
     match size {
-        ButtonSize::Sm => "sm",
-        ButtonSize::Md => "md",
-        ButtonSize::Lg => "lg",
+        ShadcnSize::Sm => "sm",
+        ShadcnSize::Md => "md",
+        ShadcnSize::Lg => "lg",
     }
 }
 

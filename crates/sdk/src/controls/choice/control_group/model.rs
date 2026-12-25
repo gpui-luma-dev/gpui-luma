@@ -5,8 +5,8 @@ crate::motion_profile!(ControlGroupMotion => control_group {
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, AppContext, Div, Entity, FocusHandle, Hsla, IntoElement, ParentElement, ScrollHandle,
-    SharedString, Stateful, Window, div,
+    AnyElement, App, AppContext, Div, Entity, FocusHandle, Hsla, IntoElement, ScrollHandle, SharedString, Stateful,
+    Window, div,
 };
 
 use super::control::ControlGroupControl;
@@ -17,14 +17,27 @@ use super::template::{
     make_control_group_item_template, modified_control_group_template,
 };
 use super::theme::{ControlGroupItemVisualContext, ControlGroupTheme};
+use crate::infra::label::{Label, ResolvedLabel, UiText};
 use crate::infra::state::{CompositeItemState, ControlFocusState};
-use crate::theme::ControlSize;
+
+static EMPTY_LABEL: SharedString = SharedString::new_static("");
 
 pub trait ControlGroupItemLike {
     fn id(&self) -> &SharedString;
 
+    /// Legacy literal title. IDs are reserved for selection and events.
     fn label(&self) -> &SharedString {
-        self.id()
+        &EMPTY_LABEL
+    }
+
+    /// Resolve once per render for the item template and accessibility.
+    fn resolve_label(&self, cx: &App) -> ResolvedLabel {
+        Label::new(self.label().clone()).resolve(cx)
+    }
+
+    /// Optional accessible name overriding the visible title.
+    fn accessible_name(&self, _cx: &App) -> Option<SharedString> {
+        None
     }
 
     fn is_enabled(&self) -> bool {
@@ -35,17 +48,24 @@ pub trait ControlGroupItemLike {
 #[derive(Clone, Debug)]
 pub struct ControlGroupItem {
     pub(crate) id: SharedString,
-    pub(crate) label: SharedString,
+    label: Label,
+    aria_label: Option<UiText>,
     pub(crate) enabled: bool,
 }
 
 impl ControlGroupItem {
     pub fn new(id: impl Into<SharedString>) -> Self {
-        let id = id.into();
-        Self { label: id.clone(), id, enabled: true }
+        Self { label: Label::new(""), id: id.into(), aria_label: None, enabled: true }
     }
 
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    /// Accessible name independent of the item's visible content.
+    pub fn aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.aria_label = Some(name.into());
+        self
+    }
+
+    /// Set a literal, localized message or title with a description.
+    pub fn label(mut self, label: impl Into<Label>) -> Self {
         self.label = label.into();
         self
     }
@@ -62,7 +82,15 @@ impl ControlGroupItemLike for ControlGroupItem {
     }
 
     fn label(&self) -> &SharedString {
-        &self.label
+        self.label.literal_title().unwrap_or(&EMPTY_LABEL)
+    }
+
+    fn resolve_label(&self, cx: &App) -> ResolvedLabel {
+        self.label.resolve(cx)
+    }
+
+    fn accessible_name(&self, cx: &App) -> Option<SharedString> {
+        self.aria_label.as_ref().map(|text| text.resolve(cx))
     }
 
     fn is_enabled(&self) -> bool {
@@ -108,12 +136,17 @@ pub enum ControlGroupStateMode {
     Managed,
 }
 
+/// How the keyboard moves through a group. Arrow keys move between items either way; the strategies differ in what
+/// Tab does.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum ControlGroupFocusStrategy {
-    /// The group root owns GPUI focus and the active item is rendered as the focused descendant.
+    /// The group is one tab stop: Tab and Shift-Tab leave it. The root owns GPUI focus and the active item is drawn
+    /// as the focused descendant. For choosing among options (radio, checkbox, toggle and segmented groups).
     #[default]
     ActiveDescendant,
-    /// The group owns item order while focus may move to an item's supplied GPUI focus target.
+    /// Every item is a tab stop: Tab and Shift-Tab step through them and leave after the last or before the first,
+    /// entering at the active item. Focus moves to an item's own GPUI focus target when the group is given one. For
+    /// items that are controls in their own right (a toolbar's default).
     RovingItemFocus,
 }
 
@@ -170,9 +203,9 @@ where
 {
     pub(crate) motion: crate::motion::MotionConfig<ControlGroupMotion>,
     pub(crate) stylesheet: Arc<crate::theme::stylesheet::CommonStylesheet>,
-    pub(crate) stylesheet_overrides_shell: bool,
     pub(crate) id: SharedString,
     pub(crate) items: Vec<T>,
+    pub(crate) aria_label: Option<UiText>,
     pub(crate) default_selected_ids: Vec<SharedString>,
     pub(crate) managed_selected_ids: Option<Vec<SharedString>>,
     pub(crate) active_id: Option<SharedString>,
@@ -228,6 +261,8 @@ where
     pub stylesheet: &'a crate::theme::stylesheet::CommonStylesheet,
     pub layout: ControlGroupLayout,
     pub item: &'a T,
+    /// Current title, description and reading direction. Use this in custom templates.
+    pub label: ResolvedLabel,
     pub index: usize,
     pub sibling_count: usize,
     pub selected: bool,
@@ -246,8 +281,6 @@ where
 {
     pub id: &'a SharedString,
     pub stylesheet: &'a crate::theme::stylesheet::CommonStylesheet,
-    /// Explicit builder styles override the supplied shell theme; defaults do not.
-    pub shell_stylesheet: Option<&'a crate::theme::stylesheet::CommonStylesheet>,
     pub items: Vec<ControlGroupItemRenderModel<'a, T>>,
     pub selected_ids: &'a [SharedString],
     pub active_id: Option<&'a SharedString>,
@@ -295,21 +328,24 @@ where
         callback: impl Fn(&mut M, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::control_group::ControlGroupEvent::Activate { activated_id } = event {
+            if let crate::controls::control_group::ControlGroupEvent::Activate { item_id: activated_id } = event {
                 callback(owner, activated_id, cx);
             }
         })
     }
 
-    /// Handle `ControlGroupEvent::Change` through the existing event stream.
-    pub fn on_value_changed<M: 'static>(
+    /// Handle `ControlGroupEvent::SelectionChanged` through the existing event stream.
+    pub fn on_selection_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, bool, &Vec<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::control_group::ControlGroupEvent::Change { changed_id, selected, selected_ids } =
-                event
+            if let crate::controls::control_group::ControlGroupEvent::SelectionChanged {
+                item_id: changed_id,
+                selected,
+                selected_ids,
+            } = event
             {
                 callback(owner, changed_id, *selected, selected_ids, cx);
             }
@@ -329,6 +365,33 @@ where
         })
     }
 
+    /// Handle a right-click on an item: which one, and where in the window.
+    pub fn on_item_context_requested<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, &gpui::SharedString, gpui::Point<gpui::Pixels>, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let crate::controls::control_group::ControlGroupEvent::ItemContextRequested { item_id, position } = event
+            {
+                callback(owner, item_id, *position, cx);
+            }
+        })
+    }
+
+    /// Handle the pointer moving onto or off an item.
+    pub fn on_item_hover_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, &gpui::SharedString, bool, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let crate::controls::control_group::ControlGroupEvent::ItemHoverChanged { item_id, hovered } = event {
+                callback(owner, item_id, *hovered, cx);
+            }
+        })
+    }
+
     /// Handle `ControlGroupEvent::FocusChanged` through the existing event stream.
     pub fn on_focus_changed<M: 'static>(
         self,
@@ -342,15 +405,30 @@ where
         })
     }
 
-    /// Handle `ControlGroupEvent::ItemFocused` through the existing event stream.
-    pub fn on_item_focused<M: 'static>(
+    /// Handle `ControlGroupEvent::ActiveItemChanged` through the existing event stream.
+    pub fn on_active_item_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui::SharedString, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let crate::controls::control_group::ControlGroupEvent::ItemFocused { item_id } = event {
+            if let crate::controls::control_group::ControlGroupEvent::ActiveItemChanged { item_id } = event {
                 callback(owner, item_id, cx);
+            }
+        })
+    }
+
+    /// Handle item presses: which item, down or up, and the key (`None` for the mouse).
+    pub fn on_item_pressed_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, &gpui::SharedString, bool, &Option<gpui::SharedString>, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let crate::controls::control_group::ControlGroupEvent::ItemPressedChanged { item_id, pressed, key } =
+                event
+            {
+                callback(owner, item_id, *pressed, key, cx);
             }
         })
     }
@@ -362,8 +440,8 @@ where
             model: ControlGroupModel {
                 motion: Default::default(),
                 stylesheet: default_group_stylesheet(),
-                stylesheet_overrides_shell: false,
                 id: id.into(),
+                aria_label: None,
                 items: Vec::new(),
                 default_selected_ids: Vec::new(),
                 managed_selected_ids: None,
@@ -389,12 +467,17 @@ where
     /// Capture shared group/preset styles; consumer template modifiers apply afterward.
     pub fn stylesheet(mut self, stylesheet: &crate::theme::stylesheet::CommonStylesheet) -> Self {
         self.model.stylesheet = Arc::new(stylesheet.with_sdk_defaults());
-        self.model.stylesheet_overrides_shell = true;
         self
     }
 
     pub fn layout(mut self, layout: ControlGroupLayout) -> Self {
         self.model.layout = layout;
+        self
+    }
+
+    /// Name the group for assistive technology, independently of its ID.
+    pub fn aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.model.aria_label = Some(name.into());
         self
     }
 
@@ -578,7 +661,7 @@ where
     {
         let base = self.model.item_template.take().unwrap_or_else(|| {
             make_control_group_item_template(|item: &ControlGroupItemRenderModel<'_, T>, _, _| {
-                div().child(item.item.label().clone())
+                item.label.block(div(), 0.)
             })
         });
         self.model.item_template = Some(item_template_with_modifier(base, modifier));
@@ -654,21 +737,14 @@ where
             + 'static,
     {
         {
-            let geometry = crate::theme::stylesheet::CommonStylesheet::sdk_default().shared_geometry();
-            self.with_menu_row_item_content_sized(
-                theme,
-                ControlSize::Sm,
-                geometry.menu_row_height,
-                geometry.menu_row_gap,
-                content,
-            )
+            let geometry = crate::theme::stylesheet::SharedGeometry::sdk();
+            self.with_menu_row_item_content_sized(theme, geometry.menu_row_height, geometry.menu_row_gap, content)
         }
     }
 
     pub fn with_menu_row_item_content_sized<F>(
         mut self,
         theme: Arc<dyn ControlGroupTheme>,
-        size: ControlSize,
         row_height: f32,
         row_radius: f32,
         content: F,
@@ -687,7 +763,7 @@ where
         let content = Arc::new(content);
         self.model.template = menu_choice_group_template();
         self.model.item_element_template =
-            Some(menu_choice_row_item_element_template(theme, size, row_height, row_radius, content));
+            Some(menu_choice_row_item_element_template(theme, row_height, row_radius, content));
         self
     }
 
@@ -828,37 +904,13 @@ mod stylesheet_tests {
     #[test]
     fn grouped_builders_capture_defaults_and_custom_styles() {
         let defaults = ControlGroupBuilder::<ControlGroupItem>::new("defaults");
-        assert!(!defaults.model.stylesheet_overrides_shell);
-        assert_eq!(defaults.model.stylesheet.control_group.geometry.vertical_gap, Some(8.0));
-        let mut sheet = CommonStylesheet::parse(
-            r#"
-[common.control_group.geometry]
-border_width=0
-vertical_gap=0
-disabled_opacity=0
-[common.radio_group.geometry]
-item_gap=3
-[common.radio_group.sizes.horizontal]
-gap=17
-[common.icon_group.geometry]
-padding_x=0
-radius=5
-"#,
-        )
-        .unwrap();
+        assert_eq!(defaults.model.stylesheet.as_ref(), CommonStylesheet::sdk_default());
+        let mut sheet = CommonStylesheet::parse("[common.row_limits.pager]\nmax=41").unwrap();
         let group = ControlGroupBuilder::<ControlGroupItem>::new("custom").stylesheet(&sheet);
-        sheet.control_group.geometry.border_width = Some(9.0);
-        assert!(group.model.stylesheet_overrides_shell);
-        assert_eq!(group.model.stylesheet.control_group.geometry.border_width, Some(0.0));
-        assert_eq!(group.model.stylesheet.radio_group.authored_geometry("vertical").gap, Some(8.0));
-        assert_eq!(group.model.stylesheet.icon_group.geometry.padding_x, Some(0.0));
-        assert_eq!(group.model.stylesheet.icon_group.geometry.radius, Some(5.0));
-        for family in ["control_group", "radio_group"] {
-            for value in ["-1", "1.1", "nan"] {
-                assert!(
-                    CommonStylesheet::parse(&format!("[common.{family}.geometry]\ndisabled_opacity={value}")).is_err()
-                );
-            }
-        }
+        sheet
+            .row_limits
+            .0
+            .insert("pager".into(), crate::theme::stylesheet::RowLimits { min: None, max: Some(53) });
+        assert_eq!(group.model.stylesheet.row_limits.resolve("pager").1, 41, "the builder keeps a snapshot");
     }
 }

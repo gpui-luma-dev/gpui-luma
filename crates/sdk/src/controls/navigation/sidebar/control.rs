@@ -16,22 +16,26 @@ use crate::theme::observe_theme_revision;
 pub enum SidebarEvent {
     /// Shared drag lifecycle with Sidebar destinations.
     DragDrop(super::SidebarDragEvent),
-    /// Navigation presentation changed; host pane visibility is independent.
-    PresentationChanged { presentation: SidebarPresentation },
     /// Fired when an item or sub-item is selected.
-    Select { id: SharedString },
+    Activate { item_id: SharedString },
 
     /// Fired when keyboard or pointer focus moves to an item.
-    ItemFocused { id: SharedString },
+    ActiveItemChanged { item_id: SharedString },
+
+    /// Fired when the secondary button goes down on an item; `position` is in window coordinates.
+    ItemContextRequested { item_id: SharedString, position: gpui::Point<gpui::Pixels> },
 
     /// Fired when item hover state changes (used for collapsed popover tracking).
-    HoverChanged { id: Option<SharedString> },
+    HoverChanged { item_id: Option<SharedString> },
+
+    /// Fired when the primary button goes down (`pressed`) or up on an item.
+    ItemPressedChanged { item_id: SharedString, pressed: bool, key: Option<SharedString> },
+
+    /// Fired when keyboard focus enters (`focused`) or leaves the sidebar.
+    FocusChanged { focused: bool },
 
     /// Fired when a sub-menu branch expands or collapses.
-    SubMenuToggle { id: SharedString, open: bool },
-
-    /// Fired when sidebar enabled state changes.
-    EnabledChanged { enabled: bool },
+    ExpandedChanged { item_id: SharedString, expanded: bool },
 }
 
 /// Bare navigation. The host owns pane geometry; use a Frame for container styling.
@@ -108,8 +112,18 @@ impl SidebarControl {
         self.model.presentation = presentation;
         self.panel
             .update(cx, |panel, cx| panel.set_collapsed(presentation == SidebarPresentation::Icons, cx));
-        cx.emit(SidebarEvent::PresentationChanged { presentation });
         cx.notify();
+    }
+
+    /// Draw each row in the state `map` gives it, from its id and the state input gives it (`selected` is the current
+    /// page), or as input gives it (`None`). Only the look changes; selection, input and events follow the real state
+    /// (#397).
+    pub fn set_item_state_override(
+        &mut self,
+        map: Option<crate::infra::state::ItemStateOverride<SharedString>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.panel.update(cx, |panel, cx| panel.set_item_state_override(map, cx));
     }
 
     pub fn set_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
@@ -122,8 +136,14 @@ impl SidebarControl {
         }
         self.model.enabled = enabled;
         self.panel.update(cx, |panel, cx| panel.set_enabled(enabled, cx));
-        cx.emit(SidebarEvent::EnabledChanged { enabled });
         cx.notify();
+    }
+
+    /// Expand a top-level content branch and scroll its heading into view without
+    /// changing selection or focus. Repeated calls keep the branch open.
+    /// Disabled, hidden, missing or leaf items and collapsed rails are ignored.
+    pub fn reveal_branch(&mut self, item_id: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.panel.update(cx, |panel, cx| panel.reveal_branch(item_id.into(), cx));
     }
 
     pub fn set_selected_id(&mut self, selected_id: impl Into<SharedString>, cx: &mut Context<Self>) {
@@ -186,32 +206,43 @@ impl SidebarControl {
         match event {
             SidebarPanelEngineEvent::Activate { node_id, .. } => {
                 self.model.selected_id = Some(node_id.clone());
-                cx.emit(SidebarEvent::Select { id: node_id.clone() });
+                cx.emit(SidebarEvent::Activate { item_id: node_id.clone() });
             }
             SidebarPanelEngineEvent::BranchExpandedChanged { node_id, expanded } => {
                 if let Some(panel) = self.model.sidebar.as_mut() {
                     super::drag::set_expanded(panel, node_id, *expanded);
                 }
-                cx.emit(SidebarEvent::SubMenuToggle { id: node_id.clone(), open: *expanded });
+                cx.emit(SidebarEvent::ExpandedChanged { item_id: node_id.clone(), expanded: *expanded });
             }
             SidebarPanelEngineEvent::CollapsedChanged { .. } => {}
             SidebarPanelEngineEvent::ItemFocused { node_id, .. } => {
-                cx.emit(SidebarEvent::ItemFocused { id: node_id.clone() });
+                cx.emit(SidebarEvent::ActiveItemChanged { item_id: node_id.clone() });
             }
             SidebarPanelEngineEvent::ItemHoverChanged { node_id, hovered } => {
                 let id = if *hovered { Some(node_id.clone()) } else { None };
-                cx.emit(SidebarEvent::HoverChanged { id });
+                cx.emit(SidebarEvent::HoverChanged { item_id: id });
             }
             SidebarPanelEngineEvent::RailSubmenuOpenChanged { node_id } => {
-                cx.emit(SidebarEvent::HoverChanged { id: node_id.clone() });
+                cx.emit(SidebarEvent::HoverChanged { item_id: node_id.clone() });
             }
             SidebarPanelEngineEvent::EnabledChanged { enabled } => {
                 if self.model.enabled != *enabled {
                     self.model.enabled = *enabled;
-                    cx.emit(SidebarEvent::EnabledChanged { enabled: *enabled });
                 }
             }
-            SidebarPanelEngineEvent::FocusChanged { .. } => {}
+            SidebarPanelEngineEvent::FocusChanged { focused } => {
+                cx.emit(SidebarEvent::FocusChanged { focused: *focused });
+            }
+            SidebarPanelEngineEvent::ItemContextRequested { node_id, position } => {
+                cx.emit(SidebarEvent::ItemContextRequested { item_id: node_id.clone(), position: *position });
+            }
+            SidebarPanelEngineEvent::ItemPressedChanged { node_id, pressed, key } => {
+                cx.emit(SidebarEvent::ItemPressedChanged {
+                    item_id: node_id.clone(),
+                    pressed: *pressed,
+                    key: key.clone(),
+                });
+            }
         }
     }
 }
@@ -240,6 +271,7 @@ fn spawn_panel_engine(model: &SidebarControlModel, cx: &mut Context<SidebarContr
     let mut builder = SidebarPanelEngine::new(panel_id)
         .enabled(model.enabled)
         .motion_enabled(model.motion_enabled)
+        .rail_dismiss(model.rail_dismiss)
         .motion_defaults(model.motion.profile().clone())
         .disclosure_icons(model.resolved_disclosure_icons())
         .collapsed(model.presentation == SidebarPresentation::Icons)
@@ -251,6 +283,7 @@ fn spawn_panel_engine(model: &SidebarControlModel, cx: &mut Context<SidebarContr
         .items(nodes)
         .footer_nodes(footer_nodes);
 
+    builder.model.aria_label = model.aria_label.clone();
     if let Some(title) = title {
         builder = builder.title(title);
     }
@@ -270,6 +303,48 @@ mod tests {
     use gpui::{TestAppContext, point, prelude::*, px};
     use crate::controls::sidebar::{sidebar, sidebar_content, sidebar_group, sidebar_menu, sidebar_menu_item};
     use lucide_svg_static::Icon;
+
+    #[test]
+    fn templates_receive_live_badge_and_action_text() {
+        use crate::infra::label::UiText;
+        struct French(bool);
+        impl gpui::Global for French {}
+        let mut app = TestAppContext::single();
+        let (sidebar, cx) = app.add_window_view(|_, cx| {
+            cx.set_global(French(false));
+            let text = |en: &'static str, fr: &'static str| {
+                UiText::localized(move |cx| if cx.global::<French>().0 { fr.into() } else { en.into() })
+            };
+            let item = sidebar_menu_item("inbox", "Inbox")
+                .icon(Icon::House)
+                .badge(text("New", "Nouveau"))
+                .action(text("Open", "Ouvrir"));
+            let group =
+                sidebar_group().label("Mail").action(text("Add", "Ajouter")).menu(sidebar_menu("main").item(item));
+            SidebarControl::from_builder(
+                SidebarControl::new("nav").sidebar(sidebar("content").content(sidebar_content().group(group))),
+                cx,
+            )
+        });
+        for (french, group, badge, action) in [(false, "Add", "New", "Open"), (true, "Ajouter", "Nouveau", "Ouvrir")] {
+            cx.update(|window, app| {
+                app.set_global(French(french));
+                let panel = sidebar.read(app).panel.clone();
+                for mode in [SidebarPresentation::Expanded, SidebarPresentation::Icons] {
+                    sidebar.update(app, |view, cx| view.set_presentation(mode, cx));
+                    let model = panel.update(app, |view, cx| view.render_model(window, cx));
+                    let row = if mode == SidebarPresentation::Icons {
+                        &model.rail_nodes[0]
+                    } else {
+                        assert_eq!(model.nodes[0].action_label.as_deref(), Some(group));
+                        &model.nodes[1]
+                    };
+                    assert_eq!(row.badge.as_deref(), Some(badge));
+                    assert_eq!(row.action_label.as_deref(), Some(action));
+                }
+            });
+        }
+    }
 
     #[test]
     fn bare_navigation_preserves_selection_across_presentations() {
@@ -353,10 +428,13 @@ mod tests {
         let position = point(bounds.left() + px(20.0), bounds.top() + px(15.0));
         cx.simulate_event(gpui::MouseMoveEvent { position, ..Default::default() });
         cx.run_until_parked();
-        assert_eq!(events.lock().unwrap().as_slice(), &[TooltipEvent::Shown]);
+        assert_eq!(events.lock().unwrap().as_slice(), &[TooltipEvent::OpenChanged { open: true }]);
         cx.simulate_click(position, Default::default());
         cx.run_until_parked();
-        assert_eq!(events.lock().unwrap().as_slice(), &[TooltipEvent::Shown, TooltipEvent::Hidden]);
+        assert_eq!(
+            events.lock().unwrap().as_slice(),
+            &[TooltipEvent::OpenChanged { open: true }, TooltipEvent::OpenChanged { open: false }]
+        );
         sidebar.update(cx, |sidebar, cx| sidebar.set_presentation(SidebarPresentation::Icons, cx));
         cx.run_until_parked();
         cx.simulate_event(gpui::MouseMoveEvent { position, ..Default::default() });

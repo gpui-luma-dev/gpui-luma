@@ -7,7 +7,7 @@ publish = ["crates-io"]
 description = "GPUI-Luma foundation: controls, layouts, themes, and shared look contracts"
 repository.workspace = true
 homepage.workspace = true
-keywords = ["gpui", "gui", "ui", "widgets", "desktop"]
+keywords = ["gpui", "ui", "widgets", "desktop"]
 categories = ["gui"]
 
 [features]
@@ -17,14 +17,21 @@ test-support = ["gpui/test-support"]
 [dependencies]
 fasteval.workspace = true
 gpui.workspace = true
+pest.workspace = true
+pest_derive.workspace = true
+thiserror.workspace = true
 anyhow.workspace = true
 lucide-svg-static.workspace = true
 serde = { workspace = true, features = ["derive"] }
 ttf-parser = "0.25"
 web-time = "1.1"
-palette.workspace = true
+xgpui-color.workspace = true
 smallvec.workspace = true
 toml.workspace = true
+unicode-bidi = "0.3.18"
+unicode-linebreak.workspace = true
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
+unicode-segmentation = "1"
 
 [[bench]]
 name = "render_hot_paths"

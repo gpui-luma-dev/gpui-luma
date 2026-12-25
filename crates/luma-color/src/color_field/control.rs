@@ -1,4 +1,4 @@
 pub use super::field::{
-    ColorFieldEvent, ColorFieldMouseBehavior, ColorFieldMouseContext, ColorFieldMousePreset, ColorFieldRenderer,
-    ColorFieldState, FieldThumbPosition,
+    COLOR_FIELD_STYLE, ColorFieldBackgroundPainter, ColorFieldEvent, ColorFieldMouseBehavior, ColorFieldMouseContext,
+    ColorFieldMousePreset, ColorFieldRenderer, ColorFieldState, FieldThumbPosition,
 };

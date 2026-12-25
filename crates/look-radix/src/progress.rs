@@ -1,10 +1,8 @@
 //! Radix progress bar styling and SDK template adapter.
 use std::sync::Arc;
-use gpui::{App, BoxShadow, Div, Stateful, Window, div, point, prelude::*, px, relative};
-use gpui_luma::controls::progress::{
-    ProgressLook, ProgressOrientation, ProgressRenderModel, ProgressTemplate, ProgressTheme,
-};
-use gpui_luma::theme::ControlSize;
+use gpui::{BoxShadow, div, point, prelude::*, px};
+use gpui_luma::controls::progress::{ProgressTemplate, ProgressTheme, StyledProgressTheme, ThemedLinearProgressTemplate};
+use crate::RadixSize;
 use crate::{Look, Paint, Radius, ScaleFamily, Tone};
 
 /// Radix progress bar variants.
@@ -53,22 +51,20 @@ impl ProgressSize {
             Self::Three => "Size 3",
         }
     }
-    pub fn control_size(self) -> ControlSize {
+    pub fn control_size(self) -> RadixSize {
         match self {
-            Self::One => ControlSize::Sm,
-            Self::Two => ControlSize::Md,
-            Self::Three => ControlSize::Lg,
+            Self::One => RadixSize::One,
+            Self::Two => RadixSize::Two,
+            Self::Three => RadixSize::Three,
         }
     }
 }
-fn height(size: ControlSize) -> f32 {
-    crate::look::embedded_common_stylesheet()
-        .progress
-        .resolve_geometry(crate::look::sdk_size_key(size), Default::default())
-        .track_height
+/// The track height Radix's `progress.lss` gives `size`.
+fn height(size: RadixSize) -> f32 {
+    crate::style::lss_number("progress", &[("size", size.key())], "track_height")
 }
 /// Matches Radix's radius-factor and radius-thumb rules, capped at half the height.
-pub fn resolve_progress_radius(size: ControlSize, radius: Radius) -> f32 {
+pub fn resolve_progress_radius(size: RadixSize, radius: Radius) -> f32 {
     progress_radius_for_height(height(size), radius)
 }
 
@@ -79,112 +75,30 @@ fn progress_radius_for_height(h: f32, radius: Radius) -> f32 {
     };
     (radius.factor() * (h / 3.0).max(thumb)).min(h / 2.0)
 }
-struct ProgressThemeAdapter {
-    look: Look,
-    variant: ProgressVariant,
-    paint: Paint,
-}
-impl ProgressTheme for ProgressThemeAdapter {
-    fn resolve(&self, enabled: bool, size: ControlSize) -> ProgressLook {
-        let family = match self.paint.tone {
-            Tone::Accent => ScaleFamily::Color,
-            Tone::Gray => ScaleFamily::Gray,
-        };
-        let gray = |n| self.look.resolve_step(ScaleFamily::Gray, n).hsla();
-        let step = |n| self.look.resolve_step(family, n).hsla();
-        let track = match self.variant {
-            ProgressVariant::Surface => gray(3),
-            ProgressVariant::Soft => gray(4),
-        };
-        let fill = if !enabled {
-            gray(8)
-        } else if self.paint.high_contrast {
-            step(12)
-        } else {
-            step(match self.variant {
-                ProgressVariant::Surface => 9,
-                ProgressVariant::Soft => 8,
-            })
-        };
-        let height = self
-            .look
-            .stylesheet_snapshot()
-            .progress
-            .resolve_geometry(
-                crate::look::sdk_size_key(size),
-                gpui_luma::theme::stylesheet::ProgressGeometry { track_height: height(size), ..Default::default() },
-            )
-            .track_height;
-        ProgressLook {
-            geometry: self
-                .look
-                .stylesheet_snapshot()
-                .progress
-                .resolve_geometry(size.stylesheet_key(), Default::default()),
-            track_color: track,
-            progress_color: fill,
-            thumb_color: fill,
-            track_height: height,
-            thumb_size: 0.0,
-            size: height,
-            stroke_width: height,
-        }
-    }
-}
 pub fn progress_theme(look: &Look) -> Arc<dyn ProgressTheme> {
     progress_theme_with(look, ProgressVariant::Surface, Paint::accent())
 }
+/// Radix progress drawn from `.lss` (`style/progress.lss`) at the look's size; follows the look's later edits.
 pub fn progress_theme_with(look: &Look, variant: ProgressVariant, paint: Paint) -> Arc<dyn ProgressTheme> {
-    Arc::new(ProgressThemeAdapter { look: look.clone(), variant, paint })
-}
-struct RadixProgressTemplate {
-    look: Look,
-    theme: Arc<dyn ProgressTheme>,
-    variant: ProgressVariant,
-    radius: Radius,
-}
-impl ProgressTemplate for RadixProgressTemplate {
-    fn render(&self, model: &ProgressRenderModel<'_>, _window: &mut Window, _cx: &mut App) -> Stateful<Div> {
-        let look = self.theme.resolve(model.enabled, model.size);
-        let radius = progress_radius_for_height(look.track_height, self.radius);
-        let horizontal = model.direction.orientation() == ProgressOrientation::Horizontal;
-        let (offset, extent) = if model.indeterminate {
-            (model.phase.clamp(0.0, 1.0) * 1.3 - 0.3, 0.3)
-        } else {
-            (0.0, model.percentage.clamp(0.0, 1.0))
-        };
-        // Round the track; clip the indicator so its advancing edge stays square.
-        let mut root = div().id(model.id.clone()).relative().overflow_hidden().rounded(px(radius)).bg(look.track_color);
-        let mut fill = div().absolute().bg(look.progress_color);
-        if horizontal {
-            root = root.w_full().h(px(look.track_height));
-            fill = fill.top_0().h_full().w(relative(extent));
-            fill = if model.direction.is_reversed() {
-                fill.right(relative(offset))
-            } else {
-                fill.left(relative(offset))
-            };
-        } else {
-            root = root.h_full().w(px(look.track_height));
-            fill = fill.left_0().w_full().h(relative(extent));
-            fill = if model.direction.is_reversed() {
-                fill.top(relative(offset))
-            } else {
-                fill.bottom(relative(offset))
-            };
-        }
-        root = root.child(fill);
-        if self.variant == ProgressVariant::Surface {
-            root = root.child(div().absolute().inset_0().rounded(px(radius)).shadow(vec![BoxShadow {
-                offset: point(px(0.0), px(0.0)),
-                blur_radius: px(0.0),
-                spread_radius: px(1.0),
-                color: self.look.resolve_step(ScaleFamily::Gray, 4).hsla(),
-                inset: true,
-            }]));
-        }
-        root
-    }
+    let size = look.size();
+    let binding = gpui_luma::style::StyleBinding::new("progress", crate::textfield::live_source(look))
+        .state("high_contrast", paint.high_contrast);
+    let binding = if variant == ProgressVariant::Soft {
+        binding.variant("soft")
+    } else {
+        binding
+    };
+    let binding = if paint.tone == Tone::Gray {
+        binding.attr("tone", "gray")
+    } else {
+        binding
+    };
+    let binding = if size != RadixSize::Two {
+        binding.attr("size", size.key())
+    } else {
+        binding
+    };
+    Arc::new(StyledProgressTheme::new(binding))
 }
 pub fn progress_template(
     look: &Look,
@@ -192,18 +106,40 @@ pub fn progress_template(
     paint: Paint,
     radius: Radius,
 ) -> Arc<dyn ProgressTemplate> {
-    Arc::new(RadixProgressTemplate {
-        look: look.clone(),
-        theme: progress_theme_with(look, variant, paint),
-        variant,
-        radius,
-    })
+    let theme = progress_theme_with(look, variant, paint);
+    let template = ThemedLinearProgressTemplate::new(theme.clone())
+        .with_track_radius(move |height| progress_radius_for_height(height, radius));
+    if variant == ProgressVariant::Surface {
+        let look = look.clone();
+        Arc::new(template.with_modifier(move |root, model| {
+            let height = {
+                use gpui_luma::style::PartRead;
+                gpui_luma::controls::progress::resolve_progress(&theme.style(), model.enabled)
+                    .root()
+                    .number("track_height")
+            };
+            root.child(div().absolute().inset_0().rounded(px(progress_radius_for_height(height, radius))).shadow(vec![
+                BoxShadow {
+                    offset: point(px(0.0), px(0.0)),
+                    blur_radius: px(0.0),
+                    spread_radius: px(1.0),
+                    color: look.resolve_step(ScaleFamily::Gray, 4).hsla(),
+                    inset: true,
+                },
+            ]))
+        }))
+    } else {
+        Arc::new(template)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use gpui_luma::theme::ThemeMode;
+    use gpui_luma::controls::progress::resolve_progress;
+    use gpui_luma::style::PartRead;
+    use gpui_luma::style::lss::PartId;
     #[test]
     fn sizes_and_radii_match_radix_geometry() {
         for size in ProgressSize::ALL {
@@ -214,7 +150,7 @@ mod tests {
                 assert_eq!(resolve_progress_radius(size, radius), height(size) / 2.0);
             }
         }
-        assert_eq!([height(ControlSize::Sm), height(ControlSize::Md), height(ControlSize::Lg)], [4.0, 6.0, 8.0]);
+        assert_eq!([height(RadixSize::One), height(RadixSize::Two), height(RadixSize::Three)], [4.0, 6.0, 8.0]);
     }
     #[test]
     fn palettes_follow_mode_tone_contrast_and_disabled_state() {
@@ -230,7 +166,10 @@ mod tests {
                     };
                     for high_contrast in [false, true] {
                         let theme = progress_theme_with(&look, variant, Paint { tone, high_contrast });
-                        let normal = theme.resolve(true, ControlSize::Md);
+                        let progress_color = |enabled| {
+                            resolve_progress(&theme.style(), enabled).part(PartId::new("fill")).color("background")
+                        };
+                        let normal = progress_color(true);
                         let step = if high_contrast {
                             12
                         } else if variant == ProgressVariant::Soft {
@@ -238,10 +177,10 @@ mod tests {
                         } else {
                             9
                         };
-                        assert_eq!(normal.progress_color, look.resolve_step(family, step).hsla());
-                        assert_eq!(
-                            theme.resolve(false, ControlSize::Md).progress_color,
-                            look.resolve_step(ScaleFamily::Gray, 8).hsla()
+                        crate::control_group::assert_close(normal, look.resolve_step(family, step).hsla());
+                        crate::control_group::assert_close(
+                            progress_color(false),
+                            look.resolve_step(ScaleFamily::Gray, 8).hsla(),
                         );
                     }
                 }
@@ -250,16 +189,107 @@ mod tests {
     }
 }
 
-/// Native common geometry owned by this control.
-pub(crate) fn native_progress_stylesheet() -> gpui_luma::theme::stylesheet::ProgressStylesheet {
-    use gpui_luma::theme::stylesheet::*;
-    ProgressStylesheet {
-        sizes: [("1", 4.0), ("2", 6.0), ("3", 8.0)]
-            .into_iter()
-            .map(|(key, height)| {
-                (key.into(), ProgressGeometryStylesheet { track_height: Some(height), ..Default::default() })
-            })
-            .collect(),
-        ..Default::default()
+#[cfg(all(test, feature = "test-support"))]
+mod render_tests {
+    use super::*;
+    use gpui::{Context, Render, TestAppContext, Window};
+    use gpui_luma::controls::progress::{ProgressDirection, ProgressRenderModel};
+
+    struct Harness {
+        template: Arc<dyn ProgressTemplate>,
+        direction: ProgressDirection,
+        percentage: f32,
+    }
+
+    impl Render for Harness {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let id = "progress".into();
+            let model = ProgressRenderModel {
+                id: &id,
+                range: Default::default(),
+                value: self.percentage * 100.0,
+                percentage: self.percentage,
+                enabled: true,
+                direction: self.direction,
+                show_thumb: false,
+                indeterminate: false,
+                phase: 0.0,
+            };
+            div().size(px(100.0)).child(self.template.render(&model, window, cx))
+        }
+    }
+
+    #[test]
+    fn radix_progress_paints_rounded_fill_in_every_direction() {
+        let look = Look::built_in();
+        for variant in ProgressVariant::ALL {
+            for radius in Radius::ALL {
+                for size in ProgressSize::ALL {
+                    let size = size.control_size();
+                    for direction in [
+                        ProgressDirection::LeftToRight,
+                        ProgressDirection::RightToLeft,
+                        ProgressDirection::BottomToTop,
+                        ProgressDirection::TopToBottom,
+                    ] {
+                        for percentage in [0.0, 0.01, 0.5, 0.99, 1.0] {
+                            let mut app = TestAppContext::single();
+                            let (_, cx) = app.add_window_view(|_, _| Harness {
+                                template: progress_template(&look.with_size(size), variant, Paint::accent(), radius),
+                                direction,
+                                percentage,
+                            });
+                            cx.run_until_parked();
+                            cx.update(|window, _| {
+                                use gpui_luma::style::PartRead;
+                                let theme = progress_theme_with(&look.with_size(size), variant, Paint::accent());
+                                let resolved = gpui_luma::controls::progress::resolve_progress(&theme.style(), true);
+                                let part =
+                                    |name| resolved.part(gpui_luma::style::lss::PartId::new(name)).color("background");
+                                let (track_color, progress_color) = (part("track"), part("fill"));
+                                let quads = window.painted_quads();
+                                // GPUI paints a rounded or bordered box as several clipped quads sharing its bounds;
+                                // the interior piece has no radii.
+                                let boxes = |color| {
+                                    let mut boxes: Vec<gpui::Quad> = Vec::new();
+                                    for quad in quads.iter().filter(|q| q.background.as_solid() == Some(color)) {
+                                        match boxes.iter_mut().find(|found| found.bounds == quad.bounds) {
+                                            Some(found) if found.corner_radii == Default::default() => {
+                                                *found = *quad;
+                                            }
+                                            Some(_) => {}
+                                            None => boxes.push(*quad),
+                                        }
+                                    }
+                                    boxes
+                                };
+                                let track = boxes(track_color).into_iter().next().unwrap();
+                                let fills = boxes(progress_color);
+                                if percentage == 0.0 {
+                                    assert!(fills.is_empty());
+                                } else {
+                                    assert_eq!(fills.len(), 1);
+                                    let fill = &fills[0];
+                                    assert_eq!(
+                                        fill.corner_radii,
+                                        track.corner_radii.clamp_radii_for_quad_size(fill.bounds.size)
+                                    );
+                                    let expected_radius =
+                                        px(resolve_progress_radius(size, radius)).scale(window.scale_factor());
+                                    assert_eq!(track.corner_radii.top_left, expected_radius);
+                                    assert!(fill.bounds.left() >= track.bounds.left());
+                                    assert!(fill.bounds.right() <= track.bounds.right());
+                                    assert!(fill.bounds.top() >= track.bounds.top());
+                                    assert!(fill.bounds.bottom() <= track.bounds.bottom());
+                                    if percentage == 1.0 {
+                                        assert_eq!(fill.bounds, track.bounds);
+                                    }
+                                }
+                            });
+                        }
+                    }
+                }
+            }
+        }
     }
 }

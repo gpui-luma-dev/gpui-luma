@@ -309,6 +309,7 @@ impl<K: Clone + Eq + Hash + 'static> Element for Scope<K> {
         self.motion.finish(window);
     }
 }
+
 #[cfg(all(test, feature = "test-support"))]
 mod tests {
     use super::*;

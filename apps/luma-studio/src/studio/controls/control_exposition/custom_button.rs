@@ -4,8 +4,7 @@ use std::sync::Arc;
 
 use gpui::{AnyElement, Context, Entity, Render, Window, div, prelude::*, px, rgb};
 use gpui_luma::controls::button::ButtonEventExt;
-use gpui_luma::controls::button_family::default_button_family_theme;
-use gpui_luma::controls::button::{Button, ButtonEvent, ButtonTemplate, DefaultButtonTemplate, HasPresenter};
+use gpui_luma::controls::button::{Button, ButtonEvent, ButtonTemplate, HasPresenter, StyledButtonTemplate};
 use gpui_luma_look_shadcn::prelude::*;
 use gpui_luma_look_shadcn as shadcn;
 use gpui_luma_look_shadcn::ShadcnLook;
@@ -146,7 +145,7 @@ impl CustomButtonControlExposition {
                 cx,
                 look.clone(),
                 "controls-custom-button-event-log",
-                "Click customized buttons; ButtonEvent::Click appears below.",
+                "Click customized buttons; ButtonEvent::Activate appears below.",
             )
         });
 
@@ -175,7 +174,7 @@ impl CustomButtonControlExposition {
                 };
 
                 append_button_event(&event_stream, event, cx);
-                if !event.is_click() {
+                if !event.is_activate() {
                     return;
                 }
                 this.modified_clicks += 1;
@@ -191,7 +190,7 @@ impl CustomButtonControlExposition {
                 };
 
                 append_button_event(&event_stream, event, cx);
-                if !event.is_click() {
+                if !event.is_activate() {
                     return;
                 }
                 this.custom_clicks += 1;
@@ -230,7 +229,7 @@ impl CustomButtonControlExposition {
                 };
 
                 append_button_event(&event_stream, event, cx);
-                if !event.is_click() {
+                if !event.is_activate() {
                     return;
                 }
                 this.reactive_button.update(cx, |button, cx| {
@@ -353,8 +352,8 @@ fn append_button_event(
     event: &ButtonEvent,
     cx: &mut Context<CustomButtonControlExposition>,
 ) {
-    if let ButtonEvent::Click = event {
-        event_stream.update(cx, |stream, cx| stream.append_line("ButtonEvent::Click", cx));
+    if let ButtonEvent::Activate = event {
+        event_stream.update(cx, |stream, cx| stream.append_line("ButtonEvent::Activate", cx));
     } else if let ButtonEvent::HoverChanged { hovered } = event {
         event_stream.update(cx, |stream, cx| {
             stream.append_line(&format!("ButtonEvent::HoverChanged {{ hovered: {hovered} }}"), cx);
@@ -412,7 +411,7 @@ fn render_example_card(
 }
 
 fn modified_button_template<D: Clone + 'static>() -> Arc<dyn ButtonTemplate<D>> {
-    let mut template = DefaultButtonTemplate::new(default_button_family_theme());
+    let mut template = StyledButtonTemplate::<D>::sdk();
 
     template = template
         .with_modifier(|el, model| {

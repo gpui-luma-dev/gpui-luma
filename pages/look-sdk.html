@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A basic look to use as it is, or to build your own on.">
+<title>SDK look · Luma SDK</title>
+<script src="theme-init.js"></script>
+<link rel="stylesheet" href="site.css">
+<!-- Prism 1.30.0: local core and Rust/TOML grammars; MIT license in vendor/prism/LICENSE. -->
+<script src="vendor/prism/prism-core.min.js" data-manual defer></script>
+<script src="vendor/prism/prism-rust.min.js" defer></script>
+<script src="vendor/prism/prism-toml.min.js" defer></script>
+<script src="navigation.js" defer></script>
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header data-site-header></header>
+<div data-site-mobile-nav></div>
+<div class="layout">
+<aside class="sidebar" data-site-sidebar aria-label="Documentation navigation"></aside>
+<main id="main"><div class="breadcrumb"><span>Luma</span><span aria-hidden="true">/</span><span>SDK look</span></div><h1>SDK look</h1><p class="intro">A basic look you can use as it is, and the skeleton for building your own.</p>
+<section id="intent"><h2>What it is for</h2>
+<p><code>SdkLook</code> is deliberately plain. It has two jobs:</p>
+<ul>
+<li><strong>Use it.</strong> Every styled SDK control, in light and dark, with no other Look crate. Good for tools, prototypes and apps that need to work before they need a style of their own.</li>
+<li><strong>Build on it.</strong> It is the starting point for a full Look of your own, as complete as <a href="look-radix.html">Look-radix</a> or <a href="look-shadcn.html">Look-shadcn</a>. The wiring is already done, so you write only what makes your look different.</li>
+</ul>
+<p>It is not a finished design system: it defines no button styles or size scale of its own. Looks are also not interchangeable, so choose your base when you write the app.</p></section>
+<section id="use"><h2>Use it</h2><div class="codebox"><div class="codebar"><span>SDK look · integration snippet</span><button class="copy" aria-label="Copy SDK look usage">Copy</button></div><pre><code class="language-rust">use gpui::{Context, Entity};
+use gpui_luma::controls::button::Button;
+use gpui_luma::controls::toggle::{self, Toggle};
+use gpui_luma::infra::presenter::HasPresenter;
+use gpui_luma::look::SdkLook;
+use gpui_luma::theme::ThemeMode;
+
+struct Example { look: SdkLook, saves: usize }
+
+impl Example {
+    fn controls(&amp;self, cx: &amp;mut Context&lt;Self&gt;) -&gt; (Entity&lt;Button&gt;, Toggle) {
+        let save = self.look.button(&quot;save&quot;)
+            .label(&quot;Save&quot;)
+            .on_activate(cx, |app, cx| {
+                app.saves += 1;
+                cx.notify();
+            })
+            .spawn(cx);
+        let pin = toggle::new(&quot;pin&quot;)
+            .label(&quot;Pin&quot;)
+            .template(self.look.toggle_template())
+            .spawn(cx);
+        (save, pin)
+    }
+
+    fn toggle_mode(&amp;mut self, cx: &amp;mut Context&lt;Self&gt;) {
+        let mode = match self.look.mode() {
+            ThemeMode::Light =&gt; ThemeMode::Dark,
+            ThemeMode::Dark =&gt; ThemeMode::Light,
+        };
+        self.look.switch_mode(mode, cx);
+    }
+}</code></pre></div><p class="small">Keep one <code>SdkLook</code> in your app state. Clones share the mode.</p>
+<p><strong>Call <code>look.install()</code> at startup</strong> so controls built without a template follow the look too. It applies to the whole process. Without it they keep the SDK&#39;s fixed light theme.</p></section>
+<section id="customize"><h2>Add your own styles</h2><p>Implement <code>SdkLookSource</code> to add <code>.lss</code> files over the SDK&#39;s. See <a href="style-language.html">Style language (.lss)</a>.</p><div class="codebox"><div class="codebar"><span>SDK look · app layer</span><button class="copy" aria-label="Copy SDK look app layer">Copy</button></div><pre><code class="language-rust">use std::sync::Arc;
+use gpui_luma::look::{SdkLook, SdkLookSource};
+use gpui_luma::style::lss::{Diagnostics, Source};
+use gpui_luma::theme::ThemeMode;
+
+struct AppStyles;
+
+impl SdkLookSource for AppStyles {
+    fn layer(&amp;self, _mode: ThemeMode) -&gt; Vec&lt;Source&gt; {
+        vec![Source::new(&quot;app.lss&quot;, &quot;button { radius = 0 }&quot;)]
+    }
+}
+
+fn app_look() -&gt; Result&lt;SdkLook, Diagnostics&gt; {
+    SdkLook::with_source(ThemeMode::Dark, Arc::new(AppStyles))
+}</code></pre></div>
+<ul>
+<li><code>layer(mode)</code> returns your <code>.lss</code> files for light or dark.</li>
+<li><code>tokens()</code> supplies values your <code>.lss</code> reads from Rust, such as your own color scales.</li>
+<li><code>with_source</code> fails if the files do not compile or bind in either mode.</li>
+<li>After those values change, call <code>reload(cx)</code>, which rebuilds and redraws. A failed rebuild keeps the current themes.</li>
+<li><code>variant(source)</code> makes a second look, such as a denser one, that shares the mode.</li>
+</ul></section>
+<section id="build"><h2>Build your own Look on it</h2><p>Grow it in this order, and stop as soon as your app looks right.</p>
+<ol>
+<li><strong>Restyle</strong> controls with <code>.lss</code> rules, as above.</li>
+<li><strong>Add variants and sizes.</strong> Write <code>variant name { … }</code> in your <code>.lss</code> and select it with <code>.attr("variant", "name")</code> on a template.</li>
+<li><strong>Add your own colors and scales</strong> through <code>SdkLookSource::tokens()</code>.</li>
+<li><strong>Name your choices</strong> by wrapping <code>SdkLook</code> in your own type, with a method for each control your app uses.</li>
+<li><strong>Replace a template</strong> only where a control needs a different structure. See <a href="architecture.html">Architecture</a>.</li>
+</ol>
+<div class="codebox"><div class="codebar"><span>A Look built on the SDK look</span><button class="copy" aria-label="Copy look skeleton">Copy</button></div><pre><code class="language-rust">use std::ops::Deref;
+use std::sync::Arc;
+use gpui::SharedString;
+use gpui_luma::controls::button::ButtonBuilder;
+use gpui_luma::look::{SdkLook, SdkLookSource};
+use gpui_luma::style::lss::{Diagnostics, Source};
+use gpui_luma::theme::ThemeMode;
+
+/// Your look&#x27;s styles. Keep them in .lss files and load each with include_str!.
+const ACME: &amp;str = &quot;
+button {
+  radius = 4
+  variant primary {
+    part root {
+      background := palette.state.selected.background
+      foreground := palette.state.selected.foreground
+    }
+  }
+}
+&quot;;
+
+struct AcmeStyles;
+
+impl SdkLookSource for AcmeStyles {
+    fn layer(&amp;self, _mode: ThemeMode) -&gt; Vec&lt;Source&gt; {
+        vec![Source::new(&quot;acme.lss&quot;, ACME)]
+    }
+}
+
+/// Your look: the SDK&#x27;s, plus your own names.
+#[derive(Clone)]
+pub struct AcmeLook(SdkLook);
+
+impl AcmeLook {
+    pub fn new(mode: ThemeMode) -&gt; Result&lt;Self, Diagnostics&gt; {
+        SdkLook::with_source(mode, Arc::new(AcmeStyles)).map(Self)
+    }
+
+    pub fn primary_button(&amp;self, id: impl Into&lt;SharedString&gt;) -&gt; ButtonBuilder {
+        let template = self.0.button_template().attr(&quot;variant&quot;, &quot;primary&quot;);
+        self.0.button(id).template(Arc::new(template))
+    }
+}
+
+/// Everything SdkLook offers is available on your look too.
+impl Deref for AcmeLook {
+    type Target = SdkLook;
+
+    fn deref(&amp;self) -&gt; &amp;SdkLook {
+        &amp;self.0
+    }
+}</code></pre></div>
+<p>For a larger worked example, see how <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/apps/app-luma/src/theme/look.rs">app-luma builds its look</a>, with color scales, density profiles and user customization.</p></section>
+<section id="controls"><h2>What it covers</h2><div class="event-table support-table"><table><caption>SdkLook methods by control</caption><thead><tr><th scope="col">Group</th><th scope="col">Controls</th></tr></thead><tbody><tr><th scope="row">Buttons and choices</th><td><code>button()</code>, <code>button_template()</code>, and templates for trigger button, toggle, switch, checkbox, radio button, radio group, control group, segmented and toolbar</td></tr><tr><th scope="row">Navigation and collections</th><td>Tabs, accordion, pager, stepper, sidebar, table, tree view, list box, selector, autocomplete</td></tr><tr><th scope="row">Menus and overlays</th><td>Floating menu, selection panel, popup menu, split button, context menu, tooltip, overlay window</td></tr><tr><th scope="row">Fields and ranges</th><td>Text field, text area, slider, linear and circular progress</td></tr><tr><th scope="row">Layout</th><td>Scrollbar, dock splitter, resizable panels, split view</td></tr><tr><th scope="row">Display</th><td><code>avatar()</code>, <code>badge()</code>, <code>callout()</code>, <code>card()</code>, <code>color_chrome()</code>; pass to the element&#39;s <code>styled(..)</code></td></tr><tr><th scope="row">Everything else</th><td><code>binding("control")</code> or <code>style_source()</code>, for example combobox, search selector, popover, slide panel, frame, drag preview and the color controls</td></tr></tbody></table></div>
+<p>The title bar takes only layout sizes, not colors. Unlike the Shadcn and Radix builders, SDK builders do not pick up a look automatically.</p>
+<p><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/sdk/src/look/mod.rs">Public API</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/sdk/src/look/controls.rs">Control methods</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/tree/main/apps/app-luma">Example app</a></p></section>
+<footer data-site-footer></footer></main>
+<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#intent">What it is for</a><a href="#use">Use it</a><a href="#customize">Add your own styles</a><a href="#build">Build your own Look</a><a href="#controls">What it covers</a></nav>
+</div>
+</body>
+</html>

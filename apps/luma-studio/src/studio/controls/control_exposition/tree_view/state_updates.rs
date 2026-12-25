@@ -28,10 +28,6 @@ pub(super) struct StateUpdates {
 }
 
 impl StateUpdates {
-    pub(super) fn tree(&self) -> TreeView<SharedString> {
-        self.tree.clone()
-    }
-
     pub(super) fn new(look: Arc<ShadcnLook>, cx: &mut Context<Self>) -> Self {
         let tree = shadcn::TreeView::new("tree-state-updates")
             .look(&look)
@@ -68,7 +64,7 @@ impl StateUpdates {
                 .label(label)
                 .with_template_modifier(move |root, _| root.debug_selector(move || format!("tree-state-{id}")))
                 .spawn(cx)
-                .on_click(cx, move |this, cx| {
+                .on_activate(cx, move |this, cx| {
                     this.apply(update, cx);
                 })
         })

@@ -1,0 +1,31 @@
+// SDK resizable panels. Layer: sdk. Read by `StyledResizablePanelsTheme` (styled.rs): the outer frame, the
+// split dividers and their grips, and the resize handle's size (`ResizeHandleMetrics`). Slide panels draw
+// their resize edge with the same look.
+
+/// Panels split by draggable dividers.
+resizable_panels {
+  /// The divider's painted width.
+  divider_width: length = exact(1)
+  /// The resize handle: its visible lane, its pointer hit target, the grip's size across and along the
+  /// divider, and the grip's corner radius.
+  lane_width: length = exact(8)
+  hit_target: length = exact(12)
+  grip_cross_axis: length = exact(4)
+  grip_main_axis: length = exact(36)
+  grip_radius: length = exact(8)
+  /// A divider, its grip, and the grip under the pointer or while dragged.
+  divider: color = palette.border.strong
+  grip: color = palette.border.strong
+  grip_emphasis: color = palette.state.hover.background
+
+  /// The outer frame.
+  part root {
+    border       = palette.border.default
+    border_width = exact(1)
+    :disabled {
+      divider       = palette.state.disabled.background
+      grip          = palette.state.disabled.foreground
+      grip_emphasis = palette.state.disabled.foreground
+    }
+  }
+}

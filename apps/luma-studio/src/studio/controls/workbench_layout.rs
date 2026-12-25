@@ -2,12 +2,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{AnyElement, Context, Entity, FocusHandle, Hsla, IntoElement, Pixels, SharedString, div, px, prelude::*};
-use gpui_luma::controls::resizable_panels::{ResizablePanelSpec, ResizablePanels, ResizeHandleSize, ResizeHandleVisibility};
+use gpui_luma::controls::resizable_panels::{ResizablePanelSpec, ResizablePanels, ResizeHandleVisibility};
 use gpui_luma::focus::LumaFocusScopeExt;
 use gpui_luma_look_shadcn::ShadcnLook;
 
 pub const LEFT_SIDEBAR_PANEL_INDEX: usize = 0;
-pub const CONTENT_PANEL_INDEX: usize = 1;
 
 #[derive(Clone)]
 pub struct WorkbenchSidebar {
@@ -52,11 +51,12 @@ impl WorkbenchLayout {
     ) -> Self {
         let id = id.into();
 
+        // Workbench splitters use the compact Shadcn handle.
         let panels = look
+            .with_size(gpui_luma_look_shadcn::ShadcnSize::Sm)
             .resizable_panels(format!("{id}-panels"))
             .motion_enabled(true)
             .handle_visibility(ResizeHandleVisibility::Hover)
-            .resize_handle(ResizeHandleSize::Sm)
             .handle_grip(true)
             .show_border(false)
             .panel(sidebar_panel(left_sidebar))

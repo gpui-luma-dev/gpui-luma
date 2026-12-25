@@ -1,3 +1,5 @@
+mod styled;
+pub use styled::{StyledSliderTheme, resolve_slider};
 mod constraints;
 mod control;
 mod domain;
@@ -16,8 +18,7 @@ pub use domain::DomainTrackRenderer;
 pub use input::{SliderInputStrategy, angle_for_percentage, wrap_and_snap, wrap_value};
 pub use model::{
     RadialHitTarget, SliderBuilder, SliderModel, SliderOrientation, SliderRenderModel, SliderThumbPolicy,
-    SliderThumbSize, SliderThumbRole, SliderThumbValue, SliderValueMapping, ThumbId, TrackPresentation, TrackSegment,
-    TrackSegmentKind,
+    SliderThumbRole, SliderThumbValue, SliderValueMapping, ThumbId, TrackPresentation, TrackSegment, TrackSegmentKind,
 };
 pub use template::{
     SliderBoundsHandler, SliderDragMoveHandler, SliderHoverHandler, SliderMouseDownHandler, SliderMouseMoveHandler,
@@ -25,7 +26,7 @@ pub use template::{
     ThemedAngularDialTemplate, ThemedCircularRingTemplate, ThemedSliderTemplate, default_angular_dial_template,
     default_circular_ring_template, default_slider_template,
 };
-pub use theme::{DefaultSliderTheme, SliderLook, SliderTheme, default_slider_theme};
+pub use theme::{SliderTheme, default_slider_theme};
 
 pub use layout::{display_position, segment_corner_radii, segment_display_span};
 pub use template::{

@@ -372,10 +372,10 @@ fn test_primary_red_fixture_remains_stable_across_models() {
 
 #[test]
 fn slider_step_for_channel_uses_fine_default_on_unit_ranges() {
-    let alpha = ColorChannel { name: "alpha", label: "Alpha", min: 0.0, max: 1.0, step: None, unit: "" };
+    let alpha = ColorChannel { name: "alpha", min: 0.0, max: 1.0, step: None, unit: "" };
     assert_approx_eq!(slider_step_for_channel(&alpha), 0.01);
 
-    let red = ColorChannel { name: "red", label: "Red", min: 0.0, max: 255.0, step: Some(1.0), unit: "" };
+    let red = ColorChannel { name: "red", min: 0.0, max: 255.0, step: Some(1.0), unit: "" };
     assert_approx_eq!(slider_step_for_channel(&red), 1.0);
 }
 
@@ -383,7 +383,7 @@ fn slider_step_for_channel_uses_fine_default_on_unit_ranges() {
 fn source_conversion_preserves_extended_lab_and_rgb() {
     let lab = Lab { l: 65.0, a: 110.0, b: -90.0, alpha: 0.345678, auto_clamp: false, dynamic_range: false };
     let source = lab.to_color_value();
-    assert!(!source.is_in_gamut(gpui_luma::color::Gamut::Srgb).unwrap());
+    assert!(!source.is_in_gamut(xgpui_color::RgbSpace::Srgb).unwrap());
     let restored = Lab::from_color_value(source).unwrap();
     assert!((restored.l - lab.l).abs() < 0.001);
     assert!((restored.a - lab.a).abs() < 0.001);
@@ -425,5 +425,19 @@ fn hsv_preview_matches_existing_sector_colors() {
             assert_approx_eq!(actual, expected);
         }
         assert_approx_eq!(actual.a, 0.3);
+    }
+}
+
+#[test]
+fn hsl_spec_keeps_out_of_gamut_saturation() {
+    // Display P3 red lies outside sRGB: HSL saturation reads above 1 instead of
+    // clipping, and converting back restores the same color.
+    let p3_red = ColorValue::display_p3(1.0, 0.0, 0.0, 1.0);
+    let hsl = Hsl::from_color_value(p3_red).unwrap();
+    assert!(hsl.s > 1.0, "{hsl:?}");
+    let restored = hsl.to_color_value().to_linear_rgba(xgpui_color::RgbSpace::DisplayP3).unwrap();
+    let expected = p3_red.to_linear_rgba(xgpui_color::RgbSpace::DisplayP3).unwrap();
+    for (a, b) in restored.rgb().components().into_iter().zip(expected.rgb().components()) {
+        assert!((a - b).abs() < 1e-5, "{restored:?} vs {expected:?}");
     }
 }

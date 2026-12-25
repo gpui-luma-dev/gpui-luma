@@ -1,5 +1,4 @@
 use gpui_luma::controls::button;
-use gpui_luma::prelude::HasPresenter;
 use gpui_luma::motion::{Transition, Easing};
 use std::time::Duration;
 
@@ -44,10 +43,10 @@ impl AreaExample {
         let look = look.clone();
         Ok(cx.new(move |cx: &mut Context<Self>| {
             let replay = button::Button::new("area-replay")
-                .template(std::sync::Arc::new(button::DefaultButtonTemplate::new(std::sync::Arc::new(look.clone()))))
+                .template(look.button_template())
                 .label("Replay")
                 .spawn(cx)
-                .on_click(cx, |this, cx| {
+                .on_activate(cx, |this, cx| {
                     this.motion.snap_to(0.0);
                     this.motion.set_target(1.0);
                     cx.notify();

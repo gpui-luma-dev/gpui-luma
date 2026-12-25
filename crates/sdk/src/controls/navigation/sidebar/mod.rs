@@ -15,10 +15,11 @@ pub use model::{
 pub use theme::{SidebarMetricScale, SidebarPresentation};
 
 // Look-bound flush theme / template surface (presentation engine).
+
 pub use engine::{
-    DefaultSidebarTheme, SidebarItemLook, SidebarSectionLook, SidebarPanelTemplate, SidebarPanelTemplateHandlers,
-    SidebarPanelTemplateModifier, SidebarTheme, ThemedSidebarPanelTemplate, default_sidebar_panel_template,
-    default_sidebar_theme,
+    SidebarPanelTemplate, SidebarPanelTemplateHandlers, SidebarPanelTemplateModifier, SidebarTheme, StyledSidebar,
+    StyledSidebarTheme, ThemedSidebarPanelTemplate, default_sidebar_panel_template, default_sidebar_theme,
+    resolve_sidebar_row,
 };
 
 use gpui::SharedString;
@@ -47,7 +48,10 @@ pub fn sidebar_menu(id: impl Into<SharedString>) -> SidebarMenuBuilder {
     SidebarMenuBuilder::new(id)
 }
 
-pub fn sidebar_menu_item(id: impl Into<SharedString>, label: impl Into<SharedString>) -> SidebarMenuItemBuilder {
+pub fn sidebar_menu_item(
+    id: impl Into<SharedString>,
+    label: impl Into<crate::infra::label::Label>,
+) -> SidebarMenuItemBuilder {
     SidebarMenuItemBuilder::new(id, label)
 }
 

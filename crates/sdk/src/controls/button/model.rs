@@ -7,7 +7,9 @@ use super::control::Button;
 use super::{ButtonCallbacks, ButtonEvent};
 use super::template::{ButtonTemplate, modified_button_template};
 pub use crate::infra::presenter::{ControlPresenter, HasPresenter};
-use crate::controls::button_family::{ButtonFamilyLook, ButtonFamilyRole, ButtonSize};
+use crate::controls::button_family::ButtonFamilyRole;
+use crate::style::lss::Overrides;
+use crate::infra::label::{Label, UiText};
 use crate::theme::InteractionState;
 use lucide_svg_static::Icon as LucideIcon;
 
@@ -23,30 +25,96 @@ impl From<LucideIcon> for ControlIcon {
     }
 }
 
-pub type ButtonLookSource<D> = Arc<dyn Fn(&ButtonRenderModel<D>) -> ButtonFamilyLook + Send + Sync>;
-
 #[derive(Clone)]
 pub struct ButtonContentContext<D> {
     pub id: SharedString,
     pub data: D,
     pub state: InteractionState,
     pub role: ButtonFamilyRole,
-    pub size: ButtonSize,
-    pub look: ButtonFamilyLook,
+    pub(crate) face: ButtonContentFace,
+}
+
+impl<D> ButtonContentContext<D> {
+    /// The face's label color.
+    pub fn foreground(&self) -> gpui::Hsla {
+        self.face.foreground
+    }
+
+    /// The face's dimmed label color.
+    pub fn muted_foreground(&self) -> gpui::Hsla {
+        self.face.muted_foreground
+    }
+
+    /// The face's fill.
+    pub fn background(&self) -> gpui::Hsla {
+        self.face.background
+    }
+
+    /// The face's label text style.
+    pub fn typography(&self) -> crate::theme::LumaTextStyle {
+        self.face.typography
+    }
+
+    /// The face's font family.
+    pub fn font_family(&self) -> SharedString {
+        self.face.font_family.clone()
+    }
+
+    /// The face's icon size.
+    pub fn icon_size(&self) -> f32 {
+        self.face.icon_size
+    }
+
+    /// The face's gap between icon and label.
+    pub fn gap(&self) -> f32 {
+        self.face.gap
+    }
+
+    /// The face's height.
+    pub fn height(&self) -> f32 {
+        self.face.height
+    }
 }
 
 pub fn button_content_context<D: Clone>(
     model: &ButtonRenderModel<D>,
-    look: ButtonFamilyLook,
+    face: ButtonContentFace,
 ) -> ButtonContentContext<D> {
-    ButtonContentContext {
-        id: model.id.clone(),
-        data: model.data.clone(),
-        state: model.state,
-        role: model.role,
-        size: model.size,
-        look,
-    }
+    ButtonContentContext { id: model.id.clone(), data: model.data.clone(), state: model.state, role: model.role, face }
+}
+
+/// The face a custom template painted itself, for the presenter's content context (#433): what a presenter may read
+/// about it through [`ButtonContentContext`].
+#[derive(Clone, Debug)]
+pub struct ButtonContentFace {
+    pub background: gpui::Hsla,
+    pub foreground: gpui::Hsla,
+    /// The dimmed label color.
+    pub muted_foreground: gpui::Hsla,
+    pub border: Option<gpui::Hsla>,
+    pub typography: crate::theme::LumaTextStyle,
+    pub font_family: SharedString,
+    pub radius: f32,
+    /// The gap between an icon and its label.
+    pub gap: f32,
+    pub height: f32,
+    pub icon_size: f32,
+}
+
+/// The context a presenter draws a button's content in, for a face a custom template painted itself (#433).
+pub fn button_content_context_painted<D: Clone>(
+    model: &ButtonRenderModel<D>,
+    face: ButtonContentFace,
+) -> ButtonContentContext<D> {
+    button_content_context(model, face)
+}
+
+/// The context a presenter draws a button's content in, from the settled face `resolved` (#433).
+pub fn button_content_context_from<D: Clone>(
+    model: &ButtonRenderModel<D>,
+    resolved: &crate::style::lss::Resolved,
+) -> ButtonContentContext<D> {
+    button_content_context(model, ButtonContentFace::from_resolved(resolved, model.role))
 }
 
 #[derive(Clone)]
@@ -56,7 +124,6 @@ pub struct ButtonModel<D = ()> {
     pub(crate) content: ControlPresenter<ButtonContentContext<D>>,
     pub(crate) icon: Option<ControlIcon>,
     pub(crate) role: ButtonFamilyRole,
-    pub(crate) size: ButtonSize,
     pub(crate) enabled: bool,
     pub(crate) tab_stop: bool,
     pub(crate) round: bool,
@@ -69,17 +136,20 @@ pub struct ButtonModel<D = ()> {
     pub(crate) switch_orientation: crate::controls::switch::SwitchOrientation,
     pub(crate) switch_track_content: Option<ControlPresenter<ButtonContentContext<D>>>,
     pub(crate) switch_thumb_content: Option<ControlPresenter<ButtonContentContext<D>>>,
-    pub(crate) look: Option<ButtonLookSource<D>>,
+    /// Style overrides for this button, over its template's style (#433).
+    pub(crate) overrides: Overrides,
     pub(crate) template: Arc<dyn ButtonTemplate<D>>,
 }
+
+type ButtonRenderContent<D> = Arc<dyn Fn(&ButtonContentContext<D>, &mut gpui::App) -> gpui::AnyElement>;
 
 pub struct ButtonRenderModel<D> {
     pub id: SharedString,
     pub data: D,
-    pub content: ControlPresenter<ButtonContentContext<D>>,
+    /// This render's presenter may hold a UI-thread-only group item. Stored presenters stay thread-safe.
+    pub content: ButtonRenderContent<D>,
     pub icon: Option<ControlIcon>,
     pub role: ButtonFamilyRole,
-    pub size: ButtonSize,
     pub state: InteractionState,
     pub round: bool,
     pub radius_override: Cell<Option<f32>>,
@@ -92,7 +162,8 @@ pub struct ButtonRenderModel<D> {
     pub switch_orientation: crate::controls::switch::SwitchOrientation,
     pub switch_track_content: Option<ControlPresenter<ButtonContentContext<D>>>,
     pub switch_thumb_content: Option<ControlPresenter<ButtonContentContext<D>>>,
-    pub look: Option<ButtonLookSource<D>>,
+    /// Style overrides for this render, over the template's style (#433).
+    pub overrides: Overrides,
 }
 
 impl<D: Default> Default for ButtonRenderModel<D> {
@@ -103,7 +174,6 @@ impl<D: Default> Default for ButtonRenderModel<D> {
             content: Arc::new(|_, _| div().into_any_element()),
             icon: None,
             role: ButtonFamilyRole::default(),
-            size: ButtonSize::default(),
             state: InteractionState::default(),
             round: false,
             radius_override: Cell::new(None),
@@ -116,7 +186,7 @@ impl<D: Default> Default for ButtonRenderModel<D> {
             switch_orientation: crate::controls::switch::SwitchOrientation::Horizontal,
             switch_track_content: None,
             switch_thumb_content: None,
-            look: None,
+            overrides: Overrides::new(),
         }
     }
 }
@@ -124,6 +194,8 @@ impl<D: Default> Default for ButtonRenderModel<D> {
 pub struct ButtonBuilder<D = ()> {
     pub(crate) model: ButtonModel<D>,
     pub(crate) callbacks: ButtonCallbacks,
+    pub(super) label: Option<Box<Label>>,
+    pub(super) aria_label: Option<UiText>,
 }
 
 impl ButtonBuilder<()> {
@@ -132,13 +204,14 @@ impl ButtonBuilder<()> {
 
         ButtonBuilder {
             callbacks: ButtonCallbacks::default(),
+            label: None,
+            aria_label: None,
             model: ButtonModel {
-                id: id.clone(),
+                id,
                 data: (),
-                content: Arc::new(move |_, _| div().child(id.clone()).into_any_element()),
+                content: Arc::new(|_, _| div().into_any_element()),
                 icon: None,
                 role: ButtonFamilyRole::Text,
-                size: ButtonSize::Md,
                 enabled: true,
                 tab_stop: true,
                 round: false,
@@ -151,8 +224,8 @@ impl ButtonBuilder<()> {
                 switch_orientation: crate::controls::switch::SwitchOrientation::Horizontal,
                 switch_track_content: None,
                 switch_thumb_content: None,
-                look: None,
-                template: super::template::default_button_template(),
+                overrides: Overrides::new(),
+                template: super::styled::default_template(),
             },
         }
     }
@@ -183,16 +256,16 @@ impl ButtonBuilder<()> {
     /// `with_data` are the low-level hooks that future binding would sit on top of.
     pub fn typed<D: Clone + 'static>(self, data: D) -> ButtonBuilder<D> {
         let old = self.model;
-        let id = old.id.clone();
         ButtonBuilder {
             callbacks: self.callbacks,
+            label: None,
+            aria_label: self.aria_label,
             model: ButtonModel {
                 id: old.id,
                 data: data.clone(),
-                content: Arc::new(move |_, _| div().child(id.clone()).into_any_element()),
+                content: Arc::new(|_, _| div().into_any_element()),
                 icon: old.icon,
                 role: old.role,
-                size: old.size,
                 enabled: old.enabled,
                 tab_stop: old.tab_stop,
                 round: old.round,
@@ -205,10 +278,25 @@ impl ButtonBuilder<()> {
                 switch_orientation: crate::controls::switch::SwitchOrientation::Horizontal,
                 switch_track_content: None,
                 switch_thumb_content: None,
-                look: None,
+                overrides: Overrides::new(),
                 template: super::template::default_button_template(),
             },
         }
+    }
+}
+
+impl<D> ButtonBuilder<D> {
+    /// A literal, message or title with description. The last label or custom content wins.
+    pub fn label(mut self, label: impl Into<Label>) -> Self {
+        self.label = Some(Box::new(label.into()));
+        self.model.content = Arc::new(|_, _| div().into_any_element());
+        self
+    }
+
+    /// Name an icon-only or custom button, or override the accessible title.
+    pub fn aria_label(mut self, name: impl Into<UiText>) -> Self {
+        self.aria_label = Some(name.into());
+        self
     }
 }
 
@@ -232,12 +320,12 @@ impl<D: Clone + 'static> ButtonBuilder<D> {
     /// Repeated registrations append in order. The owner is held weakly; the
     /// Button retains the callback until dropped. Events use the existing SDK
     /// event stream, including programmatic state changes that emit events.
-    pub fn on_click<M: 'static>(
+    pub fn on_activate<M: 'static>(
         mut self,
         cx: &Context<M>,
         callback: impl Fn(&mut M, &mut Context<M>) + 'static,
     ) -> Self {
-        self.callbacks = self.callbacks.on_click(cx, callback);
+        self.callbacks = self.callbacks.on_activate(cx, callback);
         self
     }
 
@@ -269,17 +357,17 @@ impl<D: Clone + 'static> ButtonBuilder<D> {
         self
     }
 
-    /// Append an owner-bound enabled-state callback.
+    /// Handle presses: down or up, and the key (`None` for the mouse).
     ///
     /// Repeated registrations append in order. The owner is held weakly; the
     /// Button retains the callback until dropped. Events use the existing SDK
     /// event stream, including programmatic state changes that emit events.
-    pub fn on_enabled_changed<M: 'static>(
+    pub fn on_pressed_changed<M: 'static>(
         mut self,
         cx: &Context<M>,
-        callback: impl Fn(&mut M, bool, &mut Context<M>) + 'static,
+        callback: impl Fn(&mut M, bool, &Option<gpui::SharedString>, &mut Context<M>) + 'static,
     ) -> Self {
-        self.callbacks = self.callbacks.on_enabled_changed(cx, callback);
+        self.callbacks = self.callbacks.on_pressed_changed(cx, callback);
         self
     }
 
@@ -306,16 +394,9 @@ impl<D: Clone + 'static> ButtonBuilder<D> {
         self
     }
 
-    pub fn with_look<F>(mut self, resolve: F) -> Self
-    where
-        F: Fn(&ButtonRenderModel<D>) -> ButtonFamilyLook + Send + Sync + 'static,
-    {
-        self.model.look = Some(Arc::new(resolve));
-        self
-    }
-
-    pub fn size(mut self, size: ButtonSize) -> Self {
-        self.model.size = size;
+    /// Style overrides for this button (#433): values set over its template's style, such as `height` or `padding_x`.
+    pub fn overrides(mut self, overrides: Overrides) -> Self {
+        self.model.overrides = overrides;
         self
     }
 
@@ -350,7 +431,7 @@ impl<D: Clone + 'static> ButtonBuilder<D> {
         self
     }
 
-    /// Dense embedding: no elevation and no focus-ring layout reserve until focused.
+    /// Dense embedding: no elevation; the focus ring paints inside the fixed footprint.
     pub fn compact(mut self) -> Self {
         self.model.compact = true;
         self.model.elevation = false;
@@ -362,6 +443,10 @@ impl<D: Clone + 'static> ButtonBuilder<D> {
         self
     }
 
+    /// Change the rendered root, for example to add handlers or a test selector.
+    ///
+    /// The root only wraps the button's face. Sizing the root does not resize the face, which then
+    /// overflows it and sits off center; use the template's `height` for that.
     pub fn with_template_modifier<F>(mut self, modifier: F) -> Self
     where
         F: Fn(gpui::Stateful<gpui::Div>, &ButtonRenderModel<D>) -> gpui::Stateful<gpui::Div> + Send + Sync + 'static,
@@ -380,7 +465,12 @@ impl<D: Clone + 'static> ButtonBuilder<D> {
 
 impl<D: 'static> HasPresenter<ButtonContentContext<D>> for ButtonBuilder<D> {
     fn set_presenter(&mut self, content: ControlPresenter<ButtonContentContext<D>>) {
+        self.label = None;
         self.model.content = content;
+    }
+
+    fn label(self, text: impl Into<SharedString>) -> Self {
+        Self::label(self, text)
     }
 }
 

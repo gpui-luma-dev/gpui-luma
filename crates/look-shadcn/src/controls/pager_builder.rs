@@ -5,6 +5,7 @@ use gpui_luma::controls::pager::{
     PagerBuilder, PagerControl, PagerIcons, PagerInfoSlot, PagerStyle, PagerTemplateParameters,
 };
 
+use gpui_luma::prelude::UiText;
 use crate::look::{ShadcnLook, resolve_look_from};
 
 /// Builder in the guise of a pager: Shadcn theme plus SDK options, until `.spawn(cx)`.
@@ -66,19 +67,6 @@ impl Pager {
         })
     }
 
-    /// Handle `PagerEvent::EnabledChanged` through the existing event stream.
-    pub fn on_enabled_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::pager::PagerEvent::EnabledChanged { enabled } = event {
-                callback(owner, *enabled, cx);
-            }
-        })
-    }
-
     pub fn new(id: impl Into<SharedString>) -> Self {
         Self { callbacks: Default::default(), look: None, builder: gpui_luma::controls::pager::new(id) }
     }
@@ -124,7 +112,7 @@ impl Pager {
         self
     }
 
-    pub fn info_text(mut self, info_text: impl Into<SharedString>) -> Self {
+    pub fn info_text(mut self, info_text: impl Into<UiText>) -> Self {
         self.builder = self.builder.info_text(info_text);
         self
     }
@@ -139,15 +127,36 @@ impl Pager {
         self
     }
 
-    pub fn page_indicator_formatter<F>(mut self, formatter: F) -> Self
-    where
-        F: Fn(usize, usize) -> SharedString + Send + Sync + 'static,
-    {
-        self.builder = self.builder.page_indicator_formatter(formatter);
+    /// Format the one-based page and total in the active locale. Omit to hide the indicator.
+    pub fn page_indicator<U: Into<UiText>>(
+        mut self,
+        formatter: impl Fn(usize, usize) -> U + Send + Sync + 'static,
+    ) -> Self {
+        self.builder = self.builder.page_indicator(formatter);
         self
     }
 
-    pub fn page_size_label(mut self, label: impl Into<SharedString>) -> Self {
+    /// A literal formatter retained for existing callers.
+    pub fn page_indicator_formatter<F>(self, formatter: F) -> Self
+    where
+        F: Fn(usize, usize) -> SharedString + Send + Sync + 'static,
+    {
+        self.page_indicator(formatter)
+    }
+
+    /// Name the navigation group for assistive technology.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.builder = self.builder.aria_label(label);
+        self
+    }
+
+    /// Hide visible navigation text while retaining the names on icon buttons.
+    pub fn show_navigation_labels(mut self, show: bool) -> Self {
+        self.builder = self.builder.show_navigation_labels(show);
+        self
+    }
+
+    pub fn page_size_label(mut self, label: impl Into<UiText>) -> Self {
         self.builder = self.builder.page_size_label(label);
         self
     }
@@ -157,22 +166,22 @@ impl Pager {
         self
     }
 
-    pub fn first_label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn first_label(mut self, label: impl Into<UiText>) -> Self {
         self.builder = self.builder.first_label(label);
         self
     }
 
-    pub fn previous_label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn previous_label(mut self, label: impl Into<UiText>) -> Self {
         self.builder = self.builder.previous_label(label);
         self
     }
 
-    pub fn next_label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn next_label(mut self, label: impl Into<UiText>) -> Self {
         self.builder = self.builder.next_label(label);
         self
     }
 
-    pub fn last_label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn last_label(mut self, label: impl Into<UiText>) -> Self {
         self.builder = self.builder.last_label(label);
         self
     }
@@ -205,7 +214,7 @@ impl Pager {
     }
 
     fn into_sdk_builder_with(self, look: ShadcnLook) -> PagerBuilder {
-        self.builder.stylesheet(&look.stylesheet().common).theme(look.pager_theme())
+        self.builder.stylesheet(look.mode_tokens().common()).theme(look.pager_theme())
     }
 }
 

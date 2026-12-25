@@ -1,7 +1,9 @@
+use crate::infra::focus_report::ReportsFocus as _;
 use std::rc::Rc;
 
 use gpui::{
-    Bounds, ClickEvent, Context, FocusHandle, FocusOutEvent, MouseDownEvent, MouseUpEvent, Pixels, SharedString, Window,
+    Bounds, ClickEvent, Context, FocusHandle, FocusOutEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseUpEvent,
+    Pixels, SharedString, Window,
 };
 
 use super::super::{
@@ -12,7 +14,8 @@ use super::nodes::collapsed_rail_node_visible;
 use super::{NavigationFocusTarget, SidebarPanelEngine, SidebarPanelEngineEvent};
 use crate::focus::EscapeFocus;
 use crate::infra::menu_item::MenuItem;
-use crate::infra::state::MenuPath;
+use crate::controls::floating_menu::{FloatingMenuActivateResult, FloatingMenuStepDirection};
+use crate::infra::menu_navigation::MenuNavigator;
 use crate::key_handling::{
     ActivateControl, CloseSubmenu, OpenSubmenu, SelectFirstItem, SelectLastItem, SelectNextItem, SelectPreviousItem,
 };
@@ -35,15 +38,18 @@ fn clone_row_handlers(handlers: &SidebarPanelTemplateHandlers) -> SidebarPanelTe
         // A struct update from Default constructs and drops seven unused Rc
         // containers, even though every row field above is supplied explicitly.
         rail_submenu_mouse_down_out: None,
+        rail_submenu_context: None,
         rail_submenu_item_hovers: Vec::new(),
+        rail_submenu_child_hovers: Vec::new(),
         rail_submenu_item_clicks: Vec::new(),
+        rail_interaction: None,
         rail_submenu_bounds: None,
     }
 }
 
 impl SidebarPanelEngine {
     pub(super) fn template_handlers(
-        &self,
+        &mut self,
         model: &SidebarPanelEngineRenderModel,
         cx: &mut Context<Self>,
     ) -> SidebarPanelTemplateHandlers {
@@ -66,7 +72,7 @@ impl SidebarPanelEngine {
             let row_count = signature.len();
             let branch_count = signature.iter().filter(|(_, branch)| *branch).count();
             let mut handlers = SidebarPanelTemplateHandlers {
-                row_bounds: Rc::new(Vec::with_capacity(if model.collapsed { row_count } else { 0 })),
+                row_bounds: Rc::new(Vec::with_capacity(row_count)),
                 row_hovers: Rc::new(Vec::with_capacity(row_count)),
                 row_mouse_downs: Rc::new(Vec::with_capacity(row_count)),
                 row_mouse_ups: Rc::new(Vec::with_capacity(row_count)),
@@ -78,8 +84,11 @@ impl SidebarPanelEngine {
                     branch_count
                 })),
                 rail_submenu_mouse_down_out: None,
+                rail_submenu_context: None,
                 rail_submenu_item_hovers: Vec::new(),
+                rail_submenu_child_hovers: Vec::new(),
                 rail_submenu_item_clicks: Vec::new(),
+                rail_interaction: None,
                 rail_submenu_bounds: None,
             };
 
@@ -110,7 +119,58 @@ impl SidebarPanelEngine {
                 }
             })));
             let parent_node_id = rail_submenu.parent_node_id.clone();
+            if self.model.enabled && rail_submenu.presence.is_logical_open() {
+                let owner = cx.weak_entity();
+                let parent = parent_node_id.clone();
+                handlers.rail_interaction = Some(
+                    crate::controls::floating_menu::MenuInteraction::new(
+                        SharedString::default(),
+                        &self.rail_scroll,
+                        &self.child_scroll,
+                        move |id, expand, _, cx| {
+                            let _ = owner.update(cx, |this, cx| {
+                                if this.model.enabled
+                                    && this.open_rail_submenu.as_ref() == Some(&parent)
+                                    && let Some(menu) = this.rendered_rail_submenu(cx)
+                                    && this.rail_menu.set_submenu_expanded(&menu.items, id, expand)
+                                {
+                                    this.reveal_rail_item = true;
+                                    cx.notify();
+                                }
+                            });
+                        },
+                        cx,
+                    )
+                    .reveal_active(std::mem::take(&mut self.reveal_rail_item)),
+                );
+                let owner = cx.weak_entity();
+                let parent = parent_node_id.clone();
+                if let Some(interaction) = &mut handlers.rail_interaction {
+                    interaction.context = Some(Rc::new(move |id, position, cx| {
+                        let _ = owner.update(cx, |this, cx| {
+                            if this.model.enabled
+                                && this.open_rail_submenu.as_ref() == Some(&parent)
+                                && let Some(menu) = this.rendered_rail_submenu(cx)
+                                && menu
+                                    .items
+                                    .iter()
+                                    .flat_map(|item| std::iter::once(item).chain(item.submenu_items()))
+                                    .any(|item| item.id() == id && item.is_enabled())
+                            {
+                                cx.emit(SidebarPanelEngineEvent::ItemContextRequested {
+                                    node_id: id.clone(),
+                                    position,
+                                });
+                            }
+                        });
+                    }));
+                }
+            }
             handlers.rail_submenu_mouse_down_out = Some(Rc::new(cx.listener(Self::handle_rail_submenu_mouse_down_out)));
+            let context_parent = parent_node_id.clone();
+            handlers.rail_submenu_context = Some(Rc::new(cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                this.request_rail_submenu_context(&context_parent, event.position, cx);
+            })));
             handlers.rail_submenu_item_hovers = (0..rail_submenu.items.len())
                 .map(|index| {
                     let parent_node_id = parent_node_id.clone();
@@ -119,12 +179,32 @@ impl SidebarPanelEngine {
                     })) as _
                 })
                 .collect();
+            handlers.rail_submenu_child_hovers = rail_submenu
+                .items
+                .iter()
+                .enumerate()
+                .map(|(index, item)| {
+                    (0..item.submenu_items().len())
+                        .map(|child| {
+                            Box::new(cx.listener(move |this, hovered: &bool, _, cx| {
+                                if *hovered
+                                    && let Some(menu) = &this.rail_submenu_content
+                                    && this.rail_menu.hover_submenu_item(&menu.items, index, child)
+                                {
+                                    cx.notify();
+                                }
+                            })) as _
+                        })
+                        .collect()
+                })
+                .collect();
             handlers.rail_submenu_item_clicks = self
                 .rail_submenu_click_node_ids(&parent_node_id)
                 .into_iter()
                 .map(|node_id| {
-                    Box::new(cx.listener(move |this, event, _window, cx| {
-                        this.handle_rail_submenu_item_click(node_id.clone(), event, cx);
+                    let parent = parent_node_id.clone();
+                    Box::new(cx.listener(move |this, _, _window, cx| {
+                        this.handle_rail_submenu_item_click(&parent, node_id.clone(), cx);
                     })) as _
                 })
                 .collect();
@@ -135,17 +215,15 @@ impl SidebarPanelEngine {
 
     pub(super) fn close_rail_submenu(&mut self, cx: &mut Context<Self>) -> bool {
         if self.open_rail_submenu.is_none()
-            && self.rail_submenu_open_submenu.is_none()
-            && self.rail_submenu_active_path.is_none()
             && !self.rail_submenu_lifecycle.is_open()
             && !self.rail_submenu_lifecycle.presence().is_animating()
         {
             return false;
         }
 
+        self.reveal_rail_item = false;
         self.open_rail_submenu = None;
-        self.rail_submenu_open_submenu = None;
-        self.rail_submenu_active_path = None;
+        self.rail_menu.clear();
         self.rail_submenu_lifecycle.close();
         cx.emit(SidebarPanelEngineEvent::RailSubmenuOpenChanged { node_id: None });
         true
@@ -155,42 +233,43 @@ impl SidebarPanelEngine {
         if self.open_rail_submenu.as_ref() == Some(&node_id) {
             self.close_rail_submenu(cx);
         } else {
+            self.rail_scroll.set_offset(Default::default());
+            self.child_scroll.set_offset(Default::default());
             self.open_rail_submenu = Some(node_id.clone());
-            self.rail_submenu_open_submenu = None;
-            self.rail_submenu_active_path = None;
+            self.rail_menu.clear();
             self.rail_submenu_lifecycle.open();
             cx.emit(SidebarPanelEngineEvent::RailSubmenuOpenChanged { node_id: Some(node_id) });
         }
     }
 
-    pub(super) fn rendered_rail_submenu(&self) -> Option<RenderedRailSubmenu> {
+    pub(super) fn rendered_rail_submenu(&self, cx: &gpui::App) -> Option<RenderedRailSubmenu> {
         let parent_node_id = self.open_rail_submenu.as_ref()?;
-        let parent = self.find_top_level_main_node(parent_node_id)?;
+        let parent = self.find_rail_node(parent_node_id)?;
         if !parent.has_children() || !collapsed_rail_node_visible(parent) {
             return None;
         }
 
         let parent_bounds = *self.rail_node_bounds.get(parent_node_id)?;
-        let items = parent.children.iter().filter(|node| node.visible).map(nav_node_to_menu_item).collect();
+        let items = rail_items(parent, cx);
 
         Some(RenderedRailSubmenu {
             id: format!("{}-rail-submenu-{}", self.model.id, parent_node_id).into(),
             parent_node_id: parent_node_id.clone(),
             parent_bounds,
             items,
-            open_submenu: self.rail_submenu_open_submenu,
-            active_path: self.rail_submenu_active_path,
+            open_submenu: self.rail_menu.open_submenu(),
+            active_path: self.rail_menu.active_path(),
             presence: self.rail_submenu_lifecycle.presence(),
             content_size: self.rail_submenu_content_size,
         })
     }
 
     pub(super) fn rail_submenu_click_node_ids(&self, parent_node_id: &SharedString) -> Vec<SharedString> {
-        let Some(parent) = self.find_top_level_main_node(parent_node_id) else {
+        let Some(parent) = self.find_rail_node(parent_node_id) else {
             return Vec::new();
         };
 
-        nav_menu_click_node_ids(&parent.children, self.rail_submenu_open_submenu)
+        nav_menu_click_node_ids(&parent.children, self.rail_menu.open_submenu())
     }
 
     pub(super) fn handle_node_hover(&mut self, node_id: SharedString, hovered: bool, cx: &mut Context<Self>) {
@@ -206,7 +285,7 @@ impl SidebarPanelEngine {
         } else if self.hovered_node.as_ref() == Some(&node_id) {
             self.set_hovered_node(None, cx);
             if self.pressed_node.as_ref() == Some(&node_id) {
-                self.pressed_node = None;
+                self.set_pressed_node(None, cx);
             }
             cx.notify();
         }
@@ -215,22 +294,28 @@ impl SidebarPanelEngine {
     pub(super) fn handle_node_mouse_down(
         &mut self,
         node_id: SharedString,
-        _event: &MouseDownEvent,
+        event: &MouseDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.can_interact_with_default_node(&node_id) {
+        if event.button == MouseButton::Right && self.can_interact_with_default_node(&node_id) {
+            let position = event.position;
+            cx.emit(SidebarPanelEngineEvent::ItemContextRequested { node_id: node_id.clone(), position });
+        }
+        if event.button == MouseButton::Left && self.can_interact_with_default_node(&node_id) {
             if let Some(focus_handle) = self.row_focus_handles.get(&node_id) {
                 focus_handle.focus(window, cx);
             }
-            self.pressed_node = Some(node_id);
+            // The mouse takes over from a held key.
+            self.release_key(cx);
+            self.set_pressed_node(Some(node_id), cx);
             cx.notify();
         }
     }
 
     pub(super) fn handle_node_mouse_up(&mut self, _event: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
         if self.pressed_node.is_some() {
-            self.pressed_node = None;
+            self.set_pressed_node(None, cx);
             cx.notify();
         }
     }
@@ -239,15 +324,16 @@ impl SidebarPanelEngine {
         &mut self,
         node_id: SharedString,
         event: &ClickEvent,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if event.is_keyboard() {
-            return;
-        }
-
         if !self.can_interact_with_default_node(&node_id) {
             return;
+        }
+        if event.is_keyboard()
+            && let Some(handle) = self.row_focus_handles.get(&node_id)
+        {
+            handle.focus(window, cx);
         }
 
         if self.find_node(&node_id).is_some_and(|node| node.has_children()) {
@@ -270,7 +356,7 @@ impl SidebarPanelEngine {
         } else if self.hovered_node.as_ref() == Some(&node_id) {
             self.set_hovered_node(None, cx);
             if self.pressed_node.as_ref() == Some(&node_id) {
-                self.pressed_node = None;
+                self.set_pressed_node(None, cx);
             }
             cx.notify();
         }
@@ -279,15 +365,19 @@ impl SidebarPanelEngine {
     pub(super) fn handle_rail_node_mouse_down(
         &mut self,
         node_id: SharedString,
-        _event: &MouseDownEvent,
+        event: &MouseDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.can_interact_with_rail_node(&node_id) {
+        if event.button == MouseButton::Right && self.can_interact_with_rail_node(&node_id) {
+            let position = event.position;
+            cx.emit(SidebarPanelEngineEvent::ItemContextRequested { node_id: node_id.clone(), position });
+        }
+        if event.button == MouseButton::Left && self.can_interact_with_rail_node(&node_id) {
             if let Some(focus_handle) = self.rail_focus_handles.get(&node_id) {
                 focus_handle.focus(window, cx);
             }
-            self.pressed_node = Some(node_id);
+            self.set_pressed_node(Some(node_id), cx);
             cx.notify();
         }
     }
@@ -296,14 +386,19 @@ impl SidebarPanelEngine {
         &mut self,
         node_id: SharedString,
         event: &ClickEvent,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if event.is_keyboard() || !self.can_interact_with_rail_node(&node_id) {
+        if !self.can_interact_with_rail_node(&node_id) {
             return;
         }
+        if event.is_keyboard()
+            && let Some(handle) = self.rail_focus_handles.get(&node_id)
+        {
+            handle.focus(window, cx);
+        }
 
-        if self.find_top_level_main_node(&node_id).is_some_and(|node| !node.has_children()) {
+        if self.find_rail_node(&node_id).is_some_and(|node| !node.has_children()) {
             self.close_rail_submenu(cx);
             self.activate_node(node_id, cx);
         } else {
@@ -331,7 +426,9 @@ impl SidebarPanelEngine {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.rail_submenu_lifecycle.dismiss_from_outside_click(event.position) {
+        if self.model.rail_dismiss.click_outside
+            && self.rail_submenu_lifecycle.dismiss_from_outside_click(event.position)
+        {
             self.close_rail_submenu(cx);
             cx.notify();
         }
@@ -340,11 +437,49 @@ impl SidebarPanelEngine {
     pub(super) fn handle_escape_focus(&mut self, _: &EscapeFocus, window: &mut Window, cx: &mut Context<Self>) {
         if cx.stop_active_drag(window) {
             cx.stop_propagation();
-        } else if self.open_rail_submenu.is_some() {
-            self.close_rail_submenu(cx);
-            cx.notify();
+        } else if self.open_rail_submenu.is_some() && self.model.rail_dismiss.escape {
+            self.close_rail_level(cx);
         } else {
             cx.propagate();
+        }
+    }
+
+    /// Route the request to the active item in the open menu.
+    pub(super) fn rail_context_key(&mut self, event: &gpui::KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        use crate::infra::state::MenuPath;
+        if !self.model.enabled || !crate::key_handling::context_key(event) {
+            return;
+        }
+        let Some(parent) = self.open_rail_submenu.clone() else {
+            return;
+        };
+        let (scroll, index) = match self.rail_menu.active_path() {
+            Some(MenuPath::Root(index)) => (&self.rail_scroll, index),
+            Some(MenuPath::Submenu { child, .. }) => (&self.child_scroll, child),
+            None => return,
+        };
+        if let Some(bounds) = scroll.bounds_for_item(index) {
+            self.request_rail_submenu_context(&parent, bounds.center(), cx);
+            cx.stop_propagation();
+        }
+    }
+
+    fn request_rail_submenu_context(
+        &mut self,
+        parent_node_id: &SharedString,
+        position: gpui::Point<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(menu) = &self.rail_submenu_content else { return };
+        if &menu.parent_node_id != parent_node_id {
+            return;
+        }
+        if let Some(item) = MenuNavigator::new(&menu.items)
+            .active_item(self.rail_menu.active_path())
+            .filter(|item| item.is_enabled())
+        {
+            let node_id = item.id().clone();
+            cx.emit(SidebarPanelEngineEvent::ItemContextRequested { node_id, position });
         }
     }
 
@@ -359,30 +494,25 @@ impl SidebarPanelEngine {
             return;
         }
 
-        let open_submenu = self
-            .find_top_level_main_node(&parent_node_id)
-            .and_then(|parent| parent.children.iter().filter(|node| node.visible).nth(index))
-            .is_some_and(|node| node.enabled && node.has_children())
-            .then_some(index);
-        let active_path = Some(MenuPath::Root(index));
-
-        if self.rail_submenu_open_submenu != open_submenu || self.rail_submenu_active_path != active_path {
-            self.rail_submenu_open_submenu = open_submenu;
-            self.rail_submenu_active_path = active_path;
+        if let Some(menu) = &self.rail_submenu_content
+            && self.rail_menu.hover_root_item(&menu.items, index)
+        {
             cx.notify();
         }
     }
 
     pub(super) fn handle_rail_submenu_item_click(
         &mut self,
+        parent: &SharedString,
         node_id: SharedString,
-        event: &ClickEvent,
         cx: &mut Context<Self>,
     ) {
-        if event.is_keyboard() {
+        if !self.model.enabled
+            || self.open_rail_submenu.as_ref() != Some(parent)
+            || !self.rail_submenu_click_node_ids(parent).contains(&node_id)
+        {
             return;
         }
-
         self.close_rail_submenu(cx);
         self.activate_node(node_id, cx);
         cx.notify();
@@ -396,13 +526,34 @@ impl SidebarPanelEngine {
             return;
         }
 
-        let label = node.label.clone().unwrap_or_else(|| node_id.clone());
         if self.model.selected_id.as_ref() != Some(&node_id) {
             self.model.selected_id = Some(node_id.clone());
             cx.notify();
         }
 
-        cx.emit(SidebarPanelEngineEvent::Activate { node_id, label });
+        cx.emit(SidebarPanelEngineEvent::Activate { node_id });
+    }
+
+    /// Press `pressed_node` (or none), reporting the row released first and then the one pressed.
+    pub(super) fn set_pressed_node(&mut self, pressed_node: Option<SharedString>, cx: &mut Context<Self>) {
+        if self.pressed_node == pressed_node {
+            return;
+        }
+        if let Some(node_id) = self.pressed_node.take() {
+            cx.emit(SidebarPanelEngineEvent::ItemPressedChanged {
+                node_id,
+                pressed: false,
+                key: self.key_held.clone(),
+            });
+        }
+        if let Some(node_id) = pressed_node {
+            cx.emit(SidebarPanelEngineEvent::ItemPressedChanged {
+                node_id: node_id.clone(),
+                pressed: true,
+                key: self.key_held.clone(),
+            });
+            self.pressed_node = Some(node_id);
+        }
     }
 
     pub(super) fn set_hovered_node(&mut self, hovered_node: Option<SharedString>, cx: &mut Context<Self>) {
@@ -430,7 +581,46 @@ impl SidebarPanelEngine {
             .find_map(|(target, focus_handle)| focus_handle.is_focused(window).then(|| target.clone()))
     }
 
+    fn open_rail_from_keyboard(&mut self, id: SharedString, cx: &mut Context<Self>) {
+        if !self.can_interact_with_rail_node(&id) {
+            return;
+        }
+        if self.open_rail_submenu.as_ref() != Some(&id) {
+            if !self.find_rail_node(&id).is_some_and(NavNode::has_children) {
+                return;
+            }
+            self.set_open_rail_submenu(id, cx);
+        }
+        if let Some(menu) = self.rendered_rail_submenu(cx) {
+            self.reveal_rail_item = true;
+            if self.rail_menu.active_path().is_none() {
+                self.rail_menu.move_to_boundary(&menu.items, true);
+            } else {
+                self.rail_menu.open_active_submenu(&menu.items);
+            }
+        }
+        cx.notify();
+    }
+
+    fn close_rail_level(&mut self, cx: &mut Context<Self>) {
+        if !self.rail_menu.close_active_submenu() {
+            self.close_rail_submenu(cx);
+        }
+        cx.notify();
+    }
+
     pub(super) fn move_focus(&mut self, window: &mut Window, cx: &mut Context<Self>, direction: FocusDirection) {
+        if let Some(menu) = self.rendered_rail_submenu(cx) {
+            self.reveal_rail_item = true;
+            match direction {
+                FocusDirection::Previous => self.rail_menu.step(&menu.items, FloatingMenuStepDirection::Previous),
+                FocusDirection::Next => self.rail_menu.step(&menu.items, FloatingMenuStepDirection::Next),
+                FocusDirection::First => self.rail_menu.move_to_boundary(&menu.items, true),
+                FocusDirection::Last => self.rail_menu.move_to_boundary(&menu.items, false),
+            };
+            cx.notify();
+            return;
+        }
         let Some((target, next_focus_handle)) = next_focus_target(&self.visible_focus_nodes, window, direction) else {
             return;
         };
@@ -471,10 +661,18 @@ impl SidebarPanelEngine {
         };
 
         if self.model.collapsed {
-            return;
-        };
-
-        self.set_node_expanded(node_id, true, cx);
+            self.open_rail_from_keyboard(node_id, cx);
+        } else if let Some(node) = self.find_node(&node_id) {
+            if node.expanded {
+                if let Some(child) = node.children.iter().find(|child| child.visible && child.enabled)
+                    && let Some(handle) = self.row_focus_handles.get(&child.id)
+                {
+                    handle.focus(window, cx);
+                }
+            } else {
+                self.change_node_expanded(node_id, true, cx);
+            }
+        }
     }
 
     pub(super) fn handle_close_submenu(&mut self, _: &CloseSubmenu, window: &mut Window, cx: &mut Context<Self>) {
@@ -484,8 +682,7 @@ impl SidebarPanelEngine {
 
         if self.model.collapsed {
             if self.open_rail_submenu.is_some() {
-                self.close_rail_submenu(cx);
-                cx.notify();
+                self.close_rail_level(cx);
             }
             return;
         }
@@ -494,10 +691,34 @@ impl SidebarPanelEngine {
             return;
         };
 
-        self.set_node_expanded(node_id, false, cx);
+        if self.find_node(&node_id).is_some_and(|node| node.expanded && node.has_children()) {
+            self.change_node_expanded(node_id, false, cx);
+        } else if let Some(parent) = self.parent_of(&node_id)
+            && let Some(handle) = self.row_focus_handles.get(&parent.id)
+        {
+            handle.focus(window, cx);
+        }
     }
 
-    pub(super) fn handle_activate_control(&mut self, _: &ActivateControl, window: &mut Window, cx: &mut Context<Self>) {
+    /// Any key: the activating one is not known here.
+    pub(super) fn handle_key_up(&mut self, _: &KeyUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.release_key(cx);
+    }
+
+    fn release_key(&mut self, cx: &mut Context<Self>) {
+        if self.key_held.is_some() {
+            self.set_pressed_node(None, cx);
+            self.key_held = None;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn handle_activate_control(
+        &mut self,
+        activate: &ActivateControl,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !self.model.enabled {
             return;
         }
@@ -506,13 +727,28 @@ impl SidebarPanelEngine {
             return;
         };
 
+        // Nothing changes while the key repeats, or while the mouse already holds the row.
+        if self.pressed_node.as_ref() != Some(&node_id) && self.can_interact_with_default_node(&node_id) {
+            self.key_held = Some(activate.key.clone());
+            self.set_pressed_node(Some(node_id.clone()), cx);
+        }
+
         if self.model.collapsed {
-            if self.find_top_level_main_node(&node_id).is_some_and(|node| !node.has_children()) {
+            if self.find_rail_node(&node_id).is_some_and(|node| !node.has_children()) {
                 self.close_rail_submenu(cx);
                 self.activate_node(node_id, cx);
-            } else {
-                self.set_open_rail_submenu(node_id, cx);
+            } else if let Some(menu) = self.rendered_rail_submenu(cx)
+                && menu.parent_node_id == node_id
+                && self.rail_menu.active_path().is_some()
+            {
+                self.reveal_rail_item = true;
+                if let FloatingMenuActivateResult::Select { item_id, .. } = self.rail_menu.activate(&menu.items) {
+                    self.close_rail_submenu(cx);
+                    self.activate_node(item_id, cx);
+                }
                 cx.notify();
+            } else {
+                self.open_rail_from_keyboard(node_id, cx);
             }
         } else if self.find_node(&node_id).is_some_and(|node| node.has_children()) {
             self.toggle_node_expanded(node_id, cx);
@@ -533,11 +769,17 @@ impl SidebarPanelEngine {
             self.focus_subscriptions.push(cx.on_focus_in(&focus_handle, window, {
                 let node_id = target.clone();
                 move |this, _window, cx| {
+                    if this.open_rail_submenu.as_ref().is_some_and(|parent| parent != &node_id) {
+                        this.close_rail_submenu(cx);
+                        cx.notify();
+                    }
+                    // Reveal the actual row after layout. Translated labels and descriptions can wrap.
+                    if !this.model.collapsed {
+                        this.reveal_row = Some(node_id.clone());
+                        cx.notify();
+                    }
                     let focus_changed = this.emit_focus_changed(true, cx);
-                    cx.emit(SidebarPanelEngineEvent::ItemFocused {
-                        node_id: node_id.clone(),
-                        label: this.node_label(&node_id),
-                    });
+                    cx.emit(SidebarPanelEngineEvent::ItemFocused { node_id: node_id.clone() });
                     if focus_changed {
                         cx.notify();
                     }
@@ -547,7 +789,15 @@ impl SidebarPanelEngine {
                 &focus_handle,
                 window,
                 move |this, _: FocusOutEvent, window, cx| {
+                    this.release_key(cx);
                     if !this.any_focus_target_focused(window) && this.emit_focus_changed(false, cx) {
+                        cx.notify();
+                    }
+                    if !this.any_focus_target_focused(window)
+                        && this.model.rail_dismiss.focus_loss
+                        && this.open_rail_submenu.is_some()
+                    {
+                        this.close_rail_submenu(cx);
                         cx.notify();
                     }
                 },
@@ -558,21 +808,19 @@ impl SidebarPanelEngine {
     pub(super) fn any_focus_target_focused(&self, window: &Window) -> bool {
         self.focus_subscription_keys.iter().any(|(_, focus_handle)| focus_handle.is_focused(window))
     }
-
-    pub(super) fn emit_focus_changed(&mut self, focused: bool, cx: &mut Context<Self>) -> bool {
-        if self.emitted_focused == focused {
-            return false;
-        }
-
-        self.emitted_focused = focused;
-        cx.emit(SidebarPanelEngineEvent::FocusChanged { focused });
-        true
-    }
 }
 
-pub(super) fn nav_node_to_menu_item(node: &NavNode) -> MenuItem {
-    let label = node.label.clone().unwrap_or_else(|| node.id.clone());
-    let mut item = MenuItem::new(node.id.clone()).label(label).enabled(node.enabled);
+fn rail_items(parent: &NavNode, cx: &gpui::App) -> Vec<MenuItem> {
+    let mut items: Vec<_> = parent.children.iter().filter(|node| node.visible).map(nav_node_to_menu_item).collect();
+    MenuItem::resolve_labels(&mut items, cx);
+    items
+}
+
+fn nav_node_to_menu_item(node: &NavNode) -> MenuItem {
+    let mut item = MenuItem::new(node.id.clone()).enabled(node.enabled);
+    if let Some(label) = &node.label {
+        item = item.label(label.clone());
+    }
 
     if let Some(icon) = node.icon {
         item = item.icon(icon);
@@ -637,12 +885,27 @@ pub(super) fn push_template_handlers(
             }
         }
 
-        if matches!(interaction, SidebarNodeInteraction::Rail) {
-            let bounds_id = node.id.clone();
-            Rc::make_mut(&mut handlers.row_bounds).push(Rc::new(cx.listener(move |this, bounds, window, cx| {
-                this.handle_rail_node_bounds(bounds_id.clone(), bounds, window, cx);
-            })));
-        }
+        let bounds_id = node.id.clone();
+        Rc::make_mut(&mut handlers.row_bounds).push(Rc::new(cx.listener(
+            move |this, bounds: &Bounds<Pixels>, window, cx| match interaction {
+                SidebarNodeInteraction::Rail => this.handle_rail_node_bounds(bounds_id.clone(), bounds, window, cx),
+                SidebarNodeInteraction::Default if this.reveal_row.as_ref() == Some(&bounds_id) => {
+                    this.reveal_row = None;
+                    if super::nodes::find_node_in_nodes(&this.model.nodes, &bounds_id).is_some() {
+                        let scroll = &this.main_scroll;
+                        let viewport = scroll.drag_scroll_handle().bounds();
+                        let top = bounds.top() - viewport.top() + scroll.vertical_offset();
+                        // Keep the heading visible even if the branch is taller than the viewport.
+                        scroll.ensure_vertical_bounds_visible(
+                            top,
+                            top + bounds.size.height.min(viewport.size.height),
+                            cx,
+                        );
+                    }
+                }
+                SidebarNodeInteraction::Default => {}
+            },
+        )));
 
         let mouse_down_id = node.id.clone();
         match interaction {
@@ -757,6 +1020,102 @@ pub(super) fn next_focus_target(
 }
 
 #[cfg(all(test, feature = "test-support"))]
+#[test]
+fn accessible_click_opens_the_target_branch_in_both_sidebar_modes() {
+    for collapsed in [false, true] {
+        let mut app = gpui::TestAppContext::single();
+        let (engine, cx) = app.add_window_view(|_, cx| {
+            SidebarPanelEngine::from_builder(
+                super::super::SidebarPanelEngineBuilder::new("accessible-sidebar")
+                    .motion_enabled(false)
+                    .collapsed(collapsed)
+                    .item(
+                        NavNode::new("branch")
+                            .icon(lucide_svg_static::Icon::Search)
+                            .expanded(false)
+                            .child(NavNode::new("child")),
+                    ),
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        cx.update(|window, app| {
+            engine.update(app, |view, cx| {
+                let event = ClickEvent::Keyboard(Default::default());
+                let id = SharedString::from("branch");
+                if collapsed {
+                    view.handle_rail_node_click(id.clone(), &event, window, cx);
+                    assert_eq!(view.open_rail_submenu.as_ref(), Some(&id));
+                } else {
+                    view.handle_node_click(id.clone(), &event, window, cx);
+                    assert!(view.find_node(&id).unwrap().expanded);
+                }
+            });
+        });
+    }
+}
+
+#[cfg(all(test, feature = "test-support"))]
+#[test]
+fn an_item_in_the_rail_submenu_reports_context_requests() {
+    let mut app = gpui::TestAppContext::single();
+    let (engine, cx) = app.add_window_view(|_, cx| {
+        SidebarPanelEngine::from_builder(
+            super::super::SidebarPanelEngineBuilder::new("rail-context")
+                .motion_enabled(false)
+                .collapsed(true)
+                .item(
+                    NavNode::new("branch")
+                        .icon(lucide_svg_static::Icon::Search)
+                        .child(NavNode::new("child"))
+                        .child(NavNode::new("folder").child(NavNode::new("nested"))),
+                ),
+            cx,
+        )
+    });
+    let seen = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let _subscription = cx.update(|_, cx| {
+        let seen = seen.clone();
+        cx.subscribe(&engine, move |_, event: &SidebarPanelEngineEvent, _| {
+            if let SidebarPanelEngineEvent::ItemContextRequested { node_id, .. } = event {
+                seen.borrow_mut().push(node_id.to_string());
+            }
+        })
+    });
+    cx.run_until_parked();
+    // A real press on the rail button, wherever the template centers it.
+    for (x, y) in (0..1920).step_by(8).flat_map(|x| (0..400).step_by(8).map(move |y| (x, y))) {
+        if !seen.borrow().is_empty() {
+            break;
+        }
+        let position = gpui::point(gpui::px(x as f32), gpui::px(y as f32));
+        cx.simulate_event(MouseDownEvent { position, button: MouseButton::Right, ..Default::default() });
+    }
+    assert_eq!(std::mem::take(&mut *seen.borrow_mut()), ["branch"]);
+    cx.update(|window, app| {
+        let handlers = engine.update(app, |view, cx| {
+            view.set_open_rail_submenu("branch".into(), cx);
+            let model = view.render_model(window, cx);
+            view.template_handlers(&model, cx)
+        });
+        let context = handlers.rail_submenu_context.expect("an open submenu takes context requests");
+        let event = MouseDownEvent { button: MouseButton::Right, ..Default::default() };
+        context(&event, window, app);
+        (handlers.rail_submenu_item_hovers[0])(&true, window, app);
+        context(&event, window, app);
+        let interaction = handlers.rail_interaction.unwrap();
+        let folder = "folder".into();
+        (interaction.submenu)(&folder, true, window, app);
+        assert_eq!(engine.read(app).rail_menu.open_submenu(), Some(1));
+        (interaction.submenu)(&folder, false, window, app);
+        assert_eq!(engine.read(app).rail_menu.open_submenu(), None);
+        (handlers.rail_submenu_item_clicks[0])(&ClickEvent::Keyboard(Default::default()), window, app);
+        assert_eq!(engine.read(app).model.selected_id.as_deref(), Some("child"));
+        assert!(engine.read(app).open_rail_submenu.is_none());
+    });
+    assert_eq!(*seen.borrow(), ["child"], "only once a row is under the pointer");
+}
+
 #[test]
 fn row_handlers_reuse_and_follow_projection_and_mode_changes() {
     let mut app = gpui::TestAppContext::single();

@@ -1,0 +1,22 @@
+[package]
+name = "luma-shell-chat"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+anyhow = { workspace = true }
+gpui = { workspace = true }
+gpui_platform.workspace = true
+gpui-luma.workspace = true
+lucide-svg-static.workspace = true
+gpui-luma-look-shadcn.workspace = true
+luma-shell-common = { path = "../common" }
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+gpui-luma = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

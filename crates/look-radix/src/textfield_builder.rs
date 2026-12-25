@@ -1,13 +1,10 @@
 //! Look-owned text-field builder. Spawn synthesizes the SDK [`gpui_luma::controls::textfield::TextField`].
 
 use gpui_luma::infra::attachments::TooltipEntityExt;
-use std::sync::Arc;
 
 use gpui::{App, Context, Div, SharedString, Stateful};
 use gpui_luma::controls::button::ControlIcon;
-use gpui_luma::controls::textfield::{
-    TextFieldBuilder, TextFieldLook, TextFieldLookOverride, TextFieldRenderModel, Validator,
-};
+use gpui_luma::controls::textfield::{TextFieldBuilder, TextFieldRenderModel, Validator};
 
 use crate::look::{Look, resolve_look};
 use crate::textfield::{TextFieldSize, TextFieldVariant, textfield_template};
@@ -22,7 +19,9 @@ pub struct TextField {
     look: Option<Look>,
     variant: TextFieldVariant,
     size: TextFieldSize,
-    placeholder: SharedString,
+    placeholder: gpui_luma::prelude::UiText,
+    aria_label: Option<gpui_luma::prelude::UiText>,
+    direction: gpui_luma::controls::TextDirection,
     value: SharedString,
     prefix_icon: Option<ControlIcon>,
     enabled: bool,
@@ -34,7 +33,7 @@ pub struct TextField {
     propagate_home_end_to_parent: bool,
     max_clipboard_paste_bytes: Option<usize>,
     validator: Option<Validator>,
-    look_override: Option<TextFieldLookOverride>,
+    overrides: gpui_luma::style::lss::Overrides,
     modifiers: Vec<TextFieldModifier>,
 }
 
@@ -50,14 +49,14 @@ impl TextField {
         self
     }
 
-    /// Handle `TextFieldEvent::Change` through the existing event stream.
+    /// Handle `TextFieldEvent::ValueChanged` through the existing event stream.
     pub fn on_value_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &String, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::textfield::TextFieldEvent::Change { value } = event {
+            if let gpui_luma::controls::textfield::TextFieldEvent::ValueChanged { value } = event {
                 callback(owner, value, cx);
             }
         })
@@ -76,6 +75,32 @@ impl TextField {
         })
     }
 
+    /// Handle focus leaving after the user changed the value.
+    pub fn on_commit<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, &String, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let gpui_luma::controls::textfield::TextFieldEvent::Commit { value } = event {
+                callback(owner, value, cx);
+            }
+        })
+    }
+
+    /// Handle the pointer moving onto or off the control.
+    pub fn on_hover_changed<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let gpui_luma::controls::textfield::TextFieldEvent::HoverChanged { hovered } = event {
+                callback(owner, *hovered, cx);
+            }
+        })
+    }
+
     /// Handle `TextFieldEvent::FocusChanged` through the existing event stream.
     pub fn on_focus_changed<M: 'static>(
         self,
@@ -89,19 +114,6 @@ impl TextField {
         })
     }
 
-    /// Handle `TextFieldEvent::EnabledChanged` through the existing event stream.
-    pub fn on_enabled_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::textfield::TextFieldEvent::EnabledChanged { enabled } = event {
-                callback(owner, *enabled, cx);
-            }
-        })
-    }
-
     pub fn new(id: impl Into<SharedString>) -> Self {
         Self {
             callbacks: Default::default(),
@@ -110,7 +122,9 @@ impl TextField {
             look: None,
             variant: TextFieldVariant::default(),
             size: TextFieldSize::default(),
-            placeholder: SharedString::default(),
+            placeholder: gpui_luma::prelude::UiText::from(""),
+            aria_label: None,
+            direction: gpui_luma::controls::TextDirection::Auto,
             value: SharedString::default(),
             prefix_icon: None,
             enabled: true,
@@ -122,7 +136,7 @@ impl TextField {
             propagate_home_end_to_parent: false,
             max_clipboard_paste_bytes: Some(gpui_luma::controls::text::DEFAULT_MAX_CLIPBOARD_PASTE_BYTES),
             validator: None,
-            look_override: None,
+            overrides: gpui_luma::style::lss::Overrides::new(),
             modifiers: Vec::new(),
         }
     }
@@ -155,8 +169,20 @@ impl TextField {
         self
     }
 
-    pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+    pub fn placeholder(mut self, placeholder: impl Into<gpui_luma::prelude::UiText>) -> Self {
         self.placeholder = placeholder.into();
+        self
+    }
+
+    /// Accessible name, independent of the hint and the editable value.
+    pub fn aria_label(mut self, label: impl Into<gpui_luma::prelude::UiText>) -> Self {
+        self.aria_label = Some(label.into());
+        self
+    }
+
+    /// Paragraph base direction. Auto follows the first strong character.
+    pub fn direction(mut self, direction: gpui_luma::controls::TextDirection) -> Self {
+        self.direction = direction;
         self
     }
 
@@ -216,11 +242,9 @@ impl TextField {
         self
     }
 
-    pub fn look_override<F>(mut self, look_override: F) -> Self
-    where
-        F: Fn(TextFieldLook) -> TextFieldLook + Send + Sync + 'static,
-    {
-        self.look_override = Some(Arc::new(look_override));
+    /// Style overrides for this control (#433): values set over its style, such as `padding_x` or `font_size`.
+    pub fn overrides(mut self, overrides: gpui_luma::style::lss::Overrides) -> Self {
+        self.overrides = overrides;
         self
     }
 
@@ -248,19 +272,23 @@ impl TextField {
     }
 
     fn into_sdk_builder(self, look: Look) -> TextFieldBuilder {
+        let look = look.with_size(self.size.control_size());
         let template = textfield_template(&look, self.variant);
         let mut builder = gpui_luma::controls::textfield::new(self.id)
             .template(template)
             .placeholder(self.placeholder)
+            .direction(self.direction)
             .value(self.value)
             .enabled(self.enabled)
             .tab_stop(self.tab_stop)
-            .size(self.size.control_size())
             .full_width(self.full_width)
             .clean_on_escape(self.clean_on_escape)
             .select_all_on_tab_focus(self.select_all_on_tab_focus)
             .propagate_home_end_to_parent(self.propagate_home_end_to_parent)
             .max_clipboard_paste_bytes(self.max_clipboard_paste_bytes);
+        if let Some(name) = self.aria_label {
+            builder = builder.aria_label(name);
+        }
         if let Some(icon) = self.prefix_icon {
             builder = builder.prefix_icon(icon);
         }
@@ -270,9 +298,7 @@ impl TextField {
         if let Some(validator) = self.validator {
             builder = builder.validator(validator);
         }
-        if let Some(look_override) = self.look_override {
-            builder = builder.look_override(move |look| (look_override)(look));
-        }
+        builder = builder.overrides(self.overrides);
         for modifier in self.modifiers {
             builder = builder.with_template_modifier(move |root, model| (modifier)(root, model));
         }
@@ -283,13 +309,13 @@ impl TextField {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui_luma::theme::ControlSize;
+    use crate::RadixSize;
 
     #[test]
     fn size_maps_to_sdk_control_size() {
-        assert_eq!(TextField::new("s").size(TextFieldSize::One).size.control_size(), ControlSize::Sm);
-        assert_eq!(TextField::new("s").size(TextFieldSize::Two).size.control_size(), ControlSize::Md);
-        assert_eq!(TextField::new("s").size(TextFieldSize::Three).size.control_size(), ControlSize::Lg);
+        assert_eq!(TextField::new("s").size(TextFieldSize::One).size.control_size(), RadixSize::One);
+        assert_eq!(TextField::new("s").size(TextFieldSize::Two).size.control_size(), RadixSize::Two);
+        assert_eq!(TextField::new("s").size(TextFieldSize::Three).size.control_size(), RadixSize::Three);
     }
 
     #[test]
@@ -297,7 +323,7 @@ mod tests {
         let field = TextField::new("name").soft().size(TextFieldSize::Three).placeholder("Name").value("Ada");
         assert!(matches!(field.variant, TextFieldVariant::Soft));
         assert_eq!(field.size, TextFieldSize::Three);
-        assert_eq!(field.placeholder.as_ref(), "Name");
+        gpui::TestAppContext::single().update(|cx| assert_eq!(field.placeholder.resolve(cx).as_ref(), "Name"));
         assert_eq!(field.value.as_ref(), "Ada");
     }
 

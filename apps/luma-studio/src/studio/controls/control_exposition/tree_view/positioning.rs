@@ -22,10 +22,6 @@ pub(super) struct Positioning {
     _subscriptions: Vec<Subscription>,
 }
 impl Positioning {
-    pub(super) fn tree(&self) -> TreeView<()> {
-        self.tree.clone()
-    }
-
     pub(super) fn new(look: Arc<ShadcnLook>, cx: &mut Context<Self>) -> Self {
         let mut items: Vec<_> =
             (0..100).map(|i| TreeNode::new(format!("row-{i}"), format!("Document {i:02}"), ())).collect();
@@ -70,8 +66,12 @@ impl Positioning {
                 cx.notify();
                 let line = match event {
                     TreeViewEvent::ScrollChanged { top_index } => Some(format!("Top row: {top_index}")),
-                    TreeViewEvent::NodeExpanded { node_id, .. } => Some(format!("Opened: {node_id}")),
-                    TreeViewEvent::NodeCollapsed { node_id, .. } => Some(format!("Closed: {node_id}")),
+                    TreeViewEvent::ExpandedChanged { item_id: node_id, expanded: true, .. } => {
+                        Some(format!("Opened: {node_id}"))
+                    }
+                    TreeViewEvent::ExpandedChanged { item_id: node_id, expanded: false, .. } => {
+                        Some(format!("Closed: {node_id}"))
+                    }
                     TreeViewEvent::SelectionChanged { selected_ids } => {
                         let mut ids: Vec<_> = selected_ids.iter().map(|id| id.as_ref()).collect();
                         ids.sort();
@@ -96,7 +96,7 @@ impl Positioning {
                     .label(label)
                     .with_template_modifier(move |root, _| root.debug_selector(move || format!("tree-position-{id}")))
                     .spawn(cx)
-                    .on_click(cx, move |this: &mut Self, cx| {
+                    .on_activate(cx, move |this: &mut Self, cx| {
                         if id == "go" {
                             this.go(cx);
                         } else {

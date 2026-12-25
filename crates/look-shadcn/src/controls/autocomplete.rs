@@ -1,88 +1,10 @@
 //! Autocomplete / combobox chrome — textfield + floating menu tokens.
 
-use serde::Deserialize;
-
-use gpui_luma::controls::autocomplete::AutocompleteLook;
-use gpui_luma::theme::{ControlSize, InteractionState, ThemeMode};
-
-use crate::look_context::LookContext;
 use crate::mode::ShadcnModeTokens;
-use crate::provenance::{LookResolver, ResolvedColor};
-use crate::stylesheet::{StylesheetConfig, find_autocomplete_chrome_color_rule, resolve_autocomplete_chrome_color_rule};
 
-use super::floating_menu::floating_menu_look;
-
-#[derive(Clone, Debug)]
-pub struct AutocompleteChromeColorTable {
-    pub status_color: ResolvedColor,
-    pub muted_text_color: ResolvedColor,
-    pub clear_icon_color: ResolvedColor,
-    pub clear_icon_hover_color: ResolvedColor,
-}
-
-impl AutocompleteChromeColorTable {
-    pub fn fallback() -> Self {
-        Self {
-            status_color: ResolvedColor::fallback_foreground(),
-            muted_text_color: ResolvedColor::fallback_foreground(),
-            clear_icon_color: ResolvedColor::fallback_foreground(),
-            clear_icon_hover_color: ResolvedColor::fallback_foreground(),
-        }
-    }
-}
-
-pub fn resolve_autocomplete_chrome_colors(
-    resolver: &LookResolver<'_>,
-    _present: bool,
-) -> anyhow::Result<AutocompleteChromeColorTable> {
-    resolve_autocomplete_chrome_colors_with_stylesheet(resolver, resolver.stylesheet())
-}
-
-pub fn resolve_autocomplete_chrome_colors_with_stylesheet(
-    resolver: &LookResolver<'_>,
-    stylesheet: &StylesheetConfig,
-) -> anyhow::Result<AutocompleteChromeColorTable> {
-    let rule = find_autocomplete_chrome_color_rule(stylesheet)
-        .ok_or_else(|| anyhow::anyhow!("no matching autocomplete chrome color rule"))?;
-    let colors = resolve_autocomplete_chrome_color_rule(resolver, rule)?;
-    Ok(AutocompleteChromeColorTable {
-        status_color: colors.status_color,
-        muted_text_color: colors.muted_text_color,
-        clear_icon_color: colors.clear_icon_color,
-        clear_icon_hover_color: colors.clear_icon_hover_color,
-    })
-}
-
-pub fn autocomplete_textbox_look(
-    mode: &ShadcnModeTokens,
-    theme_mode: ThemeMode,
-    size: ControlSize,
-) -> AutocompleteLook {
-    let ctx = LookContext::new(mode, theme_mode, InteractionState::default());
-    let resolver =
-        LookResolver::new(ctx.catalog(), ctx.theme_mode, "autocomplete_chrome").with_stylesheet(mode.stylesheet());
-    let colors = resolve_autocomplete_chrome_colors(&resolver, true)
-        .unwrap_or_else(|_| AutocompleteChromeColorTable::fallback());
-
-    let geometry = mode.stylesheet().common.autocomplete.resolve_geometry(
-        size.stylesheet_key(),
-        gpui_luma::theme::stylesheet::AutocompleteGeometry {
-            status_font_size: mode.typography.text.scale.sm.size,
-            status_line_height: mode.typography.text.scale.sm.line_height,
-            ..Default::default()
-        },
-    );
-    let mut status_typography = mode.typography.text.scale.sm;
-    status_typography.size = geometry.status_font_size;
-    status_typography.line_height = geometry.status_line_height;
-    AutocompleteLook {
-        status_typography,
-        status_color: colors.status_color.hsla(),
-        muted_text_color: colors.muted_text_color.hsla(),
-        clear_icon_color: colors.clear_icon_color.hsla(),
-        clear_icon_hover_color: colors.clear_icon_hover_color.hsla(),
-        menu: floating_menu_look(ctx.tokens, ctx.theme_mode, size),
-    }
+/// The Shadcn autocomplete's style at `size` (#433): `style/autocomplete.lss` for `mode`'s catalog.
+pub fn autocomplete_style(mode: &ShadcnModeTokens, size: crate::ShadcnSize) -> gpui_luma::style::StyleBinding {
+    super::selector_items_panel::mode_binding(mode, "autocomplete", size)
 }
 
 #[cfg(test)]
@@ -92,11 +14,12 @@ mod tests {
 
     use gpui_luma::theme::ThemeMode;
 
-    use gpui_luma::theme::ControlSize;
+    use crate::size::ShadcnSize;
 
     use crate::catalog::CssTokenMap;
     use crate::mode::ShadcnModeTokens;
-    use super::autocomplete_textbox_look;
+    use super::autocomplete_style;
+    use gpui_luma::style::PartRead;
 
     fn sample_catalog() -> CssTokenMap {
         CssTokenMap::from_map(BTreeMap::from([
@@ -123,50 +46,9 @@ mod tests {
     fn autocomplete_chrome_uses_primary_and_muted_tokens() {
         let catalog = sample_catalog();
         let mode = ShadcnModeTokens::from_catalog(catalog.clone(), ThemeMode::Light).expect("catalog");
-        let look = autocomplete_textbox_look(&mode, ThemeMode::Light, ControlSize::Md);
-        assert_eq!(look.status_color, catalog.color("primary").expect("primary"));
-        assert_eq!(look.muted_text_color, catalog.color("muted-foreground").expect("muted-foreground"));
+        let style = autocomplete_style(&mode, ShadcnSize::Md).resolve(&[], 1.0);
+        let root = style.root();
+        crate::assert_close(root.color("status"), catalog.color("primary").expect("primary"));
+        crate::assert_close(root.color("muted_text"), catalog.color("muted-foreground").expect("muted-foreground"));
     }
-}
-
-#[derive(Debug, Deserialize, Clone, Default, PartialEq)]
-pub struct AutocompleteStylesheet {
-    #[serde(default)]
-    pub chrome: AutocompleteChromeStylesheet,
-}
-
-impl AutocompleteStylesheet {
-    /// Native bundled chrome colors.
-    pub fn native_default() -> Self {
-        Self {
-            chrome: AutocompleteChromeStylesheet {
-                color_rules: vec![AutocompleteChromeColorRule {
-                    status_color: "primary".into(),
-                    muted_text_color: "muted-foreground".into(),
-                    clear_icon_color: "muted-foreground".into(),
-                    clear_icon_hover_color: "foreground".into(),
-                }],
-            },
-        }
-    }
-}
-
-#[derive(Debug, Deserialize, Clone, Default, PartialEq)]
-pub struct AutocompleteChromeStylesheet {
-    #[serde(default)]
-    pub color_rules: Vec<AutocompleteChromeColorRule>,
-}
-
-impl AutocompleteChromeStylesheet {
-    pub fn color_rule(&self) -> Option<&AutocompleteChromeColorRule> {
-        self.color_rules.first()
-    }
-}
-
-#[derive(Debug, Deserialize, Clone, PartialEq)]
-pub struct AutocompleteChromeColorRule {
-    pub status_color: String,
-    pub muted_text_color: String,
-    pub clear_icon_color: String,
-    pub clear_icon_hover_color: String,
 }

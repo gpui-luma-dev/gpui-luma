@@ -105,20 +105,23 @@ impl DashboardPanel {
                 }).resizable(false),
             };
             row_template = |model, cells, _window, _cx| {
+                use gpui_luma::style::PartRead;
+                let row = model.style.part(gpui_luma::style::lss::PartId::new("row"));
                 div()
                     .w_full()
                     .flex()
                     .items_center()
-                    .min_h(px(model.look.min_height))
-                    .py(px(model.look.padding_y))
-                    .bg(model.look.background)
-                    .text_color(model.look.label_color)
-                    .typography_style(model.look.label_typography)
+                    .min_h(px(model.layout.min_height))
+                    .py(px(model.layout.padding_y))
+                    .bg(row.color("background"))
+                    .text_color(row.color("foreground"))
+                    .typography_style(row.typography(14.0, 20.0))
                     .child(cells)
             };
         }
         .fill_height()
         .column_resizing(true)
+        .selection_summary(|selected, total| format!("{selected} of {total} row(s) selected."))
         .spawn(cx);
 
         let list = table.read(cx).list().clone();
@@ -128,7 +131,7 @@ impl DashboardPanel {
         });
 
         let subscriptions = vec![cx.observe(&sidebar, |_, _, cx| cx.notify())];
-        sidebar_toggle.clone().on_click(cx, |panel, cx| {
+        sidebar_toggle.clone().on_activate(cx, |panel, cx| {
             panel.sidebar_open = !panel.sidebar_open;
             let presentation = if panel.sidebar_open {
                 SidebarPresentation::Expanded
@@ -325,7 +328,7 @@ mod tests {
             !events
                 .borrow()
                 .iter()
-                .any(|event| matches!(event, SidebarEvent::Select { .. } | SidebarEvent::SubMenuToggle { .. }))
+                .any(|event| matches!(event, SidebarEvent::Activate { .. } | SidebarEvent::ExpandedChanged { .. }))
         );
         events.borrow_mut().clear();
         let start = cx.debug_bounds("sidebar-drag-summary").unwrap().center();

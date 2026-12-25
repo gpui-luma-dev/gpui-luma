@@ -1,0 +1,102 @@
+//! The Vertical sample.
+mod template;
+
+use std::{cell::Cell, rc::Rc, sync::Arc};
+
+use gpui_luma::prelude::UiText;
+use gpui_luma_l10n::Message;
+
+use gpui::{prelude::*, *};
+use lucide_svg_static::Icon;
+use gpui_luma::controls::slider::SliderControl;
+use crate::theme::{Look, ScaleFamily};
+
+use crate::language::{self, messages::*};
+use gpui_luma_l10n::L10nExt;
+use crate::custom_controls::kit::type_scale::*;
+use crate::custom_controls::kit::{Body, CardSize, Gallery, Rung, Sample};
+use crate::screen::TextRole;
+use crate::theme::ColorVizLookExt;
+
+/// The pill's colors from the look: a white-ish fill over a dark track in dark mode, the reverse in
+/// light mode, with the icon in whichever of the two it sits on.
+fn pill_style(look: &Look, icon: Icon) -> template::PillStyle {
+    let chrome = look.chrome();
+    template::PillStyle {
+        track: look.resolve_step(ScaleFamily::Gray, 4).hsla(),
+        fill: chrome.body_text,
+        on_fill: chrome.content_background,
+        on_track: chrome.muted_text,
+        icon,
+    }
+}
+
+/// The Vertical design's panel: each pill with its value below.
+fn vertical_pills(look: &Look, pills: &[Pill], cx: &App) -> AnyElement {
+    let row = div().flex().gap_4().justify_center().children(pills.iter().map(|(_, value, slider)| {
+        div().flex().flex_col().items_center().gap_1().child(slider.clone()).child(card_text(
+            look,
+            TextRole::Value,
+            FIELD_VALUE,
+            FontWeight::NORMAL,
+            cx.tr_message(msg_slider_percent(format!("{:.0}", value.get()))),
+        ))
+    }));
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap_2()
+        .w_full()
+        .child(sample_header(
+            look,
+            cx.tr_message(msg_cc_vertical_title()),
+            cx.tr_message(msg_cc_vertical_subtitle()),
+        ))
+        .child(row)
+        .into_any_element()
+}
+
+/// One pill of the Vertical design: its id key, its last value and its control.
+type Pill = (&'static str, Rc<Cell<f32>>, Entity<SliderControl>);
+
+/// Vertical: two pill sliders, each filling from the bottom. A full template (`template.rs`).
+fn body(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Body {
+    let pills: Vec<Pill> = [
+        ("Brightness", msg_cc_brightness as fn() -> Message<'static>, Icon::Sun, 60.),
+        ("Volume", msg_slider_volume, Icon::Volume2, 50.),
+    ]
+    .into_iter()
+    .map(|(name, spoken, icon, start)| {
+        let value = Rc::new(Cell::new(start));
+        let tracked = value.clone();
+        let slider = gpui_luma::controls::slider::new(format!("custom-controls-vertical-{name}"))
+            .vertical()
+            .aria_label(language::text(spoken))
+            .value_text(|value| UiText::localized(move |cx| cx.tr_message(msg_slider_percent(format!("{value:.0}")))))
+            .fill()
+            .template(template::PillTemplate::new(look.slider_template(), pill_style(look, icon)))
+            .range(0.0..100.0)
+            .step(1.0)
+            .value(f64::from(start))
+            .on_value_changed(cx, move |this: &mut Gallery, _, v, cx| {
+                this.activate_index(index, cx);
+                tracked.set(v);
+                cx.notify();
+            })
+            .spawn(cx);
+        (name, value, slider)
+    })
+    .collect();
+    Box::new(move |look, cx| vertical_pills(look, &pills, cx))
+}
+
+/// The sample the page lists.
+pub(crate) fn sample(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Sample {
+    Sample {
+        name: msg_cc_vertical_name,
+        rung: Rung::Template,
+        size: CardSize::STANDARD,
+        body: body(look, index, cx),
+    }
+}

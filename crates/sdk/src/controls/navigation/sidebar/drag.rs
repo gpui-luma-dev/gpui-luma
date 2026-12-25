@@ -4,6 +4,7 @@ use gpui::{Context, Div, EntityId, SharedString, Stateful, Window, div, prelude:
 use crate::infra::drag_drop::{
     bind_drag_source, DragDropElementExt, DragDropEvent, DropEdge, DropProposal, DropZone, KeyedDrag, KeyedDropTarget,
 };
+use crate::infra::drag_drop::Move;
 use super::{SidebarControl, SidebarEvent, SidebarPresentation};
 use super::model::{SidebarMenuItemModel as Item, SidebarPanelModel, panel_to_nav_nodes};
 
@@ -37,41 +38,41 @@ pub struct SidebarDropLocation {
 pub enum SidebarDragEvent {
     DragStarted {
         source: EntityId,
-        keys: Vec<SharedString>,
+        item_ids: Vec<SharedString>,
     },
     ItemsRemoved {
         source: EntityId,
         target: EntityId,
-        keys: Vec<SharedString>,
+        item_ids: Vec<SharedString>,
     },
     ItemsAdded {
         source: EntityId,
         target: EntityId,
-        keys: Vec<SharedString>,
+        item_ids: Vec<SharedString>,
         location: SidebarDropLocation,
     },
     ItemsReordered {
         target: EntityId,
-        keys: Vec<SharedString>,
+        item_ids: Vec<SharedString>,
         location: SidebarDropLocation,
     },
     Dropped {
         source: EntityId,
         target: EntityId,
-        keys: Vec<SharedString>,
+        item_ids: Vec<SharedString>,
         location: SidebarDropLocation,
         changed: bool,
     },
     DropRejected {
         source: EntityId,
         target: EntityId,
-        keys: Vec<SharedString>,
+        item_ids: Vec<SharedString>,
         location: SidebarDropLocation,
         error: SharedString,
     },
     DragEnded {
         source: EntityId,
-        keys: Vec<SharedString>,
+        item_ids: Vec<SharedString>,
         reason: crate::infra::drag_drop::DragEndReason,
     },
 }
@@ -393,8 +394,12 @@ impl SidebarControl {
             self.active_drag = None;
         }
         let event = match event {
-            DragDropEvent::DragStarted { source, keys } => SidebarDragEvent::DragStarted { source, keys },
-            DragDropEvent::DragEnded { source, keys, reason } => SidebarDragEvent::DragEnded { source, keys, reason },
+            DragDropEvent::DragStarted { source, item_keys: keys } => {
+                SidebarDragEvent::DragStarted { source, item_ids: keys }
+            }
+            DragDropEvent::DragEnded { source, item_keys: keys, reason } => {
+                SidebarDragEvent::DragEnded { source, item_ids: keys, reason }
+            }
             _ => return,
         };
         cx.emit(SidebarEvent::DragDrop(event));
@@ -408,14 +413,14 @@ impl SidebarControl {
         cx: &mut Context<Self>,
     ) {
         let event = match event {
-            DragDropEvent::ItemsReordered { target, keys, .. } => {
-                SidebarDragEvent::ItemsReordered { target, keys, location: location.clone() }
+            DragDropEvent::ItemsReordered { target, item_keys: keys, .. } => {
+                SidebarDragEvent::ItemsReordered { target, item_ids: keys, location: location.clone() }
             }
-            DragDropEvent::Dropped { source, target, keys, changed, .. } => {
-                SidebarDragEvent::Dropped { source, target, keys, changed, location: location.clone() }
+            DragDropEvent::Dropped { source, target, item_keys: keys, changed, .. } => {
+                SidebarDragEvent::Dropped { source, target, item_ids: keys, changed, location: location.clone() }
             }
-            DragDropEvent::DropRejected { source, target, keys, error, .. } => {
-                SidebarDragEvent::DropRejected { source, target, keys, error, location: location.clone() }
+            DragDropEvent::DropRejected { source, target, item_keys: keys, error, .. } => {
+                SidebarDragEvent::DropRejected { source, target, item_ids: keys, error, location: location.clone() }
             }
             event => {
                 self.drag_event(event, cx);
@@ -441,11 +446,57 @@ impl SidebarControl {
             let _ = self.commit_drop(&proposal, cx);
         }
     }
+    fn reorder_siblings(&self, id: &SharedString) -> Option<(SidebarDropLocation, Vec<SharedString>)> {
+        if !self.model.enabled || self.model.presentation != SidebarPresentation::Expanded {
+            return None;
+        }
+        let panel = self.model.sidebar.as_ref()?;
+        let location = location(panel, id)?;
+        if !self.model.drag_drop.as_ref()?.allows(&location.group_id) {
+            return None;
+        }
+        let group = panel.content.as_ref()?.groups.iter().find(|g| group_id(g) == Some(&location.group_id))?;
+        let siblings = match &location.parent_id {
+            Some(parent) => &item(panel, parent)?.children,
+            None => &group.menu.as_ref()?.items,
+        };
+        if !siblings.iter().any(|i| &i.id == id && !i.disabled && i.draggable) {
+            return None;
+        }
+        Some((location, siblings.iter().map(|i| i.id.clone()).collect()))
+    }
+
+    fn move_item(&mut self, id: &SharedString, direction: Move, window: &mut Window, cx: &mut Context<Self>) {
+        if self.active_drag.is_some() {
+            return;
+        }
+        let Some((mut location, keys)) = self.reorder_siblings(id) else {
+            return;
+        };
+        let Some(index) = keys.iter().position(|k| k == id) else {
+            return;
+        };
+        let Some(gap) = direction.gap(index, index, keys.len()) else {
+            return;
+        };
+        location.before = keys.get(gap).cloned();
+        let scope = cx.entity_id();
+        let Some(drag) = SidebarDrag::new(scope, scope, vec![id.clone()]) else {
+            return;
+        };
+        let Some(event) = drag.start() else { return };
+        self.active_drag = Some(drag.clone());
+        self.drag_event(event, cx);
+        if let Some(proposal) = drag.propose(scope, scope, location.before.clone()) {
+            self.drop_item(proposal, location, window, cx);
+        }
+    }
+
     fn bind_item(
         &self,
         mut surface: Stateful<Div>,
         id: &SharedString,
-        look: crate::infra::drag_drop::DragDropLook,
+        style: std::sync::Arc<crate::style::lss::Resolved>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let Some(config) = &self.model.drag_drop else {
@@ -477,7 +528,7 @@ impl SidebarControl {
             if item.draggable
                 && let Some(drag) = SidebarDrag::new(scope, scope, vec![id.clone()])
             {
-                let preview_look = look.clone();
+                let preview_style = style.clone();
                 let owner = cx.weak_entity();
                 let label = item.label.clone();
                 surface = bind_drag_source(
@@ -489,10 +540,11 @@ impl SidebarControl {
                             sidebar.panel.update(cx, |_, cx| cx.notify());
                             cx.notify();
                         });
+                        let label = label.resolve(cx).title;
                         cx.new(|_| crate::infra::drag_drop::DragPreview {
-                            label: label.clone(),
+                            label,
                             offset,
-                            look: preview_look.clone(),
+                            style: preview_style.clone(),
                             selector: "sidebar-drag-preview",
                         })
                     },
@@ -528,7 +580,7 @@ impl SidebarControl {
                     edge: edge.unwrap_or(DropEdge::Before),
                     item_extent: px(0.),
                     following_gap: px(0.),
-                    marker_width: px(look.geometry.drag_marker_width),
+                    marker_width: px(crate::theme::stylesheet::SharedGeometry::sdk().drag_marker_width),
                 };
                 let target = match edge {
                     Some(edge) => {
@@ -546,7 +598,7 @@ impl SidebarControl {
                     }
                     None => div()
                         .id("sidebar-into")
-                        .border(px(look.geometry.drag_border_width))
+                        .border(px(crate::theme::stylesheet::SharedGeometry::sdk().drag_border_width))
                         .absolute()
                         .top(gpui::relative(0.25))
                         .h(gpui::relative(0.5))
@@ -556,7 +608,7 @@ impl SidebarControl {
                 let destination = location.clone();
                 let target = crate::infra::drag_drop::bind_feedback(
                     target,
-                    look.clone(),
+                    style.clone(),
                     scope,
                     move |drag: &SidebarDrag, app| {
                         drag.accepts(scope)
@@ -590,14 +642,35 @@ pub struct SidebarItemDragBinding {
     pub(crate) id: SharedString,
 }
 impl SidebarItemDragBinding {
+    pub(super) fn reorder_actions(&self, row: Stateful<Div>, cx: &gpui::App) -> Stateful<Div> {
+        let Some(owner) = self.owner.upgrade() else { return row };
+        let Some((_, keys)) = owner.read(cx).reorder_siblings(&self.id) else {
+            return row;
+        };
+        let Some(index) = keys.iter().position(|key| key == &self.id) else {
+            return row;
+        };
+        let binding = self.clone();
+        let row = Move::actions(row, index, keys.len(), move |direction, window, cx| {
+            let _ = binding.owner.update(cx, |sidebar, cx| sidebar.move_item(&binding.id, direction, window, cx));
+        });
+        let binding = self.clone();
+        row.on_key_down(move |event, window, cx| {
+            if let Some(direction) = Move::key(event, gpui::Axis::Vertical, cx) {
+                let _ = binding.owner.update(cx, |sidebar, cx| sidebar.move_item(&binding.id, direction, window, cx));
+                cx.stop_propagation();
+            }
+        })
+    }
+
     pub fn bind(
         &self,
         surface: Stateful<Div>,
-        look: crate::infra::drag_drop::DragDropLook,
+        style: std::sync::Arc<crate::style::lss::Resolved>,
         cx: &mut gpui::App,
     ) -> Stateful<Div> {
         self.owner
-            .update(cx, |sidebar, cx| sidebar.bind_item(surface, &self.id, look, cx))
+            .update(cx, |sidebar, cx| sidebar.bind_item(surface, &self.id, style, cx))
             .unwrap_or_else(|_| div().id("released-sidebar-row"))
     }
 }

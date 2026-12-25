@@ -1,19 +1,60 @@
+use crate::infra::template::RootModifiers;
+use crate::infra::template::{ModifiedTemplate, RenderModel};
 use std::sync::{Arc, OnceLock};
 
 use gpui::{
-    AnyElement, App, Bounds, Div, DragMoveEvent, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Stateful, TextAlign,
-    Window, canvas, div, fill, font, point, px, prelude::*, size, svg,
+    AnyElement, App, Div, DragMoveEvent, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Stateful, Window, div, px,
+    prelude::*,
 };
 
-use super::{TextFieldDrag, TextFieldLook, TextFieldRenderModel, TextFieldState};
-use crate::controls::button::ControlIcon;
+use super::{TextFieldDrag, TextFieldRenderModel, TextFieldState};
+use crate::controls::text::{input_metrics, input_typography, resolve_text_field};
+use crate::style::{PartRead, StyleBinding};
+use crate::style::lss::Overrides;
+use crate::style::lss::Resolved;
 use crate::controls::textfield::{TextFieldTheme, default_textfield_theme};
-use crate::theme::{ControlSize, StandardBoxScale};
 
-const CARET_EDGE_OFFSET: f32 = 0.0;
+/// The values a text field draws, read from its resolved style (#433).
+#[derive(Clone)]
+pub(super) struct FieldValues {
+    pub opacity: f32,
+    pub background: gpui::Hsla,
+    pub paint: crate::controls::text::paragraph::TextPaint,
+    pub border: gpui::Hsla,
+    pub focus_border: gpui::Hsla,
+    pub shadow: Option<Vec<gpui::BoxShadow>>,
+    pub typography: crate::theme::LumaTextStyle,
+    pub font_family: gpui::SharedString,
+    pub min_height: f32,
+    pub padding_left: f32,
+    pub padding_right: f32,
+    pub padding_y: f32,
+    pub radius: f32,
+    pub border_width: f32,
+    pub focus: crate::theme::FocusMetricTokens,
+}
 
-fn char_to_byte_offset(text: &str, char_offset: usize) -> usize {
-    text.chars().take(char_offset).map(char::len_utf8).sum()
+impl FieldValues {
+    pub(super) fn read(resolved: &Resolved) -> Self {
+        let root = resolved.root();
+        Self {
+            opacity: root.opacity(),
+            background: root.color("background"),
+            paint: crate::controls::text::paragraph::TextPaint::read(resolved),
+            border: root.color("border"),
+            focus_border: root.color("focus_border"),
+            shadow: root.box_shadow_opt(),
+            typography: input_typography(root),
+            font_family: root.font_family_name(),
+            min_height: root.height().unwrap_or(0.0),
+            padding_left: root.number("padding_x") + root.number("content_inset_left"),
+            padding_right: root.number("padding_x") + root.number("content_inset_right"),
+            padding_y: root.number("padding_y"),
+            radius: root.radius().unwrap_or(0.0),
+            border_width: root.number("border_width"),
+            focus: input_metrics(root).focus,
+        }
+    }
 }
 
 pub type TextFieldHoverHandler = Box<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
@@ -25,6 +66,8 @@ pub type TextFieldClickHandler = Box<dyn Fn(&gpui::ClickEvent, &mut Window, &mut
 pub type TextFieldDragMoveHandler = Box<dyn Fn(&DragMoveEvent<TextFieldDrag>, &mut Window, &mut App) + 'static>;
 
 pub struct TextFieldTemplateHandlers {
+    /// Place this in the template's text viewport. Static previews may supply None.
+    pub editor: Option<AnyElement>,
     pub hover: TextFieldHoverHandler,
     pub mouse_down: TextFieldMouseDownHandler,
     pub mouse_move: TextFieldMouseMoveHandler,
@@ -35,28 +78,15 @@ pub struct TextFieldTemplateHandlers {
     pub drag_move: TextFieldDragMoveHandler,
 }
 
-pub type TextFieldTemplateModifier =
-    Box<dyn Fn(Stateful<Div>, &TextFieldRenderModel<'_>) -> Stateful<Div> + Send + Sync + 'static>;
-
 pub trait TextFieldTemplate: Send + Sync {
-    fn resolve_look(&self, state: TextFieldState, enabled: bool, size: ControlSize) -> TextFieldLook {
-        default_textfield_theme().resolve_look(
-            state,
-            enabled,
-            size,
-            &StandardBoxScale::compute(size, &default_textfield_theme().metrics(), 1.0),
-        )
+    /// The `textfield` binding the field draws from (#433).
+    fn style(&self) -> StyleBinding {
+        default_textfield_theme().style()
     }
 
-    fn resolve_look_with_scale(
-        &self,
-        state: TextFieldState,
-        enabled: bool,
-        size: ControlSize,
-        _scale_factor: f32,
-        _cx: &mut App,
-    ) -> TextFieldLook {
-        self.resolve_look(state, enabled, size)
+    /// The field's resolved style in `state`, with `overrides` set over it (#433): the field draws from its root.
+    fn resolve_style(&self, state: TextFieldState, enabled: bool, overrides: &Overrides) -> Arc<Resolved> {
+        resolve_text_field(&self.style().with_overrides(overrides), state, enabled)
     }
 
     fn render(
@@ -68,14 +98,18 @@ pub trait TextFieldTemplate: Send + Sync {
     ) -> Stateful<Div>;
 }
 
+impl RenderModel for dyn TextFieldTemplate {
+    type Model<'a> = TextFieldRenderModel<'a>;
+}
+
 pub struct ThemedTextFieldTemplate {
     theme: Arc<dyn TextFieldTheme>,
-    modifiers: Vec<TextFieldTemplateModifier>,
+    modifiers: RootModifiers<dyn TextFieldTemplate>,
 }
 
 impl ThemedTextFieldTemplate {
     pub fn new(theme: Arc<dyn TextFieldTheme>) -> Self {
-        Self { theme, modifiers: Vec::new() }
+        Self { theme, modifiers: RootModifiers::default() }
     }
 
     pub fn with_modifier<F>(mut self, modifier: F) -> Self
@@ -84,36 +118,6 @@ impl ThemedTextFieldTemplate {
     {
         self.modifiers.push(Box::new(modifier));
         self
-    }
-
-    fn apply_modifiers(&self, mut root: Stateful<Div>, model: &TextFieldRenderModel<'_>) -> Stateful<Div> {
-        for modifier in &self.modifiers {
-            root = modifier(root, model);
-        }
-        root
-    }
-}
-
-struct ModifiedTextFieldTemplate {
-    base: Arc<dyn TextFieldTemplate>,
-    modifiers: Vec<TextFieldTemplateModifier>,
-}
-
-impl ModifiedTextFieldTemplate {
-    fn new(base: Arc<dyn TextFieldTemplate>) -> Self {
-        Self { base, modifiers: Vec::new() }
-    }
-
-    fn with_modifier(mut self, modifier: TextFieldTemplateModifier) -> Self {
-        self.modifiers.push(modifier);
-        self
-    }
-
-    fn apply_modifiers(&self, mut root: Stateful<Div>, model: &TextFieldRenderModel<'_>) -> Stateful<Div> {
-        for modifier in &self.modifiers {
-            root = modifier(root, model);
-        }
-        root
     }
 }
 
@@ -127,23 +131,16 @@ pub(super) fn template_with_modifier<F>(template: Arc<dyn TextFieldTemplate>, mo
 where
     F: Fn(Stateful<Div>, &TextFieldRenderModel<'_>) -> Stateful<Div> + Send + Sync + 'static,
 {
-    Arc::new(ModifiedTextFieldTemplate::new(template).with_modifier(Box::new(modifier)))
+    Arc::new(ModifiedTemplate::new(template, Box::new(modifier)))
 }
 
-impl TextFieldTemplate for ModifiedTextFieldTemplate {
-    fn resolve_look(&self, state: TextFieldState, enabled: bool, size: ControlSize) -> TextFieldLook {
-        self.base.resolve_look(state, enabled, size)
+impl TextFieldTemplate for ModifiedTemplate<dyn TextFieldTemplate> {
+    fn style(&self) -> StyleBinding {
+        self.base.style()
     }
 
-    fn resolve_look_with_scale(
-        &self,
-        state: TextFieldState,
-        enabled: bool,
-        size: ControlSize,
-        scale_factor: f32,
-        cx: &mut App,
-    ) -> TextFieldLook {
-        self.base.resolve_look_with_scale(state, enabled, size, scale_factor, cx)
+    fn resolve_style(&self, state: TextFieldState, enabled: bool, overrides: &Overrides) -> Arc<Resolved> {
+        self.base.resolve_style(state, enabled, overrides)
     }
 
     fn render(
@@ -154,177 +151,48 @@ impl TextFieldTemplate for ModifiedTextFieldTemplate {
         cx: &mut App,
     ) -> Stateful<Div> {
         let root = self.base.render(model, handlers, window, cx);
-        self.apply_modifiers(root, model)
+        self.apply(root, model)
     }
 }
 
 impl TextFieldTemplate for ThemedTextFieldTemplate {
-    fn resolve_look(&self, state: TextFieldState, enabled: bool, size: ControlSize) -> TextFieldLook {
-        self.theme
-            .resolve_look(state, enabled, size, &StandardBoxScale::compute(size, &self.theme.metrics(), 1.0))
-    }
-
-    fn resolve_look_with_scale(
-        &self,
-        state: TextFieldState,
-        enabled: bool,
-        size: ControlSize,
-        scale_factor: f32,
-        _cx: &mut App,
-    ) -> TextFieldLook {
-        let scale = StandardBoxScale::compute(size, &self.theme.metrics(), scale_factor);
-        self.theme.resolve_look(state, enabled, size, &scale)
+    fn style(&self) -> StyleBinding {
+        self.theme.style()
     }
 
     fn render(
         &self,
         model: &TextFieldRenderModel<'_>,
         handlers: TextFieldTemplateHandlers,
-        window: &mut Window,
-        _cx: &mut App,
+        _window: &mut Window,
+        cx: &mut App,
     ) -> Stateful<Div> {
-        let mut look = model.look.clone();
-        if look.focus_border.is_none() && model.enabled && !model.state.invalid {
-            let scale_factor = window.scale_factor();
-            let scale = StandardBoxScale::compute(model.size, &self.theme.metrics(), scale_factor);
-            let base_state = TextFieldState { focused: false, focus_visible: false, ..model.state };
-            let base_look = self.theme.resolve_look(base_state, model.enabled, model.size, &scale);
-            let focus_state = TextFieldState { focused: true, focus_visible: true, ..model.state };
-            let focus_look = self.theme.resolve_look(focus_state, model.enabled, model.size, &scale);
-            look.border = base_look.border;
-            look.focus_border = Some(focus_look.border);
-        }
-        let show_placeholder = model.value.is_empty() && !model.state.focused;
-        let chars = model.value.chars().collect::<Vec<_>>();
-        let cursor = model.state.cursor.min(chars.len());
-        let selection = model.state.selection_range();
-        let caret_height = look.typography.size + look.caret_height_extra;
-
-        let mut text_viewport = if show_placeholder {
-            div()
-                .min_w(px(0.0))
-                .flex_1()
-                .flex()
-                .items_center()
-                .overflow_hidden()
-                .text_color(look.placeholder)
-                .text_size(px(look.typography.size))
-                .line_height(px(look.typography.line_height))
-                .font_family(look.font_family.clone())
-                .font_weight(look.typography.weight)
-                .child(
-                    div()
-                        .h(px(caret_height))
-                        .flex()
-                        .items_center()
-                        .text_size(px(look.typography.size))
-                        .line_height(px(look.typography.line_height))
-                        .font_family(look.font_family.clone())
-                        .font_weight(look.typography.weight)
-                        .child(model.placeholder.clone()),
-                )
+        let mut look = FieldValues::read(&model.style);
+        let placeholder_opacity = if !model.value.is_empty() {
+            0.
+        } else if model.state.focused {
+            model.style.root().number("focused_placeholder_opacity").clamp(0., 1.)
         } else {
-            let value = model.value.clone();
-            let marked_range = model.marked_range.clone();
-            let horizontal_scroll = model.horizontal_scroll;
-            let enabled = model.enabled;
-            let caret_visible = model.caret_visible;
-            let caret = cursor;
-            let line_height = px(look.typography.line_height);
-            let canvas_look = look.clone();
-
-            div().min_w(px(0.0)).flex_1().h(px(look.typography.line_height)).overflow_hidden().child(
-                canvas(
-                    move |bounds, window, _| {
-                        let line = window.text_system().shape_line(
-                            value.clone(),
-                            px(canvas_look.typography.size),
-                            &crate::controls::text::runs::colored_runs(
-                                value.as_ref(),
-                                0,
-                                selection,
-                                marked_range
-                                    .as_ref()
-                                    .map(|range| (range, canvas_look.helper_geometry.composition_underline_width)),
-                                {
-                                    let mut font = font(canvas_look.font_family.clone());
-                                    font.weight = canvas_look.typography.weight;
-                                    font
-                                },
-                                canvas_look.foreground,
-                                canvas_look.selection_foreground,
-                            ),
-                            None,
-                        );
-                        let selection_quad = selection.and_then(|(start, end)| {
-                            let start_x = line.x_for_index(char_to_byte_offset(value.as_ref(), start));
-                            let end_x = line.x_for_index(char_to_byte_offset(value.as_ref(), end));
-                            (end_x > start_x).then(|| {
-                                fill(
-                                    Bounds::from_corners(
-                                        point(bounds.left() + start_x - px(horizontal_scroll), bounds.top()),
-                                        point(bounds.left() + end_x - px(horizontal_scroll), bounds.bottom()),
-                                    ),
-                                    canvas_look.selection_background,
-                                )
-                            })
-                        });
-                        let caret_quad = if enabled && caret_visible && selection.is_none() {
-                            let x = line.x_for_index(char_to_byte_offset(value.as_ref(), caret));
-                            Some(fill(
-                                Bounds::new(
-                                    point(bounds.left() + x - px(horizontal_scroll + CARET_EDGE_OFFSET), bounds.top()),
-                                    size(px(canvas_look.caret_width), bounds.size.height),
-                                ),
-                                canvas_look.caret,
-                            ))
-                        } else {
-                            None
-                        };
-                        (line, selection_quad, caret_quad)
-                    },
-                    move |bounds, (line, selection_quad, caret_quad), window, cx| {
-                        if let Some(selection_quad) = selection_quad {
-                            window.paint_quad(selection_quad);
-                        }
-                        line.paint(
-                            point(bounds.left() - px(horizontal_scroll), bounds.top()),
-                            line_height,
-                            TextAlign::Left,
-                            None,
-                            window,
-                            cx,
-                        )
-                        .ok();
-                        if let Some(caret_quad) = caret_quad {
-                            window.paint_quad(caret_quad);
-                        }
-                    },
-                )
-                .size_full(),
-            )
+            1.
         };
+        let editor = handlers
+            .editor
+            .unwrap_or_else(|| div().text_color(look.paint.foreground).child(model.value.clone()).into_any_element());
 
-        if let Some(icon) = model.prefix_icon {
-            text_viewport = div()
-                .min_w(px(0.0))
-                .flex_1()
-                .flex()
-                .items_center()
-                .gap(px(look.gap))
-                .child(render_prefix_icon(icon, look.icon, look.icon_size))
-                .child(text_viewport);
-        }
+        let text_viewport = super::super::field::content(
+            &model.style,
+            model.placeholder,
+            placeholder_opacity,
+            model.prefix_icon,
+            editor,
+            cx,
+        );
 
         // Always fill the focus-ring root so a stretched ring cannot leave a content-sized
         // entry box centered inside it (e.g. fixed-width hosts without full_width).
         let focused = model.state.focused && model.state.focus_visible && model.enabled;
-        let focus_border = look.focus_border.unwrap_or(look.border);
-        let focus_extent = if look.focus_border.is_some() {
-            self.theme.metrics().focus.gap + look.border_width.max(0.0)
-        } else {
-            0.0
-        };
+        let focus = crate::infra::focus_adorner::FocusAdorner::new(look.focus);
+        let focus_extent = focus.extent();
 
         let mut control = div()
             .id("control")
@@ -334,7 +202,8 @@ impl TextFieldTemplate for ThemedTextFieldTemplate {
             .h(px(look.min_height))
             .flex()
             .items_center()
-            .px(px(look.padding_x))
+            .pl(px(look.padding_left))
+            .pr(px(look.padding_right))
             .py(px(look.padding_y))
             .bg(look.background)
             .border(px(look.border_width))
@@ -345,7 +214,8 @@ impl TextFieldTemplate for ThemedTextFieldTemplate {
             .font_family(look.font_family.clone())
             .font_weight(look.typography.weight)
             .when(model.enabled, |root| root.cursor_text())
-            .when(!model.enabled, |root| root.cursor_not_allowed().opacity(look.disabled_opacity))
+            .when(!model.enabled, |root| root.cursor_not_allowed())
+            .map(|root| crate::style::fade(root, look.opacity))
             .child(text_viewport);
 
         if model.enabled
@@ -380,36 +250,8 @@ impl TextFieldTemplate for ThemedTextFieldTemplate {
             })
             .on_drag_move(handlers.drag_move);
 
-        if focused {
-            root = root.child(
-                div()
-                    .absolute()
-                    .top(px(0.0))
-                    .right(px(0.0))
-                    .bottom(px(0.0))
-                    .left(px(0.0))
-                    .border(px(look.border_width))
-                    .border_color(focus_border)
-                    .rounded(px(look.radius + self.theme.metrics().focus.gap + look.border_width)),
-            );
-        }
+        root = root.child(focus.overlay(look.focus_border, focused, look.radius, false));
 
-        self.apply_modifiers(root, model)
-    }
-}
-
-fn render_prefix_icon(icon: &ControlIcon, color: gpui::Hsla, size: f32) -> AnyElement {
-    match icon {
-        ControlIcon::Lucide(icon) => div()
-            .size(px(size))
-            .flex()
-            .items_center()
-            .justify_center()
-            .text_size(px(size))
-            .line_height(px(size))
-            .text_color(color)
-            .child(crate::infra::icon::lucide_icon(*icon, color, size))
-            .into_any_element(),
-        ControlIcon::SvgPath(path) => svg().size(px(size)).text_color(color).path(path.clone()).into_any_element(),
+        self.modifiers.apply(root, model)
     }
 }

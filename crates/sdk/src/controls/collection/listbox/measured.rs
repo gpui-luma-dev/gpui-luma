@@ -242,8 +242,20 @@ impl<K: Clone + Eq + Hash> MeasuredGeometry<K> {
 
     /// Record one layout batch. Preserve the top key/pixel offset, or finish a
     /// pending keyboard reveal using the target's real height. No input listeners.
-    pub fn measure(&mut self, rows: impl Iterator<Item = (K, f32)>, width: f32, offset: f32, viewport: f32) -> bool {
+    pub fn measure(
+        &mut self,
+        rows: impl Iterator<Item = (K, f32)>,
+        width: f32,
+        offset: f32,
+        viewport: f32,
+        active: Option<usize>,
+    ) -> bool {
         let anchor = self.anchor(offset);
+        // Keep a fully visible active row in view across reflow. A wheel gesture
+        // that moved it off screen must not pull it back.
+        let keep_visible = active.filter(|&i| {
+            self.reveal.is_none() && self.start(i) >= offset && self.start(i) + self.height(i) <= offset + viewport
+        });
         let mut changed = false;
         if self.width != Some(width) {
             self.width = Some(width);
@@ -270,7 +282,14 @@ impl<K: Clone + Eq + Hash> MeasuredGeometry<K> {
             revealed |= self.reveal.as_ref() == Some(&key);
         }
         let anchored = self.restore(anchor).unwrap_or(offset);
-        let next = self.reveal_offset(anchored, viewport);
+        let next = if let Some(i) = keep_visible {
+            self.clamp(
+                super::scroll::position_offset(anchored, viewport, self.start(i), self.height(i), false),
+                viewport,
+            )
+        } else {
+            self.reveal_offset(anchored, viewport)
+        };
         self.correction = next - offset;
         if revealed {
             self.reveal = None;
@@ -307,7 +326,7 @@ mod tests {
         geometry.prepare(&state, 20.0, 4.0, Some(2), 0.0);
         // Item 101 stays 7px above the viewport after a preceding row grows.
         let offset = 2_407.0;
-        assert!(geometry.measure([(99, 70.0), (101, 40.0)].into_iter(), 250.0, offset, 196.0));
+        assert!(geometry.measure([(99, 70.0), (101, 40.0)].into_iter(), 250.0, offset, 196.0, None));
         assert_eq!(geometry.correction, 50.0);
         let window = geometry.window(offset + geometry.correction, 196.0);
         assert_eq!(window.visible_range.start, 100);
@@ -329,9 +348,20 @@ mod tests {
         assert_eq!(geometry.height(0), 40.0);
         assert_eq!(geometry.height(1), 70.0);
         assert_eq!(geometry.measured, 0);
-        geometry.measure([(101, 80.0), (99, 50.0)].into_iter(), 250.0, 0.0, 196.0);
+        geometry.measure([(101, 80.0), (99, 50.0)].into_iter(), 250.0, 0.0, 196.0, None);
         assert_eq!(geometry.total(), 134.0);
         assert_eq!(geometry.window(0.0, 196.0).visible_range, 0..2);
+    }
+
+    #[test]
+    fn reflow_keeps_a_visible_active_item_without_undoing_wheel_scroll() {
+        let state = ListBoxState::try_new(0..5, |n| *n, SelectionMode::Extended).unwrap();
+        for (offset, correction) in [(40., 16.), (30., 0.), (0., 0.)] {
+            let mut geometry = MeasuredGeometry::default();
+            geometry.prepare(&state, 20., 0., Some(1), offset);
+            geometry.measure([(3, 36.)].into_iter(), 200., offset, 40., Some(3));
+            assert_eq!(geometry.correction, correction);
+        }
     }
 
     #[test]
@@ -341,7 +371,7 @@ mod tests {
                 let state = ListBoxState::try_new(0..count, |n| *n, SelectionMode::Extended).unwrap();
                 let mut geometry = MeasuredGeometry::default();
                 geometry.prepare(&state, 48.0, gap, Some(usize::MAX), 0.0);
-                geometry.measure((0..count).map(|i| (i, (i % 5 + 1) as f32 * 10.0)), 250.0, 0.0, 40.0);
+                geometry.measure((0..count).map(|i| (i, (i % 5 + 1) as f32 * 10.0)), 250.0, 0.0, 40.0, None);
                 for offset in (0..2_000).step_by(3) {
                     let offset = geometry.clamp(offset as f32, 40.0);
                     let window = geometry.window(offset, 40.0);
@@ -359,7 +389,7 @@ mod tests {
         let mut geometry = MeasuredGeometry::default();
         geometry.prepare(&state, 20.0, 4.0, Some(1), 0.0);
         // Repainting with the viewport edge inside a gap must not move scrolling.
-        geometry.measure((0..20).map(|i| (i, 20.0)), 250.0, 22.0, 40.0);
+        geometry.measure((0..20).map(|i| (i, 20.0)), 250.0, 22.0, 40.0, None);
         assert_eq!(geometry.correction, 0.0);
     }
 }

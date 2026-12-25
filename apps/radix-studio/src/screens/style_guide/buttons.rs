@@ -9,12 +9,12 @@ use std::sync::Arc;
 
 use gpui::{AnyElement, App, Entity, Hsla, IntoElement, SharedString, Window, div, prelude::*, px};
 use gpui_luma::controls::button::{ButtonContentContext, ButtonRenderModel, ButtonTemplate, ControlPresenter};
-use gpui_luma::controls::button_family::{ButtonFamilyRole, ButtonSize as SdkButtonSize};
+use gpui_luma::controls::button_family::ButtonFamilyRole;
 use gpui_luma::controls::tabs::Tabs;
 use gpui_luma::infra::icon::lucide_icon;
 use gpui_luma::{hstack, vstack};
 use gpui_luma_look_radix::{
-    Accent, Paint, ButtonSize, ButtonVariant, Gray, Look, LookControlExt, Radius, ScaleFamily, button_look_for,
+    Accent, Paint, ButtonSize, ButtonVariant, Gray, Look, LookControlExt, Radius, ScaleFamily, button_cell_template,
 };
 use lucide_svg_static::Icon as LucideIcon;
 
@@ -93,7 +93,6 @@ fn sizes_variant_table(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let template = look.button_template(def.variant, Paint::accent());
     let mut grid =
         fixed_grid(equal_data_columns(ROW_LABEL_WIDTH, SIZE_COLUMN_WIDTH, Radius::ALL.len()), COL_GAP, SIZE_ROW_GAP);
 
@@ -106,7 +105,7 @@ fn sizes_variant_table(
         let row = row + 1;
         grid = grid.child(row_label(size.label(), fg), row, 0);
         for (col, radius) in Radius::ALL.iter().enumerate() {
-            grid = grid.child(sizes_cell(look, &template, def, *size, *radius, window, cx), row, col + 1);
+            grid = grid.child(sizes_cell(look, def, *size, *radius, window, cx), row, col + 1);
         }
     }
 
@@ -115,7 +114,6 @@ fn sizes_variant_table(
 
 fn sizes_cell(
     look: &Arc<Look>,
-    template: &Arc<dyn ButtonTemplate<()>>,
     def: &VariantDef,
     size: ButtonSize,
     radius: Radius,
@@ -127,11 +125,10 @@ fn sizes_cell(
         id: SharedString::from(id),
         content: next_content(),
         role: ButtonFamilyRole::Text,
-        size: size.control_size(),
-        look: Some(button_look_for(look, def.variant, Paint::accent(), size, radius)),
         ..Default::default()
     };
 
+    let template = button_cell_template::<()>(look, def.variant, Paint::accent(), size, radius);
     centered(template.render(&model, window, cx))
 }
 
@@ -183,7 +180,6 @@ fn preview_next(template: &Arc<dyn ButtonTemplate<()>>, id: &str, window: &mut W
         id: SharedString::from(id),
         content: next_content(),
         role: ButtonFamilyRole::Text,
-        size: SdkButtonSize::Md,
         ..Default::default()
     };
     template.render(&model, window, cx).into_any_element()
@@ -191,9 +187,9 @@ fn preview_next(template: &Arc<dyn ButtonTemplate<()>>, id: &str, window: &mut W
 
 fn next_content() -> ControlPresenter<ButtonContentContext<()>> {
     Arc::new(|model, _| {
-        let fg = model.look.foreground;
-        let icon = model.look.icon_size;
-        let gap = model.look.gap;
+        let fg = model.foreground();
+        let icon = model.icon_size();
+        let gap = model.gap();
         div()
             .flex()
             .items_center()
@@ -253,7 +249,6 @@ fn state_cell(
         id: SharedString::from(format!("style-guide-button-{variant_id}-{}", sample.id)),
         content: Arc::new(|_, _| div().child("Button").into_any_element()),
         role: ButtonFamilyRole::Text,
-        size: SdkButtonSize::Md,
         state: sample.state,
         ..Default::default()
     };

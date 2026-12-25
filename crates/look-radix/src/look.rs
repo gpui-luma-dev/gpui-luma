@@ -7,7 +7,7 @@ use std::sync::{
 };
 
 use gpui::{Background, Global, Hsla, linear_color_stop, linear_gradient};
-use gpui_luma::theme::{MetricTokens, ThemeMode};
+use gpui_luma::theme::{FontTokens, LumaTypography, MetricTokens, ThemeMode};
 use gpui_luma::theme::provenance::{ResolvedColor, ResolvedSourceColor};
 use gpui_luma::color::{ColorValue};
 
@@ -72,6 +72,8 @@ impl PageBackground {
 #[derive(Clone)]
 pub struct Look {
     state: Arc<LookState>,
+    /// Size used by themes and templates created from this handle.
+    size: crate::RadixSize,
 }
 
 impl Global for Look {}
@@ -89,13 +91,7 @@ pub(crate) fn resolve_look(explicit: Option<&Look>, ambient: Option<&Look>) -> L
 
 pub(crate) fn embedded_common_stylesheet() -> &'static gpui_luma::theme::stylesheet::CommonStylesheet {
     static STYLESHEET: std::sync::OnceLock<gpui_luma::theme::stylesheet::CommonStylesheet> = std::sync::OnceLock::new();
-    STYLESHEET.get_or_init(|| {
-        let mut sheet = native_radix_stylesheet();
-        apply_radix_slider_stylesheet(&mut sheet);
-        apply_radix_switch_stylesheet(&mut sheet);
-        apply_radix_checkbox_stylesheet(&mut sheet);
-        sheet
-    })
+    STYLESHEET.get_or_init(native_radix_stylesheet)
 }
 
 /// Construct the remaining Radix common overrides without bundled TOML parsing.
@@ -103,47 +99,8 @@ pub fn native_radix_stylesheet() -> gpui_luma::theme::stylesheet::CommonStyleshe
     use gpui_luma::theme::stylesheet::*;
     let mut motion = CommonStylesheet::sdk_default().motion.clone();
     motion.tabs.content = Some(TransitionSpec::Timed { duration_ms: 300, easing: gpui_luma::motion::Easing::OutCubic });
-    CommonStylesheet {
-        motion,
-        tabs: crate::tabs::native_tabs_stylesheet(),
-        slider: native_radix_slider(),
-        switch: native_radix_switch(),
-        checkbox: native_radix_checkbox(),
-        button: crate::button::native_button_stylesheet(),
-        radio: crate::radio::native_radio_stylesheet(),
-        textfield: crate::textfield::native_textfield_stylesheet(),
-        progress: crate::progress::native_progress_stylesheet(),
-        textarea: crate::textarea::native_textarea_stylesheet(),
-        floating_menu: crate::context_menu::native_floating_menu_stylesheet(),
-        tooltip: crate::tooltip::native_tooltip_stylesheet(),
-        toolbar: crate::toolbar::native_toolbar_stylesheet(),
-        segmented: crate::segmented::native_segmented_stylesheet(),
-        avatar: crate::avatar::native_avatar_stylesheet(),
-        badge: crate::badge::native_badge_stylesheet(),
-        card: crate::card::native_card_stylesheet(),
-        callout: crate::callout::native_callout_stylesheet(),
-        overlay_window: crate::overlay_window::native_overlay_window_stylesheet(),
-        popup_menu: crate::popup_menu::native_popup_menu_stylesheet(),
-        context_menu: crate::context_menu::native_context_menu_stylesheet(),
-        radio_group: crate::radio_group::native_radio_group_stylesheet(),
-        ..Default::default()
-    }
-    .with_sdk_defaults()
-}
-
-pub use crate::slider::{native_radix_slider};
-pub(crate) use crate::slider::{apply_radix_slider_stylesheet};
-pub use crate::switch::{native_radix_switch};
-pub(crate) use crate::switch::{apply_radix_switch_stylesheet};
-pub use crate::checkbox::{native_radix_checkbox};
-pub(crate) use crate::checkbox::{apply_radix_checkbox_stylesheet};
-
-pub(crate) fn sdk_size_key(size: gpui_luma::theme::ControlSize) -> &'static str {
-    match size {
-        gpui_luma::theme::ControlSize::Sm => "1",
-        gpui_luma::theme::ControlSize::Md => "2",
-        gpui_luma::theme::ControlSize::Lg => "3",
-    }
+    let common = CommonStylesheet { motion, ..Default::default() };
+    common.with_sdk_defaults()
 }
 
 struct LookState {
@@ -153,13 +110,21 @@ struct LookState {
     custom_contrast: RwLock<[Option<(ColorValue, Hsla)>; 2]>,
     custom_inputs: RwLock<[Option<CustomColors>; 2]>,
     metrics: MetricTokens,
+    /// Font families and text styles; [`Look::set_fonts`] changes the families.
+    typography: RwLock<LumaTypography>,
+    /// Radix control metrics for sizes 1–3; `metrics.control` is size 2. Read from the button `.lss` on
+    /// first use, since reading it builds a look.
+    control_sizes: std::sync::OnceLock<crate::RadixControlMetrics>,
     mode: AtomicU8,
+    /// A style mode other than the scheme's own (e.g. `hi_contrast`), set by [`Look::set_style_mode`].
+    style_mode: RwLock<Option<String>>,
     classic_shadow: RwLock<Option<ClassicButtonParams>>,
-    button_recipes: RwLock<Arc<crate::button_recipes::Recipes>>,
     tabs_style: RwLock<Option<crate::tabs::TabsStyle>>,
     common_stylesheet: RwLock<Arc<gpui_luma::theme::stylesheet::CommonStylesheet>>,
     /// Bumped by look setters; polling does not schedule GPUI redraws.
     revision: RwLock<u64>,
+    /// The `.lss` theme last bound, keyed by revision and mode (see [`Look::style_theme`]).
+    style_theme: crate::style::ThemeCache,
 }
 
 impl Look {
@@ -178,7 +143,9 @@ impl Look {
 
     /// Scales without palette identity; both slots report as custom.
     pub fn new(scales: ScalePair, metrics: MetricTokens, mode: ThemeMode) -> Self {
+        let common = Arc::new(embedded_common_stylesheet().clone());
         Self {
+            size: crate::RadixSize::default(),
             state: Arc::new(LookState {
                 motion: RwLock::new(Default::default()),
                 scales: RwLock::new(scales),
@@ -186,12 +153,15 @@ impl Look {
                 custom_contrast: RwLock::new([None; 2]),
                 custom_inputs: RwLock::new([None; 2]),
                 metrics,
+                typography: RwLock::new(LumaTypography::default()),
+                control_sizes: std::sync::OnceLock::new(),
                 mode: AtomicU8::new(mode_to_u8(mode)),
+                style_mode: RwLock::new(None),
                 classic_shadow: RwLock::new(None),
-                button_recipes: RwLock::new(Arc::new(crate::button_recipes::embedded().clone())),
                 tabs_style: RwLock::new(None),
-                common_stylesheet: RwLock::new(Arc::new(embedded_common_stylesheet().clone())),
+                common_stylesheet: RwLock::new(common),
                 revision: RwLock::new(0),
+                style_theme: Default::default(),
             }),
         }
     }
@@ -219,9 +189,8 @@ impl Look {
         }
         *forked.state.custom_inputs.write().unwrap_or_else(|p| p.into_inner()) =
             *self.state.custom_inputs.read().unwrap_or_else(|p| p.into_inner());
-        *forked.state.common_stylesheet.write().unwrap_or_else(|poisoned| poisoned.into_inner()) =
-            self.stylesheet_snapshot();
-        *forked.state.button_recipes.write().unwrap_or_else(|p| p.into_inner()) = self.button_recipes();
+        forked.store_stylesheet(self.stylesheet_snapshot());
+        *forked.state.typography.write().unwrap_or_else(|p| p.into_inner()) = self.typography();
         forked
     }
 
@@ -243,14 +212,26 @@ impl Look {
         gpui_luma::controls::tabs::TabsOverlayState::new().motion_defaults(self.motion_defaults().tabs_overlay)
     }
 
+    /// Drawer state with this look's geometry, sized resize handle and motion; same as
+    /// [`crate::slide_panel_state`].
     pub fn slide_panel_state(
         &self,
         anchor: gpui_luma::controls::slide_panel::SlidePanelTopAnchor,
         size: gpui_luma::controls::slide_panel::SlidePanelSizeConfig,
     ) -> gpui_luma::controls::slide_panel::SlidePanelState {
-        gpui_luma::controls::slide_panel::SlidePanelState::new(anchor, size)
-            .stylesheet(&self.common_stylesheet())
-            .motion_defaults(self.motion_defaults().slide_panel)
+        crate::panels::slide_panel_state(self, anchor, size)
+    }
+
+    /// Font families and text styles for this look's controls.
+    pub fn typography(&self) -> LumaTypography {
+        self.state.typography.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
+    /// Replace the font families (`sans`, `mono`, `serif`), e.g. with an embedded font's family name.
+    /// Clones share the change; forks copy independently. Notify affected views afterwards.
+    pub fn set_fonts(&self, fonts: FontTokens) {
+        self.state.typography.write().unwrap_or_else(|poisoned| poisoned.into_inner()).font = fonts;
+        self.bump_revision();
     }
 
     /// Common SDK configuration. Clones share edits; forks copy independently.
@@ -267,27 +248,48 @@ impl Look {
     /// Update shared geometry for subsequent renders and motion for future controls.
     /// Existing motion retains its snapshot. Notify affected views after geometry edits.
     pub fn set_common_stylesheet(&self, stylesheet: gpui_luma::theme::stylesheet::CommonStylesheet) {
-        // Numeric slider identities belong to Radix; the SDK stores standard sizes directly.
-        let mut stylesheet = stylesheet;
-        let mut numeric = gpui_luma::theme::stylesheet::SliderStylesheet::default();
-        for (key, size) in [
-            ("1", gpui_luma::theme::ControlSize::Sm),
-            ("2", gpui_luma::theme::ControlSize::Md),
-            ("3", gpui_luma::theme::ControlSize::Lg),
-        ] {
-            if let Some(authored) = stylesheet.slider.sizes.custom.get(key) {
-                *numeric.sizes.get_or_default(size) = authored.clone();
-            }
-        }
-        numeric.apply_to(&mut stylesheet.slider);
-        *self.state.common_stylesheet.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Arc::new(stylesheet);
+        self.store_stylesheet(Arc::new(stylesheet));
         self.bump_revision();
+    }
+
+    fn store_stylesheet(&self, stylesheet: Arc<gpui_luma::theme::stylesheet::CommonStylesheet>) {
+        *self.state.common_stylesheet.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = stylesheet;
+    }
+
+    /// A handle to the same look whose themes and templates use `size`.
+    /// The look resolves the size to pixels; SDK controls only see pixels.
+    pub fn with_size(&self, size: crate::RadixSize) -> Self {
+        Self { state: self.state.clone(), size }
+    }
+
+    /// Size used by themes and templates created from this handle.
+    /// Radix chrome corner radii in pixels.
+    pub fn radii(&self) -> crate::RadixRadii {
+        crate::RadixRadii::DEFAULT
+    }
+
+    pub fn size(&self) -> crate::RadixSize {
+        self.size
+    }
+
+    /// Radix control metrics for each size.
+    pub fn control_sizes(&self) -> crate::RadixControlMetrics {
+        *self
+            .state
+            .control_sizes
+            .get_or_init(|| crate::RadixControlMetrics::from_button_boxes(self.state.metrics.control))
+    }
+
+    /// Shared metrics whose `control` scale is the given Radix size, for SDK geometry.
+    pub fn metrics_for(&self, size: crate::RadixSize) -> MetricTokens {
+        let mut metrics = self.state.metrics;
+        metrics.control = self.control_sizes().get(size);
+        metrics
     }
 
     /// Shared tab geometry, baseline, and indicator settings for this look.
     pub fn tabs_style(&self) -> crate::tabs::TabsStyle {
-        self.tabs_style_override()
-            .unwrap_or_else(|| crate::tabs::TabsStyle::from_stylesheet(&self.common_stylesheet()))
+        self.tabs_style_override().unwrap_or_else(|| crate::tabs::TabsStyle::from_look(self))
     }
 
     pub(crate) fn tabs_style_override(&self) -> Option<crate::tabs::TabsStyle> {
@@ -304,7 +306,11 @@ impl Look {
 
     /// Palettes currently in use, for readouts and pickers.
     pub fn palettes(&self) -> ThemePalettes {
-        self.state.palettes.read().unwrap_or_else(|poisoned| poisoned.into_inner())[mode_to_u8(self.mode()) as usize]
+        self.palettes_for(self.mode())
+    }
+
+    fn palettes_for(&self, mode: ThemeMode) -> ThemePalettes {
+        self.state.palettes.read().unwrap_or_else(|poisoned| poisoned.into_inner())[mode_to_u8(mode) as usize]
     }
 
     /// Palette name behind one family, so swatches can report `indigo 9` over `color 9`.
@@ -330,51 +336,13 @@ impl Look {
         self.bump_revision();
     }
 
-    pub(crate) fn button_recipes(&self) -> Arc<crate::button_recipes::Recipes> {
-        self.state.button_recipes.read().unwrap_or_else(|p| p.into_inner()).clone()
-    }
-
-    /// Load sparse look-owned button recipes over the native look defaults.
-    /// Rules replace the complete ordered list. Programmatic Classic tuning stays
-    /// authoritative over stylesheet tuning.
-    pub fn set_button_recipes(&self, source: &str) -> anyhow::Result<()> {
-        let mut baseline = toml::Value::Table(toml::map::Map::from_iter([(
-            "button_recipes".into(),
-            toml::Value::try_from(crate::button_recipes::embedded())?,
-        )]));
-        let authored: toml::Value = toml::from_str(source)?;
-        anyhow::ensure!(
-            authored.as_table().is_some_and(|table| table.keys().all(|key| key == "button_recipes")),
-            "expected only a button_recipes table"
-        );
-        fn merge(base: &mut toml::Value, layer: toml::Value) {
-            match (base, layer) {
-                (toml::Value::Table(base), toml::Value::Table(layer)) => {
-                    for (key, value) in layer {
-                        if let Some(base) = base.get_mut(&key) {
-                            merge(base, value);
-                        } else {
-                            base.insert(key, value);
-                        }
-                    }
-                }
-                (base, layer) => *base = layer,
-            }
-        }
-        merge(&mut baseline, authored);
-        let parsed = crate::button_recipes::parse(&toml::to_string(&baseline)?)?;
-        *self.state.button_recipes.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(parsed);
-        self.bump_revision();
-        Ok(())
-    }
-
     /// Current [`ButtonVariant::Classic`](crate::ButtonVariant::Classic) shadow geometry.
     pub fn classic_params(&self) -> ClassicButtonParams {
         self.state
             .classic_shadow
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .unwrap_or_else(|| self.button_recipes().classic)
+            .unwrap_or_default()
     }
 
     /// Retunes the Classic bubble for every button resolved from this look.
@@ -392,12 +360,42 @@ impl Look {
         mode_from_u8(self.state.mode.load(Ordering::Relaxed))
     }
 
-    /// Change the active mode. Notify affected views afterward; see [`Look`].
+    /// Change the active scheme (light or dark); the style mode becomes the one of the same name.
+    /// Notify affected views afterward; see [`Look`].
     pub fn set_mode(&self, mode: ThemeMode) {
+        if let Ok(mut style_mode) = self.state.style_mode.write() {
+            *style_mode = None;
+        }
         self.state.mode.store(mode_to_u8(mode), Ordering::Relaxed);
         if let Ok(mut rev) = self.state.revision.write() {
             *rev = rev.wrapping_add(1);
         }
+    }
+
+    /// The style mode the look's `.lss` theme binds: one set with [`Look::set_style_mode`], else the
+    /// scheme's own (`"light"` or `"dark"`).
+    pub fn style_mode(&self) -> String {
+        let named = self.state.style_mode.read().ok().and_then(|m| m.clone());
+        named.unwrap_or_else(|| gpui_luma::style::scheme_name(self.mode()).to_string())
+    }
+
+    /// Choose a declared style mode by name (e.g. a `hi_contrast` mode based on `light`). The scheme
+    /// follows the mode's base, so native scales and window appearance match. Errors for a mode the
+    /// Radix config doesn't declare, or one that comes down to neither light nor dark. Notify affected
+    /// views afterward; see [`Look`].
+    pub fn set_style_mode(&self, mode: &str) -> Result<(), String> {
+        let config = crate::style::config();
+        let scheme = gpui_luma::style::mode_scheme(&config, mode).ok_or_else(|| {
+            let modes: Vec<&str> = config.modes().collect();
+            format!("unknown style mode \"{mode}\" (modes: {})", modes.join(", "))
+        })?;
+        self.set_mode(scheme);
+        if mode != gpui_luma::style::scheme_name(scheme)
+            && let Ok(mut style_mode) = self.state.style_mode.write()
+        {
+            *style_mode = Some(mode.to_string());
+        }
+        Ok(())
     }
 
     /// Rebuilds both accent scales using Radix's custom-color generator.
@@ -461,9 +459,8 @@ impl Look {
         Ok(())
     }
 
-    fn custom_contrast(&self) -> Option<Hsla> {
-        self.state.custom_contrast.read().unwrap_or_else(|poisoned| poisoned.into_inner())
-            [mode_to_u8(self.mode()) as usize]
+    fn custom_contrast_for(&self, mode: ThemeMode) -> Option<Hsla> {
+        self.state.custom_contrast.read().unwrap_or_else(|poisoned| poisoned.into_inner())[mode_to_u8(mode) as usize]
             .map(|(_, preview)| preview)
     }
 
@@ -478,6 +475,12 @@ impl Look {
         }
     }
 
+    /// The look's scales bound to the Radix `.lss` files in the current mode. Cached: rebinds only after
+    /// a setter bumped the revision or the mode changed.
+    pub fn style_theme(&self) -> gpui_luma::style::lss::Theme {
+        self.state.style_theme.get(self)
+    }
+
     pub fn revision(&self) -> u64 {
         *self.state.revision.read().unwrap_or_else(|e| e.into_inner())
     }
@@ -487,11 +490,16 @@ impl Look {
     }
 
     pub fn scales(&self) -> ModeScales {
+        self.scales_for(self.mode())
+    }
+
+    /// Scales for `mode`, whatever the current mode is.
+    pub(crate) fn scales_for(&self, mode: ThemeMode) -> ModeScales {
         self.state
             .scales
             .read()
-            .map(|scales| scales.for_mode(self.mode()))
-            .unwrap_or_else(|poisoned| poisoned.into_inner().for_mode(self.mode()))
+            .map(|scales| scales.for_mode(mode))
+            .unwrap_or_else(|poisoned| poisoned.into_inner().for_mode(mode))
     }
 
     /// Resolve a role without reducing its source to the current backend gamut.
@@ -525,18 +533,24 @@ impl Look {
     }
 
     pub fn resolve_role(&self, role: SemanticRole) -> ResolvedColor {
+        self.resolve_role_for(role, self.mode())
+    }
+
+    /// [`Self::resolve_role`] for `mode`, whatever the current mode is.
+    pub(crate) fn resolve_role_for(&self, role: SemanticRole, mode: ThemeMode) -> ResolvedColor {
         if role == SemanticRole::PrimaryForeground {
-            if let Some(contrast) = self.custom_contrast() {
+            if let Some(contrast) = self.custom_contrast_for(mode) {
                 return ResolvedColor::authored(contrast, "custom-accent-contrast");
             }
-            if self.accent_uses_dark_solid_contrast() {
-                return self.dark_solid_contrast();
+            if self.accent_uses_dark_solid_contrast_for(mode) {
+                return self.dark_solid_contrast_for(mode);
             }
         }
-        role.resolve(self.scales(), self.mode())
+        role.resolve(self.scales_for(mode), mode)
     }
 
     /// Control thumbs retain their light palette in both theme modes.
+    #[cfg(test)]
     pub(crate) fn light_gray_step(&self, step: ScaleStep) -> Hsla {
         self.state.scales.read().unwrap_or_else(|poisoned| poisoned.into_inner()).light.gray.step(step)
     }
@@ -547,21 +561,26 @@ impl Look {
 
     /// Whether solid accent faces need dark labels (lime / mint / sky / yellow / amber).
     pub fn accent_uses_dark_solid_contrast(&self) -> bool {
-        match self.palettes().accent {
+        self.accent_uses_dark_solid_contrast_for(self.mode())
+    }
+
+    fn accent_uses_dark_solid_contrast_for(&self, mode: ThemeMode) -> bool {
+        match self.palettes_for(mode).accent {
             PaletteSlot::Named(name) => {
                 Accent::ALL.iter().any(|accent| accent.as_str() == name && accent.uses_dark_solid_contrast())
             }
             PaletteSlot::Custom => self
-                .custom_contrast()
+                .custom_contrast_for(mode)
                 .map(|color| color.l < 0.5)
-                .unwrap_or_else(|| self.resolve_step(ScaleFamily::Color, 9).hsla().l >= 0.68),
+                .unwrap_or_else(|| self.scales_for(mode).resolved(ScaleFamily::Color, 9).hsla().l >= 0.68),
         }
     }
 
     /// Dark label for bright solid faces — the darker of gray 1 / gray 12 in the active mode.
-    fn dark_solid_contrast(&self) -> ResolvedColor {
-        let gray1 = self.resolve_step(ScaleFamily::Gray, 1);
-        let gray12 = self.resolve_step(ScaleFamily::Gray, 12);
+    fn dark_solid_contrast_for(&self, mode: ThemeMode) -> ResolvedColor {
+        let scales = self.scales_for(mode);
+        let gray1 = scales.resolved(ScaleFamily::Gray, 1);
+        let gray12 = scales.resolved(ScaleFamily::Gray, 12);
         if gray1.hsla().l <= gray12.hsla().l {
             gray1
         } else {
@@ -592,27 +611,61 @@ mod tests {
     use gpui_luma::color::gpui_bridge;
 
     #[test]
+    fn style_mode_is_the_scheme_unless_set_by_name_and_follows_set_mode() {
+        let look = Look::built_in();
+        assert_eq!(look.style_mode(), "light");
+        look.set_style_mode("dark").expect("declared");
+        assert_eq!((look.mode(), look.style_mode().as_str()), (ThemeMode::Dark, "dark"));
+        assert_eq!(look.style_theme().mode(), "dark", "the theme binds the style mode");
+        let err = look.set_style_mode("sepia").expect_err("undeclared");
+        assert!(err.contains("unknown style mode \"sepia\" (modes: light, dark)"), "{err}");
+        assert_eq!(look.mode(), ThemeMode::Dark, "a failed set changes nothing");
+        look.set_mode(ThemeMode::Light);
+        assert_eq!(look.style_mode(), "light");
+    }
+
+    #[test]
     fn shared_stylesheet_readers_survive_replacement_and_fork_edits() {
         let look = Look::built_in();
         let clone = look.clone();
         let fork = look.fork();
         let old = look.stylesheet_snapshot();
-        let original = old.tokens.typography.font.sans.family.clone();
+        let original = old.row_limits.resolve("pager").1;
         let revision = look.revision();
         let mut edited = look.common_stylesheet();
-        edited.tokens.typography.font.sans.family = "Replacement Sans".into();
+        edited
+            .row_limits
+            .0
+            .insert("pager".into(), gpui_luma::theme::stylesheet::RowLimits { min: None, max: Some(123) });
         // Editing the public owned copy must not mutate live readers.
-        assert_eq!(look.stylesheet_snapshot().tokens.typography.font.sans.family, original);
+        assert_eq!(look.stylesheet_snapshot().row_limits.resolve("pager").1, original);
         look.set_common_stylesheet(edited);
         assert!(look.revision() > revision);
-        assert_eq!(clone.stylesheet_snapshot().tokens.typography.font.sans.family, "Replacement Sans");
-        assert_eq!(old.tokens.typography.font.sans.family, original);
-        assert_eq!(fork.stylesheet_snapshot().tokens.typography.font.sans.family, original);
+        assert_eq!(clone.stylesheet_snapshot().row_limits.resolve("pager").1, 123);
+        assert_eq!(old.row_limits.resolve("pager").1, original);
+        assert_eq!(fork.stylesheet_snapshot().row_limits.resolve("pager").1, original);
         let current = look.stylesheet_snapshot();
         look.set_mode(ThemeMode::Dark);
         assert!(Arc::ptr_eq(&current, &look.stylesheet_snapshot()));
         fork.set_common_stylesheet(Default::default());
-        assert_eq!(look.stylesheet_snapshot().tokens.typography.font.sans.family, "Replacement Sans");
+        assert_eq!(look.stylesheet_snapshot().row_limits.resolve("pager").1, 123);
+    }
+
+    #[test]
+    fn fonts_are_shared_by_clones_and_copied_by_forks() {
+        let look = Look::built_in();
+        let clone = look.clone();
+        let fork = look.fork();
+        let original = look.typography().font.sans.family;
+        let revision = look.revision();
+        let mut fonts = look.typography().font;
+        fonts.sans.family = "Replacement Sans".into();
+        look.set_fonts(fonts);
+        assert!(look.revision() > revision, "the style theme rebinds");
+        assert_eq!(clone.typography().font.sans.family, "Replacement Sans");
+        assert_eq!(fork.typography().font.sans.family, original);
+        let forked = look.fork();
+        assert_eq!(forked.typography().font.sans.family, "Replacement Sans", "a fork copies the fonts");
     }
 
     #[test]
@@ -726,7 +779,7 @@ mod tests {
         assert_eq!(look.resolve_role(SemanticRole::PrimaryForeground).hsla(), light_contrast);
         look.set_palettes(Accent::Indigo, Gray::Auto);
         look.set_mode(ThemeMode::Dark);
-        assert!(look.custom_contrast().is_none());
+        assert!(look.custom_contrast_for(ThemeMode::Dark).is_none());
         assert_eq!(look.palettes(), ThemePalettes::named(Accent::Indigo, Gray::Auto));
     }
 
@@ -744,25 +797,13 @@ mod tests {
 
     #[test]
     fn independent_control_assembly_matches_bundled_styles() {
-        use gpui_luma::theme::stylesheet::{CommonStylesheet, define_sdk_checkbox, define_sdk_slider, define_sdk_switch};
+        use gpui_luma::theme::stylesheet::{CommonStylesheet, define_sdk_slider};
         let original = native_radix_stylesheet();
         // Assemble the controls independently from an empty sheet.
         let mut native = CommonStylesheet::default();
         define_sdk_slider(&mut native);
-        define_sdk_switch(&mut native);
-        define_sdk_checkbox(&mut native);
-        apply_radix_slider_stylesheet(&mut native);
-        apply_radix_switch_stylesheet(&mut native);
-        apply_radix_checkbox_stylesheet(&mut native);
-        assert_eq!(native.slider, original.slider);
-        assert_eq!(native.switch, original.switch);
-        assert_eq!(native.checkbox, original.checkbox);
         assert_eq!(native.motion.slider, original.motion.slider);
-        assert_eq!(native.motion.switch, original.motion.switch);
-        assert_eq!(native.motion.checkbox, original.motion.checkbox);
-        for family in ["slider", "switch", "checkbox"] {
-            assert_eq!(native.recipes.0.get(family), original.recipes.0.get(family));
-        }
+        assert_eq!(native.recipes.0.get("slider"), original.recipes.0.get("slider"));
 
         let old_look = Look::built_in();
         old_look.set_common_stylesheet(original);
@@ -772,13 +813,9 @@ mod tests {
             old_look.set_mode(mode);
             new_look.set_mode(mode);
             for variant in crate::slider::SliderVariant::ALL {
-                let old_theme = crate::slider::slider_theme_with(&old_look, variant);
-                let new_theme = crate::slider::slider_theme_with(&new_look, variant);
-                for size in [
-                    gpui_luma::theme::ControlSize::Sm,
-                    gpui_luma::theme::ControlSize::Md,
-                    gpui_luma::theme::ControlSize::Lg,
-                ] {
+                for size in crate::RadixSize::ALL {
+                    let old_theme = crate::slider::slider_theme_with(&old_look.with_size(size), variant);
+                    let new_theme = crate::slider::slider_theme_with(&new_look.with_size(size), variant);
                     for bits in 0..32 {
                         let state = gpui_luma::theme::InteractionState {
                             hovered: bits & 1 != 0,
@@ -787,16 +824,11 @@ mod tests {
                             disabled: bits & 8 != 0,
                             invalid: bits & 16 != 0,
                         };
-                        use gpui_luma::controls::slider::SliderThumbSize;
-                        for thumb in
-                            [None, Some(SliderThumbSize::Sm), Some(SliderThumbSize::Md), Some(SliderThumbSize::Lg)]
-                        {
-                            assert_eq!(
-                                format!("{:?}", new_theme.resolve(size, thumb, state)),
-                                format!("{:?}", old_theme.resolve(size, thumb, state)),
-                                "{mode:?} {variant:?} {size:?} {thumb:?} {state:?}",
-                            );
-                        }
+                        assert_eq!(
+                            format!("{:?}", gpui_luma::controls::slider::resolve_slider(&new_theme.style(), state)),
+                            format!("{:?}", gpui_luma::controls::slider::resolve_slider(&old_theme.style(), state)),
+                            "{mode:?} {variant:?} {size:?} {state:?}",
+                        );
                     }
                 }
             }

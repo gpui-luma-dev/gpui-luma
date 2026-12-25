@@ -1,3 +1,5 @@
+use crate::infra::template::RootModifiers;
+use crate::infra::template::{ModifiedTemplate, RenderModel};
 use std::sync::Arc;
 
 use gpui::{
@@ -6,17 +8,23 @@ use gpui::{
 };
 
 use super::{SelectorOpeningMode, SelectorPlacement, SelectorRenderModel};
-use super::item_template::render_item_content;
+use super::item_template::render_trigger_content;
 
-use crate::controls::button_family::button_family_effective_border;
+use crate::controls::button::face::{Face, FaceShape};
 use crate::infra::ElementExt;
+use crate::infra::popup_placement::{PopupPlacementRequest, PopupSide, PopupSpace};
 use crate::controls::selector_list::{
-    SelectorItem, SelectorItemLike, SelectorItemsRenderModel, SelectorItemsTemplate, SelectorItemsTemplateHandlers,
+    PanelGeometry, SelectorItem, SelectorItemLike, SelectorItemRenderModel, SelectorItemTemplate,
+    make_selector_item_template, SelectorItemsRenderModel, SelectorItemsTemplate, SelectorItemsTemplateHandlers,
     default_selector_items_template,
 };
-use crate::theme::{StandardBoxScale, snap_to_pixel};
+use crate::controls::button::face::FaceLook;
+use crate::style::PartRead;
+use crate::infra::label::ReadingDirection;
+use crate::style::lss::{InlinePosition, Prop};
+use crate::theme::snap_to_pixel;
 
-use super::theme::{SelectorLook, SelectorTheme, default_selector_theme};
+use super::theme::{SelectorTheme, default_selector_theme};
 
 pub type SelectorBoundsHandler = Box<dyn Fn(&Bounds<Pixels>, &mut Window, &mut App) + 'static>;
 pub type SelectorClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -75,8 +83,6 @@ pub trait SelectorTemplate<T = SelectorItem>: Send + Sync
 where
     T: SelectorItemLike + 'static,
 {
-    fn resolve_look(&self, model: &SelectorRenderModel<'_, T>, window: &Window, cx: &mut App) -> SelectorLook;
-
     fn render(
         &self,
         model: &SelectorRenderModel<'_, T>,
@@ -86,21 +92,21 @@ where
     ) -> Stateful<Div>;
 }
 
+impl<T> RenderModel for dyn SelectorTemplate<T>
+where
+    T: SelectorItemLike + 'static,
+{
+    type Model<'a> = SelectorRenderModel<'a, T>;
+}
+
 pub struct ThemedSelectorTemplate<T = SelectorItem>
 where
     T: SelectorItemLike + 'static,
 {
     theme: Arc<dyn SelectorTheme>,
     items_template: Arc<dyn SelectorItemsTemplate<T>>,
-    modifiers: Vec<SelectorTemplateModifier<T>>,
-}
-
-struct ModifiedSelectorTemplate<T = SelectorItem>
-where
-    T: SelectorItemLike + 'static,
-{
-    base: Arc<dyn SelectorTemplate<T>>,
-    modifiers: Vec<SelectorTemplateModifier<T>>,
+    selected_item_template: Option<SelectorItemTemplate<T>>,
+    modifiers: RootModifiers<dyn SelectorTemplate<T>>,
 }
 
 impl<T> ThemedSelectorTemplate<T>
@@ -108,7 +114,18 @@ where
     T: SelectorItemLike + 'static,
 {
     pub fn new(theme: Arc<dyn SelectorTheme>, items_template: Arc<dyn SelectorItemsTemplate<T>>) -> Self {
-        Self { theme, items_template, modifiers: Vec::new() }
+        Self { theme, items_template, selected_item_template: None, modifiers: RootModifiers::default() }
+    }
+
+    /// Override only the selected value on the trigger. By default the trigger
+    /// reuses the row template. An unselected trigger always shows the placeholder.
+    pub fn with_selected_item_template<F, E>(mut self, template: F) -> Self
+    where
+        F: for<'a> Fn(&SelectorItemRenderModel<'a, T>, &mut App) -> E + Send + Sync + 'static,
+        E: IntoElement + 'static,
+    {
+        self.selected_item_template = Some(make_selector_item_template(template));
+        self
     }
 
     pub fn with_modifier<F>(mut self, modifier: F) -> Self
@@ -117,38 +134,6 @@ where
     {
         self.modifiers.push(Box::new(modifier));
         self
-    }
-
-    fn apply_modifiers(&self, mut root: Stateful<Div>, model: &SelectorRenderModel<'_, T>) -> Stateful<Div> {
-        for modifier in &self.modifiers {
-            root = modifier(root, model);
-        }
-        root
-    }
-}
-
-impl<T> ModifiedSelectorTemplate<T>
-where
-    T: SelectorItemLike + 'static,
-{
-    fn new(base: Arc<dyn SelectorTemplate<T>>) -> Self {
-        Self { base, modifiers: Vec::new() }
-    }
-
-    fn with_modifier(mut self, modifier: SelectorTemplateModifier<T>) -> Self {
-        self.modifiers.push(modifier);
-        self
-    }
-
-    fn apply_modifiers(&self, mut root: Stateful<Div>, model: &SelectorRenderModel<'_, T>) -> Stateful<Div> {
-        for modifier in &self.modifiers {
-            root = modifier(root, model);
-        }
-        root
-    }
-
-    fn into_arc(self) -> Arc<dyn SelectorTemplate<T>> {
-        Arc::new(self)
     }
 }
 
@@ -167,17 +152,13 @@ where
     T: SelectorItemLike + 'static,
     F: for<'a> Fn(Stateful<Div>, &SelectorRenderModel<'a, T>) -> Stateful<Div> + Send + Sync + 'static,
 {
-    ModifiedSelectorTemplate::new(template).with_modifier(Box::new(modifier)).into_arc()
+    Arc::new(ModifiedTemplate::new(template, Box::new(modifier)))
 }
 
-impl<T> SelectorTemplate<T> for ModifiedSelectorTemplate<T>
+impl<T> SelectorTemplate<T> for ModifiedTemplate<dyn SelectorTemplate<T>>
 where
     T: SelectorItemLike + 'static,
 {
-    fn resolve_look(&self, model: &SelectorRenderModel<'_, T>, window: &Window, cx: &mut App) -> SelectorLook {
-        self.base.resolve_look(model, window, cx)
-    }
-
     fn render(
         &self,
         model: &SelectorRenderModel<'_, T>,
@@ -186,7 +167,7 @@ where
         cx: &mut App,
     ) -> Stateful<Div> {
         let root = self.base.render(model, handlers, window, cx);
-        self.apply_modifiers(root, model)
+        self.apply(root, model)
     }
 }
 
@@ -194,18 +175,6 @@ impl<T> SelectorTemplate<T> for ThemedSelectorTemplate<T>
 where
     T: SelectorItemLike + 'static,
 {
-    fn resolve_look(&self, model: &SelectorRenderModel<'_, T>, window: &Window, _cx: &mut App) -> SelectorLook {
-        let scale_factor = window.scale_factor();
-        let scale = StandardBoxScale::compute(model.size, &self.theme.metrics(), scale_factor);
-        self.theme.resolve_visual_look(
-            model.trigger_style,
-            model.visual_state,
-            model.size,
-            &scale,
-            model.without_elevation,
-        )
-    }
-
     fn render(
         &self,
         model: &SelectorRenderModel<'_, T>,
@@ -228,64 +197,47 @@ where
             on_item_click,
         } = handlers;
         let scale_factor = window.scale_factor();
-        let scale = StandardBoxScale::compute(model.size, &self.theme.metrics(), scale_factor);
-        let look = self.theme.resolve_visual_look(
-            model.trigger_style,
-            model.visual_state,
-            model.size,
-            &scale,
-            model.without_elevation,
-        );
-        let focused = model.visual_state.interaction.focused
-            && !model.visual_state.interaction.disabled
-            && !model.visual_state.invalid;
-        let mut control_look = if focused {
-            self.theme.resolve_visual_look(
-                model.trigger_style,
-                super::theme::SelectorVisualState {
-                    interaction: crate::theme::InteractionState { focused: false, ..model.visual_state.interaction },
-                    ..model.visual_state
-                },
-                model.size,
-                &scale,
-                model.without_elevation,
-            )
-        } else {
-            look.clone()
+        // Drawn straight from the resolved style (#433): the face through the shared face reader.
+        let direction = ReadingDirection::of(cx);
+        let binding = self.theme.style().reading_direction(direction);
+        let resolved = super::styled::resolve_trigger(&binding, model.trigger_style, model.visual_state, 1.0);
+        let root = resolved.root();
+        let mut face_look = FaceLook::from_part(root);
+        if model.without_elevation {
+            face_look.shadow = None;
+        }
+        let trigger_icon_size = snap_to_pixel(root.number("icon_size"), scale_factor);
+        let menu = self.theme.menu().reading_direction(direction);
+        let anchor = SelectorAnchor {
+            trigger_height: face_look.height,
+            offset_y: root.number("menu_offset_y"),
+            panel: PanelGeometry::of(&menu),
         };
-        let focus_look = self.theme.resolve_visual_look(
-            model.trigger_style,
-            super::theme::SelectorVisualState {
-                interaction: crate::theme::InteractionState { focused: true, ..model.visual_state.interaction },
-                ..model.visual_state
-            },
-            model.size,
-            &scale,
-            model.without_elevation,
-        );
-        let trigger_icon_size = snap_to_pixel(look.trigger_icon_size, scale_factor);
-        let border = button_family_effective_border(control_look.trigger_border);
-        let focus_border = focus_look.trigger_focus_border;
-        let focus_metrics = self.theme.metrics().focus;
-        let focus_extent = focus_border
-            .filter(|border| border.a > 0.0)
-            .map(|_| focus_metrics.gap + focus_metrics.width.max(0.0))
-            .unwrap_or(0.0);
-        let trigger_content = render_item_content(model, &control_look, cx);
-        let mut trigger = div()
-            .id("trigger")
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(control_look.trigger_gap))
-            .px(px(control_look.trigger_padding_x))
-            .py(px(control_look.trigger_padding_y))
-            .h(px(control_look.trigger_height))
-            .w_full()
-            .bg(control_look.trigger_background)
-            .rounded(px(control_look.trigger_radius))
-            .cursor_pointer()
-            .relative()
+        // The trigger is a button face (#430): its fill, border, shadow, focus ring and fade come from one place.
+        let face = Face {
+            id: "trigger".into(),
+            shape: FaceShape::Padded,
+            radius: root.number("radius"),
+            full_width: true,
+            min_height: false,
+            focused: model.visual_state.interaction.focused
+                && !model.visual_state.interaction.disabled
+                && !model.visual_state.invalid,
+            disabled: model.state.disabled,
+            elevation: !model.without_elevation,
+            compact: false,
+        };
+        let trigger_content =
+            render_trigger_content(model, self.selected_item_template.as_ref().or(model.item_template), cx);
+        let chevron = div()
+            .debug_selector(|| format!("{}-chevron", model.id))
+            .child(crate::infra::icon::render_icon_source(&model.icons.trigger, root.color("icon"), trigger_icon_size))
+            .into_any_element();
+        let trigger = face
+            .control(&face_look, trigger_content, Some(chevron))
+            .when(root.get(Prop::new("chevron_position")) == Some(InlinePosition::Left), |face| {
+                face.flex_row_reverse()
+            })
             .on_prepaint(move |bounds, window, cx| {
                 trigger_bounds(&bounds, window, cx);
             })
@@ -293,74 +245,19 @@ where
             .on_mouse_down(MouseButton::Left, trigger_mouse_down)
             .on_mouse_up(MouseButton::Left, trigger_mouse_up)
             .on_mouse_up_out(MouseButton::Left, trigger_mouse_up_out)
-            .on_click(trigger_click)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(control_look.trigger_gap))
-                    .min_w(px(0.0))
-                    .flex_1()
-                    .text_color(control_look.trigger_foreground)
-                    .text_size(px(control_look.trigger_typography.size))
-                    .line_height(px(control_look.trigger_typography.line_height))
-                    .font_weight(control_look.trigger_typography.weight)
-                    .child(trigger_content),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .flex_shrink_0()
-                    .text_color(control_look.trigger_icon)
-                    .child(crate::infra::icon::render_icon_source(
-                        &model.icons.trigger,
-                        control_look.trigger_icon,
-                        trigger_icon_size,
-                    )),
-            );
-
-        if border.a > 0.0 {
-            trigger = trigger.border(px(self.theme.metrics().border_width.default)).border_color(border);
-        }
-
-        if !model.state.disabled
-            && !model.without_elevation
-            && let Some(shadows) = control_look.trigger_shadow.take().filter(|shadows| !shadows.is_empty())
-        {
-            trigger = trigger.shadow(shadows);
-        }
-
-        let trigger = self.apply_modifiers(trigger, model);
-        let mut root = div().id(model.id.clone()).w_full().relative().on_mouse_down_out(root_mouse_down_out);
-        if focus_extent > 0.0 {
-            root = root.p(px(focus_extent)).child(trigger);
-        } else {
-            root = root.child(trigger);
-        }
-
-        if focused && let Some(focus_border) = focus_border {
-            root = root.child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .right_0()
-                    .bottom_0()
-                    .left_0()
-                    .border(px(focus_metrics.width))
-                    .border_color(focus_border)
-                    .rounded(px(look.trigger_radius + focus_metrics.gap + focus_metrics.width)),
-            );
-        }
+            .on_click(trigger_click);
+        let trigger = face.root(self.modifiers.apply(trigger, model), &face_look);
+        let mut root =
+            div().id(model.id.clone()).w_full().relative().on_mouse_down_out(root_mouse_down_out).child(trigger);
 
         if model.presence.should_paint() {
             let mut popup_metrics = resolve_selector_popup_metrics(
                 model.trigger_bounds,
                 model.placement,
-                &look,
+                &anchor,
                 model.items.len(),
-                window.viewport_size(),
+                model.popup_geometry,
+                PopupSpace { viewport: window.viewport_size(), direction },
             );
             let centered = model.opening_mode == SelectorOpeningMode::Centered && !model.items.is_empty();
             if centered {
@@ -368,15 +265,15 @@ where
                 if let Some(index) = index {
                     let geometry =
                         model.popup_geometry.unwrap_or(crate::controls::selector_list::SelectorPopupGeometry {
-                            row_center: px(look.items_panel.item_height) * (index as f32 + 0.5),
-                            content_height: px(look.items_panel.item_height) * model.items.len(),
-                            inset: px(look.items_panel.padding + look.items_panel.border_width),
+                            row_center: px(anchor.panel.item_height) * (index as f32 + 0.5),
+                            content_height: px(anchor.panel.item_height) * model.items.len(),
+                            inset: px(anchor.panel.padding + anchor.panel.border_width),
                         });
                     popup_metrics = resolve_centered_popup_metrics(
                         model.trigger_bounds,
                         geometry,
                         window.viewport_size(),
-                        look.items_panel.window_margin,
+                        anchor.panel.window_margin,
                     );
                     if model.initialize_popup_scroll
                         && let Some(scroll) = model.popup_scroll
@@ -421,7 +318,7 @@ where
                     enabled: model.enabled,
                     focus: model.focus,
                     item_template: model.item_template,
-                    look: look.items_panel.clone(),
+                    menu: menu.clone(),
                     max_height: popup_metrics.max_height,
                     scrolling: popup_metrics.scrolling,
                     scroll_handle: model.popup_scroll,
@@ -432,14 +329,14 @@ where
                     item_mouse_downs,
                     item_clicks,
                     scroll_wheel: popup_scroll_wheel,
-                    popup_geometry: if centered { popup_geometry } else { None },
+                    popup_geometry,
                 },
                 cx,
             );
             let menu = menu
                 .when(centered, |menu| menu.min_w(model.trigger_bounds.map_or(px(0.0), |bounds| bounds.size.width)));
             let overlay = anchored()
-                .snap_to_window_with_margin(px(look.items_panel.window_margin))
+                .snap_to_window_with_margin(px(anchor.panel.window_margin))
                 .anchor(popup_metrics.anchor)
                 .position(popup_metrics.position)
                 .offset(popup_metrics.offset)
@@ -448,8 +345,15 @@ where
             root = root.child(deferred(overlay).with_priority(1));
         }
 
-        self.apply_modifiers(root, model)
+        self.modifiers.apply(root, model)
     }
+}
+
+/// Where the popup opens from: the trigger's height, the gap to the popup and the popup panel.
+pub(crate) struct SelectorAnchor {
+    trigger_height: f32,
+    offset_y: f32,
+    panel: PanelGeometry,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -465,79 +369,60 @@ pub(crate) struct ResolvedSelectorPlacement {
 pub(crate) fn resolve_selector_popup_metrics(
     trigger_bounds: Option<Bounds<Pixels>>,
     placement: SelectorPlacement,
-    look: &SelectorLook,
+    anchor: &SelectorAnchor,
     item_count: usize,
-    viewport_size: Size<Pixels>,
+    geometry: Option<crate::controls::selector_list::SelectorPopupGeometry>,
+    viewport_size: impl Into<PopupSpace>,
 ) -> ResolvedSelectorPlacement {
+    let space: PopupSpace = viewport_size.into();
     let trigger_bounds = trigger_bounds.unwrap_or_else(|| {
-        Bounds::new(point(px(0.0), px(0.0)), Size { width: px(0.0), height: px(look.trigger_height) })
+        Bounds::new(point(px(0.0), px(0.0)), Size { width: px(0.0), height: px(anchor.trigger_height) })
     });
-    let menu_size = estimated_menu_size(look, item_count, trigger_bounds.size.width);
-    let offset_y = px(look.menu_offset_y);
-    let viewport_margin = px(look.items_panel.window_margin);
-    let viewport_top = viewport_margin;
-    let viewport_bottom = viewport_size.height - viewport_margin;
-    let available_below = (viewport_bottom - (trigger_bounds.bottom() + offset_y)).max(px(0.0));
-    let available_above = (trigger_bounds.top() - offset_y - viewport_top).max(px(0.0));
-    let minimum_height = px((look.items_panel.padding * 2.0) + look.items_panel.item_height);
-    let resolved = match placement {
-        SelectorPlacement::Smart => {
-            if trigger_bounds.bottom() + offset_y + menu_size.height <= viewport_bottom {
-                SelectorPlacement::BelowStart
-            } else if trigger_bounds.top() - offset_y - menu_size.height >= viewport_top {
-                SelectorPlacement::AboveStart
-            } else if available_below >= available_above {
-                SelectorPlacement::BelowStart
-            } else {
-                SelectorPlacement::AboveStart
-            }
-        }
-        placement => placement,
-    };
-
-    let available_height = match resolved {
-        SelectorPlacement::Smart | SelectorPlacement::BelowStart => available_below,
-        SelectorPlacement::AboveStart => available_above,
-        SelectorPlacement::CenteredOnTrigger => viewport_size.height - (viewport_margin * 2.0),
-        SelectorPlacement::OverlayOnTrigger => viewport_bottom - trigger_bounds.top(),
+    let mut menu_size = estimated_menu_size(anchor, item_count, trigger_bounds.size.width);
+    // The first frame estimates a single line. The panel reports actual heights, including wrapped descriptions.
+    if let Some(geometry) = geometry {
+        menu_size.height = geometry.content_height + geometry.inset * 2.0;
     }
-    .max(minimum_height);
-    let max_height = menu_size.height.min(available_height);
-    let scrolling = menu_size.height > max_height;
+    let viewport_margin = px(anchor.panel.window_margin);
+    let minimum_height = px((anchor.panel.padding * 2.0) + anchor.panel.item_height);
 
-    match resolved {
-        SelectorPlacement::Smart | SelectorPlacement::BelowStart => ResolvedSelectorPlacement {
-            anchor: Anchor::TopLeft,
-            position: point(trigger_bounds.left(), trigger_bounds.bottom()),
-            offset: point(px(0.0), offset_y),
-            max_height,
-            scrolling,
-            initial_scroll: px(0.0),
-        },
-        SelectorPlacement::AboveStart => ResolvedSelectorPlacement {
-            anchor: Anchor::BottomLeft,
-            position: point(trigger_bounds.left(), trigger_bounds.top()),
-            offset: point(px(0.0), -offset_y),
-            max_height,
-            scrolling,
-            initial_scroll: px(0.0),
-        },
-        SelectorPlacement::CenteredOnTrigger => ResolvedSelectorPlacement {
-            anchor: Anchor::TopLeft,
-            position: trigger_bounds.center(),
-            offset: point(-(menu_size.width * 0.5), -(max_height * 0.5)),
-            max_height,
-            scrolling,
-            initial_scroll: px(0.0),
-        },
-        SelectorPlacement::OverlayOnTrigger => ResolvedSelectorPlacement {
+    if placement == SelectorPlacement::OverlayOnTrigger {
+        // Covers the trigger and runs down to the window margin.
+        let available = (space.viewport.height - viewport_margin - trigger_bounds.top()).max(minimum_height);
+        let max_height = menu_size.height.min(available);
+        return ResolvedSelectorPlacement {
             anchor: Anchor::TopLeft,
             position: trigger_bounds.origin,
             offset: point(px(0.0), px(0.0)),
             max_height,
-            scrolling,
+            scrolling: menu_size.height > max_height,
             initial_scroll: px(0.0),
-        },
+        };
+    }
+
+    let (side, flip) = match placement {
+        SelectorPlacement::AboveStart => (PopupSide::Above, false),
+        SelectorPlacement::Smart => (PopupSide::Below, true),
+        _ => (PopupSide::Below, false),
+    };
+    let request = PopupPlacementRequest::new(trigger_bounds, side, space)
+        .flip(flip)
+        .gap(px(anchor.offset_y))
+        .content_size(Some(menu_size))
+        .window_margin(viewport_margin)
+        .min_main_size(minimum_height);
+    let resolved = if placement == SelectorPlacement::CenteredOnTrigger {
+        request.resolve_centered()
+    } else {
+        request.resolve()
+    };
+    ResolvedSelectorPlacement {
+        anchor: resolved.anchor,
+        position: resolved.position,
+        offset: resolved.offset,
+        max_height: menu_size.height.min(resolved.max_size.height),
+        scrolling: resolved.scrolling,
+        initial_scroll: px(0.0),
     }
 }
 
@@ -570,15 +455,15 @@ fn resolve_centered_popup_metrics(
     }
 }
 
-fn estimated_menu_size(look: &SelectorLook, item_count: usize, trigger_width: Pixels) -> Size<Pixels> {
-    let menu_min_width = px(look.items_panel.min_width);
+fn estimated_menu_size(anchor: &SelectorAnchor, item_count: usize, trigger_width: Pixels) -> Size<Pixels> {
+    let menu_min_width = px(anchor.panel.min_width);
     Size {
         width: if trigger_width > menu_min_width {
             trigger_width
         } else {
             menu_min_width
         },
-        height: px(look.items_panel.padding * 2.0) + px(look.items_panel.item_height) * item_count,
+        height: px(anchor.panel.padding * 2.0) + px(anchor.panel.item_height) * item_count,
     }
 }
 
@@ -588,17 +473,22 @@ mod tests {
 
     use super::*;
     use crate::controls::selector::SelectorTriggerStyle;
-    use crate::theme::{ControlSize, InteractionState, StandardBoxScale};
 
-    fn look() -> SelectorLook {
+    /// The SDK trigger's anchor at rest.
+    fn look() -> SelectorAnchor {
         let theme = default_selector_theme();
-        theme.resolve_look(
+        let resolved = super::super::styled::resolve_trigger(
+            &theme.style(),
             SelectorTriggerStyle::Outline,
-            InteractionState::default(),
-            ControlSize::Md,
-            &StandardBoxScale::compute(ControlSize::Md, &theme.metrics(), 1.0),
-            false,
-        )
+            Default::default(),
+            1.0,
+        );
+        let root = resolved.root();
+        SelectorAnchor {
+            trigger_height: root.number("height"),
+            offset_y: root.number("menu_offset_y"),
+            panel: PanelGeometry::of(&theme.menu()),
+        }
     }
 
     #[test]
@@ -666,6 +556,7 @@ mod tests {
             SelectorPlacement::Smart,
             &look,
             3,
+            None,
             size(px(320.0), px(360.0)),
         );
 
@@ -683,6 +574,7 @@ mod tests {
             SelectorPlacement::OverlayOnTrigger,
             &look,
             6,
+            None,
             size(px(320.0), px(360.0)),
         );
 
@@ -700,6 +592,7 @@ mod tests {
             SelectorPlacement::Smart,
             &look,
             20,
+            None,
             size(px(320.0), px(280.0)),
         );
 

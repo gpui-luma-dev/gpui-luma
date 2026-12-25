@@ -3,8 +3,9 @@ use std::sync::{Arc, RwLock};
 use gpui::{AppContext, Entity, Hsla, SharedString};
 
 use gpui_luma::controls::slider::{SliderBuilder, SliderControl, SliderInputStrategy, new as new_slider};
+use gpui_luma::infra::label::UiText;
 use gpui_luma::infra::value::{ControlRange, value_from_input};
-use crate::style::Size;
+use gpui_luma::style::StyleBinding;
 
 use super::delegates::{HueArcDelegate, LightnessArcDelegate, SaturationArcDelegate};
 use super::domain_renderer::ColorArcDomainRenderer;
@@ -25,9 +26,12 @@ pub struct ColorArcBuilder {
 
 impl ColorArcBuilder {
     pub fn new(id: impl Into<SharedString>, value: f32, delegate: Arc<dyn ColorArcDelegate>) -> Self {
-        let template_config = Arc::new(RwLock::new(ColorArcTemplateConfig::default()));
         let track_context = ColorArcTrackContext::default();
         let domain_renderer = Arc::new(ColorArcDomainRenderer::new(delegate, track_context.clone()));
+        let template_config = Arc::new(RwLock::new(ColorArcTemplateConfig {
+            renderer: Some(domain_renderer.clone()),
+            ..ColorArcTemplateConfig::default()
+        }));
         let (min_angle, max_angle) = arc_angle_range(track_context.start_degrees, track_context.sweep_degrees);
 
         Self {
@@ -35,7 +39,7 @@ impl ColorArcBuilder {
                 .angular(min_angle, max_angle)
                 .domain()
                 .domain_track(domain_renderer.clone())
-                .radial_hit_target(Arc::new(ColorArcHitTarget::new(track_context.clone(), None)))
+                .radial_hit_target(Arc::new(ColorArcHitTarget::new(domain_renderer.clone())))
                 .template(color_arc_template(Arc::clone(&template_config))),
             template_config,
             domain_renderer,
@@ -127,6 +131,19 @@ impl ColorArcBuilder {
         self
     }
 
+    /// Name the channel for assistive technology in the current language.
+    pub fn aria_label(mut self, label: impl Into<UiText>) -> Self {
+        self.slider = self.slider.aria_label(label);
+        self
+    }
+
+    /// Describe the logical channel value in the application's language and units.
+    pub fn value_text<T: Into<UiText>>(mut self, text: impl Fn(f32) -> T + 'static) -> Self {
+        self.slider = self.slider.value_text(text);
+        self
+    }
+
+    /// Reverse the angular direction independently of the reading direction.
     pub fn reversed(mut self, reversed: bool) -> Self {
         self.track_context.reversed = reversed;
         self.slider = self.slider.reversed(reversed);
@@ -138,8 +155,9 @@ impl ColorArcBuilder {
         self
     }
 
-    pub fn size(mut self, size: impl Into<Size>) -> Self {
-        self.track_context.size = size.into();
+    /// The dial's diameter in pixels, in place of the `.lss` `dial_size`.
+    pub fn dial_size(mut self, size: f32) -> Self {
+        self.track_context.dial_size = Some(size.max(1.0));
         self
     }
 
@@ -148,13 +166,8 @@ impl ColorArcBuilder {
         self
     }
 
-    pub fn arc_thickness_size(mut self, size: impl Into<Size>) -> Self {
-        self.track_context.arc_thickness_size = Some(size.into());
-        self
-    }
-
-    pub fn thumb_size(self, size: f32) -> Self {
-        self.template_config.write().expect("color arc template config").thumb_size = Some(size.max(4.0));
+    pub fn thumb_size(mut self, size: f32) -> Self {
+        self.track_context.thumb_size = Some(size.max(4.0));
         self
     }
 
@@ -170,8 +183,22 @@ impl ColorArcBuilder {
         self
     }
 
+    /// The radius of the far corners of the band's ends in place of the `.lss` track `radius`: zero squares them,
+    /// half the thickness (or more) rounds them.
+    pub fn end_radius(mut self, radius: f32) -> Self {
+        self.track_context.end_radius = Some(radius.max(0.0));
+        self
+    }
+
+    /// The edge's color in place of the `.lss` `edge` border.
     pub fn border_color(mut self, color: Hsla) -> Self {
-        self.track_context.border_color = color;
+        self.track_context.border_color = Some(color);
+        self
+    }
+
+    /// Where the arc's `.lss` (`color_arc`) comes from; by default the active look's theme, or the SDK alone.
+    pub fn style(self, binding: StyleBinding) -> Self {
+        self.template_config.write().expect("color arc template config").style = Some(binding);
         self
     }
 
@@ -183,14 +210,8 @@ impl ColorArcBuilder {
         self.track_context.clone()
     }
 
-    pub fn spawn(mut self, cx: &mut impl AppContext) -> Entity<SliderControl> {
-        let thumb_size = {
-            let mut config = self.template_config.write().expect("color arc template config");
-            config.context = self.track_context.clone();
-            config.thumb_size
-        };
-        self.slider
-            .set_radial_hit_target(Arc::new(ColorArcHitTarget::new(self.track_context.clone(), thumb_size)));
+    pub fn spawn(self, cx: &mut impl AppContext) -> Entity<SliderControl> {
+        self.template_config.write().expect("color arc template config").context = self.track_context.clone();
         self.domain_renderer.set_context(self.track_context);
         self.slider.value(self.initial_value).spawn(cx)
     }

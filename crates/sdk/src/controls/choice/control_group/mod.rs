@@ -1,3 +1,5 @@
+mod styled;
+pub use styled::{MetricsSource, StyledControlGroupTheme, resolve_control_group};
 mod menu_choice_template;
 mod button_item_template;
 mod toggle_button_item_template;
@@ -19,7 +21,10 @@ pub use menu_choice_template::{
     MenuChoiceRowContentFn, configure_menu_choice_group, menu_choice_group_template,
     menu_choice_row_item_element_template,
 };
-pub use toggle_button_item_template::{animated_toggle_button_item_template, toggle_button_item_template};
+pub use toggle_button_item_template::{
+    animated_toggle_button_item_template, labeled_toggle_button_item_template, toggle_button_item_template,
+};
+pub(crate) use template::item_accessibility;
 pub use template::{
     ControlGroupBoundsHandler, ControlGroupClickHandler, ControlGroupHoverHandler, ControlGroupItemElement,
     ControlGroupItemElementTemplate, ControlGroupItemElements, ControlGroupItemHandlerExt, ControlGroupItemHandlers,
@@ -28,10 +33,8 @@ pub use template::{
     control_group_template_with_theme, default_control_group_template, make_control_group_item_element_template,
     make_control_group_item_template, render_control_group_item_elements, shared_control_group_template,
 };
-pub use theme::{
-    ControlGroupItemPalette, ControlGroupItemVisualContext, DefaultControlGroupTheme, ControlGroupListLook,
-    ControlGroupTheme, default_control_group_theme,
-};
+
+pub use theme::{ControlGroupItemPalette, ControlGroupItemVisualContext, ControlGroupTheme, default_control_group_theme};
 pub use themed_template::ThemedControlGroupTemplate;
 
 pub use crate::infra::state::{CompositeItemState as ControlGroupItemState, ControlFocusState};

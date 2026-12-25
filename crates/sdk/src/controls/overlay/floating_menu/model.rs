@@ -20,7 +20,11 @@ pub enum FloatingMenuStepDirection {
 pub enum FloatingMenuActivateResult {
     None,
     OpenedSubmenu,
-    Select { item_id: SharedString, label: SharedString },
+    /// The stable item ID and a snapshot of its display text at activation.
+    Select {
+        item_id: SharedString,
+        label: SharedString,
+    },
 }
 
 impl FloatingMenuState {
@@ -69,6 +73,57 @@ impl FloatingMenuState {
         paths
     }
 
+    /// Stable (parent ID, command ID) pairs in template click order. Capture
+    /// these IDs and use [`Self::leaf_by_id`] at dispatch after a possible reorder.
+    pub fn item_click_targets(&self, items: &[MenuItem]) -> impl Iterator<Item = (Option<SharedString>, SharedString)> {
+        self.item_click_paths(items).into_iter().map(|path| {
+            let root = &items[path[0]];
+            match path.get(1) {
+                Some(child) => (Some(root.id().clone()), root.submenu_items()[*child].id().clone()),
+                None => (None, root.id().clone()),
+            }
+        })
+    }
+
+    /// Find an enabled command in the current items. A child must still belong to
+    /// the open, enabled parent. IDs must be unique within each pane.
+    pub fn leaf_by_id<'a>(
+        &self,
+        items: &'a [MenuItem],
+        parent: Option<&SharedString>,
+        id: &SharedString,
+    ) -> Option<&'a MenuItem> {
+        let rows = match parent {
+            None => items,
+            Some(parent) => {
+                let branch = items.get(self.open_submenu?)?;
+                if branch.id() != parent || !branch.is_enabled() {
+                    return None;
+                }
+                branch.submenu_items()
+            }
+        };
+        rows.iter().find(|item| item.id() == id && item.is_enabled() && item.submenu_items().is_empty())
+    }
+
+    /// Apply an accessible expand or collapse action by stable parent ID.
+    /// Expanding moves to the first enabled child when available.
+    pub fn set_submenu_expanded(&mut self, items: &[MenuItem], id: &SharedString, expand: bool) -> bool {
+        let Some(index) = items
+            .iter()
+            .position(|item| item.id() == id && item.is_enabled() && !item.submenu_items().is_empty())
+        else {
+            return false;
+        };
+        if expand {
+            self.hover_root_item(items, index);
+            self.open_active_submenu(items);
+            true
+        } else {
+            self.open_submenu == Some(index) && self.close_active_submenu()
+        }
+    }
+
     pub fn hover_root_item(&mut self, items: &[MenuItem], index: usize) -> bool {
         if !items.get(index).is_some_and(MenuItem::is_enabled) {
             return false;
@@ -87,21 +142,23 @@ impl FloatingMenuState {
         changed
     }
 
+    /// Update a child only while its parent is open. A deferred hover can arrive
+    /// after the user has closed or switched submenus.
     pub fn hover_submenu_item(&mut self, items: &[MenuItem], parent: usize, child: usize) -> bool {
-        let Some(item) = items.get(parent).and_then(|item| item.submenu_items().get(child)) else {
+        if self.open_submenu != Some(parent) {
+            return false;
+        }
+        let Some(item) =
+            items.get(parent).filter(|item| item.is_enabled()).and_then(|item| item.submenu_items().get(child))
+        else {
             return false;
         };
-        if !item.is_enabled() || !item.submenu_items().is_empty() {
+        let next_path = Some(MenuPath::Submenu { parent, child });
+        if !item.is_enabled() || !item.submenu_items().is_empty() || self.active_path == next_path {
             return false;
         }
-
-        let next_path = Some(MenuPath::Submenu { parent, child });
-        let changed = self.open_submenu != Some(parent) || self.active_path != next_path;
-        if changed {
-            self.open_submenu = Some(parent);
-            self.active_path = next_path;
-        }
-        changed
+        self.active_path = next_path;
+        true
     }
 
     pub fn select_at_path(&self, items: &[MenuItem], path: &[usize]) -> Option<(SharedString, SharedString)> {
@@ -115,7 +172,7 @@ impl FloatingMenuState {
             return None;
         }
 
-        Some((item.id.clone(), item.label.clone()))
+        Some((item.id().clone(), item.label_text().clone()))
     }
 
     pub fn step(&mut self, items: &[MenuItem], direction: FloatingMenuStepDirection) -> bool {
@@ -198,8 +255,7 @@ impl FloatingMenuState {
     }
 
     pub fn close_active_submenu(&mut self) -> bool {
-        if let Some(MenuPath::Submenu { parent, .. }) = self.active_path {
-            self.open_submenu = None;
+        if let Some(parent) = self.open_submenu.take() {
             self.active_path = Some(MenuPath::Root(parent));
             return true;
         }
@@ -232,7 +288,7 @@ impl FloatingMenuState {
             return FloatingMenuActivateResult::None;
         }
 
-        FloatingMenuActivateResult::Select { item_id: item.id.clone(), label: item.label.clone() }
+        FloatingMenuActivateResult::Select { item_id: item.id().clone(), label: item.label_text().clone() }
     }
 }
 
@@ -300,6 +356,73 @@ mod tests {
         for path in [MenuPath::Root(2), MenuPath::Submenu { parent: 3, child: 2 }] {
             state.open_with(Some(path));
             assert_eq!(state.activate(&items), FloatingMenuActivateResult::None);
+        }
+    }
+
+    #[test]
+    fn stable_targets_require_an_enabled_command_and_its_open_parent() {
+        let mut state = FloatingMenuState::default();
+        let rows = items();
+        let parent = SharedString::from("parent");
+        assert!(state.set_submenu_expanded(&rows, &parent, true));
+        let (branch, command) = {
+            let mut targets = state.item_click_targets(&rows);
+            assert_eq!(targets.next(), Some((None, "first".into())));
+            targets.next().unwrap()
+        };
+        assert_eq!(branch.as_ref(), Some(&parent));
+        let selected = |state: &FloatingMenuState, items: &[MenuItem]| {
+            state.leaf_by_id(items, branch.as_ref(), &command).map(|row| row.id().clone())
+        };
+        assert_eq!(selected(&state, &rows), Some("child-first".into()));
+        for (parent_enabled, child_enabled) in [(false, true), (true, false)] {
+            let mut changed = items();
+            changed[3] = MenuItem::new("parent")
+                .enabled(parent_enabled)
+                .submenu([MenuItem::new("child-first").enabled(child_enabled)]);
+            assert_eq!(selected(&state, &changed), None);
+        }
+        assert!(state.set_submenu_expanded(&rows, &parent, false));
+        assert_eq!(selected(&state, &rows), None);
+    }
+
+    #[test]
+    fn delayed_child_hover_cannot_reopen_or_switch_submenus() {
+        let items = [
+            MenuItem::new("export").submenu([MenuItem::new("pdf"), MenuItem::new("png")]),
+            MenuItem::new("share").submenu([MenuItem::new("link")]),
+        ];
+        let mut state = FloatingMenuState::default();
+        state.hover_root_item(&items, 0);
+        assert!(state.hover_submenu_item(&items, 0, 0));
+        state.close_active_submenu();
+        assert!(!state.hover_submenu_item(&items, 0, 1));
+        assert_eq!(state.open_submenu(), None);
+        assert_eq!(state.active_path(), Some(MenuPath::Root(0)));
+        state.hover_root_item(&items, 1);
+        assert!(!state.hover_submenu_item(&items, 0, 1));
+        assert_eq!(state.open_submenu(), Some(1));
+        assert_eq!(state.active_path(), Some(MenuPath::Root(1)));
+    }
+
+    #[test]
+    fn pointer_and_keyboard_report_the_same_leaf_id_and_label() {
+        let items = [
+            MenuItem::new("first").label("Same"),
+            MenuItem::new("parent").submenu([MenuItem::new("second").label("Same"), MenuItem::new("blank")]),
+        ];
+        for (path, indices, id, text) in [
+            (MenuPath::Root(0), &[0][..], "first", "Same"),
+            (MenuPath::Submenu { parent: 1, child: 0 }, &[1, 0], "second", "Same"),
+            (MenuPath::Submenu { parent: 1, child: 1 }, &[1, 1], "blank", ""),
+        ] {
+            let mut state = FloatingMenuState::default();
+            state.open_with(Some(path));
+            assert_eq!(state.select_at_path(&items, indices), Some((id.into(), text.into())));
+            assert_eq!(
+                state.activate(&items),
+                FloatingMenuActivateResult::Select { item_id: id.into(), label: text.into() }
+            );
         }
     }
 

@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use gpui::{AnyElement, App, Entity, IntoElement, SharedString, Window, div, prelude::*, px};
-use gpui_luma::controls::button_family::{ButtonFamilyRole, ButtonSize};
+use gpui_luma::controls::button_family::ButtonFamilyRole;
+use gpui_luma_look_shadcn::ShadcnSize;
 use gpui_luma::controls::button::{ButtonContentContext, ButtonRenderModel, ButtonTemplate};
 use gpui_luma::controls::toggle::ToggleData;
 use gpui_luma::controls::tabs::Tabs;
@@ -223,10 +224,10 @@ fn render_toggle_size_radius_matrix(
 }
 
 fn render_toggle_size_radius_cell(
-    template: &Arc<dyn ButtonTemplate<ToggleData>>,
+    _template: &Arc<dyn ButtonTemplate<ToggleData>>,
     look: &ShadcnLook,
     style: ShadcnButtonStyle,
-    size: ButtonSize,
+    size: ShadcnSize,
     radius: ButtonRadiusPreset,
     icon_only: bool,
     window: &mut Window,
@@ -241,35 +242,28 @@ fn render_toggle_size_radius_cell(
         if icon_only { "icon" } else { "text" }
     ));
     let content: gpui_luma::controls::button::ControlPresenter<ButtonContentContext<ToggleData>> = if icon_only {
-        Arc::new(move |model, _| {
-            let icon_size = button_preview_look(model).map(|look| look.icon_size).unwrap_or(16.0);
-            render_lucide_icon(
-                LucideIcon::Heart,
-                button_preview_look(model).map(|look| look.foreground).unwrap_or_default(),
-                icon_size,
-            )
-        })
+        Arc::new(move |model, _| render_lucide_icon(LucideIcon::Heart, model.foreground(), model.icon_size()))
     } else {
         let label = SharedString::from("Toggle");
         Arc::new(move |_, _| div().child(label.clone()).into_any_element())
     };
-    let look_source = if icon_only {
-        toggle_icon_look_for_semantic(Arc::new(look.clone()), style, size, radius, selected)
+    // Icon toggles combine the toggle's colors with the icon button's square box, which no single
+    // template draws; text toggles are the `.lss` template with the size and radius preset.
+    let template: Arc<dyn ButtonTemplate<ToggleData>> = if icon_only {
+        Arc::new(look.icon_toggle_template::<ToggleData>(style, size, Some(radius)))
     } else {
-        toggle_look_for_semantic(Arc::new(look.clone()), style, size, radius, selected)
+        look.with_size(size).button_family_template::<ToggleData>(style, Some(radius))
     };
     let model = ButtonRenderModel {
         id,
         data: ToggleData::new(selected),
         content,
         role: ButtonFamilyRole::Toggle { selected },
-        size,
         state: InteractionState::default(),
         round: false,
         radius_override: std::cell::Cell::new(None),
         elevation: style != ShadcnButtonStyle::ContentOnly,
         compact: false,
-        look: Some(look_source),
         ..Default::default()
     };
 
@@ -288,7 +282,7 @@ fn toggle_selected_for_sample(sample: &ButtonStateSample) -> bool {
 }
 
 fn render_toggle_state_sample(
-    template: &Arc<dyn ButtonTemplate<ToggleData>>,
+    _template: &Arc<dyn ButtonTemplate<ToggleData>>,
     look: &ShadcnLook,
     style: ShadcnButtonStyle,
     icon_only: bool,
@@ -314,18 +308,17 @@ fn render_toggle_state_sample(
         data: ToggleData::new(selected),
         content,
         role: ButtonFamilyRole::Toggle { selected },
-        size: ButtonSize::Md,
         state: sample.state,
         round: icon_only,
         radius_override: std::cell::Cell::new(None),
         elevation: style != ShadcnButtonStyle::ContentOnly,
         compact: false,
-        look: Some(if icon_only {
-            toggle_icon_look_for_style(Arc::new(look.clone()), style)
-        } else {
-            toggle_button_look_for_style(Arc::new(look.clone()), style)
-        }),
         ..Default::default()
+    };
+    let template: Arc<dyn ButtonTemplate<ToggleData>> = if icon_only {
+        Arc::new(look.icon_toggle_template::<ToggleData>(style, look.size(), Some(ButtonRadiusPreset::Full)))
+    } else {
+        look.button_family_template::<ToggleData>(style, None)
     };
 
     div()
@@ -337,91 +330,9 @@ fn render_toggle_state_sample(
         .into_any_element()
 }
 
-fn toggle_icon_look_for_style(
-    theme: Arc<ShadcnLook>,
-    style: ShadcnButtonStyle,
-) -> gpui_luma::controls::button::ButtonLookSource<ToggleData> {
-    Arc::new(move |model| {
-        let tokens = theme.mode_tokens();
-        gpui_luma_look_shadcn::paint::toggle_icon_look_semantic(
-            tokens.as_ref(),
-            theme.mode(),
-            style,
-            model.data.selected,
-            model.size,
-            Some(ButtonRadiusPreset::Full),
-            model.state,
-        )
-    })
-}
-
-fn toggle_icon_look_for_semantic(
-    theme: Arc<ShadcnLook>,
-    style: ShadcnButtonStyle,
-    size: ButtonSize,
-    radius: ButtonRadiusPreset,
-    selected: bool,
-) -> gpui_luma::controls::button::ButtonLookSource<ToggleData> {
-    Arc::new(move |model| {
-        let tokens = theme.mode_tokens();
-        gpui_luma_look_shadcn::paint::toggle_icon_look_semantic(
-            tokens.as_ref(),
-            theme.mode(),
-            style,
-            selected,
-            size,
-            Some(radius),
-            model.state,
-        )
-    })
-}
-
-fn toggle_look_for_semantic(
-    theme: Arc<ShadcnLook>,
-    style: ShadcnButtonStyle,
-    size: ButtonSize,
-    radius: ButtonRadiusPreset,
-    selected: bool,
-) -> gpui_luma::controls::button::ButtonLookSource<ToggleData> {
-    Arc::new(move |model| {
-        let tokens = theme.mode_tokens();
-        gpui_luma_look_shadcn::paint::toggle_look_semantic(
-            tokens.as_ref(),
-            theme.mode(),
-            style,
-            selected,
-            size,
-            Some(radius),
-            model.state,
-        )
-    })
-}
-
-fn button_preview_look(
-    model: &ButtonContentContext<ToggleData>,
-) -> Option<gpui_luma::controls::button_family::ButtonFamilyLook> {
-    Some(model.look.clone())
-}
-
-fn toggle_button_look_for_style(
-    theme: Arc<ShadcnLook>,
-    style: ShadcnButtonStyle,
-) -> gpui_luma::controls::button::ButtonLookSource<ToggleData> {
-    Arc::new(move |model| {
-        let role = ButtonFamilyRole::Toggle { selected: model.data.selected };
-        match style {
-            ShadcnButtonStyle::Primary => theme.as_ref().resolve_primary_button(role, model.size, model.state),
-            ShadcnButtonStyle::Secondary => theme.as_ref().resolve_secondary_button(role, model.size, model.state),
-            ShadcnButtonStyle::Outline => theme.as_ref().resolve_outline_button(role, model.size, model.state),
-            ShadcnButtonStyle::Ghost => theme.as_ref().resolve_ghost_button(role, model.size, model.state),
-            ShadcnButtonStyle::ContentOnly => theme.as_ref().resolve_content_only_button(role, model.size, model.state),
-        }
-    })
-}
-
 pub(crate) fn round_icon_glyph(model: &ButtonContentContext<ToggleData>, selected: bool) -> AnyElement {
     let icon = if selected { LucideIcon::Check } else { LucideIcon::Plus };
-    let icon_size = model.look.icon_size;
-    let color = model.look.foreground;
+    let icon_size = model.icon_size();
+    let color = model.foreground();
     render_lucide_icon(icon, color, icon_size)
 }

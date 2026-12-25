@@ -15,12 +15,11 @@ gpui = { workspace = true }
 gpui-luma.workspace = true
 gpui-luma-color.workspace = true
 luma-app-common.workspace = true
-gpui-luma-look-shadcn = { workspace = true, features = ["inspect"] }
+gpui-luma-look-shadcn = { workspace = true }
 lucide-svg-static.workspace = true
 gpui_platform = { workspace = true }
 font-kit.workspace = true
 thiserror.workspace = true
-palette = { workspace = true }
 serde = { workspace = true }
 tracing = "0.1"
 

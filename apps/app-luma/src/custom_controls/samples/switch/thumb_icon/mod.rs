@@ -1,0 +1,58 @@
+//! Content in the thumb: an icon rides the thumb while the track stays empty (#311).
+//!
+//! The icon is a fixed dark gray: the thumb is white in both modes, but a thumb's content takes the
+//! label's color, which is light in dark mode and would vanish.
+
+use std::sync::Arc;
+
+use gpui::{prelude::*, *};
+use crate::theme::Look;
+
+use crate::language::{self, messages::*};
+use gpui_luma_l10n::L10nExt;
+use crate::custom_controls::kit::type_scale::*;
+use crate::custom_controls::kit::{Body, CardSize, Gallery, Rung, Sample};
+
+pub(crate) fn sample(look: &Arc<Look>, index: usize, cx: &mut Context<Gallery>) -> Sample {
+    // Horizontal, then vertical; each off and on.
+    let rows = [false, true].map(|vertical| {
+        [false, true].map(|checked| {
+            let switch = gpui_luma::controls::switch::new(format!("custom-controls-thumb-{vertical}-{checked}"))
+                .template(look.switch_template())
+                .with_data(checked)
+                .aria_label(language::text(if vertical {
+                    msg_cc_dark_mode_vertical
+                } else {
+                    msg_cc_dark_mode_horizontal
+                }))
+                .on_value_changed(cx, move |this: &mut Gallery, _, cx| this.activate_index(index, cx));
+            let switch = if vertical { switch.vertical() } else { switch }.spawn(cx);
+            switch.update(cx, |switch, cx| {
+                switch.set_switch_thumb_content(
+                    |model, _| {
+                        let icon = if model.data.checked {
+                            lucide_svg_static::Icon::Moon
+                        } else {
+                            lucide_svg_static::Icon::Sun
+                        };
+                        svg().size(px(model.icon_size() * 0.65)).path(icon.asset_path()).text_color(gpui::rgb(0x1c2024))
+                    },
+                    cx,
+                );
+            });
+            switch
+        })
+    });
+    let body: Body = Box::new(move |look, cx| {
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_4()
+            .w_full()
+            .child(sample_header(look, cx.tr_message(msg_cc_thumb_title()), cx.tr_message(msg_cc_thumb_subtitle())))
+            .children(rows.clone().map(|row| div().flex().items_center().gap_4().children(row)))
+            .into_any_element()
+    });
+    Sample { name: msg_cc_thumb_name, rung: Rung::Builder, size: CardSize::STANDARD, body }
+}

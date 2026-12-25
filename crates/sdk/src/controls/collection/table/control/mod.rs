@@ -1,3 +1,4 @@
+use crate::infra::focus_report::ReportsFocus as _;
 mod input;
 mod render;
 mod selection;
@@ -15,18 +16,15 @@ mod tests;
 
 pub use keys::TableSelectionError;
 
-use gpui::{
-    App, Context, EventEmitter, Focusable, IntoElement, ListOffset, ListState, SharedString, Subscription, Window, px,
-};
+use gpui::{App, Context, EventEmitter, Focusable, IntoElement, ListOffset, ListState, SharedString, Window, px};
 
 use super::layout::{clamp_page, page_after_size_change, page_count};
 use super::model::{
-    TableBuilder, TableHeaderTemplate, TableLabel, TableLookOverride, TableModel, TableRenderModel,
-    TableRowRenderModel, TableScrollMode, TableSelectionMode, make_table_header_template, make_table_row_template,
+    TableBuilder, TableHeaderTemplate, TableLabel, TableModel, TableRenderModel, TableRowRenderModel, TableScrollMode,
+    TableSelectionMode, make_table_header_template, make_table_row_template,
 };
 use super::template::TableTemplate;
 use super::theme::TableTheme;
-use crate::theme::ControlSize;
 use crate::theme::observe_theme_revision;
 
 use self::selection::normalize_model;
@@ -44,8 +42,8 @@ pub enum TableEvent {
     SelectedKeysChanged {
         selected_keys: Vec<SharedString>,
     },
-    ActiveIndexChanged {
-        active_index: Option<usize>,
+    ActiveItemChanged {
+        index: Option<usize>,
     },
     PageChanged {
         page: usize,
@@ -59,12 +57,20 @@ pub enum TableEvent {
     FocusChanged {
         focused: bool,
     },
-    RowHoverChanged {
+    /// The secondary button went down on a row; `position` is in window coordinates.
+    ItemContextRequested {
+        index: usize,
+        item_key: Option<SharedString>,
+        position: gpui::Point<gpui::Pixels>,
+    },
+    /// A row was double-clicked, or Enter pressed on the active row.
+    Activate {
+        index: usize,
+        item_key: Option<SharedString>,
+    },
+    ItemHoverChanged {
         index: usize,
         hovered: bool,
-    },
-    EnabledChanged {
-        enabled: bool,
     },
 }
 
@@ -78,18 +84,24 @@ where
     list_state: ListState,
     /// Height used to seed offscreen rows; None retains variable-height measurement.
     uniform_row_height: Option<f32>,
+    measure_all_rows: bool,
+    reveal_active_after_measurement: bool,
     uniform_hint_width: Option<gpui::Pixels>,
     focus_handle: gpui::FocusHandle,
-    focus_in_subscription: Option<Subscription>,
-    focus_out_subscription: Option<Subscription>,
-    hovered_index: Option<usize>,
-    pressed_index: Option<usize>,
+    focus_subscriptions: crate::infra::focus_report::FocusSubscriptions,
+    /// The hovered and pressed rows, by index.
+    pub(super) rows_pointer: crate::infra::item_tracker::ItemTracker<usize>,
     current_page: usize,
     emitted_scroll_top_index: usize,
-    emitted_focused: bool,
+    focus_report: crate::infra::focus_report::FocusReport,
     wheel_gesture_active: bool,
     /// When fill-height + paged, row height stretched so `page_size` rows fill the viewport.
     fill_row_height: Option<f32>,
+    /// Largest natural row measured on a page at this viewport width, before stretching.
+    page_row_height: f32,
+    page_width: Option<gpui::Pixels>,
+    /// Maps each row's drawn state by row index (`set_item_state_override`).
+    item_state_override: Option<crate::infra::state::ItemStateOverride<usize>>,
     row_key: Option<keys::RowKeyFn<T>>,
     row_keys: Vec<SharedString>,
     selection_anchor: Option<usize>,
@@ -171,19 +183,22 @@ where
         Self {
             list_state,
             uniform_row_height,
+            measure_all_rows: Self::measure_all_rows(&builder.model),
+            reveal_active_after_measurement: false,
             uniform_hint_width: None,
             focus_handle: cx.focus_handle().tab_stop(builder.model.enabled),
-            focus_in_subscription: None,
-            focus_out_subscription: None,
+            focus_subscriptions: Default::default(),
             model: builder.model,
             drop_layout: Default::default(),
-            hovered_index: None,
-            pressed_index: None,
+            rows_pointer: Default::default(),
             current_page: 0,
             emitted_scroll_top_index: 0,
-            emitted_focused: false,
+            focus_report: Default::default(),
             wheel_gesture_active: false,
             fill_row_height: None,
+            page_row_height: 0.,
+            page_width: None,
+            item_state_override: None,
             row_key: None,
             row_keys: Vec::new(),
             selection_anchor: None,
@@ -269,8 +284,8 @@ where
             self.selection_anchor = None;
         }
         self.model.items = items;
-        self.hovered_index = None;
-        self.pressed_index = None;
+        self.reset_page_measurements();
+        self.clear_pointer_interaction(cx);
         self.current_page = clamp_page(self.current_page, self.model.items.len(), self.page_size().unwrap_or(1));
         self.sync_list_state();
         normalize_model(&mut self.model);
@@ -289,7 +304,17 @@ where
     /// Owner-driven replacement. Preserves focus, active row and scroll position;
     /// invalid/disabled indices are discarded and Single keeps the first valid row.
     /// Changed membership resets the range anchor; an owner echo preserves it.
+    /// Select these rows. Silent, like every setter.
     pub fn set_selected_indices(&mut self, selected_indices: impl IntoIterator<Item = usize>, cx: &mut Context<Self>) {
+        self.change_selected_indices(selected_indices, false, cx);
+    }
+
+    pub(super) fn change_selected_indices(
+        &mut self,
+        selected_indices: impl IntoIterator<Item = usize>,
+        emit: bool,
+        cx: &mut Context<Self>,
+    ) {
         let previous = self.selection_snapshot();
         let next = selection::normalize_selected_indices(
             self.model.selection_mode,
@@ -302,7 +327,9 @@ where
         }
         self.model.selected_indices = next;
         self.selection_anchor = None;
-        self.emit_selection_changes(previous, cx);
+        if emit {
+            self.emit_selection_changes(previous, cx);
+        }
         cx.notify();
     }
 
@@ -334,13 +361,18 @@ where
         }
 
         self.model.scroll_mode = scroll_mode;
-        self.fill_row_height = None;
+        self.reset_page_measurements();
         self.current_page = clamp_page(self.current_page, self.model.items.len(), self.page_size().unwrap_or(1));
         self.sync_list_state();
         cx.notify();
     }
 
+    /// Show a page. Silent; the page commands report.
     pub fn set_page(&mut self, page: usize, cx: &mut Context<Self>) {
+        self.change_page(page, false, cx);
+    }
+
+    pub(crate) fn change_page(&mut self, page: usize, emit: bool, cx: &mut Context<Self>) {
         if !self.is_paged() {
             return;
         }
@@ -352,28 +384,38 @@ where
 
         self.current_page = next;
         self.sync_list_state();
-        cx.emit(TableEvent::PageChanged { page: next });
+        if self.uniform_row_height.is_none() {
+            self.list_state.remeasure();
+        }
+        if emit {
+            cx.emit(TableEvent::PageChanged { page: next });
+        }
         cx.notify();
     }
 
     pub fn next_page(&mut self, cx: &mut Context<Self>) {
-        self.set_page(self.current_page.saturating_add(1), cx);
+        self.change_page(self.current_page.saturating_add(1), true, cx);
     }
 
     pub fn prev_page(&mut self, cx: &mut Context<Self>) {
-        self.set_page(self.current_page.saturating_sub(1), cx);
+        self.change_page(self.current_page.saturating_sub(1), true, cx);
     }
 
     pub fn first_page(&mut self, cx: &mut Context<Self>) {
-        self.set_page(0, cx);
+        self.change_page(0, true, cx);
     }
 
     pub fn last_page(&mut self, cx: &mut Context<Self>) {
         let last = self.page_count().saturating_sub(1);
-        self.set_page(last, cx);
+        self.change_page(last, true, cx);
     }
 
+    /// Set the page size. Silent.
     pub fn set_page_size(&mut self, page_size: usize, cx: &mut Context<Self>) {
+        self.change_page_size(page_size, false, cx);
+    }
+
+    pub(crate) fn change_page_size(&mut self, page_size: usize, emit: bool, cx: &mut Context<Self>) {
         let page_size = page_size.max(1);
         if self.page_size() == Some(page_size) {
             return;
@@ -386,26 +428,27 @@ where
         self.model.scroll_mode = TableScrollMode::Paged { page_size };
         self.current_page = next_page;
         self.sync_list_state();
-        cx.emit(TableEvent::PageSizeChanged { page_size });
-        cx.emit(TableEvent::PageChanged { page: self.current_page });
+        if emit {
+            cx.emit(TableEvent::PageSizeChanged { page_size });
+            cx.emit(TableEvent::PageChanged { page: self.current_page });
+        }
         cx.notify();
     }
 
-    /// Row to keep visible across a page-size change: active when selected (or when nothing is
-    /// selected), otherwise the first selected index.
+    /// Prefer the active row on this page, then a selection on this page.
     fn focus_index_for_page_size_change(&self) -> Option<usize> {
-        if let Some(active) = self.model.active_index
-            && (self.model.selected_indices.is_empty() || self.model.selected_indices.contains(&active))
-        {
-            return Some(active);
-        }
-        self.model.selected_indices.first().copied()
+        let size = self.page_size()?;
+        let visible = |index: &usize| *index / size == self.current_page;
+        self.model
+            .active_index
+            .filter(visible)
+            .or_else(|| self.model.selected_indices.iter().copied().find(visible))
     }
 
     pub fn scroll_to_row(&mut self, index: usize, cx: &mut Context<Self>) {
         if self.is_paged() {
             let page_size = self.page_size().unwrap_or(1);
-            self.set_page(index / page_size, cx);
+            self.change_page(index / page_size, true, cx);
             self.set_active_index_internal(Some(index), None, cx);
             return;
         }
@@ -432,6 +475,17 @@ where
         cx.notify();
     }
 
+    /// Draw each row in the state `map` gives it, from its row index and the state input gives it, or as input gives
+    /// it (`None`). Only the look changes; selection, input and events follow the real state (#397).
+    pub fn set_item_state_override(
+        &mut self,
+        map: Option<crate::infra::state::ItemStateOverride<usize>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.item_state_override = map;
+        cx.notify();
+    }
+
     pub fn set_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
         if !enabled {
             self.drop_layout.cancel();
@@ -444,26 +498,13 @@ where
 
         self.model.enabled = enabled;
         self.focus_handle = self.focus_handle.clone().tab_stop(enabled);
-        self.focus_in_subscription = None;
-        self.focus_out_subscription = None;
+        self.focus_subscriptions.reset();
 
         if !enabled {
-            self.clear_hovered_index(cx);
-            self.pressed_index = None;
+            self.clear_pointer_interaction(cx);
             self.emit_focus_changed(false, cx);
         }
 
-        cx.emit(TableEvent::EnabledChanged { enabled });
-        cx.notify();
-    }
-
-    pub fn set_size(&mut self, size: ControlSize, cx: &mut Context<Self>) {
-        if self.model.size == size {
-            return;
-        }
-
-        self.model.size = size;
-        self.list_state.remeasure();
         cx.notify();
     }
 
@@ -474,14 +515,13 @@ where
 
     pub fn set_theme(&mut self, theme: std::sync::Arc<dyn TableTheme>, cx: &mut Context<Self>) {
         self.model.theme = theme;
-        self.list_state.remeasure();
-        cx.notify();
+        self.invalidate_measurements(cx);
     }
 
-    pub fn set_look_override(&mut self, look_override: Option<TableLookOverride>, cx: &mut Context<Self>) {
-        self.model.look_override = look_override;
-        self.list_state.remeasure();
-        cx.notify();
+    /// Values set on the theme's style, over its `.lss` (#433).
+    pub fn set_style_overrides(&mut self, overrides: Option<crate::style::lss::Overrides>, cx: &mut Context<Self>) {
+        self.model.style_overrides = overrides;
+        self.invalidate_measurements(cx);
     }
 
     pub fn set_header_template(&mut self, header_template: Option<TableHeaderTemplate>, cx: &mut Context<Self>) {
@@ -520,15 +560,13 @@ where
         E: IntoElement + 'static,
     {
         self.model.row_template = Some(make_table_row_template(template));
-        self.list_state.remeasure();
-        cx.notify();
+        self.invalidate_measurements(cx);
     }
 
     pub fn clear_row_template(&mut self, cx: &mut Context<Self>) {
         if self.model.row_template.is_some() {
             self.model.row_template = None;
-            self.list_state.remeasure();
-            cx.notify();
+            self.invalidate_measurements(cx);
         }
     }
 }
@@ -562,4 +600,20 @@ fn wheel_policy_dispatch_matrix() {
             cx.notify();
         },
     );
+}
+
+impl<T: 'static> crate::infra::focus_report::ReportsFocus for TableControl<T> {
+    type FocusEvent = TableEvent;
+
+    fn focus_report(&mut self) -> &mut crate::infra::focus_report::FocusReport {
+        &mut self.focus_report
+    }
+
+    fn focus_event(focused: bool) -> TableEvent {
+        TableEvent::FocusChanged { focused }
+    }
+
+    fn focus_enabled(&self) -> bool {
+        self.model.enabled
+    }
 }

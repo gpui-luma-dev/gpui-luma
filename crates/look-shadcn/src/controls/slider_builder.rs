@@ -9,10 +9,8 @@ use gpui_luma::controls::slider::{
     TrackPresentation,
 };
 use gpui_luma::infra::value::ControlRange;
-use gpui_luma::theme::InteractionState;
 
 use super::button::{ButtonRadiusPreset, ShadcnButtonStyle};
-use super::slider::{resolve_slider_thumb_radius_preset, resolve_slider_track_radius_preset, slider_look};
 use crate::look::{ShadcnLook, resolve_look_from};
 use crate::size::ShadcnSize;
 
@@ -55,54 +53,54 @@ impl Slider {
         self
     }
 
-    /// Handle `SliderEvent::Change` through the existing event stream.
+    /// Handle `SliderEvent::ValueChanged` through the existing event stream.
     pub fn on_value_changed<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui_luma::controls::slider::ThumbId, f32, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::slider::SliderEvent::Change { thumb_id, value } = event {
+            if let gpui_luma::controls::slider::SliderEvent::ValueChanged { thumb_id, value } = event {
                 callback(owner, thumb_id, *value, cx);
             }
         })
     }
 
-    /// Handle `SliderEvent::Release` through the existing event stream.
-    pub fn on_release<M: 'static>(
+    /// Handle `SliderEvent::Commit` through the existing event stream.
+    pub fn on_commit<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui_luma::controls::slider::ThumbId, f32, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::slider::SliderEvent::Release { thumb_id, value } = event {
+            if let gpui_luma::controls::slider::SliderEvent::Commit { thumb_id, value } = event {
                 callback(owner, thumb_id, *value, cx);
             }
         })
     }
 
-    /// Handle `SliderEvent::DragStart` through the existing event stream.
-    pub fn on_drag_start<M: 'static>(
+    /// Handle `SliderEvent::DragStarted` through the existing event stream.
+    pub fn on_drag_started<M: 'static>(
         self,
         cx: &gpui::Context<M>,
         callback: impl Fn(&mut M, &gpui_luma::controls::slider::ThumbId, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::slider::SliderEvent::DragStart { thumb_id } = event {
+            if let gpui_luma::controls::slider::SliderEvent::DragStarted { thumb_id } = event {
                 callback(owner, thumb_id, cx);
             }
         })
     }
 
-    /// Handle `SliderEvent::DragEnd` through the existing event stream.
-    pub fn on_drag_end<M: 'static>(
+    /// Handle `SliderEvent::DragEnded` through the existing event stream.
+    pub fn on_drag_ended<M: 'static>(
         self,
         cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, &gpui_luma::controls::slider::ThumbId, f32, &mut gpui::Context<M>) + 'static,
+        callback: impl Fn(&mut M, &gpui_luma::controls::slider::ThumbId, &mut gpui::Context<M>) + 'static,
     ) -> Self {
         self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::slider::SliderEvent::DragEnd { thumb_id, value } = event {
-                callback(owner, thumb_id, *value, cx);
+            if let gpui_luma::controls::slider::SliderEvent::DragEnded { thumb_id } = event {
+                callback(owner, thumb_id, cx);
             }
         })
     }
@@ -146,6 +144,25 @@ impl Slider {
         })
     }
 
+    /// Handle a right-click: the thumb under the pointer if any, the value there, and where in the window.
+    pub fn on_context_requested<M: 'static>(
+        self,
+        cx: &gpui::Context<M>,
+        callback: impl Fn(
+            &mut M,
+            Option<gpui_luma::controls::slider::ThumbId>,
+            f32,
+            gpui::Point<gpui::Pixels>,
+            &mut gpui::Context<M>,
+        ) + 'static,
+    ) -> Self {
+        self.on_event(cx, move |owner, event, cx| {
+            if let gpui_luma::controls::slider::SliderEvent::ContextRequested { thumb_id, value, position } = event {
+                callback(owner, *thumb_id, *value, *position, cx);
+            }
+        })
+    }
+
     /// Handle `SliderEvent::FocusChanged` through the existing event stream.
     pub fn on_focus_changed<M: 'static>(
         self,
@@ -168,19 +185,6 @@ impl Slider {
         self.on_event(cx, move |owner, event, cx| {
             if let gpui_luma::controls::slider::SliderEvent::HoverChanged { hovered } = event {
                 callback(owner, *hovered, cx);
-            }
-        })
-    }
-
-    /// Handle `SliderEvent::EnabledChanged` through the existing event stream.
-    pub fn on_enabled_changed<M: 'static>(
-        self,
-        cx: &gpui::Context<M>,
-        callback: impl Fn(&mut M, bool, &mut gpui::Context<M>) + 'static,
-    ) -> Self {
-        self.on_event(cx, move |owner, event, cx| {
-            if let gpui_luma::controls::slider::SliderEvent::EnabledChanged { enabled } = event {
-                callback(owner, *enabled, cx);
             }
         })
     }
@@ -359,12 +363,12 @@ impl Slider {
     }
 
     fn into_sdk_builder(self, look: ShadcnLook) -> SliderBuilder {
+        let look = look.with_size(self.size);
         let template = self.template.unwrap_or_else(|| look.slider_template_with_style(self.style));
         let mut builder = gpui_luma::controls::slider::new(self.id)
             .motion_defaults(look.motion_defaults().slider)
             .with_motion_overrides(self.motion)
             .template(template)
-            .size(self.size.control_size())
             .range(self.range)
             .step(self.step)
             .enabled(self.enabled)
@@ -372,22 +376,8 @@ impl Slider {
             .wrapping(self.wrapping)
             .reversed(self.reversed);
         if let Some(preset) = self.radius {
-            let tokens = look.mode_tokens();
-            let resolved = slider_look(
-                tokens.as_ref(),
-                look.mode(),
-                self.style,
-                self.size.control_size(),
-                None,
-                InteractionState::default(),
-            );
-            builder = builder
-                .corner_radius(
-                    px(resolve_slider_track_radius_preset(preset, &tokens.metrics, resolved.track_height)).into(),
-                )
-                .thumb_radius(
-                    px(resolve_slider_thumb_radius_preset(preset, &tokens.metrics, resolved.thumb_size)).into(),
-                );
+            let (track, thumb) = crate::controls::slider::slider_preset_corners(&look, self.size, preset);
+            builder = builder.corner_radius(px(track).into()).thumb_radius(px(thumb).into());
         }
         if let Some(orientation) = self.orientation {
             builder = builder.orientation(orientation);

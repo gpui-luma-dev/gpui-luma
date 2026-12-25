@@ -72,12 +72,12 @@ impl PreviewControls {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(model.look.gap))
+                    .gap(px(model.gap()))
                     .child(
                         gpui::svg()
                             .path("assets/react-icons/github-logo.svg")
-                            .size(px(model.look.icon_size))
-                            .text_color(model.look.foreground),
+                            .size(px(model.icon_size()))
+                            .text_color(model.foreground()),
                     )
                     .child("Continue with GitHub")
             })
