@@ -1,23 +1,21 @@
-# Migrating to GPUI-Luma 4.0
+# Migrating to GPUI-Luma 3.0
 
-4.0 brings the work done in xgpui-luma back to GPUI-Luma. It runs on
-`gpui-unofficial` 2.3.0, the same version 3.0 uses. It has many breaking API
-changes: update the crate versions, then follow the compile errors.
+3.0 brings the work done in xgpui-luma back to GPUI-Luma. It moves from
+`gpui-unofficial` 1.27.0 to 2.3.0 and has many breaking API changes: update the
+crate versions, then follow the compile errors.
 
 ## Versions
 
 ```toml
 gpui = { package = "gpui-unofficial", version = "=2.3.0" }
-gpui-luma = "4.0"
-gpui-luma-look-shadcn = "4.0"
+gpui-luma = "3.0"
+gpui-luma-look-shadcn = "3.0"
 ```
 
 `gpui-luma-color`, `gpui-luma-look-radix` and `gpui-luma-plot` share the version.
 `gpui-luma-l10n` is new.
 
-## Coming from 2.0
-
-3.0's framework changes apply too:
+## Framework changes
 
 - **Linux:** add the `wayland` and `x11` features to `gpui_platform`.
 - **Browser:** replace `gpui-web-gpui-unofficial` with
@@ -29,7 +27,7 @@ gpui-luma-look-shadcn = "4.0"
 
 ## Callbacks
 
-| 3.0 | 4.0 |
+| 2.0 | 3.0 |
 | --- | --- |
 | Button and toolbar `on_click` | `on_activate` |
 | Toolbar `on_change` | `on_item_value_changed` |
