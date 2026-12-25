@@ -13,6 +13,13 @@
 <script src="vendor/prism/prism-toml.min.js" defer></script>
 <script src="navigation.js" defer></script>
 <script src="site.js" defer></script>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta property="og:title" content="Look-radix · Luma SDK">
+<meta property="og:description" content="Radix styling and palette scales on SDK controls.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://gpui-luma.dev/look-radix.html">
+<meta property="og:image" content="https://gpui-luma.dev/screenshots/app-luma-workshop.png">
+<meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -20,7 +27,7 @@
 <div data-site-mobile-nav></div>
 <div class="layout">
 <aside class="sidebar" data-site-sidebar aria-label="Documentation navigation"></aside>
-<main id="main"><div class="breadcrumb"><span>Luma</span><span aria-hidden="true">/</span><span>Look-radix</span></div><h1>Look-radix</h1><p class="intro">Radix styling and palette scales on SDK controls.</p><p><img style="display:block;width:100%;height:auto" src="screenshots/radix-studio-custom-palette.png" width="3028" height="2414" alt="Radix Studio in dark mode showing custom palette scales and styled controls."></p><section id="use"><h2>Use it</h2><div class="codebox"><div class="codebar"><span>Radix · integration example</span><button class="copy" aria-label="Copy Radix · integration example">Copy</button></div><pre><code class="language-rust">use gpui::{Context, Entity};
+<main id="main"><div class="breadcrumb"><span>Luma</span><span aria-hidden="true">/</span><span>Look-radix</span></div><h1>Look-radix</h1><p class="intro">Radix styling and palette scales on SDK controls.</p><p><a class="shot" href="screenshots/radix-studio-custom-palette.png" target="_blank" rel="noopener"><img src="screenshots/radix-studio-custom-palette.png" width="1388" height="994" alt="Radix Studio in dark mode showing custom palette scales and styled controls."></a></p><section id="use"><h2>Use it</h2><div class="codebox"><div class="codebar"><span>Radix · integration example</span><button class="copy" aria-label="Copy Radix · integration example">Copy</button></div><pre><code class="language-rust">use gpui::{Context, Entity};
 use gpui_luma::controls::button::Button;
 use gpui_luma::infra::presenter::HasPresenter;
 use gpui_luma_look_radix as radix;
@@ -110,8 +117,30 @@ fn radix_controls&lt;M: 'static&gt;(look: &amp;radix::Look, cx: &amp;mut gpui::C
     ]).spawn(cx);
     RadixControls { search, records, save }
 }</code></pre></div><p class="small">Compilation-checked integration example. See each control’s page for SDK callbacks and customization. After editing a bound Look, notify the affected control entities and their owners. Style-binding helpers such as <code>floating_menu_binding_for</code> and <code>selection_panel_style</code> must be rebuilt during render.</p></section><section id="customize"><h2>Look selection</h2><p>Look-owned types such as <code>Button</code> and <code>PopupMenu</code> use the application’s global <code>Look</code>, or the built-in fallback; bind a fork with <code>.look(&amp;custom_look)</code>. Factory functions such as <code>autocomplete_builder</code>, <code>table_builder</code>, and <code>split_button_builder</code> instead require an explicit <code>&amp;Look</code> argument. They return SDK builders, so configure callbacks, policies, sizes, and template overrides before <code>.spawn(cx)</code>.</p><h2>Customize</h2><p>Radix control styling is a look layer of <code>.lss</code> files over the SDK (<code>crates/look-radix/src/style/</code>): variants, sizes 1–3, the <code>tone</code> and <code>radius</code> attributes, the <code>high_contrast</code> state, and scale tokens through <code>gray[n]</code>, <code>accent[n]</code> and <code>tone[n]</code>. To change a control&#39;s styling, edit its <code>.lss</code> rules; see <a href="style-language.html">Style language (.lss)</a>. Classic button tuning stays in <code>look.classic.*</code> tokens. Use <code>Look::set_common_stylesheet</code> for shared tokens, motion and behaviour settings; its <code>[common.&lt;control&gt;]</code> geometry no longer changes Radix controls. Notify affected views after shared edits.</p><p>Use the supported variants, sizes, tones, and radii. Use local template modifiers where available. Inspect the Look’s ownership and redraw rules when changing shared settings.</p><p><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/look-radix/src/lib.rs">Public API and redraw examples</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/look-radix/src/button_builder.rs">Button builder</a></p></section><section id="content-transitions"><h2>Custom Tabs content transitions</h2><p>The Radix Tabs builder forwards the public SDK <code>.content_transition(...)</code> and <code>.content_layout(...)</code> APIs. Radix supplies navigation styling and inherited motion defaults; the app supplies its content renderer. Set timing through <code>.motion(|m| m.content = ...)</code> rather than implementing an animation clock in the look.</p><p>Use <code>TabsContentTransition::with_factory</code> for independent per-control state and continuous retargeting, and select <code>TabsContentLayout::Fill</code> explicitly for a bounded sliding viewport. Radix Studio uses an app-owned directional slide with a local 400 ms override, per-screen backgrounds and scroll handles, and independently updated navigation chrome. These choices do not change the look's default behavior.</p><p>See <a href="tabs.html#content-transitions">Tabs content transitions</a> for the SDK lifecycle, focus targets, layout policies and a compilation-checked example; <a href="motion.html#panel-rendering">Motion</a> explains the separation between timing and presentation.</p></section><section id="drag-drop"><h2>Drag/drop</h2><p>ListBox, TreeView and Tabs expose their SDK drag/drop configuration and named callbacks through Radix adapters. <code>ListBoxBuilder::new</code> consumes the persistent SDK control. <code>table_builder</code> retains SDK row keys, selection, column resizing, and row reordering APIs. Enable Tabs <code>.reordering(true)</code> for same-strip moves. See <a href="drag-drop.html">Drag and drop</a> for the shared contract and coverage; <a href="listbox.html#drag-drop">ListBox</a>, <a href="tree-view.html#drag-drop">TreeView</a> contain setup and examples.</p></section>
+<section id="custom-colors"><h2>Custom colors</h2>
+<p>Give three opaque seed colors and the Look generates its accent and gray scales. Only the active light or dark mode changes, so notify the views that use the Look afterwards. <code>generate_colors</code> returns the scales without applying them.</p><div class="codebox"><div class="codebar"><span>Radix · custom palette</span><button class="copy" aria-label="Copy Radix · custom palette">Copy</button></div><pre><code class="language-rust">use gpui_luma::color::ColorValue;
+use gpui_luma_look_radix as radix;
+
+fn apply_brand(look: &amp;radix::Look) {
+    let colors = radix::CustomColors {
+        accent: ColorValue::srgb(0.24, 0.39, 0.87, 1.0),
+        gray: ColorValue::srgb(0.55, 0.55, 0.60, 1.0),
+        background: ColorValue::srgb(1.0, 1.0, 1.0, 1.0),
+    };
+    if let Err(error) = look.set_custom_colors(colors) {
+        eprintln!("Custom colors rejected: {error}");
+    }
+}</code></pre></div>
+</section>
+<section id="typography"><h2>Typography</h2>
+<p><code>Look::typography()</code> returns the font families and text styles the controls use. Apply them to your own text to match.</p><div class="codebox"><div class="codebar"><span>Radix · typography</span><button class="copy" aria-label="Copy Radix · typography">Copy</button></div><pre><code class="language-rust">use gpui::{Div, div, prelude::*};
+use gpui_luma_look_radix as radix;
+
+fn caption(look: &amp;radix::Look) -&gt; Div {
+    div().font_family(look.typography().font.sans.family).child("Saved")
+}</code></pre></div>
+</section>
 <footer data-site-footer></footer></main>
-<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#use">Use it</a><a href="#support">Control support</a><a href="#factories">SDK builder factories</a><a href="#customize">Customize</a></nav>
 </div>
 </body>
 </html>

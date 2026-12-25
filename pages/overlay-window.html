@@ -13,6 +13,13 @@
 <script src="vendor/prism/prism-toml.min.js" defer></script>
 <script src="navigation.js" defer></script>
 <script src="site.js" defer></script>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta property="og:title" content="Overlay Window · Luma SDK">
+<meta property="og:description" content="A modal or modeless overlay.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://gpui-luma.dev/overlay-window.html">
+<meta property="og:image" content="https://gpui-luma.dev/screenshots/app-luma-workshop.png">
+<meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -20,7 +27,7 @@
 <div data-site-mobile-nav></div>
 <div class="layout">
 <aside class="sidebar" data-site-sidebar aria-label="Documentation navigation"></aside>
-<main id="main"><div class="breadcrumb"><span>SDK</span><span aria-hidden="true">/</span><span>Controls</span></div><h1>Overlay Window</h1><div class="look-badges" role="group" aria-label="Available Looks"><a class="look-badge look-badge--shadcn" href="look-shadcn.html#support" aria-label="look-shadcn styling support">look-shadcn</a><a class="look-badge look-badge--radix" href="look-radix.html#support" aria-label="look-radix styling support">look-radix</a></div><p class="intro">A modal or modeless overlay.</p><section id="use"><h2>Basic use</h2><div class="codebox"><div class="codebar"><span>Radix · integration snippet</span><button class="copy" aria-label="Copy Radix · integration snippet">Copy</button></div><pre><code class="language-rust">use gpui::{Context};
+<main id="main"><div class="breadcrumb"><span>SDK</span><span aria-hidden="true">/</span><span>Controls</span></div><h1>Overlay Window &amp; Dialogs</h1><div class="look-badges" role="group" aria-label="Available Looks"><a class="look-badge look-badge--shadcn" href="look-shadcn.html#support" aria-label="look-shadcn styling support">look-shadcn</a><a class="look-badge look-badge--radix" href="look-radix.html#support" aria-label="look-radix styling support">look-radix</a></div><p class="intro">A modal or modeless overlay. Luma builds dialogs with it.</p><section id="use"><h2>Basic use</h2><div class="codebox"><div class="codebar"><span>Radix · integration snippet</span><button class="copy" aria-label="Copy Radix · integration snippet">Copy</button></div><pre><code class="language-rust">use gpui::{Context};
 use gpui_luma::controls::overlay_window::OverlayWindowEvent;
 use gpui::{div, prelude::*};
 use gpui_luma_look_radix::{Look, LookControlExt};
@@ -60,7 +67,6 @@ impl Example {
 </tbody></table></div>
 </section>
 <section id="source"><h2>Source</h2><p><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/sdk/src/controls/overlay/overlay_window/mod.rs">SDK module</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/look-radix/src/ext.rs">Radix adapter</a></p></section><footer data-site-footer></footer></main>
-<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#events">Events</a><a href="#use">Basic use</a><a href="#sdk">SDK behavior</a><a href="#language">Dialog names and positioning</a><a href="#style-files">Style files</a><a href="#source">Source</a></nav>
 </div>
 </body>
 </html>

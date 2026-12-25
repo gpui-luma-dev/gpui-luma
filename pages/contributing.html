@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Commands for checking changes to the Luma repository.">
+<title>Contributing · Luma SDK</title>
+<script src="theme-init.js"></script>
+<link rel="stylesheet" href="site.css">
+<!-- Prism 1.30.0: local core and Rust/TOML grammars; MIT license in vendor/prism/LICENSE. -->
+<script src="vendor/prism/prism-core.min.js" data-manual defer></script>
+<script src="vendor/prism/prism-rust.min.js" defer></script>
+<script src="vendor/prism/prism-toml.min.js" defer></script>
+<script src="navigation.js" defer></script>
+<script src="site.js" defer></script>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta property="og:title" content="Contributing · Luma SDK">
+<meta property="og:description" content="Commands for checking changes to the Luma repository.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://gpui-luma.dev/contributing.html">
+<meta property="og:image" content="https://gpui-luma.dev/screenshots/app-luma-workshop.png">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header data-site-header></header>
+<div data-site-mobile-nav></div>
+<div class="layout">
+<aside class="sidebar" data-site-sidebar aria-label="Documentation navigation"></aside>
+<main id="main"><div class="breadcrumb"><span>Luma</span><span aria-hidden="true">/</span><span>Contributing</span></div><h1>Contributing</h1><p class="intro">Commands for checking a change before you open a pull request.</p><section id="checks"><h2>Checks</h2><p><strong>Library checks:</strong> <code>just sdk-check</code>, <code>just sdk-build</code>, <code>just sdk-test</code>, <code>just sdk-clippy</code>, and <code>just sdk-doc-test</code> provide SDK/library checks. Check, build, and Clippy target the five default library crates; test recipes use CI’s selected library suites, including <code>luma-app-common</code> in <code>sdk-test</code>. Use <code>just workspace-check</code>, <code>just workspace-build</code>, or <code>just workspace-test</code> for the full workspace. <code>just apps-build</code> compiles all native apps without launching them. <code>just ci</code> runs formatting checks, Python helper tests, workspace Clippy, selected library tests and doc-tests, and control documentation checks. Use <code>just fmt</code> to format the workspace.</p><p><strong>Before a PR:</strong> run <code>just pre-pr</code>. It runs formatting, workflow lint, native and WASM Clippy, library tests and doc-tests, documentation example compilation, Python helper/packaging tests, JavaScript syntax checks, and whitespace checks. Sample app tests and deployment builds are excluded. Install Node.js and actionlint on your <code>PATH</code> and add the <code>wasm32-unknown-unknown</code> Rust target first.</p></section><footer data-site-footer></footer></main>
+</div>
+</body>
+</html>

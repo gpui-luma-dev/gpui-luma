@@ -13,6 +13,13 @@
 <script src="vendor/prism/prism-toml.min.js" defer></script>
 <script src="navigation.js" defer></script>
 <script src="site.js" defer></script>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta property="og:title" content="Color controls · Luma SDK">
+<meta property="og:description" content="Color sliders, fields, rings, arcs, and swatches from gpui-luma-color.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://gpui-luma.dev/colors.html">
+<meta property="og:image" content="https://gpui-luma.dev/screenshots/app-luma-workshop.png">
+<meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -21,7 +28,7 @@
 <div class="layout">
 <aside class="sidebar" data-site-sidebar aria-label="Documentation navigation"></aside>
 <main id="main"><div class="breadcrumb"><span>SDK</span><span aria-hidden="true">/</span><a href="colors.html">Color controls</a></div><h1>Color controls</h1><p class="intro">Color sliders, fields, rings, arcs, and swatches from gpui-luma-color.</p>
-<section id="setup"><h2>Use the color crate</h2><p>Add the color crate alongside the SDK:</p><div class="codebox"><div class="codebar"><span>Cargo.toml</span><button class="copy" aria-label="Copy Cargo.toml">Copy</button></div><pre><code class="language-toml"># Once version 1.1.0 is published to crates.io:
+<section id="setup"><h2>Use the color crate</h2><p>Add the color crate alongside the SDK:</p><div class="codebox"><div class="codebar"><span>Cargo.toml</span><button class="copy" aria-label="Copy Cargo.toml">Copy</button></div><pre><code class="language-toml"># Once version 4.0 is published to crates.io:
 gpui-luma-color = &quot;4.0&quot;</code></pre></div><p>Rust imports use <code>gpui_luma_color</code>. These controls reuse SDK interaction engines; they do not require a separate Look-specific builder.</p></section>
 <section id="controls"><h2>Choose a control</h2><div class="event-table">
 <table><thead><tr><th scope="col">Control</th><th scope="col">Use it for</th></tr></thead><tbody>
@@ -43,7 +50,6 @@ fn accent_preview() -&gt; ColorSwatch {
 <section id="theme"><h2>Theme and focus</h2><p>Color chrome reads the active <code>ColorControlTheme</code>. Shadcn applications can use <code>sync_color_control_theme</code> when synchronizing their Look; standalone integrations can set it with <code>set_active_color_control_theme</code>. Rebuild configured tracks when changing construction-time visual options.</p><p>Use the application’s normal SDK focus scope and default control/focus key bindings for slider controls. Color fields handle their own arrow input. The individual pages describe keyboard behavior.</p></section>
 <section id="source"><h2>Source</h2><p><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/luma-color/src/lib.rs">Implementation</a> · <a href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/luma-color/src/composition.rs">Synchronization helpers</a></p></section>
 <footer data-site-footer></footer></main>
-<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#setup">Use the color crate</a><a href="#controls">Choose a control</a><a href="#values">Keep source colors in your model</a><a href="#compose">Build a picker or mixer</a><a href="#theme">Theme and focus</a><a href="#source">Source</a></nav>
 </div>
 </body>
 </html>

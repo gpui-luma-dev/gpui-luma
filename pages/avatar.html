@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A passive image with initials or an icon as its fallback.">
+<title>Avatar · Luma</title>
+<script src="theme-init.js"></script>
+<link rel="stylesheet" href="site.css">
+<!-- Prism 1.30.0: local core and Rust/TOML grammars; MIT license in vendor/prism/LICENSE. -->
+<script src="vendor/prism/prism-core.min.js" data-manual defer></script>
+<script src="vendor/prism/prism-rust.min.js" defer></script>
+<script src="vendor/prism/prism-toml.min.js" defer></script>
+<script src="navigation.js" defer></script>
+<script src="site.js" defer></script>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta property="og:title" content="Avatar · Luma">
+<meta property="og:description" content="A passive image with initials or an icon as its fallback.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://gpui-luma.dev/avatar.html">
+<meta property="og:image" content="https://gpui-luma.dev/screenshots/app-luma-workshop.png">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header data-site-header></header>
+<div data-site-mobile-nav></div>
+<div class="layout">
+<aside class="sidebar" data-site-sidebar aria-label="Documentation navigation"></aside>
+<main id="main">
+<div class="breadcrumb"><span>SDK</span><span aria-hidden="true">/</span><span>Controls</span></div>
+<h1>Avatar</h1>
+<p class="intro">A passive image with initials or an icon as its fallback.</p>
+<section id="use"><h2>Basic use</h2>
+<div class="codebox"><div class="codebar"><span>SDK · element</span><button class="copy" aria-label="Copy SDK · element">Copy</button></div><pre><code class="language-rust">use gpui::prelude::*;
+use gpui_luma::controls::avatar::Avatar;
+
+let owner = Avatar::new("JG").id("owner").aria_label("Jo Green");</code></pre></div>
+</section>
+<section id="behavior"><h2>Behavior</h2>
+<p>The fallback shows the first two characters, uppercased. <code>.image(…)</code> crops an image to fill the avatar and keeps the fallback while it loads or if it fails. <code>.icon(…)</code> replaces the initials.</p><p>Without <code>.aria_label(…)</code> the avatar is decorative. The default ID comes from the call site, so set <code>.id(…)</code> on avatars built in a loop.</p>
+</section>
+<section id="radix"><h2>Radix</h2>
+<div class="codebox"><div class="codebar"><span>Radix · element</span><button class="copy" aria-label="Copy Radix · element">Copy</button></div><pre><code class="language-rust">use gpui_luma_look_radix as radix;
+
+let look = radix::Look::built_in();
+let owner = radix::Avatar::new(&amp;look, "JG")
+    .variant(radix::AvatarVariant::Solid)
+    .size(radix::AvatarSize::Four)
+    .aria_label("Jo Green");</code></pre></div><p>Variants are Soft (the default) and Solid, in nine sizes. <code>.tone(…)</code>, <code>.radius(…)</code>, <code>.high_contrast(…)</code> and <code>.style_override(…)</code> adjust one avatar.</p>
+</section>
+<section id="style-files"><h2>Style files</h2>
+<p>Appearance comes from the <code>avatar</code> <a href="style-language.html"><code>.lss</code></a> file. A Look’s file changes only what differs from the SDK’s.</p><p><a href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/sdk/src/controls/display/avatar.lss">SDK</a> · <a href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/look-radix/src/style/avatar.lss">Radix</a></p>
+</section>
+<section id="source"><h2>Source</h2>
+<p><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/sdk/src/controls/display/avatar.rs">SDK module</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/look-radix/src/avatar.rs">Radix element</a></p>
+</section>
+<footer data-site-footer></footer></main>
+</div>
+</body>
+</html>

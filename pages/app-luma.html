@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="An SDK-based control toolkit and workspace.">
+<title>app-luma · Luma</title>
+<script src="theme-init.js"></script>
+<link rel="stylesheet" href="site.css">
+<!-- Prism 1.30.0: local core and Rust/TOML grammars; MIT license in vendor/prism/LICENSE. -->
+<script src="vendor/prism/prism-core.min.js" data-manual defer></script>
+<script src="vendor/prism/prism-rust.min.js" defer></script>
+<script src="vendor/prism/prism-toml.min.js" defer></script>
+<script src="navigation.js" defer></script>
+<script src="site.js" defer></script>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta property="og:title" content="app-luma · Luma">
+<meta property="og:description" content="An SDK-based control toolkit and workspace.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://gpui-luma.dev/app-luma.html">
+<meta property="og:image" content="https://gpui-luma.dev/screenshots/app-luma-workshop.png">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header data-site-header></header>
+<div data-site-mobile-nav></div>
+<div class="layout">
+<aside class="sidebar" data-site-sidebar aria-label="Documentation navigation"></aside>
+<main id="main">
+<div class="breadcrumb"><span>Luma</span><span aria-hidden="true">/</span><span>Overview</span></div>
+<h1>app-luma</h1>
+<p class="intro">A control toolkit and workspace built on the Luma SDK. Try each control, inspect exactly how it is styled, and copy ways to customize it.</p>
+<p><a class="shot" href="screenshots/app-luma-workshop.png" target="_blank" rel="noopener"><img src="screenshots/app-luma-workshop.png" width="1402" height="1001" alt="app-luma showing the Accordion design surface page with its events and style inspector."></a></p>
+<section id="l10n-a11y"><h2>Localized and accessible</h2><p>app-luma demonstrates the SDK’s localization and accessibility support, and is localized itself. Its interface is available in English, Arabic, Hebrew, French, Simplified Chinese and German.</p><ul><li>Switch language from the title bar or Settings while the app runs. Arabic and Hebrew read right to left.</li><li>Its messages are Fluent catalogs. The build fails if a translation’s catalog does not match English.</li><li>Icon-only buttons are given localized accessible names, so those follow the language too.</li></ul><p>To try it, change the language, then use the controls with the keyboard or a screen reader. See <a href="localization.html">Localization</a> and <a href="accessibility.html">Accessibility</a>, or read the <a href="https://github.com/gpui-luma-dev/gpui-luma/tree/main/apps/app-luma/locales">message catalogs</a>.</p></section><section id="run"><h2>Run it</h2>
+<p>app-luma is not published to crates.io. Clone the <a href="https://github.com/gpui-luma-dev/gpui-luma">repository</a> and run it from the root:</p><div class="codebox"><div class="codebar"><span>Shell</span><button class="copy" aria-label="Copy Shell">Copy</button></div><pre><code>just app-luma</code></pre></div><p>Without <code>just</code>, use <code>cargo run -p app-luma --release</code>.</p>
+</section>
+<section id="controls"><h2>Control workshop</h2>
+<p>Most controls have a design surface page: the live control, a matrix of its states, its events and its style, side by side. Controls are listed under <strong>Controls</strong> in the sidebar.</p><ul><li><strong>Design</strong> mode draws the states you pick, including ones the live control can’t reach. Where a control has length sliders, they override sizes on that instance and leave the style files unchanged.</li><li><strong>Test</strong> mode lets you use the control and logs its SDK events with timestamps.</li><li>Zoom the stage up to ten times, with rulers and guides.</li></ul><p><a class="shot" href="screenshots/app-luma-states.png" target="_blank" rel="noopener"><img src="screenshots/app-luma-states.png" width="1402" height="1001" alt="The Button state matrix: base, focused and invalid rows across rest, hover, pressed and disabled states."></a></p>
+</section>
+<section id="inspector"><h2>Style inspector</h2>
+<p>The read-only inspector lays out a control’s <a href="style-language.html"><code>.lss</code></a> like its file. <strong>Properties</strong> shows each resolved value, the rule that set it and the expression as written. Open a property to see which rules won, lost or were inactive. <strong>Source</strong> marks the file’s rules for the current state, and <strong>Palette</strong> shows the colors behind them. A box model diagram shows the layers around the control.</p>
+</section>
+<section id="custom"><h2>Custom controls and Looks</h2>
+<p><strong>Custom</strong> pages restyle one SDK Button, Slider or Switch in several ways without rewriting it. Each sample states the smallest customization it needed: builder options, a template modifier, a domain track or a full template. <strong>Look</strong> pages show the app’s own Look on buttons, choices, fields and collections.</p><p>Each sample has its own folder, so you can copy one. The <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/apps/app-luma/src/custom_controls/README.md">custom control guide</a> explains the layout.</p>
+</section>
+<section id="color"><h2>Color compositions</h2>
+<p><strong>Color</strong> pages build pickers from the <a href="colors.html">color controls</a>: HSV plane and wheel, saturation and value triangle, split ring, color harmonies, color model wheels and an editable stop list. Each page logs its events.</p>
+</section>
+<section id="settings"><h2>Settings and languages</h2>
+<p>Settings switches light and dark, scales text and layout, and changes the accent, background, foreground and font. It also chooses the language; see <a href="#l10n-a11y">Localized and accessible</a>.</p><p><a class="shot" href="screenshots/app-luma-settings.png" target="_blank" rel="noopener"><img src="screenshots/app-luma-settings.png" width="1402" height="1001" alt="The app-luma Settings screen with color mode, accent, font, size and language choices."></a></p>
+</section>
+<section id="source"><h2>Source</h2>
+<p><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/tree/main/apps/app-luma">Application</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/tree/main/apps/app-luma/src/workshop">Workshop</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/tree/main/apps/app-luma/src/compositions">Color compositions</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/apps/app-luma/NOTICE">Attribution</a></p>
+</section>
+<footer data-site-footer></footer></main>
+</div>
+</body>
+</html>

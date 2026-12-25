@@ -13,6 +13,13 @@
 <script src="vendor/prism/prism-toml.min.js" defer></script>
 <script src="navigation.js" defer></script>
 <script src="site.js" defer></script>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta property="og:title" content="Style language (.lss) · Luma SDK">
+<meta property="og:description" content="How Luma styles controls with .lss files: one place per layer for every color, size and state, layered from the SDK through each Look.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://gpui-luma.dev/style-language.html">
+<meta property="og:image" content="https://gpui-luma.dev/screenshots/app-luma-workshop.png">
+<meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -31,8 +38,7 @@
 <ul>
 <li><strong>One file to read.</strong> The SDK’s <code>button.lss</code> says what a button looks like by default; Shadcn’s <code>button.lss</code> says only how Shadcn differs. There is no other place a button color comes from.</li>
 <li><strong>The file is the schema.</strong> A control’s properties are declared in its SDK file with a kind (<code>length</code>, <code>color</code>, …) and a doc comment, so files are checked when they load and tools can list every property without per-control Rust.</li>
-<li><strong>Every value knows where it came from.</strong> Resolution records the rule that won, the rules it beat and the tokens it read. The Studio and lab inspectors show exactly that, so what you inspect is what is painted.</li>
-<li><strong>Less code.</strong> The migration replaced about 14,000 lines of look-specific Rust with about 2,400 lines of <code>.lss</code>.</li>
+<li><strong>Every value knows where it came from.</strong> Resolution records the rule that won, the rules it beat and the tokens it read. The Studio and <code>app-luma</code> inspectors show exactly that, so what you inspect is what is painted.</li>
 </ul>
 <p>Behavior stays in Rust: controls own state, input, focus and events; templates own structure. <code>.lss</code> only answers “what does this part look like in this state, at this size, in this variant?”.</p>
 </section>
@@ -173,7 +179,7 @@ floating_menu {
 <section id="rust"><h2>How Rust reads the files</h2>
 <p>A control binds to its style with a <code>StyleBinding</code>: the control name, a theme source and any fixed attributes. A <code>Styled*</code> reader resolves the binding for the current states and turns the values into the structs the control’s template draws:</p>
 <div class="codebox"><div class="codebar"><span>Rust · Binding a Look’s tabs</span><button class="copy" aria-label="Copy binding example">Copy</button></div><pre><code class="language-rust">use std::sync::Arc;
-use gpui_luma::controls::tabs::StyledTabs;
+use gpui_luma::controls::tabs::resolve_tab;
 use gpui_luma::style::{StyleBinding, ThemeSource};
 
 // `look` is a ShadcnLook. A live source re-reads the Look's theme on each render,
@@ -181,14 +187,14 @@ use gpui_luma::style::{StyleBinding, ThemeSource};
 let source = look.clone();
 let binding = StyleBinding::new("tabs", ThemeSource::Live(Arc::new(move || source.style_theme())))
     .attr("size", "sm");
-let tabs = StyledTabs::new(binding);
-let item = tabs.item(true, Default::default()); // the active tab at rest</code></pre></div>
+
+let item = resolve_tab(&amp;binding, true, Default::default()); // the active tab at rest</code></pre></div>
 <p class="small">Illustrative: Looks build these bindings for you; you write one only to style a control yourself.</p>
 <p>The SDK’s <code>default_*_theme()</code> functions return readers over the SDK files alone, so SDK controls render without a Look. Button-family controls draw with <code>StyledButtonTemplate</code>, which picks <code>button</code> or <code>toggle</code> by the render model’s role. A few things stay in Rust beside the files, where a value depends on the instance rather than the style (for example a Radix avatar’s full radius is half its diameter).</p>
 </section>
 
 <section id="inspect"><h2>Inspecting and editing</h2>
-<p>Resolution can explain itself. <code>Theme::inspect</code> returns, for every part and property, the value, the rule that won, the rules it beat and the tokens it read. Luma Studio’s control inspectors and the lab Workshop’s style column are built on this alone, so they need no per-control code and always match what is painted.</p>
+<p>Resolution can explain itself. <code>Theme::inspect</code> returns, for every part and property, the value, the rule that won, the rules it beat and the tokens it read. Luma Studio’s control inspectors and the <code>app-luma</code> workshop’s style column are built on this alone, so they need no per-control code and always match what is painted.</p>
 <p>Files can also be changed at runtime: <code>Stylesheet::apply</code> takes edits (replace a rule’s expression, or insert a rule) and returns the recompiled stylesheet or diagnostics, and <code>Overrides</code> set a value on one control instance. Edits export back to <code>.lss</code> text.</p>
 </section>
 
@@ -197,7 +203,6 @@ let item = tabs.item(true, Default::default()); // the active tab at rest</code>
 <p>The full language reference is in <a href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/docs/style-language-design.md">style-language-design.md</a>; the <code>gpui_luma::style::lss</code> API in <a href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/docs/style-crate-api.md">style-crate-api.md</a>.</p>
 </section>
 <footer data-site-footer></footer></main>
-<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#why">Why a style language</a><a href="#layers">Layers</a><a href="#anatomy">Anatomy of a file</a><a href="#looks">How a Look restyles a control</a><a href="#cascade">How a value is chosen</a><a href="#values">Tokens, functions and lengths</a><a href="#direction">Directional placement</a><a href="#rust">How Rust reads the files</a><a href="#inspect">Inspecting and editing</a><a href="#where">Finding a control’s style</a></nav>
 </div>
 </body>
 </html>

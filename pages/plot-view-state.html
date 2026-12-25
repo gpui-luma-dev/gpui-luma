@@ -13,6 +13,13 @@
 <script src="vendor/prism/prism-toml.min.js" defer></script>
 <script src="navigation.js" defer></script>
 <script src="site.js" defer></script>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta property="og:title" content="View state · Luma SDK">
+<meta property="og:description" content="Retain viewport, selection, and replay state in the application.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://gpui-luma.dev/plot-view-state.html">
+<meta property="og:image" content="https://gpui-luma.dev/screenshots/app-luma-workshop.png">
+<meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -63,7 +70,6 @@ impl ChartState {
         }
     }
 }</code></pre></div><p class="small">Instantiate ChartState in your owning entity constructor, handle its result, and supply a dataset containing <code>signal</code>. Wire these methods to your Look’s buttons or application input handlers. Render the built chart inside a sized host.</p></section><section id="operations"><h2>Pan, zoom, and reset</h2><ul><li><code>.pan(dx, dy)</code> uses data units and clamps to limits.</li><li><code>.zoom_at(factor, anchor_x, anchor_y)</code> uses fractions measured from each domain’s low end. A factor above one zooms in; below one zooms out.</li><li><code>.reset()</code> restores the initial domains, not the configured outer limits.</li></ul><p>Operations return <code>Option&lt;ViewportChange&gt;</code> with X/Y domains and a Pan, Zoom, or Reset action. Unchanged or invalid operations produce no change. Limit configuration must include the initial domains and have finite positive spans.</p></section><section id="input"><h2>Connect input explicitly</h2><p><code>.viewport(&amp;viewport)</code> applies numeric domains while preserving mapping and ticks. Category axes remain unchanged. It does not install drag, wheel, or keyboard handlers.</p><p>Translate pointer deltas and anchor positions using the actual plot bounds, excluding axis gutters. Screen Y increases downward, while numeric Y normally increases upward; account for orientation when converting coordinates. Avoid interpreting anchor fractions as raw data coordinates. For logarithmic axes, the Viewport arithmetic remains in data units; it is not a logarithmic gesture model.</p><p>Choose application focus and wheel-routing policies explicitly. Update host state and notify after an accepted change; rebuild the chart with its new viewport during rendering.</p></section><section id="state"><h2>Selection, visibility, and animation</h2><p>Store persistent selected source identities and hidden-series choices separately from viewport domains. Observation and legend events request host updates; they do not change data or retain selection automatically. See <a href="plot-interaction.html">Interaction</a>.</p><p><code>.draw_progress(...)</code> is a host-driven reveal value from 0–1, not a playback timer. Cartesian line/area reveal, pie sectors, radar growth, and radial arcs use their family’s animation behavior. Drive progress from application time, schedule redraws while active, and stop requesting frames when settled.</p><p>Chart IDs should remain stable through redraws. Recreating a chart element is normal; recreating your retained data, viewport, or callback owner on every render is unnecessary.</p></section><section id="source"><h2>Source</h2><p><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/plot/src/view_state/viewport.rs">Viewport operations</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/apps/luma-plot-viz/src/examples/line/scrolling.rs">Native scrolling example</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/apps/luma-plot-viz/src/examples/motion.rs">Native replay example</a></p></section><footer data-site-footer></footer></main>
-<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#viewport">A bounded numeric viewport</a><a href="#operations">Pan, zoom, and reset</a><a href="#input">Connect input explicitly</a><a href="#state">Selection, visibility, and animation</a><a href="#source">Source</a></nav>
 </div>
 </body>
 </html>

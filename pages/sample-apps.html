@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Runnable Luma applications and how to start them.">
+<title>Sample apps · Luma SDK</title>
+<script src="theme-init.js"></script>
+<link rel="stylesheet" href="site.css">
+<!-- Prism 1.30.0: local core and Rust/TOML grammars; MIT license in vendor/prism/LICENSE. -->
+<script src="vendor/prism/prism-core.min.js" data-manual defer></script>
+<script src="vendor/prism/prism-rust.min.js" defer></script>
+<script src="vendor/prism/prism-toml.min.js" defer></script>
+<script src="navigation.js" defer></script>
+<script src="site.js" defer></script>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta property="og:title" content="Sample apps · Luma SDK">
+<meta property="og:description" content="Runnable Luma applications and how to start them.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://gpui-luma.dev/sample-apps.html">
+<meta property="og:image" content="https://gpui-luma.dev/screenshots/app-luma-workshop.png">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header data-site-header></header>
+<div data-site-mobile-nav></div>
+<div class="layout">
+<aside class="sidebar" data-site-sidebar aria-label="Documentation navigation"></aside>
+<main id="main"><div class="breadcrumb"><span>Luma</span><span aria-hidden="true">/</span><span>Sample apps</span></div><h1>Sample apps</h1><p class="intro">Workbenches, a chart gallery and application shells you can run from the repository.</p><section id="sample-apps"><h2>Run them</h2>
+<p><a class="shot" href="screenshots/luma-studio-controls.png" target="_blank" rel="noopener"><img src="screenshots/luma-studio-controls.png" width="1388" height="994" alt="Luma Studio with the Polaris theme editor beside the dashboard sidebar and data table."></a></p>
+<div class="callout"><p><strong>Explore the runnable apps alongside these docs.</strong> The repository includes workbenches for both Looks, a native chart gallery, and sample application shells. Their source shows how controls, themes, layouts, and events fit together in a complete application.</p></div>
+<p><strong>Use release builds for optimal app performance. Debug builds are intended for development and can make rendering and interactions noticeably slower. The app recipes below use release builds by default.</strong></p><p>Clone the repository to run its sample apps. From the repository root, use the following justfile recipes. They launch native desktop applications in release mode by default; use <code>just --set profile dev &lt;recipe&gt;</code> for development builds. Run <code>just</code> to list recipes without launching an app. Without <code>just</code>, use <code>cargo run -p &lt;package&gt; --release</code>.</p>
+<div class="event-table"><table><thead><tr><th scope="col">Sample / source</th><th scope="col">What to explore</th><th scope="col">Run</th></tr></thead><tbody>
+<tr><th scope="row"><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/tree/main/apps/app-luma">app-luma</a></th><td>Workshop for every SDK control and Look, with style inspection, dialogs and localization. See <a href="app-luma.html">app-luma</a>.</td><td><code>just app-luma</code></td></tr>
+<tr><th scope="row"><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/tree/main/apps/luma-studio">Luma Studio</a></th><td>Shadcn control examples and theme inspection. See <a href="look-shadcn.html">Look-shadcn</a>.</td><td><code>just app-studio</code></td></tr>
+<tr><th scope="row"><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/tree/main/apps/radix-studio">Radix Studio</a></th><td>Radix style guide, palette editor, and control previews. See <a href="look-radix.html">Look-radix</a>.</td><td><code>just app-radix</code></td></tr>
+<tr><th scope="row"><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/tree/main/apps/luma-plot-viz">Plot Viz</a></th><td>Native SDK application with line, area, bar, pie/donut, radar, and radial chart galleries. Monochrome SDK controls support live light/dark switching; chart colors use independent palettes. See <a href="plots.html">Plots</a>.</td><td><code>just app-plot</code></td></tr>
+<tr><th scope="row"><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/tree/main/apps/neumorphic-demo">Neumorphic demo</a></th><td>A custom visual style built on SDK controls.</td><td><code>just app-neumorphic</code></td></tr>
+<tr><th scope="row"><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/tree/main/apps/shells/chat">Chat shell</a></th><td>Collapsible navigation and inspector panels around an empty workspace, with sample data.</td><td><code>just shell-chat</code></td></tr>
+<tr><th scope="row"><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/tree/main/apps/shells/detached">Detached shell</a></th><td>A sample application shell with detached-style regions.</td><td><code>just shell-detached</code></td></tr>
+<tr><th scope="row"><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/tree/main/apps/shells/split-titlebar">Split-titlebar shell</a></th><td>A sample shell with a split titlebar layout.</td><td><code>just shell-split-titlebar</code></td></tr>
+<tr><th scope="row"><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/tree/main/apps/shells/vscode">VS Code shell</a></th><td>A workbench-style shell with configurable workspace regions.</td><td><code>just shell-vscode</code></td></tr>
+<tr><th scope="row"><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/tree/main/apps/shells/shell-2026">Shell 2026</a></th><td>An alternative application shell and titlebar composition.</td><td><code>just shell-2026</code></td></tr>
+<tr><th scope="row"><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/tree/main/apps/sdk-perf">SDK performance scenes</a></th><td>Fixed scenes for profiling. Takes a scene, a look and a size.</td><td><code>just perf-sdk forms sdk 1000</code></td></tr>
+</tbody></table></div>
+<p><strong>Shell themes:</strong> the shell recipes use the default theme when no argument is given. To choose a built-in Shadcn theme, pass it directly, for example <code>just shell-vscode retro-arcade</code>. Radix Studio uses Radix palettes; Plot Viz uses the SDK baseline. Neither accepts Shadcn named CSS themes.</p><p><strong>Development:</strong> use <code>just --set profile dev app-studio</code>, <code>just --set profile dev app-radix</code>, or <code>just --set profile dev app-plot</code>. <code>just --set profile dev app-studio-backtrace</code> enables Rust backtraces in debug mode; <code>just perf-studio</code> enables the Metal HUD in release mode.</p></section><footer data-site-footer></footer></main>
+</div>
+</body>
+</html>

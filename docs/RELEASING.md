@@ -111,7 +111,7 @@ epic into `main`. The release PR contains:
 - the new workspace version and every internal requirement
   (`gpui-luma = { version = ... }` and the other four) in the root `Cargo.toml`;
 - the `gpui-unofficial` requirement, if it changed;
-- install snippets in the crate READMEs and `pages/index.html` (versions,
+- install snippets in the crate READMEs and `pages/getting-started.html` (versions,
   framework versions and the "Updating to" section);
 - `Cargo.lock`.
 
@@ -207,7 +207,7 @@ its tag.
   the template. State the host and what it did not cover. Append the result to
   the GitHub release.
   For 1.1.0 the consumer was the documentation site's own sample: the
-  `Cargo.toml · crates.io` and `src/main.rs` blocks in `pages/index.html`,
+  `Cargo.toml · crates.io` and `src/main.rs` blocks in `pages/getting-started.html`,
   copied into a new crate outside the repository and built with `cargo build`.
   That also checks the site's install snippet. Launching the app is a GUI
   launch and needs the owner's approval.
@@ -220,7 +220,7 @@ runs the browser-runtime Clippy and packaging tests, checks the documentation
 JavaScript and images, builds the Wasm runtime and deploys. Prefer running it
 after the crates are on crates.io, because the site's install instructions name
 the new versions. After deployment confirm the live site shows the new
-versions (the install snippet and the "Updating to" heading on `index.html`),
+versions (the install snippet and the "Updating to" heading on `getting-started.html`),
 that `examples/pkg/manifest.json` and the Wasm bundle it names are served, and
 that at least one embedded example (for example
 `examples/embed.html?id=button-basic`) renders without console errors.
