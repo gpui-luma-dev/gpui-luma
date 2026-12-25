@@ -91,6 +91,9 @@ the tag. For the candidate:
   draft GitHub release. Write each migration row from a verified replacement;
   don't leave placeholder rows such as "see #NNN", which would be published.
 
+Pick the next version from what crates.io has, not from the version on `main`:
+an unpublished number on `main` is not used up. (3.0.0 was almost skipped.)
+
 ## 2. Decisions — owner
 
 Answer the issue's open decisions. The agent records each answer in the issue.
@@ -138,6 +141,10 @@ These jobs run on macOS, where queue waits of 10 to 25 minutes occurred.
 Locally: `just publish-crates --mode plan` or `just preflight-release`
 (a dry-run). Changed packaged contents under an existing version fail the plan:
 bump the version instead.
+
+macOS runners are sometimes never acquired. If the `dry-run` job is cancelled
+for that reason, `just preflight-release` on a clean tree is an accepted
+substitute. Publishing still needs the runner; dispatch it again.
 
 ## 5. Tag and draft record — agent
 
