@@ -1187,7 +1187,7 @@ mod tests {
         let mut visual = VisualTestContext::from_window(window.into(), &cx);
         visual.update(|window, cx| field.read(cx).focus_handle(cx).focus(window, cx));
         visual.run_until_parked();
-        visual.simulate_keystrokes("home left");
+        visual.simulate_keystrokes("home right");
         visual.run_until_parked();
         visual.update(|window, cx| {
             field.update(cx, |field, cx| {
@@ -1195,7 +1195,8 @@ mod tests {
                 let viewport = field.geometry().unwrap().viewport;
                 let start = field.bounds_for_range(0..0, viewport, window, cx).unwrap();
                 let next = field.bounds_for_range(1..1, viewport, window, cx).unwrap();
-                assert!(start.left() > viewport.center().x && start.left() > next.left());
+                // The paragraph starts at the right edge. The test text system keeps glyphs in logical order.
+                assert!(start.left() > viewport.center().x && next.left() > start.left());
                 let hit = point(next.left(), viewport.center().y);
                 assert_eq!(field.character_index_for_point(hit, window, cx), Some(1));
                 field.set_selected_text_range(5..5, window, cx);

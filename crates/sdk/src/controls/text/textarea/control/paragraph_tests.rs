@@ -100,16 +100,18 @@ fn mixed_paragraphs_share_geometry_for_arrows_ime_hits_and_scroll() {
             let empty = caret(13);
             assert!(latin.left() < viewport.center().x && hebrew.left() > viewport.center().x);
             assert!(empty.left() > viewport.center().x && empty.top() > hebrew.top());
-            assert!(hebrew.left() > next.left());
+            // The test text system keeps glyphs in logical order: the right-to-left paragraph starts at
+            // the right edge and advances rightward. Native shapers reorder within the line.
+            assert!(next.left() > hebrew.left());
             assert_eq!(area.character_index_for_point(point(next.left(), next.center().y), window, cx), Some(5));
             area.set_selected_text_range(4..4, window, cx);
         })
     });
     cx.run_until_parked();
-    cx.simulate_keystrokes("left");
+    cx.simulate_keystrokes("right");
     cx.run_until_parked();
     assert_eq!(cx.update(|_, cx| editor.read(cx).state.cursor), 5);
-    cx.simulate_keystrokes("shift-right");
+    cx.simulate_keystrokes("shift-left");
     cx.run_until_parked();
     cx.update(|window, cx| {
         editor.update(cx, |area, cx| {

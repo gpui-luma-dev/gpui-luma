@@ -481,11 +481,14 @@ mod tests {
         let host = cx.debug_bounds("workshop-tree-host").expect("the tree draws");
         let hovered = cx.update(|window, _| {
             let host = host.scale(window.scale_factor());
-            window
-                .painted_quads()
-                .iter()
-                .filter(|quad| quad.background == hover && host.contains(&quad.bounds.origin))
-                .count()
+            // GPUI paints a rounded or bordered box as several clipped quads sharing its bounds.
+            let mut rows = Vec::new();
+            for quad in window.painted_quads() {
+                if quad.background == hover && host.contains(&quad.bounds.origin) && !rows.contains(&quad.bounds) {
+                    rows.push(quad.bounds);
+                }
+            }
+            rows.len()
         });
         assert_eq!(hovered, 1, "only the first row draws hovered");
     }

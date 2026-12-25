@@ -284,11 +284,14 @@ fn a_state_override_draws_one_row_hovered_without_changing_state() {
     let hovered_rows = |cx: &mut VisualTestContext| {
         cx.run_until_parked();
         cx.update(|window, _| {
-            window
-                .painted_quads()
-                .iter()
-                .filter(|quad| quad.background == gpui::Background::from(hover))
-                .count()
+            // GPUI paints a rounded or bordered box as several clipped quads sharing its bounds.
+            let mut rows = Vec::new();
+            for quad in window.painted_quads() {
+                if quad.background == gpui::Background::from(hover) && !rows.contains(&quad.bounds) {
+                    rows.push(quad.bounds);
+                }
+            }
+            rows.len()
         })
     };
     let before = hovered_rows(cx);

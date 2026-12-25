@@ -248,15 +248,28 @@ mod render_tests {
                                     |name| resolved.part(gpui_luma::style::lss::PartId::new(name)).color("background");
                                 let (track_color, progress_color) = (part("track"), part("fill"));
                                 let quads = window.painted_quads();
-                                let track =
-                                    quads.iter().find(|q| q.background.as_solid() == Some(track_color)).unwrap();
-                                let fills: Vec<_> =
-                                    quads.iter().filter(|q| q.background.as_solid() == Some(progress_color)).collect();
+                                // GPUI paints a rounded or bordered box as several clipped quads sharing its bounds;
+                                // the interior piece has no radii.
+                                let boxes = |color| {
+                                    let mut boxes: Vec<gpui::Quad> = Vec::new();
+                                    for quad in quads.iter().filter(|q| q.background.as_solid() == Some(color)) {
+                                        match boxes.iter_mut().find(|found| found.bounds == quad.bounds) {
+                                            Some(found) if found.corner_radii == Default::default() => {
+                                                *found = *quad;
+                                            }
+                                            Some(_) => {}
+                                            None => boxes.push(*quad),
+                                        }
+                                    }
+                                    boxes
+                                };
+                                let track = boxes(track_color).into_iter().next().unwrap();
+                                let fills = boxes(progress_color);
                                 if percentage == 0.0 {
                                     assert!(fills.is_empty());
                                 } else {
                                     assert_eq!(fills.len(), 1);
-                                    let fill = fills[0];
+                                    let fill = &fills[0];
                                     assert_eq!(
                                         fill.corner_radii,
                                         track.corner_radii.clamp_radii_for_quad_size(fill.bounds.size)

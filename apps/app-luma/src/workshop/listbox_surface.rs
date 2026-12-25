@@ -544,10 +544,16 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        any(target_os = "windows", target_os = "linux"),
+        ignore = "GPUI test windows never report hover on Windows/Linux, and edge auto-scroll stops unless Window::is_window_hovered(); passes on macOS"
+    )]
     fn horizontal_drag_scrolls_to_unmounted_cards_and_drops_at_the_logical_end() {
         for rtl in [false, true] {
             let mut app = TestAppContext::single();
             let (page, cx) = open_surface(&mut app, "listbox");
+            // macOS treats an active window as hovered.
+            cx.update(|window, _| window.activate_window());
             let side = cx.update(|_, cx| page.read(cx).side());
             let (host, orientation) = cx.update(|_, cx| {
                 let surface = side.read(cx).control_as::<ListBoxSurface>().unwrap();

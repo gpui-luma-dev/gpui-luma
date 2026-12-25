@@ -171,6 +171,8 @@ mod tests {
                 .map(|quad| quad.bounds.origin.x.as_f32() / scale)
                 .collect();
             xs.sort_by(f32::total_cmp);
+            // GPUI paints a rounded or bordered box as several clipped quads sharing its bounds.
+            xs.dedup();
             xs
         })
     }

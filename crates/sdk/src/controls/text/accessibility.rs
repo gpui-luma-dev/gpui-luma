@@ -434,15 +434,14 @@ mod tests {
             let origin = point(px(-7.), px(13.));
             let geometry = Geometry { viewport: Default::default(), origin, layout };
             let nodes = text_runs(text, Some(&(geometry, 2.)), false, |i| NodeId(i as u64));
-            assert_eq!(nodes[0].1.value(), Some("abc "));
+            // The test text system keeps glyphs in logical order, so the Hebrew word joins its line's one
+            // left-to-right run. Native shapers reorder it; `paragraph_layout` tests that geometry.
+            assert_eq!(nodes[0].1.value(), Some("abc אבג\n"));
             assert_eq!(nodes[0].1.bounds().unwrap().x0, -14.);
             assert_eq!(nodes[0].1.text_direction(), Some(TextDirection::LeftToRight));
-            assert_eq!(nodes[1].1.value(), Some("אבג\n"));
-            assert_eq!(nodes[1].1.text_direction(), Some(TextDirection::RightToLeft));
-            assert_eq!(nodes[1].1.character_widths().unwrap().last(), Some(&0.));
-            assert_eq!(nodes[0].1.next_on_line(), Some(nodes[1].0.id));
-            assert_eq!(nodes[1].1.next_on_line(), None);
-            assert!(nodes[3].1.bounds().unwrap().y0 > nodes[2].1.bounds().unwrap().y0);
+            assert_eq!(nodes[0].1.character_widths().unwrap().last(), Some(&0.));
+            assert_eq!(nodes[0].1.next_on_line(), None);
+            assert!(nodes[2].1.bounds().unwrap().y0 > nodes[1].1.bounds().unwrap().y0, "the second line wraps");
             assert_eq!(nodes.last().unwrap().1.value(), Some(""));
             for (run, node) in &nodes[..nodes.len() - 1] {
                 let positions = node.character_positions().unwrap();

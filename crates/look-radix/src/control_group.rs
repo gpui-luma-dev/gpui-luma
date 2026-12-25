@@ -481,19 +481,26 @@ mod tests {
                     cx.update(|window, _| {
                         let quads = window.painted_quads();
                         let radius = px(look.radii().medium).scale(window.scale_factor());
+                        // GPUI paints a rounded or bordered box as several clipped quads sharing its bounds; the interior piece has no radii.
                         let face = |bounds: gpui::Bounds<gpui::Pixels>| {
-                            quads
+                            let pieces: Vec<_> = quads
                                 .iter()
-                                .find(|quad| {
+                                .filter(|quad| {
                                     quad.bounds == bounds.scale(window.scale_factor())
                                         && quad.background.as_solid().is_some_and(|color| color.a > 0.0)
                                 })
-                                .expect("painted toggle face")
+                                .collect();
+                            assert!(!pieces.is_empty(), "painted toggle face");
+                            pieces
+                                .iter()
+                                .map(|quad| quad.corner_radii)
+                                .find(|radii| *radii != Default::default())
+                                .unwrap_or_default()
                         };
                         let items = [first, b, last].map(|item| item.scale(window.scale_factor()));
-                        let first = face(first).corner_radii;
-                        let middle = face(b).corner_radii;
-                        let last = face(last).corner_radii;
+                        let first = face(first);
+                        let middle = face(b);
+                        let last = face(last);
                         assert_eq!(first.top_left, radius, "first face owns its outer radius");
                         assert_eq!(last.bottom_right, radius, "last face owns its outer radius");
                         assert_eq!(middle.top_left, px(0.0).scale(window.scale_factor()));
@@ -505,14 +512,22 @@ mod tests {
                         let divider = look.resolve_step(ScaleFamily::Gray, 6).hsla();
                         let mut separator_faces = Vec::new();
                         // Item faces only: the group's outer border may share the divider color.
+                        // A rounded face keeps its border on the quad. A square face's border is instead a strip
+                        // of the divider color, clipped to that edge of the face.
                         for quad in quads.iter().filter(|quad| {
-                            quad.border_color == divider
-                                && items.contains(&quad.bounds)
+                            if !items.contains(&quad.bounds) {
+                                return false;
+                            }
+                            let (width, clip) = (quad.border_widths, quad.content_mask.bounds);
+                            let edge = if vertical { width.bottom } else { width.right };
+                            let bordered = quad.border_color == divider && edge > px(0.0).scale(window.scale_factor());
+                            let strip = quad.background.as_solid() == Some(divider)
                                 && if vertical {
-                                    quad.border_widths.bottom > px(0.0).scale(window.scale_factor())
+                                    clip.bottom() == quad.bounds.bottom() && clip.size.height < quad.bounds.size.height
                                 } else {
-                                    quad.border_widths.right > px(0.0).scale(window.scale_factor())
-                                }
+                                    clip.right() == quad.bounds.right() && clip.size.width < quad.bounds.size.width
+                                };
+                            bordered || strip
                         }) {
                             // GPUI splits border paint into clipped quads for each face.
                             if !separator_faces.contains(&quad.bounds) {
