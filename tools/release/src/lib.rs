@@ -1,4 +1,4 @@
-//! Registry release planning and resumable publication for the five Luma libraries.
+//! Registry release planning and resumable publication for the Luma libraries.
 use anyhow::{Context, Result, bail, ensure};
 use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
@@ -7,8 +7,14 @@ use std::{collections::BTreeMap, io::Read, path::Component};
 
 pub mod registry;
 
-pub const PACKAGES: [&str; 5] =
-    ["gpui-luma", "gpui-luma-color", "gpui-luma-look-radix", "gpui-luma-look-shadcn", "gpui-luma-plot"];
+pub const PACKAGES: [&str; 6] = [
+    "gpui-luma",
+    "gpui-luma-color",
+    "gpui-luma-look-radix",
+    "gpui-luma-look-shadcn",
+    "gpui-luma-plot",
+    "gpui-luma-l10n",
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

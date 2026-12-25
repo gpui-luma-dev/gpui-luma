@@ -1,6 +1,6 @@
 # Releasing GPUI-Luma
 
-This guide covers publishing the five library crates to crates.io and deploying
+This guide covers publishing the six library crates to crates.io and deploying
 the documentation site. It is adapted from the xgpui repository's
 [RELEASING.md](https://github.com/gpui-luma-dev/xgpui/blob/main/docs/RELEASING.md);
 Luma is simpler (one shared version, no per-crate version table), so several of
@@ -33,10 +33,10 @@ uncommitted or untracked changes.
 
 ## What is published
 
-Five crates share one workspace version (`[workspace.package].version`):
+Six crates share one workspace version (`[workspace.package].version`):
 
 `gpui-luma`, `gpui-luma-color`, `gpui-luma-look-radix`,
-`gpui-luma-look-shadcn`, `gpui-luma-plot`.
+`gpui-luma-look-shadcn`, `gpui-luma-plot`, `gpui-luma-l10n`.
 
 The apps, `luma-docs-embed` and `luma-release` are not published.
 The `.lss` style language ships inside `gpui-luma` as `gpui_luma::style::lss`. Luma and `gpui-unofficial` have
@@ -54,7 +54,7 @@ Luma follows semver on its public API.
 - The workspace pins `gpui-unofficial` exactly (`=2.3.0`). Move it only when Luma
   needs a newer API or fix.
 
-*Open:* state here whether the five crates should keep being bumped together.
+*Open:* state here whether the six crates should keep being bumped together.
 
 ## 1. Release issue — agent
 
@@ -178,7 +178,7 @@ gh workflow run release.yml --ref main -f mode=publish \
 Before anything uploads, the workflow checks that the tag is well formed, that
 its suffix and the confirmation match the commit, that the commit is in `main`'s
 history, and that the draft release exists. It then checks out the tagged commit,
-tests and lints the release tool, runs Clippy and the tests for the five crates,
+tests and lints the release tool, runs Clippy and the tests for the six crates,
 publishes missing versions in dependency order and verifies each upload's registry
 contents. Last, it:
 
@@ -249,7 +249,7 @@ result:
 ```
 
 A release is **completed** when it is published, its tag matches
-`release-YYYY-MM-DD-COMMIT`, all five crates are listed, and each result is
+`release-YYYY-MM-DD-COMMIT`, all six crates are listed, and each result is
 `published-verified` or `already-published`. Mark abandoned partial releases
 **incomplete** or **superseded**, keeping their tags; they are never a baseline.
 Releases from before this process (`v1.0.x`) have no table, so the first
@@ -265,7 +265,7 @@ just release-baseline
 
 | Tool | Purpose |
 | --- | --- |
-| `tools/release` (`luma-release`) | Plans, dry-runs and publishes the five crates; reports per crate |
+| `tools/release` (`luma-release`) | Plans, dry-runs and publishes the six crates; reports per crate |
 | `just publish-crates [--mode plan\|dry-run\|publish]` | Runs it locally; publish needs the token and a clean tree |
 | `just preflight-release` | Dry-run |
 | `just preflight-pages` | Builds and verifies the Pages artifact locally; never deploys |

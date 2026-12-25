@@ -251,7 +251,7 @@ pub fn inventory(root: &Path, mode: crate::Mode, commit: String, dirty: bool) ->
     for (index, name) in PACKAGES.iter().enumerate() {
         let package = packages.iter().find(|p| p["name"] == *name).with_context(|| format!("Missing {name}"))?;
         let current = package["version"].as_str().context("Missing version")?;
-        ensure!(version.as_deref().is_none_or(|v| v == current), "All five library versions must match");
+        ensure!(version.as_deref().is_none_or(|v| v == current), "All library versions must match");
         version = Some(current.to_owned());
         ensure!(package["publish"] == serde_json::json!(["crates-io"]), "{name}: publication must target crates-io");
         let mut dependencies = Vec::new();

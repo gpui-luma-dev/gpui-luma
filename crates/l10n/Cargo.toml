@@ -5,8 +5,10 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-publish.workspace = true
+publish = ["crates-io"]
 description = "Fluent localization and locale handling for GPUI-Luma"
+keywords = ["gpui", "localization", "fluent", "i18n"]
+categories = ["gui", "internationalization"]
 
 [features]
 default = ["gpui"]

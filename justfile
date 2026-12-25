@@ -10,7 +10,7 @@ python := if os() == "windows" { "python" } else { "python3" }
 run-options := "--locked --profile " + profile
 # Parse app recipe arguments once, preserving quoting and an explicit -- escape.
 app-run := 'build_args=(--profile dev); app_args=(--); parse_options=true; for arg in "$@"; do if $parse_options && [[ "$arg" == --release ]]; then build_args=(--release); elif $parse_options && [[ "$arg" == -- ]]; then parse_options=false; else app_args+=("$arg"); fi; done; cargo run --locked "${build_args[@]}"'
-lib-packages := "-p gpui-luma -p gpui-luma-color -p gpui-luma-look-radix -p gpui-luma-look-shadcn -p gpui-luma-plot"
+lib-packages := "-p gpui-luma -p gpui-luma-color -p gpui-luma-look-radix -p gpui-luma-look-shadcn -p gpui-luma-plot -p gpui-luma-l10n"
 
 # List development commands without launching an app.
 default:
@@ -86,7 +86,7 @@ sdk-build *args:
 
 # Run the library suites selected by CI, excluding benchmarks and demo binaries.
 sdk-test *args:
-    cargo test --locked --lib --bins --tests --all-features -p gpui-luma -p gpui-luma-color -p gpui-luma-plot -p gpui-luma-look-radix -p gpui-luma-look-shadcn -p luma-app-common "$@"
+    cargo test --locked --lib --bins --tests --all-features -p gpui-luma -p gpui-luma-color -p gpui-luma-plot -p gpui-luma-look-radix -p gpui-luma-look-shadcn -p gpui-luma-l10n -p luma-app-common "$@"
 
 # Lint default SDK/library members with every target and feature.
 sdk-clippy *args:
@@ -165,7 +165,7 @@ wasm-check:
 
 # --- Aggregate Checks ---
 
-# Publish the five crates using Rust tooling (default: publish; --mode plan|dry-run).
+# Publish the library crates using Rust tooling (default: publish; --mode plan|dry-run).
 publish-crates *args:
     cargo run --locked -p luma-release --bin luma-release -- "$@"
 

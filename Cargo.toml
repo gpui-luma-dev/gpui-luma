@@ -32,7 +32,7 @@ default-members = [
 ]
 
 [workspace.package]
-version = "3.0.0"
+version = "4.0.0"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/gpui-luma-dev/gpui-luma"
@@ -42,11 +42,11 @@ publish = false
 [workspace.dependencies]
 fasteval = { version = "0.2.4", default-features = false }
 anyhow = "1"
-gpui-luma = { version = "3.0.0", path = "crates/sdk" }
-gpui-luma-color = { version = "3.0.0", path = "crates/luma-color" }
-gpui-luma-look-shadcn = { version = "3.0.0", path = "crates/look-shadcn" }
-gpui-luma-look-radix = { version = "3.0.0", path = "crates/look-radix" }
-gpui-luma-plot = { version = "3.0.0", path = "crates/plot" }
+gpui-luma = { version = "4.0.0", path = "crates/sdk" }
+gpui-luma-color = { version = "4.0.0", path = "crates/luma-color" }
+gpui-luma-look-shadcn = { version = "4.0.0", path = "crates/look-shadcn" }
+gpui-luma-look-radix = { version = "4.0.0", path = "crates/look-radix" }
+gpui-luma-plot = { version = "4.0.0", path = "crates/plot" }
 luma-app-common = { path = "apps/common" }
 # Keep the GPUI crate family aligned with the validated upstream release.
 gpui = { package = "gpui-unofficial", version = "=2.3.0" }

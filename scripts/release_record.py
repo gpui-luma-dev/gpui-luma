@@ -12,6 +12,7 @@ CRATES = (
     "gpui-luma-look-radix",
     "gpui-luma-look-shadcn",
     "gpui-luma-plot",
+    "gpui-luma-l10n",
 )
 OK = ("published-verified", "already-published")
 TAG = re.compile(r"^release-\d{4}-\d{2}-\d{2}-[0-9a-f]{12}$")

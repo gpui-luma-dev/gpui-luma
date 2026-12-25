@@ -2314,7 +2314,7 @@ dependencies = [
 
 [[package]]
 name = "gpui-luma"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "fasteval",
@@ -2337,7 +2337,7 @@ dependencies = [
 
 [[package]]
 name = "gpui-luma-color"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "gpui-luma",
@@ -2350,7 +2350,7 @@ dependencies = [
 
 [[package]]
 name = "gpui-luma-l10n"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "fixed_decimal",
  "fluent-bundle",
@@ -2371,7 +2371,7 @@ dependencies = [
 
 [[package]]
 name = "gpui-luma-look-radix"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "gpui-luma",
@@ -2383,7 +2383,7 @@ dependencies = [
 
 [[package]]
 name = "gpui-luma-look-shadcn"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "gpui-luma",
@@ -2397,7 +2397,7 @@ dependencies = [
 
 [[package]]
 name = "gpui-luma-plot"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "gpui-luma",
  "gpui-unofficial",
@@ -3853,7 +3853,7 @@ dependencies = [
 
 [[package]]
 name = "luma-plot-viz"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "gpui-luma",

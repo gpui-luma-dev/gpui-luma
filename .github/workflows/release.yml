@@ -29,7 +29,7 @@ env:
   CARGO_TERM_COLOR: always
   LIB_PACKAGES: >-
     gpui-luma gpui-luma-color gpui-luma-look-radix
-    gpui-luma-look-shadcn gpui-luma-plot
+    gpui-luma-look-shadcn gpui-luma-plot gpui-luma-l10n
 
 jobs:
   publish:
@@ -94,13 +94,13 @@ jobs:
         if: inputs.mode != 'plan'
         run: |
           cargo clippy --locked -p gpui-luma -p gpui-luma-color \
-            -p gpui-luma-look-radix -p gpui-luma-look-shadcn -p gpui-luma-plot \
+            -p gpui-luma-look-radix -p gpui-luma-look-shadcn -p gpui-luma-plot -p gpui-luma-l10n \
             --all-targets --all-features -- -D warnings
       - name: Test library crates and documentation
         if: inputs.mode != 'plan'
         run: |
           cargo test --locked -p gpui-luma -p gpui-luma-color \
-            -p gpui-luma-look-radix -p gpui-luma-look-shadcn -p gpui-luma-plot \
+            -p gpui-luma-look-radix -p gpui-luma-look-shadcn -p gpui-luma-plot -p gpui-luma-l10n \
             --all-features --no-fail-fast
       - name: Plan or dry-run without upload credentials
         if: inputs.mode != 'publish'
@@ -137,7 +137,8 @@ jobs:
               "gpui-luma-color",
               "gpui-luma-look-radix",
               "gpui-luma-look-shadcn",
-              "gpui-luma-plot"
+              "gpui-luma-plot",
+              "gpui-luma-l10n"
             ],
             "distribution": "crates.io"
           }

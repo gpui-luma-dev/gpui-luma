@@ -1,6 +1,6 @@
 ---
 name: Release
-about: Plan a crates.io release of the five library crates (maintainers)
+about: Plan a crates.io release of the six library crates (maintainers)
 title: "Release: <version> — <main changes>"
 labels: "release"
 assignees: ""
@@ -32,6 +32,7 @@ could be a minor), with options and a recommendation. Delete if none.
 | `gpui-luma-look-radix` |  |  |  |  |
 | `gpui-luma-look-shadcn` |  |  |  |  |
 | `gpui-luma-plot` |  |  |  |  |
+| `gpui-luma-l10n` |  |  |  |  |
 
 ### Dependency pins to raise
 

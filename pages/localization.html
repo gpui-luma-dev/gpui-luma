@@ -26,14 +26,14 @@
 <p class="intro">Give a checkbox its label once. When the app changes language, the existing checkbox updates its title, description and placement while keeping its checked state.</p>
 
 <section id="setup"><h2>Connect the SDK</h2>
-<p>This example adds localization to an existing GPUI app next to a checkout named <code>gpui-luma</code>. Adjust the paths for your project. The <code>sdk</code> feature lets builders accept Fluent messages and supplies reading direction. Optional <code>format-numbers</code> connects localized integer formatting for controls such as <a href="pager.html">Pager</a>.</p>
+<p>This example adds localization to an existing GPUI app. The <code>sdk</code> feature lets builders accept Fluent messages and supplies reading direction. Optional <code>format-numbers</code> connects localized integer formatting for controls such as <a href="pager.html">Pager</a>.</p>
 <div class="codebox"><div class="codebar"><span>Cargo.toml</span><button class="copy" aria-label="Copy Cargo.toml">Copy</button></div><pre><code class="language-toml">[dependencies]
 gpui = { package = "gpui-unofficial", version = "=2.3.0" }
-gpui-luma = { path = "../gpui-luma/crates/sdk" }
-gpui-luma-l10n = { path = "../gpui-luma/crates/l10n", features = ["sdk", "format-numbers"] }
+gpui-luma = "4.0"
+gpui-luma-l10n = { version = "4.0", features = ["sdk", "format-numbers"] }
 
 [build-dependencies]
-gpui-luma-l10n = { path = "../gpui-luma/crates/l10n", default-features = false, features = ["build-support"] }</code></pre></div>
+gpui-luma-l10n = { version = "4.0", default-features = false, features = ["build-support"] }</code></pre></div>
 </section>
 
 <section id="catalogs"><h2>Write the messages</h2>
