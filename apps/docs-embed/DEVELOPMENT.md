@@ -20,10 +20,10 @@ Requirements: Rust, Python 3, the `wasm32-unknown-unknown` target, and a
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.129 --locked
 sh apps/docs-embed/build.sh
-just docs-serve
+just pages-serve
 ```
 
-Open <http://127.0.0.1:8766/button.html>. `just docs-build` builds the runtime;
+Open <http://127.0.0.1:8766/button.html>. `just pages-build` builds the runtime;
 `sh apps/docs-embed/build.sh dev` uses a faster development profile. The build
 script clears `RUSTFLAGS` and `CARGO_ENCODED_RUSTFLAGS` so native-only linker flags
 such as `-lc++` do not reach the WASM linker.
@@ -86,13 +86,11 @@ context-menu regression uses a headless GPUI TestWindow, without launching Studi
 
 ## Deployment
 
-All GitHub workflows are currently disabled in their YAML files: automatic push
-and pull-request triggers are removed, and every job has `if: ${{ false }}`.
-Manual dispatch also skips all jobs. Local build and validation commands above
-remain available.
+GitHub workflows run only when dispatched manually; none has automatic push or
+pull-request triggers. The documentation workflow builds and deploys only from
+`main`.
 
-The documentation workflow retains the build and GitHub Pages deployment steps
-for future re-enablement. It builds the WASM runtime, validates its package, and
+The documentation workflow builds the WASM runtime, validates its package, and
 uploads the complete `pages/` directory, including ignored generated assets. A
 branch-based Pages deployment cannot publish those ignored runtime files.
 The configured documentation domain remains `gpui-luma.dev`.
