@@ -13,6 +13,13 @@
 <script src="vendor/prism/prism-toml.min.js" defer></script>
 <script src="navigation.js" defer></script>
 <script src="site.js" defer></script>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta property="og:title" content="Performance · Luma SDK">
+<meta property="og:description" content="Measure drawing cost and reduce dense Cartesian geometry without changing source data.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://gpui-luma.dev/plot-performance.html">
+<meta property="og:image" content="https://gpui-luma.dev/screenshots/app-luma-workshop.png">
+<meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -57,7 +64,6 @@ fn measured_chart(data: Dataset, owner: &amp;Entity&lt;Diagnostics&gt;) -&gt; Ca
         })
         .build()
 }</code></pre></div><p class="small">Supply a dataset containing <code>signal</code> and an owner created by your app. This example snapshots timings when its selected geometry/count fields change; it is not continuous timing telemetry. For continuous measurements, collect reports without driving an owner redraw for each report.</p><div class="event-table"><table><thead><tr><th scope="col">Statistic</th><th scope="col">Meaning</th></tr></thead><tbody><tr><td><code>source_points</code></td><td>Stored observations, including invalid/unmapped coordinates.</td></tr><tr><td><code>valid_points</code></td><td>Accepted observations before decimation.</td></tr><tr><td><code>visible_points</code></td><td>Viewport-selected observations before decimation, including edge neighbors.</td></tr><tr><td><code>retained_points</code></td><td>Drawing points after decimation or projected bar rectangles.</td></tr><tr><td><code>prepare_time</code></td><td>CPU scale scans, axis measurement, projection, and decimation.</td></tr><tr><td><code>paint_time</code></td><td>CPU construction and paint submission; excludes GPU execution, host layout, and legend.</td></tr></tbody></table></div><p>Counts include each selected layer; drawing the same series as both line and area can count observations twice. Use plot dimensions, X domain, and run counts to interpret reports. These statistics are not complete application frame timings.</p></section><section id="viewport"><h2>Viewport and rendering costs</h2><p>A narrow numeric viewport can reduce projected geometry. The implementation has optimized paths for sorted X data; do not assume every dataset uses the same selection path or that clipping removes all preprocessing cost. Preserve intended line order rather than sorting solely for speed.</p><p>Limit unnecessary markers, repeated dataset construction, expensive style/tooltip factories, and redundant owner notifications. Keep style providers side-effect-free and request animation frames only while transitions are active. Profile host layout and GPU work separately if CPU chart timings do not explain performance.</p></section><section id="source"><h2>Source</h2><p><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/plot/src/views/diagnostics.rs">Statistics contract</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/plot/src/plots/line.rs">Decimation policy</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/apps/luma-plot-viz/src/examples/line/diagnostics.rs">Gallery diagnostics</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/apps/luma-plot-viz/src/examples/line/decimated.rs">Reduced-line example</a></p></section><footer data-site-footer></footer></main>
-<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#data">Retain data and measure the workload</a><a href="#decimation">Dense lines and decimation</a><a href="#stats">Render statistics</a><a href="#viewport">Viewport and rendering costs</a><a href="#source">Source</a></nav>
 </div>
 </body>
 </html>

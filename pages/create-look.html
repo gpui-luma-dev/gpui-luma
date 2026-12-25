@@ -13,6 +13,13 @@
 <script src="vendor/prism/prism-toml.min.js" defer></script>
 <script src="navigation.js" defer></script>
 <script src="site.js" defer></script>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta property="og:title" content="Create your own Look · Luma SDK">
+<meta property="og:description" content="Start with one control. Reuse its SDK behavior.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://gpui-luma.dev/create-look.html">
+<meta property="og:image" content="https://gpui-luma.dev/screenshots/app-luma-workshop.png">
+<meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -121,7 +128,6 @@ fn save_button&lt;M: &#x27;static&gt;(cx: &amp;mut Context&lt;M&gt;) -&gt; Resul
 </ul>
 <p>Other controls take the same theme through a <code>StyleBinding</code> and a <code>Styled*</code> reader; see <a href="style-language.html">how Rust reads the files</a>.</p>
 </section><section id="grow"><h2>Grow it when needed</h2><p>For a worked example of creating a template and adding behavior functions where needed, see <a href="control-specialization.html">How to create a control specialization</a>.</p><p>For live light/dark switching, keep mode state in the application and give templates a provider instead of a fixed theme: <code>StyledButtonTemplate::live</code>, or <code>ThemeSource::Live</code> in a <code>StyleBinding</code>. <code>Theme::with_mode</code> returns the same stylesheet bound to another mode. Request an owner redraw and preserve control entities so selection, focus, and scroll state survive. Plot Viz demonstrates live switching with <a href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/apps/luma-plot-viz/src/theme/live.rs">application-local SDK theme adapters</a>; chart series colors live in independent named HSLA palettes.</p><p>As the Look grows, add a <code>.lss</code> file per control you restyle, then expose convenient builders. Replace a template only when the structure needs to change. Keep focus, activation, and events in the SDK.</p><p><a class="source-link" href="architecture.html#template">Template replacement example</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/look-shadcn/src/controls/button_builder.rs">A complete Look adapter</a></p></section><footer data-site-footer></footer></main>
-<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#start">Start small</a><a href="#baseline">Inherit the SDK baseline</a><a href="#layer">Add a style layer</a><a href="#grow">Grow it when needed</a></nav>
 </div>
 </body>
 </html>

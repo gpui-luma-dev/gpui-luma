@@ -13,6 +13,13 @@
 <script src="vendor/prism/prism-toml.min.js" defer></script>
 <script src="navigation.js" defer></script>
 <script src="site.js" defer></script>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta property="og:title" content="Layout · Luma SDK">
+<meta property="og:description" content="Arrange SDK controls with layout primitives and macros.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://gpui-luma.dev/layout.html">
+<meta property="og:image" content="https://gpui-luma.dev/screenshots/app-luma-workshop.png">
+<meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -56,7 +63,6 @@ fn layers() -&gt; impl IntoElement {
 <section id="responsive"><h2>Wide Middle</h2><p><code>WideMiddle</code> and <code>WideMiddleLayout</code> provide a responsive three-region layout. At narrow widths, the middle moves below the leading and trailing regions. Retain the host returned by <code>spawn_wide_middle</code>, then compose its regions with <code>WideMiddleLayout::new(...).build(cx)</code>. Configure side widths, middle bounds, and gap on the host.</p></section>
 <section id="containers"><h2>Containers</h2><ul><li><a href="frame.html">Frame</a>: arrange and optionally decorate a container.</li><li><a href="scroll-container.html">Scroll Container</a>: host scrollable content and scrollbar chrome.</li></ul><p>For draggable layout behavior, use the controls <a href="dock-splitter.html">Dock Splitter</a>, <a href="resizable-panels.html">Resizable Panels</a>, and <a href="split-view.html">Split View</a>.</p></section>
 <section id="source"><h2>Source</h2><p><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/sdk/src/macros.rs">Layout macros</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/sdk/src/layouts/mod.rs">Layout primitives</a></p></section><footer data-site-footer></footer></main>
-<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#stacks">Stacks & wrapping</a><a href="#primitives">Dock, grid & layers</a><a href="#responsive">Wide Middle</a><a href="#containers">Containers</a><a href="#source">Source</a></nav>
 </div>
 </body>
 </html>

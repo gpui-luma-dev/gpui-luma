@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="An interactive card that opens from a button on hover.">
+<title>Hover Card · Luma</title>
+<script src="theme-init.js"></script>
+<link rel="stylesheet" href="site.css">
+<!-- Prism 1.30.0: local core and Rust/TOML grammars; MIT license in vendor/prism/LICENSE. -->
+<script src="vendor/prism/prism-core.min.js" data-manual defer></script>
+<script src="vendor/prism/prism-rust.min.js" defer></script>
+<script src="vendor/prism/prism-toml.min.js" defer></script>
+<script src="navigation.js" defer></script>
+<script src="site.js" defer></script>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta property="og:title" content="Hover Card · Luma">
+<meta property="og:description" content="An interactive card that opens from a button on hover.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://gpui-luma.dev/hover-card.html">
+<meta property="og:image" content="https://gpui-luma.dev/screenshots/app-luma-workshop.png">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header data-site-header></header>
+<div data-site-mobile-nav></div>
+<div class="layout">
+<aside class="sidebar" data-site-sidebar aria-label="Documentation navigation"></aside>
+<main id="main">
+<div class="breadcrumb"><span>Looks</span><span aria-hidden="true">/</span><span>Radix</span></div>
+<h1>Hover Card</h1>
+<p class="intro">An interactive card that opens from a button on hover.</p>
+<section id="use"><h2>Basic use</h2>
+<div class="codebox"><div class="codebar"><span>Radix · integration snippet</span><button class="copy" aria-label="Copy Radix · integration snippet">Copy</button></div><pre><code class="language-rust">use gpui::{div, prelude::*};
+use gpui_luma::infra::presenter::HasPresenter;
+use gpui_luma_look_radix as radix;
+
+let trigger = radix::Button::new("author").label("@jo").spawn(cx);
+let card = radix::HoverCard::new("author-card", trigger)
+    .content(|_, _| div().child("Jo Green, maintainer").into_any_element())
+    .spawn(cx);</code></pre></div><p><code>cx</code> is the owner’s context. Render <code>card.clone()</code> in place of the button; the card draws it.</p>
+</section>
+<section id="behavior"><h2>Behavior</h2>
+<p>The card opens after the pointer rests on the button, or when the button is activated. It closes shortly after the pointer leaves both the button and the card, so people can move into it. <code>.on_open_changed(…)</code> reports the open state.</p>
+</section>
+<section id="source"><h2>Source</h2>
+<p><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/look-radix/src/hover_card.rs">Radix control</a></p>
+</section>
+<footer data-site-footer></footer></main>
+</div>
+</body>
+</html>

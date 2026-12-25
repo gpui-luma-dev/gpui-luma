@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A custom window title bar that holds your own content.">
+<title>Title Bar · Luma</title>
+<script src="theme-init.js"></script>
+<link rel="stylesheet" href="site.css">
+<!-- Prism 1.30.0: local core and Rust/TOML grammars; MIT license in vendor/prism/LICENSE. -->
+<script src="vendor/prism/prism-core.min.js" data-manual defer></script>
+<script src="vendor/prism/prism-rust.min.js" defer></script>
+<script src="vendor/prism/prism-toml.min.js" defer></script>
+<script src="navigation.js" defer></script>
+<script src="site.js" defer></script>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta property="og:title" content="Title Bar · Luma">
+<meta property="og:description" content="A custom window title bar that holds your own content.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://gpui-luma.dev/title-bar.html">
+<meta property="og:image" content="https://gpui-luma.dev/screenshots/app-luma-workshop.png">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header data-site-header></header>
+<div data-site-mobile-nav></div>
+<div class="layout">
+<aside class="sidebar" data-site-sidebar aria-label="Documentation navigation"></aside>
+<main id="main">
+<div class="breadcrumb"><span>SDK</span><span aria-hidden="true">/</span><span>Layout</span></div>
+<h1>Title Bar</h1>
+<p class="intro">A custom window title bar that holds your own content.</p>
+<section id="use"><h2>Basic use</h2>
+<div class="codebox"><div class="codebar"><span>SDK · element</span><button class="copy" aria-label="Copy SDK · element">Copy</button></div><pre><code class="language-rust">use gpui::{WindowOptions, div, prelude::*};
+use gpui_luma::shell::TitleBar;
+
+// Open the window with these options so the title bar can replace the native one.
+let options = WindowOptions {
+    titlebar: Some(TitleBar::title_bar_options()),
+    ..Default::default()
+};
+
+// Then render this at the top of the window's root view.
+let title_bar = TitleBar::new()
+    .window_control_labels("Minimize", "Maximize", "Restore", "Close")
+    .child(div().child("My App"));</code></pre></div>
+</section>
+<section id="behavior"><h2>Behavior</h2>
+<p><code>.window_control_labels(…)</code> names the Linux window buttons for assistive technology. <code>.height(…)</code>, <code>.background_color(…)</code>, <code>.border_color(…)</code> and <code>.text_color(…)</code> override the style, and <code>.on_close_window(…)</code> handles the close button.</p><p>The <a href="sample-apps.html">sample shells</a> show complete title bar layouts.</p>
+</section>
+<section id="style-files"><h2>Style files</h2>
+<p>Appearance comes from the <code>title_bar</code> <a href="style-language.html"><code>.lss</code></a> file. A Look’s file changes only what differs from the SDK’s.</p><p><a href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/sdk/src/shell/title_bar.lss">SDK</a></p>
+</section>
+<section id="source"><h2>Source</h2>
+<p><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/sdk/src/shell/title_bar.rs">SDK module</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/apps/shells/chat/src/app.rs">Chat shell</a></p>
+</section>
+<footer data-site-footer></footer></main>
+</div>
+</body>
+</html>

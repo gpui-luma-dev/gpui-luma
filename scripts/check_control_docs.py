@@ -30,11 +30,12 @@ EXAMPLES = {
     "checkbox.html": 0,
     "switch.html": 0,
     "toggle.html": 0,
-    "index.html": 1,  # Cargo.toml precedes the complete Rust application.
+    "getting-started.html": 1,  # Cargo.toml precedes the complete Rust application.
     "look-radix.html": [0, 1],
+    "localization.html": [7, 8],
     "look-shadcn.html": 0,
     "look-sdk.html": [0, 1, 2],
-    "architecture.html": 0,
+    "architecture.html": 3,
     "looks.html": 0,
     "create-look.html": [0, 1, 2],
     "accordion.html": [0, 1],
@@ -83,6 +84,25 @@ EXAMPLES = {
 # Pages whose examples are separate programs rather than parts of one.
 STANDALONE = {"create-look.html", "look-sdk.html"}
 
+# Blocks made of statements, each compiled as a function body with these extra parameters.
+CONTEXT = "cx: &mut gpui::Context<Example>"
+FRAGMENTS = {
+    "architecture.html": ([0, 1, 2, 4], CONTEXT),
+    "frame.html": ([0], CONTEXT),
+    "scroll-container.html": ([0], CONTEXT),
+    "popup-scroll-surface.html": ([0], CONTEXT),
+    "style-language.html": ([4], "look: gpui_luma_look_shadcn::ShadcnLook"),
+    "avatar.html": ([0, 1], CONTEXT),
+    "badge.html": ([0, 1], CONTEXT),
+    "callout.html": ([0, 1], CONTEXT),
+    "card.html": ([0, 1], CONTEXT),
+    "segmented.html": ([0, 1], CONTEXT),
+    "title-bar.html": ([0], CONTEXT),
+    "hover-card.html": ([0], CONTEXT),
+    "checkbox-group.html": ([0], CONTEXT),
+    "look-radix.html": ([2, 3], ""),
+}
+
 
 class CodeBlocks(HTMLParser):
     def __init__(self):
@@ -112,21 +132,24 @@ def code_blocks(page):
 
 def example_source():
     modules = ["#![allow(unused)]"]
-    for page, selection in EXAMPLES.items():
+    for page in EXAMPLES | FRAGMENTS:
+        selection = EXAMPLES.get(page, [])
         indices = selection if isinstance(selection, list) else [selection]
+        fragments, parameters = FRAGMENTS.get(page, ([], ""))
         source = code_blocks(page)
-        if any(index >= len(source) for index in indices):
-            raise ValueError(f"Missing code examples {indices} in {page}")
+        if any(index >= len(source) for index in indices + fragments):
+            raise ValueError(f"Missing code examples {indices + fragments} in {page}")
         blocks = [source[index] for index in indices]
         if page in STANDALONE:
             # Each example is a program of its own, with its own imports.
             blocks = [f"mod example_{index} {{\n{block}\n}}" for index, block in zip(indices, blocks)]
         code = "\n".join(blocks)
-        if page in {"architecture.html", "looks.html"}:
-            code = (
-                "struct Example { save_requests: usize }\n"
-                "fn build(cx: &mut gpui::Context<Example>) {\n" + code + "\n}"
-            )
+        if page == "looks.html":
+            code = f"fn build({CONTEXT}) {{\n{code}\n}}"
+        for index in fragments:
+            code += f"\nfn fragment_{index}({parameters}) {{\n{source[index]}\n}}"
+        if page == "looks.html" or parameters == CONTEXT:
+            code = "struct Example { save_requests: usize }\n" + code
         modules.append(f"mod {page.removesuffix('.html').replace('-', '_')} {{\n{code}\n}}")
     return "\n".join(modules)
 
@@ -134,7 +157,7 @@ def example_source():
 def localization_example(package):
     # Exercise the guide's actual Fluent files and build script, including the
     # generated constructors. The last block is the checkbox stylesheet.
-    _, english, arabic, build, setup, controls, _ = code_blocks("localization.html")
+    _, english, arabic, build, setup, controls, *_ = code_blocks("localization.html")
     locales = package / "locales"
     locales.mkdir()
     (locales / "en.ftl").write_text(english + "\n", encoding="utf-8")
@@ -155,7 +178,7 @@ def main():
         package = Path(directory)
         manifest = ['[package]', 'name = "luma-control-doc-check"', 'version = "0.0.0"',
                     'edition = "2024"', '[dependencies]']
-        for name in ["gpui", "gpui_platform", "xgpui-color"]:
+        for name in ["gpui", "gpui_platform", "lucide-svg-static", "xgpui-color"]:
             spec = dependencies[name]
             fields = [f'package = {json.dumps(spec["name"])}',
                       f'version = {json.dumps(spec["req"])}',
@@ -167,7 +190,7 @@ def main():
             manifest.append(f'{name} = {{ path = {json.dumps(str(ROOT / "crates" / path))} }}')
         manifest.append(f'luma-app-common = {{ path = {json.dumps(str(ROOT / "apps/common"))} }}')
         l10n = json.dumps(str(ROOT / "crates/l10n"))
-        manifest.append(f'gpui-luma-l10n = {{ path = {l10n}, features = ["sdk", "format-numbers"] }}')
+        manifest.append(f'gpui-luma-l10n = {{ path = {l10n}, features = ["sdk", "formatting"] }}')
         manifest.append('[build-dependencies]')
         manifest.append(f'gpui-luma-l10n = {{ path = {l10n}, default-features = false, features = ["build-support"] }}')
         (package / "Cargo.toml").write_text("\n".join(manifest) + "\n")
@@ -179,6 +202,7 @@ def main():
         subprocess.run(["cargo", "check", "--manifest-path", str(package / "Cargo.toml"),
                         "--target-dir", str(ROOT / "target")], check=True, cwd=ROOT)
     count = sum(len(value) if isinstance(value, list) else 1 for value in EXAMPLES.values())
+    count += sum(len(indices) for indices, _ in FRAGMENTS.values())
     print(f"Compiled {count} documentation examples and the Fluent localization guide.")
 
 

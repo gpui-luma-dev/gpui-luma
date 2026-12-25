@@ -1,5 +1,9 @@
 # gpui-luma
 
+> [!IMPORTANT]
+> **The future of Luma is [xgpui-luma](https://github.com/gpui-luma-dev/xgpui-luma), not this repository.**
+> Start new projects there: you get Parley 0.14, end-to-end Fluent/ICU4X localization with RTL mirroring, full-SDK AccessKit coverage, custom HiDPI cursors, `.lss` stylesheets, both Shadcn and Radix Looks, and the entire GPU, color, curve, interop and media stack.
+
 Component library built on [gpui-unofficial](https://docs.rs/gpui-unofficial/2.3.0/gpui/), with a lookless
 control SDK, Shadcn and Radix look adapters, color controls, and desktop example apps. Documentation is hosted at
 [gpui-luma.dev](https://gpui-luma.dev). Source lives at

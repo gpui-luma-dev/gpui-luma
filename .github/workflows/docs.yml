@@ -38,10 +38,25 @@ jobs:
           node --check pages/examples/embed.js
       - name: Check documentation images
         run: python3 -B scripts/check_site_images.py
+      - name: Check documentation links and navigation
+        run: python3 -B scripts/check_site_links.py
+
+  examples:
+    name: Documentation examples
+    if: github.event_name == 'workflow_dispatch'
+    # The examples compile natively; this matches the pool CI uses for them.
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Compile documentation examples
+        run: python3 -B scripts/check_control_docs.py
 
   build:
     name: Build deployment runtime
-    needs: check
+    needs: [check, examples]
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:

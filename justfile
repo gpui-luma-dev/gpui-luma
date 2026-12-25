@@ -145,6 +145,7 @@ pages-build:
 # Compile the control documentation examples using the Python/Rust checker.
 pages-check: _control-docs-check
     {{ python }} -B scripts/check_site_images.py
+    {{ python }} -B scripts/check_site_links.py
 
 # Serve the documentation locally without opening a browser.
 pages-serve port="8766":

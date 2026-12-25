@@ -13,6 +13,13 @@
 <script src="vendor/prism/prism-toml.min.js" defer></script>
 <script src="navigation.js" defer></script>
 <script src="site.js" defer></script>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta property="og:title" content="Architecture · Luma SDK">
+<meta property="og:description" content="How Luma separates lookless SDK controls, customizable templates, and Look crates.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://gpui-luma.dev/architecture.html">
+<meta property="og:image" content="https://gpui-luma.dev/screenshots/app-luma-workshop.png">
+<meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -59,7 +66,7 @@ let save = shadcn::Button::new(&quot;save&quot;)
     .primary()
     .content(|model, _cx| {
         div().flex().gap_2()
-            .text_color(model.look.foreground)
+            .text_color(model.foreground())
             .child(&quot;Save changes&quot;)
             .child(&quot;↗&quot;)
     })
@@ -105,7 +112,6 @@ let save = Button::new(&quot;save&quot;)
 <section id="source"><h2>Where to look next</h2><p class="small"><a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/sdk/src/controls/button/template.rs">Template contract</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/sdk/src/controls/button/model.rs">SDK builder</a> · <a class="source-link" href="https://github.com/gpui-luma-dev/gpui-luma/blob/main/crates/look-shadcn/src/controls/button_builder.rs">Look adapter</a> · <a class="source-link" href="button.html">Button guide</a></p></section>
 <footer data-site-footer></footer>
 </main>
-<nav class="toc" aria-label="On this page"><strong>On this page</strong><a href="#layers">The design</a><a href="#styling">Styling layers</a><a href="#look">Use a look</a><a href="#content">Custom content</a><a href="#modifier">Template modifier</a><a href="#template">Template override</a><a href="#source">Source</a></nav>
 </div>
 </body>
 </html>
